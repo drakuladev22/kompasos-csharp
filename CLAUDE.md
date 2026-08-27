@@ -114,7 +114,7 @@ Hər faza tamamlandıqda bu cədvəli yenilə:
 | CSHARP-5 | HR modul (fine + Excel) | ✅ hissəvi (`csharp-5-partial`) — məzuniyyət/köçürmə/payslip PDF sonra |
 | CSHARP-6 | Root Control (23 param) + Device | ✅ hissəvi (`csharp-6-partial`) — WPF ekranlar sonra |
 | CSHARP-7 | Telegram/1C/Webhook + Inno Setup | ✅ hissəvi (`csharp-7-partial`) — Google Drive OAuth sonra |
-| CSHARP-8 | V2 + QA + Təhvil | ⏳ pending |
+| CSHARP-8 | Publish + Delivery hesabatı | ✅ (`v1.0-csharp-partial`) — Setup.exe build user-tərəfli |
 
 ## Qırmızı Xətlər
 

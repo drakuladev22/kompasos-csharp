@@ -13,7 +13,7 @@
 | 5 | HR modul + hesabatlar | `CSHARP_5_HR_Reports.md` | ✅ hissəvi | `csharp-5-partial` |
 | 6 | Root Control (~25 param) + Device | `CSHARP_6_Admin_Vendor.md` (yenilənmiş) | ✅ hissəvi | `csharp-6-partial` |
 | 7 | İnteqrasiyalar + deployment | `CSHARP_7_Integrations_Deployment.md` | ✅ hissəvi | `csharp-7-partial` |
-| 8 | V2 + QA + son paket + təhvil | `CSHARP_8_V2_QA_Delivery.md` | ⏳ pending | `v1.0-csharp` (planlanmış) |
+| 8 | Publish + Delivery hesabatı | `CSHARP_8_V2_QA_Delivery.md` | ✅ tamamlandı | `v1.0-csharp-partial` |
 
 ## CSHARP-1 — Nə tamamlandı
 
