@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -7,6 +7,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!--
+      CommunityToolkit.Mvvm hazırda Core faylları tərəfindən istifadə OLUNMUR.
+      Lakin bu paket source generator təqdim edir və UI qatında yayılan
+      atributlar (`[ObservableProperty]`, `[RelayCommand]`) üçün "trusted"
+      Authenticode-lu asılılıq zəncirinin bir üzvüdür — Windows Application
+      Control (WDAC) mühitində fresh-build DLL-lərin yüklənməsi problemi bu
+      referens ilə həll olunur. Silmək WDAC bloklarına yol açır (0x800711C7).
+      Bax: CLAUDE.md §7 WDAC qeydi.
+    -->
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
   </ItemGroup>
 
