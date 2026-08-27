@@ -101,7 +101,10 @@
                                         Height="{StaticResource TouchTarget.Min}"
                                         Foreground="{DynamicResource Text.Primary}"
                                         Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                        CommandParameter="{Binding Route}">
+                                        CommandParameter="{Binding Route}"
+                                        AutomationProperties.Name="{Binding TitleAz}"
+                                        AutomationProperties.HelpText="Naviqasiya"
+                                        KeyboardNavigation.TabNavigation="Continue">
                                     <StackPanel Orientation="Horizontal">
                                         <materialDesign:PackIcon Kind="{Binding IconKind}" Width="20" Height="20" VerticalAlignment="Center" />
                                         <TextBlock Text="{Binding TitleAz}"

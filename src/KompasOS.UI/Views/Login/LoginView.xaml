@@ -98,6 +98,8 @@
                             <Setter Property="Height" Value="56" />
                             <Setter Property="FontSize" Value="{StaticResource Font.Size.Lg}" />
                             <Setter Property="Margin" Value="4" />
+                            <Setter Property="AutomationProperties.HelpText" Value="PIN rəqəmi" />
+                            <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue" />
                         </Style>
                     </UniformGrid.Resources>
                     <Button Content="1" Command="{Binding AppendDigitCommand}" CommandParameter="1" />

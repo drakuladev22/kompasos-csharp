@@ -152,6 +152,7 @@ public partial class App : Application
                 services.AddSingleton<KioskViewModel>();
                 services.AddSingleton<AdminDashboardViewModel>();
                 services.AddSingleton<RecoveryViewModel>();
+                services.AddSingleton<AnalyticsViewModel>();
 
                 // Views (UI-1..UI-6): hamısı real
                 services.AddSingleton<KompasOS.UI.Views.Login.LoginView>();
@@ -159,6 +160,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.Kiosk.KioskMainView>();
                 services.AddSingleton<KompasOS.UI.Views.Admin.AdminDashboardView>();
                 services.AddSingleton<KompasOS.UI.Views.Recovery.RecoveryView>();
+                services.AddSingleton<KompasOS.UI.Views.Analytics.AnalyticsView>();
 
                 // Windows / Views
                 services.AddSingleton<MainWindow>();
@@ -175,6 +177,7 @@ public partial class App : Application
         nav.Register("admin", typeof(KompasOS.UI.Views.Admin.AdminDashboardView));
         nav.Register("root", typeof(KompasOS.UI.Views.RootControl.RootControlCenterView));
         nav.Register("recovery", typeof(KompasOS.UI.Views.Recovery.RecoveryView));
+        nav.Register("analytics", typeof(KompasOS.UI.Views.Analytics.AnalyticsView));
 
         var main = _host.Services.GetRequiredService<MainWindow>();
         main.DataContext = _host.Services.GetRequiredService<ShellViewModel>();

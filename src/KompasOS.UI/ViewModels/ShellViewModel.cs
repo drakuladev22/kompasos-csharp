@@ -22,6 +22,7 @@ public partial class ShellViewModel : ObservableObject
         new NavItem("login", "Giriş", "Login"),
         new NavItem("kiosk", "İşçi Ekranı", "AccountCircleOutline"),
         new NavItem("admin", "Admin Panel", "ViewDashboardOutline"),
+        new NavItem("analytics", "Analitika", "ChartBar"),
         new NavItem("root", "Root Control", "Cog"),
         new NavItem("recovery", "Bərpa", "LifebuoyRing"),
     };

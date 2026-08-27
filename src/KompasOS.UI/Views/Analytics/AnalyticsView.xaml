@@ -1,0 +1,37 @@
+<UserControl x:Class="KompasOS.UI.Views.Analytics.AnalyticsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Analitika (V2)" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="Rol üzrə aktiv işçi dağılımı — canlı Supabase-dən."
+                       Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="1"
+                   Text="{Binding Summary}"
+                   Style="{StaticResource Text.Body}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   Margin="0,0,0,12" />
+
+        <materialDesign:Card Grid.Row="2"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="12"
+                             Background="{DynamicResource Bg.Card}">
+            <lvc:CartesianChart Series="{Binding RoleSeries}"
+                                XAxes="{Binding XAxes}"
+                                YAxes="{Binding YAxes}"
+                                LegendPosition="Right"
+                                MinHeight="360" />
+        </materialDesign:Card>
+    </Grid>
+</UserControl>

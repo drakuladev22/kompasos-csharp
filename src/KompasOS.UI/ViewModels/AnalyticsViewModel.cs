@@ -1,0 +1,59 @@
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Interfaces;
+using LiveChartsCore;
+using LiveChartsCore.SkiaSharpView;
+using LiveChartsCore.SkiaSharpView.Painting;
+using SkiaSharp;
+
+namespace KompasOS.UI.ViewModels;
+
+/// <summary>
+/// SPEC V2 — Benchmark Dashboard genişləndirməsi (rol dağılımı, aktiv işçi sayı).
+/// LiveChartsCore ilə sadə pie + column chart.
+/// </summary>
+public partial class AnalyticsViewModel : ObservableObject
+{
+    private readonly IEmployeeDirectory _dir;
+
+    [ObservableProperty] private ISeries[] _roleSeries = System.Array.Empty<ISeries>();
+    [ObservableProperty] private Axis[] _xAxes = System.Array.Empty<Axis>();
+    [ObservableProperty] private Axis[] _yAxes = System.Array.Empty<Axis>();
+    [ObservableProperty] private string _summary = string.Empty;
+
+    public AnalyticsViewModel(IEmployeeDirectory dir)
+    {
+        _dir = dir;
+    }
+
+    public async Task LoadAsync()
+    {
+        var emps = await _dir.ListActiveAsync().ConfigureAwait(false);
+        // Rol üzrə qruplama
+        var byRole = emps
+            .GroupBy(e => e.Role)
+            .OrderBy(g => (int)g.Key)
+            .ToList();
+
+        var labels = byRole.Select(g => g.Key.ToString()).ToArray();
+        var counts = byRole.Select(g => (double)g.Count()).ToArray();
+
+        RoleSeries = new ISeries[]
+        {
+            new ColumnSeries<double>
+            {
+                Values = counts,
+                Fill = new SolidColorPaint(SKColor.Parse("#F5A623")),
+                Name = "Aktiv işçi sayı"
+            }
+        };
+        XAxes = new[] { new Axis { Labels = labels, LabelsRotation = 20, TextSize = 12, LabelsPaint = new SolidColorPaint(SKColors.Gray) } };
+        YAxes = new[] { new Axis { MinLimit = 0, TextSize = 12, LabelsPaint = new SolidColorPaint(SKColors.Gray) } };
+
+        Summary = $"Cəmi {emps.Count} aktiv işçi, {byRole.Count} fərqli rol.";
+    }
+}
