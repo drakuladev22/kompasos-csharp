@@ -12,7 +12,7 @@
 | 4 | İşçi ekranı + Morning Check-in + STEP1/2/3 + şift | `CSHARP_4_WorkerFlows_Kiosk.md` | ✅ hissəvi | `csharp-4-partial` |
 | 5 | HR modul + hesabatlar | `CSHARP_5_HR_Reports.md` | ✅ hissəvi | `csharp-5-partial` |
 | 6 | Root Control (~25 param) + Device | `CSHARP_6_Admin_Vendor.md` (yenilənmiş) | ✅ hissəvi | `csharp-6-partial` |
-| 7 | İnteqrasiyalar + deployment | `CSHARP_7_Integrations_Deployment.md` | ⏳ pending | — |
+| 7 | İnteqrasiyalar + deployment | `CSHARP_7_Integrations_Deployment.md` | ✅ hissəvi | `csharp-7-partial` |
 | 8 | V2 + QA + son paket + təhvil | `CSHARP_8_V2_QA_Delivery.md` | ⏳ pending | `v1.0-csharp` (planlanmış) |
 
 ## CSHARP-1 — Nə tamamlandı

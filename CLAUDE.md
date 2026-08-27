@@ -113,7 +113,7 @@ Hər faza tamamlandıqda bu cədvəli yenilə:
 | CSHARP-4 | İşçi/Kiosk axını (use-case-lər) | ✅ hissəvi (`csharp-4-partial`) — kiosk WPF ekranı sonrakı iterasiyada |
 | CSHARP-5 | HR modul (fine + Excel) | ✅ hissəvi (`csharp-5-partial`) — məzuniyyət/köçürmə/payslip PDF sonra |
 | CSHARP-6 | Root Control (23 param) + Device | ✅ hissəvi (`csharp-6-partial`) — WPF ekranlar sonra |
-| CSHARP-7 | İnteqrasiyalar | ⏳ pending |
+| CSHARP-7 | Telegram/1C/Webhook + Inno Setup | ✅ hissəvi (`csharp-7-partial`) — Google Drive OAuth sonra |
 | CSHARP-8 | V2 + QA + Təhvil | ⏳ pending |
 
 ## Qırmızı Xətlər

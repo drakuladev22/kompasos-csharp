@@ -105,6 +105,24 @@ public partial class App : Application
                 // CSHARP-6: Root Control (sistema_limits)
                 services.AddSingleton<IRootControlService, KompasOS.Infrastructure.Database.SupabaseRootControlService>();
 
+                // CSHARP-7: inteqrasiyalar
+                services.AddHttpClient();
+                services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.HttpOneCConnector>();
+                services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.ComOneCConnector>();
+                services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.FileExchangeConnector>();
+                services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.OneCConnectorSelector>();
+                services.AddSingleton<KompasOS.Core.Interfaces.ITelegramSupportBot>(sp =>
+                    new KompasOS.Infrastructure.Integrations.TelegramSupportBot(
+                        sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("telegram"),
+                        sp.GetRequiredService<IRootControlService>(),
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Integrations.TelegramSupportBot>>()));
+                services.AddSingleton<KompasOS.Core.Interfaces.IWebhookRegistry>(sp =>
+                    new KompasOS.Infrastructure.Integrations.WebhookRegistryService(
+                        sp.GetRequiredService<IConfigManager>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IAuditLog>(),
+                        sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("webhook"),
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Integrations.WebhookRegistryService>>()));
+
                 // UI xidmətləri
                 services.AddSingleton<INavigationService, NavigationService>();
 
