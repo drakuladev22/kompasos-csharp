@@ -99,6 +99,12 @@ public partial class App : Application
                 // CSHARP-4: iş axını use-case-ləri (attendance store hələ Supabase-ə bağlanmayıb — CSHARP-5 və ya sonrasında)
                 services.AddSingleton<KompasOS.Core.UseCases.IServerClock, KompasOS.Infrastructure.Database.SystemClock>();
 
+                // CSHARP-5: report exporter
+                services.AddSingleton<KompasOS.Core.UseCases.IReportExporter, KompasOS.Infrastructure.Database.ClosedXmlReportExporter>();
+
+                // CSHARP-6: Root Control (sistema_limits)
+                services.AddSingleton<IRootControlService, KompasOS.Infrastructure.Database.SupabaseRootControlService>();
+
                 // UI xidmətləri
                 services.AddSingleton<INavigationService, NavigationService>();
 

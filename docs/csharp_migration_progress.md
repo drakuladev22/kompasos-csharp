@@ -11,7 +11,7 @@
 | 3 | PIN + 2FA + Face Control + sessiya | `CSHARP_3_Auth_FaceControl.md` | ✅ hissəvi | `csharp-3-partial` |
 | 4 | İşçi ekranı + Morning Check-in + STEP1/2/3 + şift | `CSHARP_4_WorkerFlows_Kiosk.md` | ✅ hissəvi | `csharp-4-partial` |
 | 5 | HR modul + hesabatlar | `CSHARP_5_HR_Reports.md` | ✅ hissəvi | `csharp-5-partial` |
-| 6 | Admin/Vendor + Root Control + 232 parametr | `CSHARP_6_Admin_Vendor.md` | ⏳ pending | — |
+| 6 | Root Control (~25 param) + Device | `CSHARP_6_Admin_Vendor.md` (yenilənmiş) | ✅ hissəvi | `csharp-6-partial` |
 | 7 | İnteqrasiyalar + deployment | `CSHARP_7_Integrations_Deployment.md` | ⏳ pending | — |
 | 8 | V2 + QA + son paket + təhvil | `CSHARP_8_V2_QA_Delivery.md` | ⏳ pending | `v1.0-csharp` (planlanmış) |
 
