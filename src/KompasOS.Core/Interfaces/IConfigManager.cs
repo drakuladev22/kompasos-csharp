@@ -19,9 +19,16 @@ public interface IConfigManager
     string ConfigFilePath { get; }
 }
 
+/// <summary>
+/// <c>kompasos.config</c> içindəki dəyərlər. <c>PostgresDsn</c> tenant Postgres pooler DSN-idir
+/// (Python .env-dəki <c>DATABASE_URL</c> ekvivalenti); mövcuddursa Npgsql birbaşa istifadə edir.
+/// <c>TenantSupabaseUrl</c>+<c>AnonKey</c> Supabase REST client üçündür — CSHARP-2+-də
+/// storage/RPC lazım olanda qoşulur.
+/// </summary>
 public sealed record KompasConfig(
-    string TenantSupabaseUrl,
-    string TenantSupabaseAnonKey,
+    string? PostgresDsn,
+    string? TenantSupabaseUrl,
+    string? TenantSupabaseAnonKey,
     string? VendorSupabaseUrl,
     string? VendorSupabaseAnonKey,
     string DeviceUuid);

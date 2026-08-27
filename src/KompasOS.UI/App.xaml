@@ -15,7 +15,7 @@
                     BaseTheme="Dark"
                     PrimaryColor="#0B1D3A"
                     SecondaryColor="#F5A623" />
-                <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.Defaults.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesign3.Defaults.xaml" />
 
                 <!-- Kompas dizayn sistemi -->
                 <ResourceDictionary Source="Themes/KompasColors.xaml" />

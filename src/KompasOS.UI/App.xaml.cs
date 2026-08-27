@@ -30,10 +30,28 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        var logDir = Path.Combine(programData, "KompasOS", "logs");
-        Directory.CreateDirectory(logDir);
         var configDir = Path.Combine(programData, "KompasOS");
+        Directory.CreateDirectory(configDir);
+        var logDir = Path.Combine(configDir, "logs");
+        Directory.CreateDirectory(logDir);
         var configPath = Path.Combine(configDir, "kompasos.config");
+
+        // Diaqnostik: hər açılışda argument-ləri qeyd et.
+        try
+        {
+            var argsLog = Path.Combine(configDir, "startup.log");
+            File.AppendAllText(argsLog, $"[{DateTime.UtcNow:o}] args=[{string.Join(", ", e.Args)}]\n");
+        }
+        catch { /* ignore */ }
+
+        // Bootstrap: `--onboard-config` bayrağı ilə açılanda konfiqurasiyanı env-dən yazır və çıxır.
+        // Kredentiallar heç vaxt CLI arqumenti kimi ötürülmür — env-dən oxunur ki, proses siyahısına düşməsin.
+        if (Array.IndexOf(e.Args, "--onboard-config") >= 0)
+        {
+            RunOnboardMode(configPath);
+            Shutdown(0);
+            return;
+        }
 
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
@@ -104,6 +122,61 @@ public partial class App : Application
         _host?.Dispose();
         Log.CloseAndFlush();
         base.OnExit(e);
+    }
+
+    /// <summary>
+    /// `--onboard-config` rejimi: env-dən DSN + Supabase açarları oxuyub şifrəli config yazır.
+    /// Env dəyişənləri:
+    ///   KOMPASOS_ONBOARD_PG_DSN         — Postgres pooler DSN (məcburi olmasa da, biri olmalıdır)
+    ///   KOMPASOS_ONBOARD_SUPABASE_URL   — Supabase REST URL (istəyə bağlı)
+    ///   KOMPASOS_ONBOARD_SUPABASE_ANON  — anon açar (istəyə bağlı)
+    ///   KOMPASOS_ONBOARD_DEVICE_UUID    — cihaz UUID (yoxdursa yeni yaradılır)
+    /// </summary>
+    private static void RunOnboardMode(string configPath)
+    {
+        var diagPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "onboard.log");
+        var lines = new System.Collections.Generic.List<string>
+        {
+            $"[onboard {DateTime.UtcNow:o}] başladı"
+        };
+        try
+        {
+            var pgDsn = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_PG_DSN");
+            var supaUrl = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_SUPABASE_URL");
+            var supaAnon = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_SUPABASE_ANON");
+            var deviceUuid = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_DEVICE_UUID");
+            if (string.IsNullOrWhiteSpace(deviceUuid)) deviceUuid = Guid.NewGuid().ToString();
+
+            lines.Add($"PG_DSN qeyd olunub: {!string.IsNullOrWhiteSpace(pgDsn)}");
+            lines.Add($"SUPABASE_URL qeyd olunub: {!string.IsNullOrWhiteSpace(supaUrl)}");
+            lines.Add($"SUPABASE_ANON qeyd olunub: {!string.IsNullOrWhiteSpace(supaAnon)}");
+
+            if (string.IsNullOrWhiteSpace(pgDsn) && (string.IsNullOrWhiteSpace(supaUrl) || string.IsNullOrWhiteSpace(supaAnon)))
+            {
+                lines.Add("XETA: heç bir açar dəsti təqdim olunmayıb.");
+                return;
+            }
+
+            var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+            var config = new Core.Interfaces.KompasConfig(
+                PostgresDsn: string.IsNullOrWhiteSpace(pgDsn) ? null : pgDsn,
+                TenantSupabaseUrl: string.IsNullOrWhiteSpace(supaUrl) ? null : supaUrl,
+                TenantSupabaseAnonKey: string.IsNullOrWhiteSpace(supaAnon) ? null : supaAnon,
+                VendorSupabaseUrl: null,
+                VendorSupabaseAnonKey: null,
+                DeviceUuid: deviceUuid);
+            mgr.SaveAsync(config).GetAwaiter().GetResult();
+            lines.Add($"Config yazıldı: {configPath}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"XETA: {ex.GetType().Name}: {ex.Message}");
+            lines.Add(ex.StackTrace ?? string.Empty);
+        }
+        finally
+        {
+            try { File.WriteAllLines(diagPath, lines); } catch { /* diaqnostikanın özü sınırsa dayanma */ }
+        }
     }
 
     /// <summary>

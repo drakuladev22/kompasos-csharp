@@ -72,8 +72,11 @@ Layihələr arası referans qraf:
 - `MainWindowViewModel` `CommunityToolkit.Mvvm.ComponentModel.ObservableObject`-dən törənir, `[ObservableProperty]` istifadə edir
 
 ### Faza 5 — Supabase əsası + ConfigManager
-- `ConfigManager` — AES-256-GCM ilə şifrəli `kompasos.config`. Fayl formatı: `[versiya:1][nonce:12][tag:16][ciphertext:N]`. Açar PBKDF2 (200k iterasiya, SHA-256, sabit `kompasos-v1` salt) ilə machine-key-dən törənir. `LoadAsync` və `SaveAsync` metodları
-- `SupabaseService` — `Supabase.Client`-i lazy təşkil edir. `HealthCheckAsync` config yoxdursa "Config faylı yoxdur — İlk qurmaqla başla" nəticəsi qaytarır (crash yox)
+- `ConfigManager` — AES-256-GCM ilə şifrəli `kompasos.config`. Fayl formatı: `[versiya:1][nonce:12][tag:16][ciphertext:N]`. Açar PBKDF2 (200k iterasiya, SHA-256, sabit `kompasos-v1` salt) ilə machine-key-dən (Registry `MachineGuid`) törənir
+- `SupabaseService` iki rejim: (a) **Postgres birbaşa (Npgsql)** — `postgresql://` URI-ni Npgsql key=value formatına çevirir, SSL Require ilə pooler-ə qoşulur (SPEC-dəki `DATABASE_URL` yolu); (b) **Supabase REST** — URL+anon key olduqda REST client
+- `HealthCheckAsync` uğursuz halda konkret exception log-a düşür, UI-a yumşaq mesaj gedir (SPEC bərpa ekranı)
+- **Real bağlantı təsdiq edildi:** log-da `Postgres HealthCheck OK (SELECT 1 → 1)` — `aws-0-ap-southeast-1.pooler.supabase.com` pooler-i canlıdır
+- `--onboard-config` UI-launcher bayrağı: env-dən DSN/URL/anon oxuyub şifrəli config yazır (kredentiallar CLI arg-də göstərilmir)
 - Vendor DB (mərkəzi) — CSHARP-6 FAZA 3-ə saxlanılıb (`VendorSupabaseService`)
 
 ### Faza 6 — Yekun təsdiq
