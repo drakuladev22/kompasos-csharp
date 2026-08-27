@@ -4,7 +4,6 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
-        xmlns:vm="clr-namespace:KompasOS.UI.ViewModels"
         mc:Ignorable="d"
         Title="KompasOS"
         Height="800" Width="1280"
@@ -16,27 +15,33 @@
         TextElement.FontSize="{StaticResource Font.Size.Md}"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
-        WindowStartupLocation="CenterScreen">
-
-    <!-- DataContext DI-dən App.xaml.cs-də qoyulur (MVVM + DI baseline). -->
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="SingleBorderWindow">
 
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- ==================== HEADER (Navy) ==================== -->
+        <!-- =============== TITLEBAR (Navy, 64px) =============== -->
         <Border Grid.Row="0"
                 Height="{StaticResource Header.Height}"
                 Background="{DynamicResource Brand.Navy}"
                 Padding="{StaticResource Padding.Lg}">
             <DockPanel LastChildFill="False">
+                <Button DockPanel.Dock="Left"
+                        Style="{StaticResource MaterialDesignIconButton}"
+                        Foreground="White"
+                        Command="{Binding ToggleSidebarCommand}"
+                        Margin="0,0,12,0"
+                        ToolTip="Sidebar-ı gizlət/göstər">
+                    <materialDesign:PackIcon Kind="Menu" Width="22" Height="22" />
+                </Button>
+
                 <Image DockPanel.Dock="Left"
                        Source="/Assets/logo_dark.png"
-                       Height="32"
-                       Width="32"
+                       Height="32" Width="32"
                        Margin="0,0,12,0"
                        VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality" />
@@ -55,14 +60,15 @@
                         VerticalAlignment="Center"
                         CornerRadius="{StaticResource Radius.Pill}"
                         Background="{DynamicResource Brand.Amber}">
-                    <TextBlock Text="C# / WPF baseline"
+                    <TextBlock Text="{Binding CurrentRoute, TargetNullValue='hazır', FallbackValue='hazır'}"
                                Foreground="#FF0B1D3A"
                                FontSize="{StaticResource Font.Size.Xs}"
                                FontWeight="SemiBold" />
                 </Border>
 
                 <TextBlock DockPanel.Dock="Right"
-                           Text="{Binding ServerTimeDisplay}"
+                           x:Name="ServerTimeText"
+                           Text="—"
                            Foreground="#FFCCCCCC"
                            FontFamily="{StaticResource Font.Mono}"
                            FontSize="{StaticResource Font.Size.Sm}"
@@ -70,129 +76,54 @@
             </DockPanel>
         </Border>
 
-        <!-- ==================== CONTENT ==================== -->
-        <Grid Grid.Row="1" Margin="{StaticResource Padding.Xl}">
+        <!-- =============== MAIN AREA: Sidebar + Content =============== -->
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- SOL: Dizayn sistemi kartı -->
-            <materialDesign:Card Grid.Column="0"
-                                 Padding="{StaticResource Padding.Lg}"
-                                 UniformCornerRadius="14"
-                                 Background="{DynamicResource Bg.Card}">
-                <StackPanel>
-                    <TextBlock Text="Dizayn sistemi hazırdır"
-                               Style="{StaticResource Text.PageTitle}"
-                               Foreground="{DynamicResource Text.Primary}" />
-                    <TextBlock Text="SPEC Faza 5-dən 99 rəng tokeni, 8-pt boşluq şəbəkəsi, Inter tipoqrafiyası, MaterialDesign 5 üzərinə tətbiq edildi."
-                               Style="{StaticResource Text.Body}"
-                               Foreground="{DynamicResource Text.Secondary}"
-                               TextWrapping="Wrap"
-                               Margin="0,8,0,16" />
+            <!-- SIDEBAR -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource Bg.Sidebar}"
+                    BorderBrush="#22FFFFFF"
+                    BorderThickness="0,0,1,0">
+                <Border.Width>
+                    <Binding Path="IsSidebarExpanded" Converter="{StaticResource BoolToSidebarWidth}" />
+                </Border.Width>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding NavItems}" Margin="0,12,0,12">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                        HorizontalContentAlignment="Left"
+                                        Padding="{StaticResource Padding.Md}"
+                                        Height="{StaticResource TouchTarget.Min}"
+                                        Foreground="{DynamicResource Text.Primary}"
+                                        Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding Route}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <materialDesign:PackIcon Kind="{Binding IconKind}" Width="20" Height="20" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding TitleAz}"
+                                                   Margin="14,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="{StaticResource Font.Size.NavItem}">
+                                            <TextBlock.Visibility>
+                                                <Binding Path="DataContext.IsSidebarExpanded" RelativeSource="{RelativeSource AncestorType=Window}" Converter="{StaticResource BoolToVisibility}" />
+                                            </TextBlock.Visibility>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
 
-                    <Border Height="1"
-                            Background="#33FFFFFF"
-                            Margin="0,4,0,16" />
-
-                    <TextBlock Text="Brend rəngləri" Style="{StaticResource Text.SectionLabel}" Foreground="{DynamicResource Text.Secondary}" />
-                    <WrapPanel Margin="0,8,0,16">
-                        <StackPanel Margin="0,0,16,0">
-                            <Border Width="120" Height="60" CornerRadius="10" Background="{DynamicResource Brand.Navy}" />
-                            <TextBlock Text="Navy #0B1D3A" Style="{StaticResource Text.Caption}" Margin="0,4,0,0" Foreground="{DynamicResource Text.Secondary}" />
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,0">
-                            <Border Width="120" Height="60" CornerRadius="10" Background="{DynamicResource Brand.Amber}" />
-                            <TextBlock Text="Amber #F5A623" Style="{StaticResource Text.Caption}" Margin="0,4,0,0" Foreground="{DynamicResource Text.Secondary}" />
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,0">
-                            <Border Width="120" Height="60" CornerRadius="10" Background="{DynamicResource Brand.Mint}" />
-                            <TextBlock Text="Mint #2DD4BF" Style="{StaticResource Text.Caption}" Margin="0,4,0,0" Foreground="{DynamicResource Text.Secondary}" />
-                        </StackPanel>
-                    </WrapPanel>
-
-                    <TextBlock Text="Vəziyyət rəngləri" Style="{StaticResource Text.SectionLabel}" Foreground="{DynamicResource Text.Secondary}" />
-                    <WrapPanel Margin="0,8,0,16">
-                        <Border Padding="10,6" Margin="0,0,8,8" CornerRadius="{StaticResource Radius.Pill}" Background="{DynamicResource State.Success}">
-                            <TextBlock Text="SUCCESS" Foreground="White" FontSize="11" FontWeight="SemiBold" />
-                        </Border>
-                        <Border Padding="10,6" Margin="0,0,8,8" CornerRadius="{StaticResource Radius.Pill}" Background="{DynamicResource State.Warning}">
-                            <TextBlock Text="WARNING" Foreground="White" FontSize="11" FontWeight="SemiBold" />
-                        </Border>
-                        <Border Padding="10,6" Margin="0,0,8,8" CornerRadius="{StaticResource Radius.Pill}" Background="{DynamicResource State.Danger}">
-                            <TextBlock Text="DANGER" Foreground="White" FontSize="11" FontWeight="SemiBold" />
-                        </Border>
-                        <Border Padding="10,6" Margin="0,0,8,8" CornerRadius="{StaticResource Radius.Pill}" Background="{DynamicResource State.Info}">
-                            <TextBlock Text="INFO" Foreground="White" FontSize="11" FontWeight="SemiBold" />
-                        </Border>
-                    </WrapPanel>
-                </StackPanel>
-            </materialDesign:Card>
-
-            <!-- SAĞ: MaterialDesign komponent nümunələri -->
-            <materialDesign:Card Grid.Column="2"
-                                 Padding="{StaticResource Padding.Lg}"
-                                 UniformCornerRadius="14"
-                                 Background="{DynamicResource Bg.Card}">
-                <StackPanel>
-                    <TextBlock Text="MaterialDesignInXAML işləyir"
-                               Style="{StaticResource Text.PageTitle}"
-                               Foreground="{DynamicResource Text.Primary}" />
-                    <TextBlock Text="CustomColorTheme ilə Navy → Primary, Amber → Secondary sətirlənib. Aşağıda əsas komponentlər."
-                               Style="{StaticResource Text.Body}"
-                               Foreground="{DynamicResource Text.Secondary}"
-                               TextWrapping="Wrap"
-                               Margin="0,8,0,16" />
-
-                    <TextBlock Text="Düymələr" Style="{StaticResource Text.SectionLabel}" Foreground="{DynamicResource Text.Secondary}" Margin="0,8,0,4" />
-                    <WrapPanel Margin="0,0,0,12">
-                        <Button Style="{StaticResource MaterialDesignRaisedButton}"
-                                Content="Primary" Margin="0,0,8,8" />
-                        <Button Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
-                                Content="Secondary" Margin="0,0,8,8" />
-                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
-                                Content="Outlined" Margin="0,0,8,8" />
-                        <Button Style="{StaticResource MaterialDesignFlatButton}"
-                                Content="Flat" Margin="0,0,8,8" />
-                    </WrapPanel>
-
-                    <TextBlock Text="Giriş sahələri" Style="{StaticResource Text.SectionLabel}" Foreground="{DynamicResource Text.Secondary}" Margin="0,8,0,4" />
-                    <TextBox materialDesign:HintAssist.Hint="İşçi PIN"
-                             Style="{StaticResource MaterialDesignFilledTextBox}"
-                             Margin="0,0,0,8" />
-                    <TextBox materialDesign:HintAssist.Hint="Mağaza adı"
-                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                             Margin="0,0,0,12" />
-
-                    <TextBlock Text="Toggle və ProgressBar" Style="{StaticResource Text.SectionLabel}" Foreground="{DynamicResource Text.Secondary}" Margin="0,8,0,4" />
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <ToggleButton Style="{StaticResource MaterialDesignSwitchToggleButton}" IsChecked="True" />
-                        <TextBlock Text="Face Control aktivdir" Margin="12,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <ProgressBar Value="72" Style="{StaticResource MaterialDesignLinearProgressBar}" />
-                </StackPanel>
-            </materialDesign:Card>
+            <!-- CONTENT AREA -->
+            <ContentControl Grid.Column="1"
+                            Content="{Binding CurrentView}"
+                            Padding="{StaticResource Padding.Lg}" />
         </Grid>
-
-        <!-- ==================== FOOTER ==================== -->
-        <Border Grid.Row="2"
-                Background="{DynamicResource Bg.Surface}"
-                Padding="{StaticResource Padding.Md}"
-                BorderThickness="0,1,0,0"
-                BorderBrush="#22FFFFFF">
-            <DockPanel>
-                <TextBlock Text="CSHARP-1 baseline · Faza 2 layihə + Faza 3 dizayn + Faza 4 MVVM/DI (davam edir)"
-                           Foreground="{DynamicResource Text.Secondary}"
-                           Style="{StaticResource Text.Caption}"
-                           VerticalAlignment="Center" />
-                <TextBlock DockPanel.Dock="Right"
-                           Text="v1.0-baseline"
-                           Foreground="{DynamicResource Text.Secondary}"
-                           Style="{StaticResource Text.Caption}"
-                           VerticalAlignment="Center" />
-            </DockPanel>
-        </Border>
     </Grid>
 </Window>

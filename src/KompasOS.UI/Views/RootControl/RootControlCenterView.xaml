@@ -1,0 +1,142 @@
+<UserControl x:Class="KompasOS.UI.Views.RootControl.RootControlCenterView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}"
+             mc:Ignorable="d">
+    <UserControl.Resources>
+        <!-- Parametr sətri üçün DataTemplate: tip-ə görə giriş kontrolu -->
+        <DataTemplate x:Key="ParamRowTemplate">
+            <materialDesign:Card Padding="{StaticResource Padding.Md}"
+                                 UniformCornerRadius="10"
+                                 Background="{DynamicResource Bg.Card}"
+                                 Margin="0,0,0,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="260" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Ad + açar -->
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding TitleAz}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock Text="{Binding Key}" FontFamily="{StaticResource Font.Mono}" FontSize="11"
+                                   Foreground="{DynamicResource Text.Secondary}" Opacity="0.75" Margin="0,2,0,0" />
+                    </StackPanel>
+
+                    <!-- Redaktə: Bool → CheckBox, Enum → ComboBox, digərləri → TextBox -->
+                    <ContentControl Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                        <ContentControl.Style>
+                            <Style TargetType="ContentControl">
+                                <Setter Property="Content">
+                                    <Setter.Value>
+                                        <TextBox Text="{Binding PendingValue, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource MaterialDesignOutlinedTextBox}" />
+                                    </Setter.Value>
+                                </Setter>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Type}" Value="Bool">
+                                        <Setter Property="Content">
+                                            <Setter.Value>
+                                                <ToggleButton Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                                              IsChecked="{Binding PendingValue, Converter={StaticResource StringToBool}}" />
+                                            </Setter.Value>
+                                        </Setter>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Type}" Value="Enum">
+                                        <Setter Property="Content">
+                                            <Setter.Value>
+                                                <ComboBox Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                                                          ItemsSource="{Binding EnumOptions}"
+                                                          SelectedItem="{Binding PendingValue}" />
+                                            </Setter.Value>
+                                        </Setter>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ContentControl.Style>
+                    </ContentControl>
+
+                    <!-- Dirty göstərici -->
+                    <materialDesign:PackIcon Grid.Column="2"
+                                             Kind="CircleMedium"
+                                             Width="16" Height="16"
+                                             VerticalAlignment="Center"
+                                             Foreground="{DynamicResource Brand.Amber}"
+                                             Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
+            </materialDesign:Card>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <TextBlock Text="Root Control Center" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="23 parametr — 4 kateqoriyada. Yalnız Root dəyişə bilər (can_manage_system_limits = ROOT_ONLY)."
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <!-- 4 tab -->
+        <TabControl Grid.Row="1"
+                    Style="{StaticResource MaterialDesignFilledTabControl}"
+                    Background="Transparent">
+            <TabItem Header="Vaxt &amp; Giriş">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+                    <ItemsControl ItemsSource="{Binding TimeAccess}" ItemTemplate="{StaticResource ParamRowTemplate}" />
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="Cərimə">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+                    <ItemsControl ItemsSource="{Binding Fines}" ItemTemplate="{StaticResource ParamRowTemplate}" />
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="Üz-tanıma">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+                    <ItemsControl ItemsSource="{Binding Face}" ItemTemplate="{StaticResource ParamRowTemplate}" />
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="Sistem &amp; Lisenziya">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+                    <ItemsControl ItemsSource="{Binding System}" ItemTemplate="{StaticResource ParamRowTemplate}" />
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <!-- Alt panel: status + Save -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource Bg.Surface}"
+                Padding="{StaticResource Padding.Md}"
+                BorderThickness="0,1,0,0"
+                BorderBrush="#22FFFFFF">
+            <DockPanel>
+                <Button DockPanel.Dock="Right"
+                        Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
+                        Command="{Binding SaveAllCommand}"
+                        Height="40"
+                        Padding="20,0"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="ContentSave" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="DƏYİŞİKLİKLƏRİ YADDA SAXLA" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
+                <TextBlock Text="{Binding StatusMessage}"
+                           VerticalAlignment="Center"
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

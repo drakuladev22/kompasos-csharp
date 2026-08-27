@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:KompasOS.UI"
+             xmlns:conv="clr-namespace:KompasOS.UI.Controls"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes">
     <Application.Resources>
         <ResourceDictionary>
@@ -23,6 +24,13 @@
                 <ResourceDictionary Source="Themes/KompasTypography.xaml" />
                 <ResourceDictionary Source="Themes/KompasSpacing.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- Konverter singleton-ları -->
+            <conv:BoolToSidebarWidthConverter x:Key="BoolToSidebarWidth" />
+            <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+            <conv:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility" />
+            <conv:PinToDotsConverter x:Key="PinToDots" />
+            <conv:StringToBoolConverter x:Key="StringToBool" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

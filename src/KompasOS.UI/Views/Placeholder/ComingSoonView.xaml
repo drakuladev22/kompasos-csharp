@@ -1,0 +1,31 @@
+<UserControl x:Class="KompasOS.UI.Views.Placeholder.ComingSoonView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <materialDesign:Card Padding="{StaticResource Padding.Xl}"
+                             UniformCornerRadius="14"
+                             Background="{DynamicResource Bg.Card}"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             MaxWidth="560">
+            <StackPanel HorizontalAlignment="Center">
+                <materialDesign:PackIcon Kind="ToolboxOutline"
+                                         Width="64" Height="64"
+                                         HorizontalAlignment="Center"
+                                         Foreground="{DynamicResource Brand.Amber}" />
+                <TextBlock Text="{Binding TitleAz, FallbackValue='Hazırlanır'}"
+                           Style="{StaticResource Text.PageTitle}"
+                           HorizontalAlignment="Center"
+                           Margin="0,16,0,8"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Text="{Binding SubtitleAz, FallbackValue='Bu ekran növbəti iterasiyada qurulacaq. İnfrastruktur və biznes məntiqi hazırdır — yalnız XAML lazımdır.'}"
+                           Style="{StaticResource Text.Body}"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Foreground="{DynamicResource Text.Secondary}" />
+            </StackPanel>
+        </materialDesign:Card>
+    </Grid>
+</UserControl>

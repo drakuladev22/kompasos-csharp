@@ -1,0 +1,115 @@
+<UserControl x:Class="KompasOS.UI.Views.Recovery.RecoveryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+        <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+
+            <!-- Başlıq + gizlilik xəbərdarlığı -->
+            <StackPanel Margin="0,0,0,16">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="LifebuoyRing" Width="32" Height="32"
+                                             Foreground="{DynamicResource Brand.Amber}" VerticalAlignment="Center" />
+                    <TextBlock Text="Bərpa Ekranı" Style="{StaticResource Text.PageTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               VerticalAlignment="Center" Margin="12,0,0,0" />
+                </StackPanel>
+                <TextBlock Text="Bu ekran Ctrl+Shift+K ilə açıldı. Yalnız Root üçün nəzərdə tutulub."
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,6,0,0" />
+            </StackPanel>
+
+            <!-- Bölmə 1: İstifadəçi mesajı -->
+            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="Müştəri mesajı" Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock Text="Bağlantı problemi oldu. Yenidən sınayın və ya dəstəklə əlaqə saxlayın: destek@kompasos.az"
+                               Style="{StaticResource Text.Body}"
+                               TextWrapping="Wrap"
+                               Margin="0,8,0,12"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Content="Yenidən Cəhd Et"
+                            HorizontalAlignment="Left"
+                            Command="{Binding TestConnectionCommand}" />
+                </StackPanel>
+            </materialDesign:Card>
+
+            <!-- Bölmə 2: Root diaqnostikası -->
+            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="Root diaqnostikası" Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <Grid Margin="0,12,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition />
+                            <RowDefinition />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Config faylı:" Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ConfigPath}"
+                                   FontFamily="{StaticResource Font.Mono}"
+                                   Foreground="{DynamicResource Text.Primary}" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Config mövcuddur:" Foreground="{DynamicResource Text.Secondary}" Margin="0,6,0,0" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ConfigExists}"
+                                   FontFamily="{StaticResource Font.Mono}"
+                                   Foreground="{DynamicResource Text.Primary}" Margin="0,6,0,0" />
+                    </Grid>
+
+                    <WrapPanel Margin="0,16,0,0">
+                        <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                                Content="Bağlantını Test Et"
+                                Command="{Binding TestConnectionCommand}"
+                                Margin="0,0,8,8" />
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Content="Cədvəlləri Yoxla (schema snapshot)"
+                                Command="{Binding OpenSchemaSnapshotCommand}"
+                                Margin="0,0,8,8" />
+                        <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                Content="Log Qovluğunu Aç"
+                                Command="{Binding OpenLogsFolderCommand}"
+                                Margin="0,0,8,8" />
+                        <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                Content="Config Qovluğunu Aç"
+                                Command="{Binding OpenConfigFolderCommand}"
+                                Margin="0,0,8,8" />
+                    </WrapPanel>
+
+                    <Border Background="{DynamicResource Bg.Surface}"
+                            CornerRadius="{StaticResource Radius.Md}"
+                            Padding="12"
+                            Margin="0,12,0,0"
+                            Visibility="{Binding HealthCheckMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
+                        <TextBlock Text="{Binding HealthCheckMessage}"
+                                   FontFamily="{StaticResource Font.Mono}"
+                                   FontSize="{StaticResource Font.Size.Sm}"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </Border>
+
+                    <ItemsControl ItemsSource="{Binding DiagnosticLines}" Margin="0,8,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}"
+                                           FontFamily="{StaticResource Font.Mono}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           Margin="0,2,0,0" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </materialDesign:Card>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

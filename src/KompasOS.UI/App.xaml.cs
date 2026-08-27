@@ -141,8 +141,24 @@ public partial class App : Application
                 // UI xidmətləri
                 services.AddSingleton<INavigationService, NavigationService>();
 
+                // İşçi kataloqu (Login üçün)
+                services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeDirectory, KompasOS.Infrastructure.Database.SupabaseEmployeeDirectory>();
+
                 // ViewModels — Transient (hər view yeni ViewModel götürür)
                 services.AddTransient<MainWindowViewModel>();
+                services.AddSingleton<ShellViewModel>();
+                services.AddSingleton<LoginViewModel>();
+                services.AddSingleton<RootControlViewModel>();
+                services.AddSingleton<KioskViewModel>();
+                services.AddSingleton<AdminDashboardViewModel>();
+                services.AddSingleton<RecoveryViewModel>();
+
+                // Views (UI-1..UI-6): hamısı real
+                services.AddSingleton<KompasOS.UI.Views.Login.LoginView>();
+                services.AddSingleton<KompasOS.UI.Views.RootControl.RootControlCenterView>();
+                services.AddSingleton<KompasOS.UI.Views.Kiosk.KioskMainView>();
+                services.AddSingleton<KompasOS.UI.Views.Admin.AdminDashboardView>();
+                services.AddSingleton<KompasOS.UI.Views.Recovery.RecoveryView>();
 
                 // Windows / Views
                 services.AddSingleton<MainWindow>();
@@ -152,9 +168,19 @@ public partial class App : Application
         _logger = _host.Services.GetRequiredService<ILogger<App>>();
         _logger.LogInformation("KompasOS UI başladıldı. Config: {ConfigPath}", configPath);
 
+        // Route qeydiyyat + defolt view.
+        var nav = (NavigationService)_host.Services.GetRequiredService<INavigationService>();
+        nav.Register("login", typeof(KompasOS.UI.Views.Login.LoginView));
+        nav.Register("kiosk", typeof(KompasOS.UI.Views.Kiosk.KioskMainView));
+        nav.Register("admin", typeof(KompasOS.UI.Views.Admin.AdminDashboardView));
+        nav.Register("root", typeof(KompasOS.UI.Views.RootControl.RootControlCenterView));
+        nav.Register("recovery", typeof(KompasOS.UI.Views.Recovery.RecoveryView));
+
         var main = _host.Services.GetRequiredService<MainWindow>();
-        main.DataContext = _host.Services.GetRequiredService<MainWindowViewModel>();
+        main.DataContext = _host.Services.GetRequiredService<ShellViewModel>();
         main.Show();
+
+        nav.NavigateTo("login");
 
         // Fon: Supabase HealthCheck (SPEC FAZA 5 tələbi — real bağlantı sınağı).
         _ = System.Threading.Tasks.Task.Run(async () =>

@@ -1,0 +1,145 @@
+<UserControl x:Class="KompasOS.UI.Views.Login.LoginView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}"
+             mc:Ignorable="d">
+    <Grid>
+        <materialDesign:Card Padding="{StaticResource Padding.Xl}"
+                             UniformCornerRadius="16"
+                             Background="{DynamicResource Bg.Card}"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             MaxWidth="480">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Başlıq -->
+                <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,24">
+                    <materialDesign:PackIcon Kind="Login"
+                                             Width="48" Height="48"
+                                             HorizontalAlignment="Center"
+                                             Foreground="{DynamicResource Brand.Amber}" />
+                    <TextBlock Text="Giriş"
+                               Style="{StaticResource Text.PageTitle}"
+                               HorizontalAlignment="Center"
+                               Margin="0,12,0,4"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <TextBlock Text="İşçini seçin və PIN daxil edin"
+                               Style="{StaticResource Text.Caption}"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                </StackPanel>
+
+                <!-- İşçi seçimi -->
+                <ComboBox Grid.Row="1"
+                          materialDesign:HintAssist.Hint="İşçi"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          ItemsSource="{Binding Employees}"
+                          SelectedItem="{Binding SelectedEmployee, Mode=TwoWay}"
+                          DisplayMemberPath="FullName"
+                          Margin="0,0,0,16"
+                          IsEnabled="{Binding IsBusy, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+
+                <!-- PIN göstəricisi (nöqtələr) -->
+                <Border Grid.Row="2"
+                        Height="56"
+                        Margin="0,0,0,20"
+                        CornerRadius="{StaticResource Radius.Md}"
+                        Background="{DynamicResource Bg.Surface}"
+                        x:Name="PinPad">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPinInvalid}" Value="True">
+                                    <DataTrigger.EnterActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimationUsingKeyFrames Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)">
+                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.00" Value="0" />
+                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.05" Value="-8" />
+                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.10" Value="8" />
+                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.15" Value="-6" />
+                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.20" Value="6" />
+                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.25" Value="0" />
+                                                </DoubleAnimationUsingKeyFrames>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </DataTrigger.EnterActions>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Border.RenderTransform>
+                        <TranslateTransform X="0" />
+                    </Border.RenderTransform>
+                    <TextBlock Text="{Binding Pin, Converter={StaticResource PinToDots}}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="{StaticResource Font.Size.Pin}"
+                               FontFamily="{StaticResource Font.Mono}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               Padding="0,0,0,4" />
+                </Border>
+
+                <!-- Nömrə paneli 3x4 -->
+                <UniformGrid Grid.Row="3" Rows="4" Columns="3" Margin="0,0,0,16">
+                    <UniformGrid.Resources>
+                        <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignOutlinedButton}">
+                            <Setter Property="Height" Value="56" />
+                            <Setter Property="FontSize" Value="{StaticResource Font.Size.Lg}" />
+                            <Setter Property="Margin" Value="4" />
+                        </Style>
+                    </UniformGrid.Resources>
+                    <Button Content="1" Command="{Binding AppendDigitCommand}" CommandParameter="1" />
+                    <Button Content="2" Command="{Binding AppendDigitCommand}" CommandParameter="2" />
+                    <Button Content="3" Command="{Binding AppendDigitCommand}" CommandParameter="3" />
+                    <Button Content="4" Command="{Binding AppendDigitCommand}" CommandParameter="4" />
+                    <Button Content="5" Command="{Binding AppendDigitCommand}" CommandParameter="5" />
+                    <Button Content="6" Command="{Binding AppendDigitCommand}" CommandParameter="6" />
+                    <Button Content="7" Command="{Binding AppendDigitCommand}" CommandParameter="7" />
+                    <Button Content="8" Command="{Binding AppendDigitCommand}" CommandParameter="8" />
+                    <Button Content="9" Command="{Binding AppendDigitCommand}" CommandParameter="9" />
+                    <Button Command="{Binding ClearPinCommand}"
+                            Style="{StaticResource MaterialDesignFlatButton}"
+                            ToolTip="Təmizlə" Margin="4">
+                        <materialDesign:PackIcon Kind="TrashCanOutline" />
+                    </Button>
+                    <Button Content="0" Command="{Binding AppendDigitCommand}" CommandParameter="0" />
+                    <Button Command="{Binding BackspaceCommand}"
+                            Style="{StaticResource MaterialDesignFlatButton}"
+                            ToolTip="Silmək" Margin="4">
+                        <materialDesign:PackIcon Kind="BackspaceOutline" />
+                    </Button>
+                </UniformGrid>
+
+                <!-- Submit -->
+                <Button Grid.Row="4"
+                        Content="DAXİL OL"
+                        Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
+                        Height="48"
+                        FontWeight="SemiBold"
+                        Command="{Binding SubmitCommand}"
+                        Margin="0,0,0,12" />
+
+                <!-- Status -->
+                <TextBlock Grid.Row="5"
+                           Text="{Binding StatusMessage}"
+                           Style="{StaticResource Text.Caption}"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}" />
+            </Grid>
+        </materialDesign:Card>
+    </Grid>
+</UserControl>

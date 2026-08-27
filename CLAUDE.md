@@ -110,9 +110,9 @@ Hər faza tamamlandıqda bu cədvəli yenilə:
 | CSHARP-1 | Layihə + dizayn + real Postgres bağlantısı | ✅ tamamlandı (`csharp-baseline`) |
 | CSHARP-2 | RBAC + 64 permission | ✅ tamamlandı (`csharp-2-complete`) |
 | CSHARP-3 | PIN/2FA/Session + ONNX Face skeleti | ✅ hissəvi (`csharp-3-onnx`) — model faylları drop-in gözləyir |
-| CSHARP-4 | İşçi/Kiosk axını (use-case-lər) | ✅ hissəvi (`csharp-4-partial`) — kiosk WPF ekranı sonrakı iterasiyada |
+| CSHARP-4 | İşçi/Kiosk axını + KioskMainView | ✅ (`ui-shell`) — WPF ekranı hazırdır |
 | CSHARP-5 | HR modul (fine + Excel) | ✅ hissəvi (`csharp-5-partial`) — məzuniyyət/köçürmə/payslip PDF sonra |
-| CSHARP-6 | Root Control (23 param) + Device | ✅ hissəvi (`csharp-6-partial`) — WPF ekranlar sonra |
+| CSHARP-6 | Root Control 23 param + WPF UI | ✅ (`ui-shell`) — 4-tab redaktor + Recovery view hazırdır |
 | CSHARP-7 | Telegram/1C/Webhook + Inno Setup | ✅ hissəvi (`csharp-7-partial`) — Google Drive OAuth sonra |
 | CSHARP-8 | Publish + Delivery hesabatı | ✅ (`v1.0-csharp-partial`) — Setup.exe build user-tərəfli |
 
