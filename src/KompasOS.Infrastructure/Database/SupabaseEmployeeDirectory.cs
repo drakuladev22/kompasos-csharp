@@ -30,17 +30,30 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
         try
         {
             await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var cmd = new NpgsqlCommand(
-                @"SELECT id, COALESCE(full_name, first_name || ' ' || last_name, 'İşçi'), role, position
-                  FROM kompasos.employees
-                  WHERE is_active = TRUE
-                  ORDER BY 2
-                  LIMIT 200", conn);
+            var columns = await DiscoverColumnsAsync(conn, cancellationToken).ConfigureAwait(false);
+
+            // Ada uyğun ən yaxşı sütunu seç: full_name → display_name → name → first+last → username → id
+            string nameExpr;
+            if (columns.Contains("full_name")) nameExpr = "full_name";
+            else if (columns.Contains("display_name")) nameExpr = "display_name";
+            else if (columns.Contains("name")) nameExpr = "name";
+            else if (columns.Contains("first_name") && columns.Contains("last_name"))
+                nameExpr = "COALESCE(first_name || ' ' || last_name, first_name, last_name)";
+            else if (columns.Contains("username")) nameExpr = "username";
+            else nameExpr = "id::text";
+
+            var positionExpr = columns.Contains("position") ? "position" : "NULL::text";
+            var activeFilter = columns.Contains("is_active") ? "WHERE is_active = TRUE" : "";
+
+            var sql = $"SELECT id, COALESCE({nameExpr}, id::text), role, {positionExpr} " +
+                      $"FROM kompasos.employees {activeFilter} ORDER BY 2 LIMIT 200";
+
+            await using var cmd = new NpgsqlCommand(sql, conn);
             await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var id = r.GetGuid(0);
-                var name = r.GetString(1);
+                var name = r.IsDBNull(1) ? id.ToString() : r.GetString(1);
                 var role = ParseRole(r.GetString(2));
                 var position = r.IsDBNull(3) ? null : r.GetString(3);
                 list.Add(new EmployeeSummary(id, name, role, position));
@@ -51,6 +64,17 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
             _log.LogWarning(ex, "İşçi siyahısı alınmadı — RLS və ya sxema uyğunsuzluğu ola bilər.");
         }
         return list;
+    }
+
+    private static async Task<HashSet<string>> DiscoverColumnsAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema='kompasos' AND table_name='employees'", conn);
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+            set.Add(r.GetString(0));
+        return set;
     }
 
     private static SystemRole ParseRole(string dbRole) => dbRole?.ToUpperInvariant() switch
