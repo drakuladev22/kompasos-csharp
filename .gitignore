@@ -1,0 +1,69 @@
+# ============ .NET / dotnet build artefaktları ============
+bin/
+obj/
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Ll]og/
+[Ll]ogs/
+
+# .vs, Rider, VS Code
+.vs/
+.idea/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.sln.iml
+
+# NuGet
+*.nupkg
+*.snupkg
+**/[Pp]ackages/*
+!**/[Pp]ackages/build/
+project.assets.json
+project.nuget.cache
+*.nuget.props
+*.nuget.targets
+
+# Test nəticələri
+[Tt]est[Rr]esult*/
+[Bb]uild[Ll]og.*
+*.coverage
+*.coveragexml
+coverage/
+
+# Rider
+_ReSharper*/
+*.[Rr]e[Ss]harper
+
+# Publish çıxışı
+publish/
+[Pp]ublish/
+
+# Yerli konfiqurasiya / sirlər
+*.env
+*.env.*
+appsettings.Local.json
+appsettings.Development.json
+kompasos.config
+*.onboard_config
+secrets.*.json
+
+# İşçi / müvəqqəti fayllar
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+
+# OS
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# Böyük binar assets — repoya girmir (Git LFS ilə sonradan idarə oluna bilər)
+# *.png diagram_reference-də mühümdür, buna görə global blok qoymuruq

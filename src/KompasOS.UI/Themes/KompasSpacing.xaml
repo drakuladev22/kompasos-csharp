@@ -1,0 +1,58 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:system="clr-namespace:System;assembly=mscorlib">
+
+    <!-- KompasOS Spacing — SPEC Faza 5-dən 8-pt şəbəkəsi -->
+
+    <!-- Skalar dəyərlər (kontrol Padding/Margin dərəcəsi üçün lazım olanda) -->
+    <system:Double x:Key="Space.Xs">4</system:Double>
+    <system:Double x:Key="Space.Sm">8</system:Double>
+    <system:Double x:Key="Space.Ms">12</system:Double>
+    <system:Double x:Key="Space.Md">16</system:Double>
+    <system:Double x:Key="Space.Lg">24</system:Double>
+    <system:Double x:Key="Space.Xl">32</system:Double>
+
+    <!-- Toxunma minimumu (kiosk üçün) -->
+    <system:Double x:Key="TouchTarget.Min">44</system:Double>
+
+    <!-- Simmetrik Thickness resurslari -->
+    <Thickness x:Key="Padding.Xs">4</Thickness>
+    <Thickness x:Key="Padding.Sm">8</Thickness>
+    <Thickness x:Key="Padding.Ms">12</Thickness>
+    <Thickness x:Key="Padding.Md">16</Thickness>
+    <Thickness x:Key="Padding.Lg">24</Thickness>
+    <Thickness x:Key="Padding.Xl">32</Thickness>
+
+    <Thickness x:Key="Margin.Xs">4</Thickness>
+    <Thickness x:Key="Margin.Sm">8</Thickness>
+    <Thickness x:Key="Margin.Md">16</Thickness>
+    <Thickness x:Key="Margin.Lg">24</Thickness>
+    <Thickness x:Key="Margin.Xl">32</Thickness>
+
+    <!-- Layout sabitləri -->
+    <system:Double x:Key="Card.Padding">24</system:Double>
+    <system:Double x:Key="Card.Spacing">16</system:Double>
+    <system:Double x:Key="Header.Height">64</system:Double>
+    <system:Double x:Key="Sidebar.Width">244</system:Double>
+    <system:Double x:Key="Sidebar.Width.Collapsed">64</system:Double>
+    <system:Double x:Key="Titlebar.Height">38</system:Double>
+
+    <system:Double x:Key="Window.MinWidth">1280</system:Double>
+    <system:Double x:Key="Window.MinHeight">800</system:Double>
+
+    <!-- Radiuslar -->
+    <CornerRadius x:Key="Radius.Sm">4</CornerRadius>
+    <CornerRadius x:Key="Radius.Md">8</CornerRadius>
+    <CornerRadius x:Key="Radius.Control">10</CornerRadius>
+    <CornerRadius x:Key="Radius.Lg">12</CornerRadius>
+    <CornerRadius x:Key="Radius.Cell">12</CornerRadius>
+    <CornerRadius x:Key="Radius.Panel">14</CornerRadius>
+    <CornerRadius x:Key="Radius.Modal">16</CornerRadius>
+    <CornerRadius x:Key="Radius.Pill">999</CornerRadius>
+
+    <!-- Border/Focus -->
+    <system:Double x:Key="Border.Width">1</system:Double>
+    <system:Double x:Key="Focus.RingWidth">2</system:Double>
+
+</ResourceDictionary>

@@ -1,0 +1,74 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:system="clr-namespace:System;assembly=mscorlib">
+
+    <!-- KompasOS Typography — SPEC Faza 5-dən -->
+
+    <!-- Font ailələri. Inter faylı hələ paketlənməyib; Segoe UI fallback-i əvvəldədir ki, ilk açılışda da düzgün göstərsin. -->
+    <FontFamily x:Key="Font.Sans">Segoe UI, Inter, Arial</FontFamily>
+    <FontFamily x:Key="Font.Mono">Cascadia Mono, Consolas, IBM Plex Mono</FontFamily>
+
+    <!-- Çəkilər -->
+    <FontWeight x:Key="Font.Regular">Normal</FontWeight>
+    <FontWeight x:Key="Font.Medium">Medium</FontWeight>
+    <FontWeight x:Key="Font.SemiBold">SemiBold</FontWeight>
+    <FontWeight x:Key="Font.Bold">Bold</FontWeight>
+
+    <!-- Ölçülər (SPEC QSS-dəki tokenlərlə üst-üstə düşür) -->
+    <system:Double x:Key="Font.Size.Xs">11</system:Double>
+    <system:Double x:Key="Font.Size.Sm">13</system:Double>
+    <system:Double x:Key="Font.Size.Md">15</system:Double>
+    <system:Double x:Key="Font.Size.Lg">19</system:Double>
+    <system:Double x:Key="Font.Size.Xl">26</system:Double>
+    <system:Double x:Key="Font.Size.Pin">40</system:Double>
+
+    <!-- Rol-ölçüləri -->
+    <system:Double x:Key="Font.Size.KioskTitle">28</system:Double>
+    <system:Double x:Key="Font.Size.PageTitle">22</system:Double>
+    <system:Double x:Key="Font.Size.StateTitle">20</system:Double>
+    <system:Double x:Key="Font.Size.CardTitle">15</system:Double>
+    <system:Double x:Key="Font.Size.NavItem">13</system:Double>
+    <system:Double x:Key="Font.Size.Caption">12</system:Double>
+    <system:Double x:Key="Font.Size.SectionLabel">11</system:Double>
+    <system:Double x:Key="Font.LetterSpacing.SectionLabel">0.66</system:Double>
+
+    <!-- Sətir hündürlüyü nisbətləri (SPEC-dən 1.4–1.6) -->
+    <system:Double x:Key="Line.Height.Tight">1.2</system:Double>
+    <system:Double x:Key="Line.Height.Normal">1.5</system:Double>
+    <system:Double x:Key="Line.Height.Relaxed">1.6</system:Double>
+
+    <!-- Ümumi TextBlock stilləri -->
+    <Style x:Key="Text.PageTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Size.PageTitle}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style x:Key="Text.CardTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Size.CardTitle}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style x:Key="Text.Body" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Size.Md}" />
+        <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+
+    <Style x:Key="Text.Caption" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Size.Caption}" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Opacity" Value="0.85" />
+    </Style>
+
+    <Style x:Key="Text.SectionLabel" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Size.SectionLabel}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+    </Style>
+
+</ResourceDictionary>

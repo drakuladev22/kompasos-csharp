@@ -1,0 +1,29 @@
+<Application x:Class="KompasOS.UI.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:KompasOS.UI"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             StartupUri="Views/MainWindow.xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!--
+                    MaterialDesign əsas defoltları + CustomColorTheme (Navy/Amber).
+                    BundledTheme yerinə CustomColorTheme istifadə edirik ki, dəqiq hex-lər
+                    (Navy #0B1D3A, Amber #F5A623) SPEC-ə uyğun saxlansın.
+                -->
+                <materialDesign:CustomColorTheme
+                    BaseTheme="Dark"
+                    PrimaryColor="#0B1D3A"
+                    SecondaryColor="#F5A623" />
+                <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.Defaults.xaml" />
+
+                <!-- Kompas dizayn sistemi -->
+                <ResourceDictionary Source="Themes/KompasColors.xaml" />
+                <ResourceDictionary Source="Themes/KompasColors.Dark.xaml" />
+                <ResourceDictionary Source="Themes/KompasTypography.xaml" />
+                <ResourceDictionary Source="Themes/KompasSpacing.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

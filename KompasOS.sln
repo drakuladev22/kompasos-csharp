@@ -1,0 +1,57 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{C10E2BC2-C9D9-4565-A6F1-5A4E28FE041F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KompasOS.Core", "src\KompasOS.Core\KompasOS.Core.csproj", "{0F6524AB-7E47-457E-B753-F7AAF9F4FE4F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KompasOS.Infrastructure", "src\KompasOS.Infrastructure\KompasOS.Infrastructure.csproj", "{7C7AE6EA-1EA1-4096-9792-E83209B8AB39}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KompasOS.UI", "src\KompasOS.UI\KompasOS.UI.csproj", "{1D2BED80-B2A1-49D9-89B6-3093E1565CD0}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{310F046C-7ABF-4E5F-B3E3-8D53CF220C8E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KompasOS.Core.Tests", "tests\KompasOS.Core.Tests\KompasOS.Core.Tests.csproj", "{C22BAC3E-EF90-4BF0-83B3-DFDEE8ED7BA2}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KompasOS.Infrastructure.Tests", "tests\KompasOS.Infrastructure.Tests\KompasOS.Infrastructure.Tests.csproj", "{271CD84E-0B4A-4831-81DB-1F2F863DAFB2}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{0F6524AB-7E47-457E-B753-F7AAF9F4FE4F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0F6524AB-7E47-457E-B753-F7AAF9F4FE4F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0F6524AB-7E47-457E-B753-F7AAF9F4FE4F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0F6524AB-7E47-457E-B753-F7AAF9F4FE4F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7C7AE6EA-1EA1-4096-9792-E83209B8AB39}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7C7AE6EA-1EA1-4096-9792-E83209B8AB39}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7C7AE6EA-1EA1-4096-9792-E83209B8AB39}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7C7AE6EA-1EA1-4096-9792-E83209B8AB39}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1D2BED80-B2A1-49D9-89B6-3093E1565CD0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1D2BED80-B2A1-49D9-89B6-3093E1565CD0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1D2BED80-B2A1-49D9-89B6-3093E1565CD0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1D2BED80-B2A1-49D9-89B6-3093E1565CD0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C22BAC3E-EF90-4BF0-83B3-DFDEE8ED7BA2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C22BAC3E-EF90-4BF0-83B3-DFDEE8ED7BA2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C22BAC3E-EF90-4BF0-83B3-DFDEE8ED7BA2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C22BAC3E-EF90-4BF0-83B3-DFDEE8ED7BA2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{271CD84E-0B4A-4831-81DB-1F2F863DAFB2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{271CD84E-0B4A-4831-81DB-1F2F863DAFB2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{271CD84E-0B4A-4831-81DB-1F2F863DAFB2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{271CD84E-0B4A-4831-81DB-1F2F863DAFB2}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{0F6524AB-7E47-457E-B753-F7AAF9F4FE4F} = {C10E2BC2-C9D9-4565-A6F1-5A4E28FE041F}
+		{7C7AE6EA-1EA1-4096-9792-E83209B8AB39} = {C10E2BC2-C9D9-4565-A6F1-5A4E28FE041F}
+		{1D2BED80-B2A1-49D9-89B6-3093E1565CD0} = {C10E2BC2-C9D9-4565-A6F1-5A4E28FE041F}
+		{C22BAC3E-EF90-4BF0-83B3-DFDEE8ED7BA2} = {310F046C-7ABF-4E5F-B3E3-8D53CF220C8E}
+		{271CD84E-0B4A-4831-81DB-1F2F863DAFB2} = {310F046C-7ABF-4E5F-B3E3-8D53CF220C8E}
+	EndGlobalSection
+EndGlobal
