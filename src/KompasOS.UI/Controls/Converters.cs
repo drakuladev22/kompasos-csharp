@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Data;
 
@@ -23,13 +24,14 @@ public sealed class BoolToVisibilityConverter : IValueConverter
         => value is Visibility v && v == Visibility.Visible;
 }
 
-/// <summary>PIN sətrini nöqtələrə çevirir: "1234" → "● ● ● ●"</summary>
+/// <summary>PIN sətrini nöqtələrə çevirir: "1234" → "● ● ● ●". Boş PIN üçün "•" placeholder.</summary>
 public sealed class PinToDotsConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
         var s = value as string ?? string.Empty;
-        return new string('●', s.Length).PadRight(s.Length * 2 - 1);
+        if (s.Length == 0) return "─ ─ ─ ─";
+        return string.Join(' ', Enumerable.Repeat("●", s.Length));
     }
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotImplementedException();
