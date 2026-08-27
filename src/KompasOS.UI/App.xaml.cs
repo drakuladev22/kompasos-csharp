@@ -117,6 +117,39 @@ public partial class App : Application
                 // CSHARP-5: report exporter
                 services.AddSingleton<KompasOS.Core.UseCases.IReportExporter, KompasOS.Infrastructure.Database.ClosedXmlReportExporter>();
 
+                // CSHARP-4/5/6/V2: in-memory store fallback-ları (real Supabase impl-ləri sonrakı iterasiyada)
+                services.AddSingleton<KompasOS.Core.UseCases.IAttendanceStore, KompasOS.Infrastructure.Database.InMemoryAttendanceStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IPermissionFlowStore, KompasOS.Infrastructure.Database.InMemoryPermissionFlowStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IShiftStore, KompasOS.Infrastructure.Database.InMemoryShiftStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IFineRuleStore, KompasOS.Infrastructure.Database.InMemoryFineRuleStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IEmployeeSalaryStore, KompasOS.Infrastructure.Database.InMemoryEmployeeSalaryStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IAttendanceQueryStore, KompasOS.Infrastructure.Database.InMemoryAttendanceQueryStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IDeviceStore, KompasOS.Infrastructure.Database.InMemoryDeviceStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IEmbeddingStore, KompasOS.Infrastructure.Database.InMemoryEmbeddingStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IBehaviorStore, KompasOS.Infrastructure.Database.InMemoryBehaviorStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IAppVersionStore, KompasOS.Infrastructure.Database.InMemoryAppVersionStore>();
+
+                // Use-case-lər
+                services.AddSingleton<KompasOS.Core.UseCases.MorningCheckInUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.AttendanceApprovalUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.PermissionRequestUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.PermissionApprovalUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.ReturnConfirmationUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.ShiftUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.FineCalculationUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.AttendanceReportUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.DeviceRegistrationUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.FraudDetectionUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.CanaryRolloutUseCase>();
+
+                // CSHARP-5: Payslip PDF
+                services.AddSingleton<KompasOS.Core.UseCases.IPayslipDataStore, KompasOS.Infrastructure.Database.InMemoryPayslipDataStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IPayslipRenderer, KompasOS.Infrastructure.Database.QuestPdfPayslipRenderer>();
+                services.AddSingleton<KompasOS.Core.UseCases.PayslipUseCase>();
+
+                // Domain event dispatcher (in-process)
+                services.AddSingleton<KompasOS.Core.Interfaces.IDomainEventDispatcher, KompasOS.Infrastructure.Database.InProcessDomainEventDispatcher>();
+
                 // CSHARP-6: Root Control (sistema_limits)
                 services.AddSingleton<IRootControlService, KompasOS.Infrastructure.Database.SupabaseRootControlService>();
 

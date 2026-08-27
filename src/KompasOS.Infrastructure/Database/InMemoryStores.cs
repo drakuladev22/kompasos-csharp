@@ -1,0 +1,201 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.UseCases;
+
+namespace KompasOS.Infrastructure.Database;
+
+// Bu fayl use-case-lərin lazım gördüyü store interfeysləri üçün
+// **in-memory fallback impl-ləri** saxlayır. Səbəb: WPF view-ları yeni
+// use-case-ləri istifadə etsə, DI konteyneri konstruktorda impl tapmalıdır.
+// Real Supabase impl-ləri yazılmadan əvvəl app boot etsin deyə bura düşdü.
+// Hər sinif başlığında hansı SPEC cədvəlinə yazılacağı qeyd olunub — real impl
+// bu şablon üzərindən yazılacaq.
+
+/// <summary>
+/// <c>kompasos.attendance_records</c>-a yazacaq real impl-in yerinə keçici in-memory.
+/// Yalnız cari sessiyanın PENDING/VERIFIED keçidləri üçün — restart-da itir.
+/// </summary>
+public sealed class InMemoryAttendanceStore : IAttendanceStore
+{
+    private readonly ConcurrentDictionary<Guid, AttendanceRecord> _byId = new();
+
+    public Task<Guid> CreatePendingAsync(Guid employeeId, DateTimeOffset serverTime, CancellationToken cancellationToken = default)
+    {
+        var id = Guid.NewGuid();
+        _byId[id] = new AttendanceRecord(id, employeeId, serverTime, "PENDING_VERIFICATION", null, null);
+        return Task.FromResult(id);
+    }
+
+    public Task<bool> VerifyAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default)
+    {
+        if (!_byId.TryGetValue(attendanceId, out var r)) return Task.FromResult(false);
+        _byId[attendanceId] = r with { Status = "VERIFIED", VerifiedBy = verifiedByOperatorId };
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> RejectAsync(Guid attendanceId, Guid rejectedByOperatorId, string reason, CancellationToken cancellationToken = default)
+    {
+        if (!_byId.TryGetValue(attendanceId, out var r)) return Task.FromResult(false);
+        _byId[attendanceId] = r with { Status = "REJECTED", VerifiedBy = rejectedByOperatorId, RejectReason = reason };
+        return Task.FromResult(true);
+    }
+
+    private sealed record AttendanceRecord(Guid Id, Guid EmployeeId, DateTimeOffset ServerTime, string Status, Guid? VerifiedBy, string? RejectReason);
+}
+
+/// <summary><c>kompasos.leave_requests</c>-a yazacaq real impl yerinə in-memory.</summary>
+public sealed class InMemoryPermissionFlowStore : IPermissionFlowStore
+{
+    private readonly ConcurrentDictionary<Guid, LeaveRequest> _byId = new();
+
+    public Task<Guid> CreateAsync(LeaveRequest request, CancellationToken cancellationToken = default)
+    {
+        _byId[request.Id] = request;
+        return Task.FromResult(request.Id);
+    }
+
+    public Task<bool> SetStatusAsync(Guid requestId, LeaveStatus status, Guid actorId, CancellationToken cancellationToken = default)
+    {
+        if (!_byId.TryGetValue(requestId, out var r)) return Task.FromResult(false);
+        _byId[requestId] = r with { Status = status };
+        return Task.FromResult(true);
+    }
+}
+
+/// <summary><c>kompasos.shifts</c>-a yazacaq real impl yerinə in-memory.</summary>
+public sealed class InMemoryShiftStore : IShiftStore
+{
+    private readonly ConcurrentDictionary<Guid, ShiftRecord> _byId = new();
+
+    public Task<Guid> StartAsync(Guid employeeId, Guid storeId, DateTimeOffset serverTime, CancellationToken cancellationToken = default)
+    {
+        var id = Guid.NewGuid();
+        _byId[id] = new ShiftRecord(id, employeeId, storeId, serverTime, null, null);
+        return Task.FromResult(id);
+    }
+
+    public Task<bool> EndAsync(Guid shiftId, DateTimeOffset serverTime, string? handoffNote, CancellationToken cancellationToken = default)
+    {
+        if (!_byId.TryGetValue(shiftId, out var r)) return Task.FromResult(false);
+        _byId[shiftId] = r with { EndedAt = serverTime, HandoffNote = handoffNote };
+        return Task.FromResult(true);
+    }
+
+    private sealed record ShiftRecord(Guid Id, Guid EmployeeId, Guid StoreId, DateTimeOffset StartedAt, DateTimeOffset? EndedAt, string? HandoffNote);
+}
+
+/// <summary>
+/// <c>kompasos.fine_types</c>-dan oxuyacaq real impl yerinə in-memory nümunə qaydalar.
+/// SPEC-dəki gerçək dərəcələr Root Control-dən idarə olunur; bu default fallback-lər
+/// istehsalata düşmür — Supabase impl-i onları overrde edir.
+/// </summary>
+public sealed class InMemoryFineRuleStore : IFineRuleStore
+{
+    private static readonly Dictionary<string, FineRule> _rules = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["LATE_10"] = new("LATE_10", 0.5m, DeductFromBonus: false),
+        ["LATE_30"] = new("LATE_30", 1.5m, DeductFromBonus: false),
+        ["NO_FACE"] = new("NO_FACE", 2.0m, DeductFromBonus: true),
+        ["MISSED_SHIFT"] = new("MISSED_SHIFT", 5.0m, DeductFromBonus: true),
+    };
+
+    public Task<FineRule?> GetAsync(string code, CancellationToken cancellationToken = default)
+        => Task.FromResult(_rules.TryGetValue(code, out var r) ? r : null);
+}
+
+/// <summary>
+/// <c>kompasos.employee_salaries</c>-dan oxuyacaq real impl yerinə in-memory.
+/// Real impl aylıq salary + overtime + bonus baseline saxlayacaq.
+/// </summary>
+public sealed class InMemoryEmployeeSalaryStore : IEmployeeSalaryStore
+{
+    public Task<decimal> GetMonthlyAsync(Guid employeeId, CancellationToken cancellationToken = default)
+        => Task.FromResult(1000m); // default baseline; real impl DB-dən oxuyacaq
+}
+
+/// <summary><c>kompasos.attendance_records</c>-dan bulk query üçün in-memory (boş).</summary>
+public sealed class InMemoryAttendanceQueryStore : IAttendanceQueryStore
+{
+    public Task<IReadOnlyList<AttendanceRow>> GetMonthlyAsync(Guid storeId, int year, int month, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<AttendanceRow>>(Array.Empty<AttendanceRow>());
+}
+
+/// <summary>
+/// <c>kompasos.devices</c>-a yazacaq real impl yerinə in-memory.
+/// PENDING_APPROVAL → Admin təsdiqi flow-u bu impl-də saxlanılır.
+/// </summary>
+public sealed class InMemoryDeviceStore : IDeviceStore
+{
+    private readonly ConcurrentDictionary<Guid, DeviceRecord> _byId = new();
+
+    public Task<int> CountActiveAsync(CancellationToken cancellationToken = default)
+    {
+        var count = 0;
+        foreach (var d in _byId.Values) if (d.Status == "APPROVED") count++;
+        return Task.FromResult(count);
+    }
+
+    public Task<Guid> CreatePendingAsync(string deviceUuid, string deviceName, CancellationToken cancellationToken = default)
+    {
+        var id = Guid.NewGuid();
+        _byId[id] = new DeviceRecord(id, deviceUuid, deviceName, "PENDING_APPROVAL", null);
+        return Task.FromResult(id);
+    }
+
+    public Task<bool> ApproveAsync(Guid deviceId, Guid storeId, CancellationToken cancellationToken = default)
+    {
+        if (!_byId.TryGetValue(deviceId, out var d)) return Task.FromResult(false);
+        _byId[deviceId] = d with { Status = "APPROVED", StoreId = storeId };
+        return Task.FromResult(true);
+    }
+
+    private sealed record DeviceRecord(Guid Id, string DeviceUuid, string DeviceName, string Status, Guid? StoreId);
+}
+
+/// <summary>
+/// <c>kompasos.face_embedding_history</c>-dan async oxuyacaq real impl yerinə boş enumerable.
+/// </summary>
+public sealed class InMemoryEmbeddingStore : IEmbeddingStore
+{
+    public async IAsyncEnumerable<EmbeddingRow> EnumerateActiveAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await Task.CompletedTask;
+        yield break;
+    }
+}
+
+/// <summary><c>kompasos.employee_behavior_baseline</c>-dan oxuyacaq real impl yerinə in-memory.</summary>
+public sealed class InMemoryBehaviorStore : IBehaviorStore
+{
+    public Task<double[]?> GetBaselineAsync(Guid employeeId, CancellationToken cancellationToken = default)
+        => Task.FromResult<double[]?>(null);
+}
+
+/// <summary>
+/// Mərkəzi vendor DB-dəki <c>kompasos.app_versions</c>-a yazacaq real impl yerinə in-memory.
+/// Real canary rollout Vendor DB üzərindən idarə olunur (§CSHARP-6 FAZA 3, hələ qoşulmayıb).
+/// </summary>
+public sealed class InMemoryAppVersionStore : IAppVersionStore
+{
+    private readonly ConcurrentDictionary<Guid, VersionRecord> _byId = new();
+
+    public Task<Guid> CreateAsync(string versionTag, IReadOnlyCollection<Guid> targetTenants, CancellationToken cancellationToken = default)
+    {
+        var id = Guid.NewGuid();
+        _byId[id] = new VersionRecord(id, versionTag, targetTenants, false);
+        return Task.FromResult(id);
+    }
+
+    public Task<bool> RollbackAsync(Guid versionId, CancellationToken cancellationToken = default)
+    {
+        if (!_byId.TryGetValue(versionId, out var v)) return Task.FromResult(false);
+        _byId[versionId] = v with { IsRolledBack = true };
+        return Task.FromResult(true);
+    }
+
+    private sealed record VersionRecord(Guid Id, string Tag, IReadOnlyCollection<Guid> TargetTenants, bool IsRolledBack);
+}
