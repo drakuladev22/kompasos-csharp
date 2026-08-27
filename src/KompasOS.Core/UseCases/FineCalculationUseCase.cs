@@ -1,0 +1,55 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Interfaces;
+
+namespace KompasOS.Core.UseCases;
+
+/// <summary>
+/// SPEC Faza 3 — Cərimə hesablanması.
+/// Düstur SPEC-in <c>fine_types</c> cədvəlindəki dəqiq faiz + kəsintiməntiqinə əsaslanır.
+/// Bu use-case DB-dən oxunan qaydaya əməl edir, kod içində düstur hardcode etmir (SPEC "İCAD ETMƏ").
+/// </summary>
+public sealed class FineCalculationUseCase
+{
+    private readonly IFineRuleStore _rules;
+    private readonly IEmployeeSalaryStore _salaries;
+    private readonly IAuditLog _audit;
+
+    public FineCalculationUseCase(IFineRuleStore rules, IEmployeeSalaryStore salaries, IAuditLog audit)
+    {
+        _rules = rules;
+        _salaries = salaries;
+        _audit = audit;
+    }
+
+    /// <summary>
+    /// Verilmiş cərimə növü + işçi üçün hesablama.
+    /// <see cref="FineRule.PercentOfSalary"/> aylıq maaşa vurulur; nəticə
+    /// <see cref="FineRule.DeductFromBonus"/> true olduqda "bonus balı-dan çıxarılacaq" kimi işarələnir (Dual-Track).
+    /// </summary>
+    public async Task<FineCalculationResult> CalculateAsync(Guid employeeId, string fineTypeCode, CancellationToken ct = default)
+    {
+        var rule = await _rules.GetAsync(fineTypeCode, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Naməlum cərimə növü: {fineTypeCode}");
+        var monthlySalary = await _salaries.GetMonthlyAsync(employeeId, ct).ConfigureAwait(false);
+        // Maliyyə hesabları üçün AwayFromZero (0.5 → yuxarı) — banker rounding YOX.
+        var amount = Math.Round(monthlySalary * rule.PercentOfSalary / 100m, 2, MidpointRounding.AwayFromZero);
+
+        await _audit.WriteAsync($"fine.calculated:{fineTypeCode}", employeeId, ct).ConfigureAwait(false);
+        return new FineCalculationResult(amount, rule.DeductFromBonus);
+    }
+}
+
+public sealed record FineRule(string Code, decimal PercentOfSalary, bool DeductFromBonus);
+public sealed record FineCalculationResult(decimal Amount, bool DeductFromBonus);
+
+public interface IFineRuleStore
+{
+    Task<FineRule?> GetAsync(string code, CancellationToken cancellationToken = default);
+}
+
+public interface IEmployeeSalaryStore
+{
+    Task<decimal> GetMonthlyAsync(Guid employeeId, CancellationToken cancellationToken = default);
+}

@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\KompasOS.Core\KompasOS.Core.csproj" />
     <ProjectReference Include="..\..\src\KompasOS.Infrastructure\KompasOS.Infrastructure.csproj" />
+    <PackageReference Include="ClosedXML" Version="0.104.2" />
   </ItemGroup>
 
 </Project>
