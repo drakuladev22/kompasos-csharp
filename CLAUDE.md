@@ -110,7 +110,7 @@ Hər faza tamamlandıqda bu cədvəli yenilə:
 | CSHARP-1 | Layihə + dizayn + real Postgres bağlantısı | ✅ tamamlandı (`csharp-baseline`) |
 | CSHARP-2 | RBAC + 64 permission | ✅ tamamlandı (`csharp-2-complete`) |
 | CSHARP-3 | PIN/2FA/Session + Face skeleti | ✅ hissəvi (`csharp-3-partial`) — Face real OpenCV/dlib sonrakı iterasiyada |
-| CSHARP-4 | İşçi/Kiosk axını | ⏳ pending |
+| CSHARP-4 | İşçi/Kiosk axını (use-case-lər) | ✅ hissəvi (`csharp-4-partial`) — kiosk WPF ekranı sonrakı iterasiyada |
 | CSHARP-5 | HR modul | ⏳ pending |
 | CSHARP-6 | Admin/Vendor | ⏳ pending |
 | CSHARP-7 | İnteqrasiyalar | ⏳ pending |

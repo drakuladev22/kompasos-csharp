@@ -96,6 +96,9 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.PinAuthUseCase>();
                 services.AddSingleton<IAuthService, AuthServiceStub>();
 
+                // CSHARP-4: iş axını use-case-ləri (attendance store hələ Supabase-ə bağlanmayıb — CSHARP-5 və ya sonrasında)
+                services.AddSingleton<KompasOS.Core.UseCases.IServerClock, KompasOS.Infrastructure.Database.SystemClock>();
+
                 // UI xidmətləri
                 services.AddSingleton<INavigationService, NavigationService>();
 
