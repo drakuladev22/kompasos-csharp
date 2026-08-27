@@ -6,6 +6,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- Single-file publish default: Windows Application Control (WDAC) publish qovluğundakı
+         ayrı-ayrı DLL-ləri bloklaya bilər; bundle şəklində keçir. -->
+    <PublishSingleFile Condition="'$(PublishSingleFile)' == ''">true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract Condition="'$(IncludeNativeLibrariesForSelfExtract)' == ''">true</IncludeNativeLibrariesForSelfExtract>
+    <SelfContained Condition="'$(SelfContained)' == ''">true</SelfContained>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' AND '$(Configuration)' == 'Release'">win-x64</RuntimeIdentifier>
+    <!-- LiveChartsCore-un SkiaSharp/OpenTK .NET Framework variantlarını gətirməsi normaldır — WPF-də işləyir. -->
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

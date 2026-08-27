@@ -92,7 +92,12 @@ görsel/xarici resurs tələb etdiyi üçün ayrı iterasiyaya köçürüldü:
 - Accessibility (AutomationProperties, tab-naviqasiya)
 
 ### Deployment son addımlar (CSHARP-8 FAZA 5)
-- `dotnet publish` (bu commit-də icra olundu, publish/ qovluğu hazırdır)
+- `dotnet publish` — **single-file** olaraq çıxarılır (default csproj-də təyin edilib)
+  ```powershell
+  dotnet publish src/KompasOS.UI -c Release
+  # → publish/KompasOS/KompasOS.UI.exe (~340MB, hər şey bundle)
+  ```
+  Niyə single-file: Windows Application Control (WDAC) ayrı-ayrı DLL-ləri bloklaya bilər (0x800711C7); bundle şəklində keçir.
 - Inno Setup Compiler ilə Setup.exe (skript `installer/KompasOS.iss`-də hazırdır)
 - Code-signing sertifikat + SignTool
 
