@@ -42,6 +42,9 @@ _ReSharper*/
 publish/
 [Pp]ublish/
 
+# addyosmani/agent-skills — yerli quraşdırılıb (24 skill)
+.agents/
+
 # Yerli konfiqurasiya / sirlər
 *.env
 *.env.*
