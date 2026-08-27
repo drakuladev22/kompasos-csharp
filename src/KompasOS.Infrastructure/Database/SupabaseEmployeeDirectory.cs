@@ -15,6 +15,11 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
     private readonly ILogger<SupabaseEmployeeDirectory> _log;
     private NpgsqlDataSource? _source;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    // PERF: sxema runtime-də dəyişmir — kolonlar bir dəfə DB-dən oxunub cache edilir.
+    // Əvvəllər hər ListActiveAsync() üçün əlavə information_schema round-trip olurdu.
+    private volatile HashSet<string>? _cachedColumns;
+    // PERF: nameExpr də sabit qalır (kolonlar dəyişmirsə) — SQL string yenidən qurulmasın.
+    private string? _cachedSql;
 
     public SupabaseEmployeeDirectory(IConfigManager config, ILogger<SupabaseEmployeeDirectory> log)
     {
@@ -30,28 +35,36 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
         try
         {
             await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            var columns = await DiscoverColumnsAsync(conn, cancellationToken).ConfigureAwait(false);
 
-            // Ada uyğun ən yaxşı sütunu seç: full_name → display_name → name → first+last → username → id
-            string nameExpr;
-            if (columns.Contains("full_name")) nameExpr = "full_name";
-            else if (columns.Contains("display_name")) nameExpr = "display_name";
-            else if (columns.Contains("name")) nameExpr = "name";
-            else if (columns.Contains("first_name") && columns.Contains("last_name"))
-                nameExpr = "COALESCE(first_name || ' ' || last_name, first_name, last_name)";
-            else if (columns.Contains("username")) nameExpr = "username";
-            else nameExpr = "id::text";
+            var sql = _cachedSql;
+            if (sql is null)
+            {
+                var columns = _cachedColumns
+                    ?? await DiscoverColumnsAsync(conn, cancellationToken).ConfigureAwait(false);
+                _cachedColumns = columns;
 
-            var positionExpr = columns.Contains("position") ? "position" : "NULL::text";
-            var activeFilter = columns.Contains("is_active") ? "WHERE is_active = TRUE" : "";
-            // role sütununun adı fərqli olabilər (role, role_code, system_role)
-            var roleExpr = columns.Contains("role") ? "role"
-                : columns.Contains("role_code") ? "role_code"
-                : columns.Contains("system_role") ? "system_role"
-                : "'SELLER'::text";
+                // Ada uyğun ən yaxşı sütunu seç: full_name → display_name → name → first+last → username → id
+                string nameExpr;
+                if (columns.Contains("full_name")) nameExpr = "full_name";
+                else if (columns.Contains("display_name")) nameExpr = "display_name";
+                else if (columns.Contains("name")) nameExpr = "name";
+                else if (columns.Contains("first_name") && columns.Contains("last_name"))
+                    nameExpr = "COALESCE(first_name || ' ' || last_name, first_name, last_name)";
+                else if (columns.Contains("username")) nameExpr = "username";
+                else nameExpr = "id::text";
 
-            var sql = $"SELECT id, COALESCE({nameExpr}, id::text), {roleExpr}, {positionExpr} " +
+                var positionExpr = columns.Contains("position") ? "position" : "NULL::text";
+                var activeFilter = columns.Contains("is_active") ? "WHERE is_active = TRUE" : "";
+                // role sütununun adı fərqli olabilər (role, role_code, system_role)
+                var roleExpr = columns.Contains("role") ? "role"
+                    : columns.Contains("role_code") ? "role_code"
+                    : columns.Contains("system_role") ? "system_role"
+                    : "'SELLER'::text";
+
+                sql = $"SELECT id, COALESCE({nameExpr}, id::text), {roleExpr}, {positionExpr} " +
                       $"FROM kompasos.employees {activeFilter} ORDER BY 2 LIMIT 200";
+                _cachedSql = sql;
+            }
 
             await using var cmd = new NpgsqlCommand(sql, conn);
             await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);

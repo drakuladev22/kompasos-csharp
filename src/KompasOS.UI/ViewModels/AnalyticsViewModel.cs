@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using LiveChartsCore;
@@ -24,36 +26,66 @@ public partial class AnalyticsViewModel : ObservableObject
     [ObservableProperty] private Axis[] _xAxes = System.Array.Empty<Axis>();
     [ObservableProperty] private Axis[] _yAxes = System.Array.Empty<Axis>();
     [ObservableProperty] private string _summary = string.Empty;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string? _errorMessage;
+    [ObservableProperty] private bool _isEmpty;
 
     public AnalyticsViewModel(IEmployeeDirectory dir)
     {
         _dir = dir;
     }
 
+    [RelayCommand]
     public async Task LoadAsync()
     {
-        var emps = await _dir.ListActiveAsync();
-        // Rol üzrə qruplama
-        var byRole = emps
-            .GroupBy(e => e.Role)
-            .OrderBy(g => (int)g.Key)
-            .ToList();
-
-        var labels = byRole.Select(g => g.Key.ToString()).ToArray();
-        var counts = byRole.Select(g => (double)g.Count()).ToArray();
-
-        RoleSeries = new ISeries[]
+        try
         {
-            new ColumnSeries<double>
-            {
-                Values = counts,
-                Fill = new SolidColorPaint(SKColor.Parse("#F5A623")),
-                Name = "Aktiv işçi sayı"
-            }
-        };
-        XAxes = new[] { new Axis { Labels = labels, LabelsRotation = 20, TextSize = 12, LabelsPaint = new SolidColorPaint(SKColors.Gray) } };
-        YAxes = new[] { new Axis { MinLimit = 0, TextSize = 12, LabelsPaint = new SolidColorPaint(SKColors.Gray) } };
+            IsBusy = true;
+            ErrorMessage = null;
+            IsEmpty = false;
+            Summary = "Yüklənir…";
 
-        Summary = $"Cəmi {emps.Count} aktiv işçi, {byRole.Count} fərqli rol.";
+            var emps = await _dir.ListActiveAsync();
+
+            if (emps.Count == 0)
+            {
+                IsEmpty = true;
+                Summary = "Aktiv işçi tapılmadı.";
+                RoleSeries = System.Array.Empty<ISeries>();
+                return;
+            }
+
+            // Rol üzrə qruplama
+            var byRole = emps
+                .GroupBy(e => e.Role)
+                .OrderBy(g => (int)g.Key)
+                .ToList();
+
+            var labels = byRole.Select(g => g.Key.ToString()).ToArray();
+            var counts = byRole.Select(g => (double)g.Count()).ToArray();
+
+            RoleSeries = new ISeries[]
+            {
+                new ColumnSeries<double>
+                {
+                    Values = counts,
+                    Fill = new SolidColorPaint(SKColor.Parse("#F5A623")),
+                    Name = "Aktiv işçi sayı"
+                }
+            };
+            XAxes = new[] { new Axis { Labels = labels, LabelsRotation = 20, TextSize = 12, LabelsPaint = new SolidColorPaint(SKColors.Gray) } };
+            YAxes = new[] { new Axis { MinLimit = 0, TextSize = 12, LabelsPaint = new SolidColorPaint(SKColors.Gray) } };
+
+            Summary = $"Cəmi {emps.Count} aktiv işçi, {byRole.Count} fərqli rol.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Analitika yüklənə bilmədi: {ex.Message}";
+            Summary = string.Empty;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 }

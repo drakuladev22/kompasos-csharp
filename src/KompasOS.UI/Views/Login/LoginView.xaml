@@ -5,7 +5,14 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              Background="{DynamicResource Bg.Content}"
+             FocusManager.FocusedElement="{Binding ElementName=EmployeeCombo}"
              mc:Ignorable="d">
+    <UserControl.InputBindings>
+        <KeyBinding Key="Enter" Command="{Binding SubmitCommand}" />
+        <KeyBinding Key="Return" Command="{Binding SubmitCommand}" />
+        <KeyBinding Key="Escape" Command="{Binding ClearPinCommand}" />
+        <KeyBinding Key="Back" Command="{Binding BackspaceCommand}" />
+    </UserControl.InputBindings>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <materialDesign:Card Padding="{StaticResource Padding.Xl}"
                              UniformCornerRadius="16"
@@ -43,13 +50,17 @@
 
                 <!-- İşçi seçimi -->
                 <ComboBox Grid.Row="1"
+                          x:Name="EmployeeCombo"
                           materialDesign:HintAssist.Hint="İşçi"
                           Style="{StaticResource MaterialDesignOutlinedComboBox}"
                           ItemsSource="{Binding Employees}"
                           SelectedItem="{Binding SelectedEmployee, Mode=TwoWay}"
                           DisplayMemberPath="FullName"
                           Margin="0,0,0,16"
-                          IsEnabled="{Binding IsBusy, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                          TabIndex="0"
+                          AutomationProperties.Name="İşçi seçimi"
+                          AutomationProperties.HelpText="Siyahıdan işçini seçin"
+                          IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}" />
 
                 <!-- PIN göstəricisi (nöqtələr) -->
                 <Border Grid.Row="2"
@@ -57,6 +68,8 @@
                         Margin="0,0,0,20"
                         CornerRadius="{StaticResource Radius.Md}"
                         Background="{DynamicResource Bg.Surface}"
+                        AutomationProperties.Name="PIN göstəricisi"
+                        AutomationProperties.LiveSetting="Polite"
                         x:Name="PinPad">
                     <Border.Style>
                         <Style TargetType="Border">
@@ -125,14 +138,26 @@
                     </Button>
                 </UniformGrid>
 
-                <!-- Submit -->
-                <Button Grid.Row="4"
-                        Content="DAXİL OL"
-                        Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
-                        Height="48"
-                        FontWeight="SemiBold"
-                        Command="{Binding SubmitCommand}"
-                        Margin="0,0,0,12" />
+                <!-- Submit + loading indicator -->
+                <Grid Grid.Row="4" Margin="0,0,0,12">
+                    <Button Content="DAXİL OL"
+                            Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
+                            Height="48"
+                            FontWeight="SemiBold"
+                            TabIndex="1"
+                            IsDefault="True"
+                            AutomationProperties.Name="Daxil ol"
+                            AutomationProperties.HelpText="Seçilmiş işçi və PIN ilə sistemə daxil ol"
+                            Command="{Binding SubmitCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}" />
+                    <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                                 IsIndeterminate="True"
+                                 Width="24" Height="24"
+                                 HorizontalAlignment="Right"
+                                 Margin="0,0,16,0"
+                                 AutomationProperties.Name="Yüklənir"
+                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
 
                 <!-- Status -->
                 <TextBlock Grid.Row="5"

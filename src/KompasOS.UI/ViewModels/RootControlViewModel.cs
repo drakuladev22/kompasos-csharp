@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
@@ -97,6 +98,22 @@ public partial class RootControlViewModel : ObservableObject
                 StatusMessage = "Dəyişiklik yoxdur.";
                 return;
             }
+
+            // Kritik: sistem-səviyyəli parametr dəyişikliyi üçün təsdiq tələb olunur.
+            var preview = string.Join("\n", dirty.Take(6).Select(r => $"  • {r.TitleAz} ({r.Key})"));
+            if (dirty.Count > 6) preview += $"\n  …və {dirty.Count - 6} əlavə.";
+            var confirm = MessageBox.Show(
+                $"{dirty.Count} sistem parametrini dəyişdirmək üzrəsiniz:\n\n{preview}\n\nDavam edilsin?",
+                "Root parametr dəyişikliyini təsdiqlə",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes)
+            {
+                StatusMessage = "Ləğv edildi.";
+                return;
+            }
+
             var saved = 0;
             foreach (var row in dirty)
             {

@@ -313,8 +313,8 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            lines.Add($"XETA: {ex.GetType().Name}: {ex.Message}");
-            lines.Add(ex.StackTrace ?? string.Empty);
+            // ex.Message DSN sətirini (parol daxil) əks etdirə bilər — yalnız tip.
+            lines.Add($"XETA: {ex.GetType().Name} (mətn redaksiya olunub — DSN sızmasın)");
         }
         finally
         {
@@ -399,8 +399,8 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            diag.Add($"XETA: {ex.GetType().Name}: {ex.Message}");
-            diag.Add(ex.StackTrace ?? string.Empty);
+            // ex.Message DSN sətirini (parol daxil) əks etdirə bilər — yalnız tip.
+            diag.Add($"XETA: {ex.GetType().Name} (mətn redaksiya olunub — DSN sızmasın)");
         }
         finally
         {
@@ -500,6 +500,7 @@ public partial class App : Application
         var devKey = Environment.GetEnvironmentVariable("KOMPASOS_DEV_MASTER_KEY");
         if (!string.IsNullOrWhiteSpace(devKey)) return $"kompasos::dev::{devKey}";
 
+        Exception? readError = null;
         try
         {
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
@@ -508,12 +509,18 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            // Reyestr açmaq mümkün olmadı (icazə, WOW64, sandbox). Log-a düşür və baseline-a qayıdır.
-            // Fail-open baseline burada saxlanılır ki, mövcud kiosk config-ləri sındırılmasın —
-            // fail-closed-i sonrakı iterasiyada quraşdırıcı vasitəsilə qoyacağıq.
-            Log.Warning(ex, "MachineGuid oxunmadı — baseline açara düşür.");
+            // Reyestr açmaq mümkün olmadı (icazə, WOW64, sandbox). Fail-CLOSED — sükutlu
+            // universal baseline açar bütün belə maşınlarda eyni AES açarını verərdi, yəni
+            // oğurlanmış kompasos.config-i eyni səhv rejimli hər maşında oxumaq olardı.
+            readError = ex;
         }
 
-        return "kompasos::baseline";
+        // Fail-closed: eyni universal fallback açara qayıtmırıq. Dev üçün KOMPASOS_DEV_MASTER_KEY
+        // aşkar yol açarını verir; kiosk mühitində MachineGuid həmişə əlçatan olur.
+        var msg = "MachineGuid oxunmadı — config açılmır (fail-closed). " +
+                  "Dev-də KOMPASOS_DEV_MASTER_KEY qoy; prod-da quraşdırıcının reyestr icazəsini yoxla.";
+        if (readError is not null) Log.Fatal(readError, msg);
+        else Log.Fatal(msg);
+        throw new InvalidOperationException(msg, readError);
     }
 }

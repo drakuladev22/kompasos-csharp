@@ -54,7 +54,8 @@ public sealed class SupabaseRootControlService : IRootControlService
             return false;
         }
 
-        var previous = await GetAsync(key, cancellationToken).ConfigureAwait(false);
+        // PERF: əvvəllər GetAsync + SET iki ayrı bağlantı açırdı. İndi tək bağlantı üzərində
+        // əvvəlki dəyəri oxuyub, sonra UPSERT edirik — DB round-trip yarıya endi.
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return false;
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -64,6 +65,16 @@ public sealed class SupabaseRootControlService : IRootControlService
             _log.LogWarning("system_limits-də uyğun dəyər sütunu tapılmadı — SET buraxılır.");
             return false;
         }
+
+        string? previous;
+        await using (var readCmd = new NpgsqlCommand(
+            $"SELECT {col} FROM kompasos.system_limits WHERE key = @k", conn))
+        {
+            readCmd.Parameters.AddWithValue("@k", key);
+            var r = await readCmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            previous = r?.ToString();
+        }
+
         await using var cmd = new NpgsqlCommand(
             $@"INSERT INTO kompasos.system_limits (key, {col})
                VALUES (@k, @v)

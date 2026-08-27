@@ -15,13 +15,27 @@ public sealed class BoolToSidebarWidthConverter : IValueConverter
         => throw new NotImplementedException();
 }
 
-/// <summary>true→Visible, false→Collapsed</summary>
+/// <summary>true→Visible, false→Collapsed. ConverterParameter=Invert tərsinə çevirir.</summary>
 public sealed class BoolToVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        => value is true ? Visibility.Visible : Visibility.Collapsed;
+    {
+        var b = value is true;
+        if (parameter is string s && string.Equals(s, "Invert", StringComparison.OrdinalIgnoreCase))
+            b = !b;
+        return b ? Visibility.Visible : Visibility.Collapsed;
+    }
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => value is Visibility v && v == Visibility.Visible;
+}
+
+/// <summary>Boolean-ı tərsinə çevirir. IsEnabled="{Binding IsBusy, Converter=BoolInverse}" — busy olanda disable.</summary>
+public sealed class BoolInverseConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => value is bool b ? !b : true;
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => value is bool b ? !b : true;
 }
 
 /// <summary>PIN sətrini nöqtələrə çevirir: "1234" → "● ● ● ●". Boş PIN üçün "•" placeholder.</summary>

@@ -28,6 +28,7 @@
             <!-- Konverter singleton-ları -->
             <conv:BoolToSidebarWidthConverter x:Key="BoolToSidebarWidth" />
             <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+            <conv:BoolInverseConverter x:Key="BoolInverse" />
             <conv:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility" />
             <conv:PinToDotsConverter x:Key="PinToDots" />
             <conv:StringToBoolConverter x:Key="StringToBool" />

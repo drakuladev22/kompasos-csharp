@@ -27,11 +27,66 @@
                              Padding="{StaticResource Padding.Md}"
                              UniformCornerRadius="12"
                              Background="{DynamicResource Bg.Card}">
-            <lvc:CartesianChart Series="{Binding RoleSeries}"
-                                XAxes="{Binding XAxes}"
-                                YAxes="{Binding YAxes}"
-                                LegendPosition="Right"
-                                MinHeight="360" />
+            <Grid MinHeight="360">
+                <!-- Content: chart -->
+                <lvc:CartesianChart Series="{Binding RoleSeries}"
+                                    XAxes="{Binding XAxes}"
+                                    YAxes="{Binding YAxes}"
+                                    LegendPosition="Right"
+                                    AutomationProperties.Name="Rol üzrə işçi diaqramı" />
+
+                <!-- Loading state -->
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
+                    <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                                 IsIndeterminate="True"
+                                 Width="40" Height="40"
+                                 HorizontalAlignment="Center" />
+                    <TextBlock Text="Analitika yüklənir…"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,12,0,0"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+
+                <!-- Empty state -->
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
+                    <materialDesign:PackIcon Kind="ChartBarStacked" Width="48" Height="48"
+                                             Foreground="{DynamicResource Text.Secondary}"
+                                             HorizontalAlignment="Center" Opacity="0.5" />
+                    <TextBlock Text="Aktiv işçi tapılmadı"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               Margin="0,12,0,4"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Diaqram göstərmək üçün ən az bir aktiv işçi lazımdır."
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+
+                <!-- Error state with retry -->
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
+                    <materialDesign:PackIcon Kind="AlertCircleOutline" Width="48" Height="48"
+                                             Foreground="{DynamicResource State.Danger}"
+                                             HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding ErrorMessage}"
+                               Style="{StaticResource Text.Body}"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               MaxWidth="480"
+                               Foreground="{DynamicResource Text.Primary}"
+                               Margin="0,12,0,16"
+                               HorizontalAlignment="Center" />
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Content="Yenidən Cəhd Et"
+                            HorizontalAlignment="Center"
+                            AutomationProperties.Name="Analitikanı yenidən yüklə"
+                            Command="{Binding LoadCommand}" />
+                </StackPanel>
+            </Grid>
         </materialDesign:Card>
     </Grid>
 </UserControl>

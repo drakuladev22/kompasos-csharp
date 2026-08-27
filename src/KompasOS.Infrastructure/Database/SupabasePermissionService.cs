@@ -82,12 +82,28 @@ public sealed class SupabasePermissionService : IPermissionService
 
     public async Task GrantPermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default)
     {
-        if (!await CanGrantAsync(actorId, targetId, permissionKey, cancellationToken).ConfigureAwait(false))
-            throw new InvalidOperationException("Grant rədd edildi (PermissionGuard).");
-
+        // PERF: əvvəllər CanGrantAsync ayrıca bağlantı açır, sonra INSERT üçün başqa bağlantı açılırdı.
+        // İndi tək bağlantı üzərində rol oxu + INSERT edilir — DB round-trip yarıya endi.
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Config yoxdur — grant edilə bilməz.");
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        var (actor, target) = await ReadRolesAsync(conn, actorId, targetId, cancellationToken).ConfigureAwait(false);
+        if (actor is null || target is null)
+            throw new InvalidOperationException("Rollar oxunmadı — grant rədd edildi.");
+
+        if (!PermissionCatalog.ByDbKey.TryGetValue(permissionKey, out var permission))
+        {
+            _log.LogWarning("Naməlum icazə açarı: {Key}", permissionKey);
+            throw new InvalidOperationException("Naməlum icazə açarı.");
+        }
+        var decision = PermissionGuard.CanGrant(actor.Value, actorId, target.Value, targetId, permission);
+        if (!decision.IsAllowed)
+        {
+            _log.LogInformation("Grant rədd: reason={Code}, msg={Msg}", decision.ReasonCode, decision.Message);
+            throw new InvalidOperationException("Grant rədd edildi (PermissionGuard).");
+        }
+
         await using var cmd = new NpgsqlCommand(
             @"INSERT INTO kompasos.user_permission_overrides (user_id, flag_key, granted, granted_by, granted_at)
               VALUES (@u, @k, TRUE, @by, NOW())
@@ -102,8 +118,12 @@ public sealed class SupabasePermissionService : IPermissionService
 
     public async Task RevokePermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default)
     {
-        // Geri alma yoxlaması: aktor hədəfdən yuxarı olmalıdır (RoleGuard) — verməklə eyni qayda.
-        var (actor, target) = await GetRolesAsync(actorId, targetId, cancellationToken).ConfigureAwait(false);
+        // PERF: tək bağlantı — rol oxu + UPDATE (əvvəllər 2 conn open).
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) return;
+        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        var (actor, target) = await ReadRolesAsync(conn, actorId, targetId, cancellationToken).ConfigureAwait(false);
         if (actor is null || target is null) return;
         if (!RoleGuard.CanActOn(actor.Value, target.Value))
         {
@@ -111,9 +131,6 @@ public sealed class SupabasePermissionService : IPermissionService
             return;
         }
 
-        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
-        if (src is null) return;
-        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"UPDATE kompasos.user_permission_overrides SET granted = FALSE, granted_by = @by, granted_at = NOW()
               WHERE user_id = @u AND flag_key = @k",
@@ -130,6 +147,11 @@ public sealed class SupabasePermissionService : IPermissionService
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return (null, null);
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadRolesAsync(conn, actorId, targetId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<(SystemRole? actor, SystemRole? target)> ReadRolesAsync(NpgsqlConnection conn, Guid actorId, Guid targetId, CancellationToken cancellationToken)
+    {
         await using var cmd = new NpgsqlCommand(
             "SELECT id, role FROM kompasos.employees WHERE id = ANY(@ids)", conn);
         cmd.Parameters.AddWithValue("@ids", new[] { actorId, targetId });

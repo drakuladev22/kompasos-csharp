@@ -1,4 +1,5 @@
 using System;
+using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -65,10 +66,23 @@ public partial class KioskViewModel : ObservableObject
     [RelayCommand]
     private void EndShift()
     {
+        // Kritik əməliyyat: şift bağlamaq geri qaytarıla bilməz — istifadəçidən təsdiq alınır.
+        var confirm = MessageBox.Show(
+            "Şifti sonlandırmaq istədiyinizə əminsiniz? Bu əməliyyat geri qaytarıla bilməz.",
+            "Şifti sonlandır",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+        if (confirm != MessageBoxResult.Yes) return;
+
         if (WorkerStateMachine.TryTransition(State, WorkerEvent.ShiftEnded, out var next))
         {
             State = next;
             StatusMessage = "Şift bağlandı.";
+        }
+        else
+        {
+            StatusMessage = "Cari vəziyyətdən şift bağlanıla bilməz.";
         }
     }
 }

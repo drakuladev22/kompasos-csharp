@@ -119,14 +119,16 @@
                 Background="{DynamicResource Bg.Surface}"
                 Padding="{StaticResource Padding.Md}"
                 BorderThickness="0,1,0,0"
-                BorderBrush="#22FFFFFF">
+                BorderBrush="{DynamicResource Bg.Content}">
             <DockPanel>
                 <Button DockPanel.Dock="Right"
                         Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
                         Command="{Binding SaveAllCommand}"
                         Height="40"
                         Padding="20,0"
-                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                        AutomationProperties.Name="Bütün dəyişiklikləri yadda saxla"
+                        AutomationProperties.HelpText="Root parametrlərini Supabase-də təsdiq və yeniləyir"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="ContentSave" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <TextBlock Text="DƏYİŞİKLİKLƏRİ YADDA SAXLA" FontWeight="SemiBold" />

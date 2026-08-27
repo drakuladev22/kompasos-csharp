@@ -42,7 +42,10 @@ public sealed class TelegramSupportBot : ITelegramSupportBot
         static string Esc(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
         var body = $"<b>{Esc(storeName)}</b> · {Esc(employeeName)} ({Esc(position)})\n<i>{serverTime:yyyy-MM-dd HH:mm} UTC</i>\n\n{Esc(messageText)}\n\n<code>{messageId}</code>";
 
-        var url = $"https://api.telegram.org/bot{token}/sendMessage";
+        // Token URL path-in bir hissəsidir — çirklənmiş simvollar (whitespace, /) URL-i sındırır və
+        // hostname-i dəyişdirməklə SSRF-ə qədər gedə bilər. Escape məcburidir.
+        var safeToken = Uri.EscapeDataString(token.Trim());
+        var url = $"https://api.telegram.org/bot{safeToken}/sendMessage";
         try
         {
             var response = await _http.PostAsJsonAsync(url, new { chat_id = chatId, text = body, parse_mode = "HTML" }, cancellationToken).ConfigureAwait(false);
@@ -51,7 +54,8 @@ public sealed class TelegramSupportBot : ITelegramSupportBot
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Telegram mesaj göndərilmədi (offline bufer-ə keçir).");
+            // URL və ya token log-a düşməməlidir — yalnız tip və mesaj kontekstsiz.
+            _log.LogWarning("Telegram mesaj göndərilmədi (offline bufer-ə keçir): {ExType}", ex.GetType().Name);
             return null;
         }
     }

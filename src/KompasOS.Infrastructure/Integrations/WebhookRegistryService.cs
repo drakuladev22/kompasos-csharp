@@ -78,10 +78,19 @@ public sealed class WebhookRegistryService : IWebhookRegistry
                     _log.LogWarning("Webhook status {Status}: {Url}", (int)response.StatusCode, ep.Url);
                 }
             }
+            // NIYƏ AYRICA OCE QOLU: ümumi catch OCE-ni də udurdu — istifadəçi/host cancel etsə də
+            // növbəti endpoint-ə keçilirdi. Cancel siqnalını hörmətlə saxlayırıq: kooperativ ləğv,
+            // batch-in dayanmasını tələb edir. Yalnız CT-nin özü ləğv edildikdə çıxırıq ki, endpoint-in
+            // öz timeout-u ilə yaranan OCE (məs. HttpClient timeout) hələ də "uğursuzluq" kimi audit olunsun.
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 _log.LogWarning(ex, "Webhook dispatch uğursuz: {Url}", ep.Url);
                 try { await _audit.WriteAsync($"webhook.dispatch_error:{eventType}:{ep.Url}:{ex.GetType().Name}", null, cancellationToken).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch { /* audit-in özü uğursuzsa əsas exception-ı basma */ }
             }
         }
