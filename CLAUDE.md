@@ -19,7 +19,7 @@ bunu ilk oxu, sonra kod yaz.
 - **Supabase 1.1** (`Supabase` paketi)
 - **BouncyCastle.Cryptography 2.4** (Fernet ekvivalenti — AES-256-GCM)
 - **Isopoh.Cryptography.Argon2 2.0** (PIN hash)
-- CSHARP-3-dən: **OpenCvSharp4 + DlibDotNet** (Face Control)
+- CSHARP-3-dən: **OpenCvSharp4 + Microsoft.ML.OnnxRuntime** (Face Control — RetinaFace + ArcFace R100 + MiniFASNet, dlib DEYİL — LFW 99.86% dəqiqlik)
 - CSHARP-5-dən: **ClosedXML** (Excel), **QuestPDF** (PDF)
 - CSHARP-7-dən: **Telegram.Bot**, **Google.Apis.Drive.v3**
 
@@ -109,7 +109,7 @@ Hər faza tamamlandıqda bu cədvəli yenilə:
 |------|----|--------|
 | CSHARP-1 | Layihə + dizayn + real Postgres bağlantısı | ✅ tamamlandı (`csharp-baseline`) |
 | CSHARP-2 | RBAC + 64 permission | ✅ tamamlandı (`csharp-2-complete`) |
-| CSHARP-3 | PIN/2FA/Session + Face skeleti | ✅ hissəvi (`csharp-3-partial`) — Face real OpenCV/dlib sonrakı iterasiyada |
+| CSHARP-3 | PIN/2FA/Session + ONNX Face skeleti | ✅ hissəvi (`csharp-3-onnx`) — model faylları drop-in gözləyir |
 | CSHARP-4 | İşçi/Kiosk axını (use-case-lər) | ✅ hissəvi (`csharp-4-partial`) — kiosk WPF ekranı sonrakı iterasiyada |
 | CSHARP-5 | HR modul (fine + Excel) | ✅ hissəvi (`csharp-5-partial`) — məzuniyyət/köçürmə/payslip PDF sonra |
 | CSHARP-6 | Root Control (23 param) + Device | ✅ hissəvi (`csharp-6-partial`) — WPF ekranlar sonra |

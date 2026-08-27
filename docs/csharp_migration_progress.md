@@ -156,11 +156,24 @@ Prioritetlər:
   - 2 `CameraManagerTests` (Infrastructure): ConcurrentCaptures, Dispose regressiya
   - Cəmi 43 test (40 Core + 3 Infrastructure), hamısı keçir
 
-### ⏳ Növbəti iterasiyada
-- **Face Control real impl:** OpenCvSharp4 + DlibDotNet (hardware asılı — kamera lazım, quraşdırma çətindir)
-  - 18 anti-fraud bənd (SPEC Faza 3)
-  - Enrollment 5-kadr ortalama
-  - Liveness detection (BLINK/HEAD_TURN/SMILE)
+### ✅ CSHARP-3 yenidən yazıldı (prompt yenilənməsindən sonra — `csharp-3-onnx`):
+- **Face Control skeleti tam ONNX/InsightFace stack-ə keçdi** (dlib əvəzinə):
+  - `Microsoft.ML.OnnxRuntime 1.20.1`, `OpenCvSharp4 4.10` + runtime
+  - `FaceEncoder` — RetinaFace + ArcFace R100 InferenceSession + kosinus oxşarlığı
+  - `AntiSpoofingService` — MiniFASNet skeleti, çoxlu-kadr scoreSequence
+  - `FaceEnrollmentService` — 5-kadr ortalama, liveness gate, keyfiyyət gate
+  - `FaceVerificationService` — anti-fraud bəndlərinin mərkəzi (cross-check, MISMATCH sayğacı, NO_FACE sayğaca daxil deyil, gün-limiti)
+  - `OnnxFaceControlService` — IFaceControlService-in real impl-i (əvvəlki stub-un yerinə DI-də)
+  - `InMemoryFaceState` — Supabase impl gələnə qədər fallback (`kompasos.employees.face_embedding` gələcəkdə)
+  - `FaceControlPolicy` — SPEC hədləri (MatchTolerance=0.60, MismatchLockoutThreshold=3, EnrollmentFrames=5, MinLiveness=0.75)
+- **Model faylları drop-in:** `src/KompasOS.UI/Assets/models/README.md` — 3 ONNX faylının Bundle olunma yolu (retinaface_r50, arcface_r100, anti_spoofing_v2)
+- **Möhtəşəm deqradasiya:** modellər yoxdursa `IsAvailable=false`, `FaceGateOutcome.NotApplicable` (SPEC FAZA 5 tələbi)
+- **Yeni testlər:** `FaceControlGracefulDegradationTests` (5) — modellərsiz IsReady=false, verify NotApplicable, cosine identity/orthogonality
+- **Cəmi test sayı:** 80 (69 Core + 11 Infrastructure)
+
+### ⏳ Bundan sonra Face Control üçün qalan:
+- ONNX modellərinin faktiki yüklənməsi + preprocessing (Mat→tensor, alignment)
+- Kamera üzərində real `VideoCapture.Read` (CameraManager placeholder-dən real impl-ə)
 - **EnrollmentView.xaml + FaceLoginView.xaml** — canlı kamera preview, MaterialDesign stepper
 - **PinInputView.xaml** — kiosk üçün 12-düymə PIN paneli, uğursuz-cəhddə tərpənmə animasiyası
 

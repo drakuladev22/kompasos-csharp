@@ -85,8 +85,23 @@ public partial class App : Application
                 // Xarici sistemlər — CSHARP-1 baseline stub-ları. Real impl-lər sonrakı fazalarda əvəz olunur.
                 services.AddSingleton<ISupabaseService, SupabaseService>();
                 services.AddSingleton<IPermissionService, SupabasePermissionService>(); // CSHARP-2: real
-                services.AddSingleton<IFaceControlService, FaceControlServiceStub>();
                 services.AddSingleton<ISessionService, SessionServiceStub>();
+
+                // CSHARP-3 (yenilənmiş prompt): ONNX Face Control
+                var modelsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "models");
+                services.AddSingleton<KompasOS.Infrastructure.FaceControl.CameraManager>(sp =>
+                    new KompasOS.Infrastructure.FaceControl.CameraManager(
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.FaceControl.CameraManager>>()));
+                services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceEncoder>(sp =>
+                    new KompasOS.Infrastructure.FaceControl.FaceEncoder(
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.FaceControl.FaceEncoder>>(), modelsDir));
+                services.AddSingleton<KompasOS.Infrastructure.FaceControl.AntiSpoofingService>(sp =>
+                    new KompasOS.Infrastructure.FaceControl.AntiSpoofingService(
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.FaceControl.AntiSpoofingService>>(), modelsDir));
+                services.AddSingleton<KompasOS.Infrastructure.FaceControl.IFaceState, KompasOS.Infrastructure.FaceControl.InMemoryFaceState>();
+                services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceVerificationService>();
+                services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceEnrollmentService>();
+                services.AddSingleton<IFaceControlService, KompasOS.Infrastructure.FaceControl.OnnxFaceControlService>();
 
                 // CSHARP-3: PIN + 2FA + audit real impl-ləri
                 services.AddSingleton<IPinHasher, KompasOS.Infrastructure.Security.Argon2PinHasher>();
