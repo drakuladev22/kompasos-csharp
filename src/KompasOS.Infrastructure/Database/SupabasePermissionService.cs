@@ -138,7 +138,8 @@ public sealed class SupabasePermissionService : IPermissionService
         while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             var id = r.GetGuid(0);
-            var role = ParseRole(r.GetString(1));
+            // role NULL olduqda ParseRole NRE atardı — sxema-adaptive layihədə DB constraint zəmanətli deyil.
+            var role = r.IsDBNull(1) ? (SystemRole?)null : ParseRole(r.GetString(1));
             if (id == actorId) actor = role;
             if (id == targetId) target = role;
         }

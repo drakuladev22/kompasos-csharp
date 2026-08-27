@@ -67,14 +67,10 @@ public sealed class FaceEncoder : IDisposable
     public float[]? Encode(CameraFrame frame)
     {
         if (!IsReady) return null;
-        _inferGate.Wait();
-        try
-        {
-            // Real impl: RetinaFace-lə üz aşkarla → alignment → ArcFace embedding.
-            // İndilik null qaytarır — model faylları qoyulduqda tam impl əlavə olunacaq.
-            return null;
-        }
-        finally { _inferGate.Release(); }
+        // Model faylları qoyulduqda burada RetinaFace inference → alignment → ArcFace embedding gəlir
+        // və `_inferGate` (native session pariteti) tətbiq olunur. Hazırda əsl inference yoxdur —
+        // sinxron SemaphoreSlim.Wait() thread-pool bloklayardı, ona görə qapı burada tətbiq olunmur.
+        return null;
     }
 
     /// <summary>

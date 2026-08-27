@@ -66,12 +66,23 @@ public sealed class WebhookRegistryService : IWebhookRegistry
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Post, ep.Url) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-                await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
-                await _audit.WriteAsync($"webhook.dispatched:{eventType}:{ep.Url}", null, cancellationToken).ConfigureAwait(false);
+                using var response = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
+                {
+                    await _audit.WriteAsync($"webhook.dispatched:{eventType}:{ep.Url}", null, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    // 4xx/5xx uğur DEYİL — ayrıca audit hadisəsi. "dispatched"-i uğur mənasında istifadə edirik.
+                    await _audit.WriteAsync($"webhook.dispatch_failed:{eventType}:{ep.Url}:HTTP {(int)response.StatusCode}", null, cancellationToken).ConfigureAwait(false);
+                    _log.LogWarning("Webhook status {Status}: {Url}", (int)response.StatusCode, ep.Url);
+                }
             }
             catch (Exception ex)
             {
                 _log.LogWarning(ex, "Webhook dispatch uğursuz: {Url}", ep.Url);
+                try { await _audit.WriteAsync($"webhook.dispatch_error:{eventType}:{ep.Url}:{ex.GetType().Name}", null, cancellationToken).ConfigureAwait(false); }
+                catch { /* audit-in özü uğursuzsa əsas exception-ı basma */ }
             }
         }
     }

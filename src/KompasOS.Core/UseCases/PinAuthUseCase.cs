@@ -17,18 +17,21 @@ public sealed class PinAuthUseCase
     private readonly ITotpVerifier _totp;
     private readonly PinPolicy _policy;
     private readonly IAuditLog _audit;
+    private readonly IServerClock _clock;
 
     public PinAuthUseCase(
         IEmployeeCredentialsStore store,
         IPinHasher hasher,
         ITotpVerifier totp,
         IAuditLog audit,
+        IServerClock clock,
         PinPolicy? policy = null)
     {
         _store = store;
         _hasher = hasher;
         _totp = totp;
         _audit = audit;
+        _clock = clock;
         _policy = policy ?? PinPolicy.Default;
     }
 
@@ -41,10 +44,11 @@ public sealed class PinAuthUseCase
             return new AuthAttemptResult(AuthOutcome.Deactivated, null, null);
         }
 
-        // Lockout yoxlaması — server vaxtı ilə.
-        if (creds.LockedUntilUtc is DateTimeOffset until && until > DateTimeOffset.UtcNow)
+        // Lockout yoxlaması — server vaxtı ilə (IServerClock deterministik test üçün).
+        var (now, _) = await _clock.NowAsync(cancellationToken).ConfigureAwait(false);
+        if (creds.LockedUntilUtc is DateTimeOffset until && until > now)
         {
-            var remaining = until - DateTimeOffset.UtcNow;
+            var remaining = until - now;
             await _audit.WriteAsync("auth.pin.locked", employeeId, cancellationToken).ConfigureAwait(false);
             return new AuthAttemptResult(AuthOutcome.LockedOut, null, remaining);
         }
@@ -55,11 +59,11 @@ public sealed class PinAuthUseCase
             DateTimeOffset? newLocked = null;
             if (newFailed >= _policy.MaxFailedAttempts)
             {
-                newLocked = DateTimeOffset.UtcNow.AddMinutes(_policy.LockoutMinutes);
+                newLocked = now.AddMinutes(_policy.LockoutMinutes);
             }
             await _store.UpdateAttemptsAsync(employeeId, newFailed, newLocked, cancellationToken).ConfigureAwait(false);
             await _audit.WriteAsync("auth.pin.invalid", employeeId, cancellationToken).ConfigureAwait(false);
-            return new AuthAttemptResult(AuthOutcome.InvalidCredentials, null, newLocked - DateTimeOffset.UtcNow);
+            return new AuthAttemptResult(AuthOutcome.InvalidCredentials, null, newLocked - now);
         }
 
         // 2FA (əgər aktivdirsə)

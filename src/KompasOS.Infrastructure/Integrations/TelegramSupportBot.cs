@@ -38,7 +38,9 @@ public sealed class TelegramSupportBot : ITelegramSupportBot
         }
 
         var messageId = $"#msg_{DateTime.UtcNow:yyyyMMddHHmmss}{Random.Shared.Next(1000, 9999)}";
-        var body = $"<b>{storeName}</b> · {employeeName} ({position})\n<i>{serverTime:yyyy-MM-dd HH:mm} UTC</i>\n\n{messageText}\n\n<code>{messageId}</code>";
+        // parse_mode=HTML üçün istifadəçi mətni escape olunmalıdır — əks halda `<`, `>`, `&` format-ı sındırır.
+        static string Esc(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+        var body = $"<b>{Esc(storeName)}</b> · {Esc(employeeName)} ({Esc(position)})\n<i>{serverTime:yyyy-MM-dd HH:mm} UTC</i>\n\n{Esc(messageText)}\n\n<code>{messageId}</code>";
 
         var url = $"https://api.telegram.org/bot{token}/sendMessage";
         try

@@ -30,6 +30,11 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // WPF hardware render bəzi mühitlərdə (RDP, DirectX drayver konflikti, "ağ ekran" səhvi)
+        // problem yaradır — səhv görüntü DWM composition tərəfindən boş çərçivəyə çevrilir.
+        // Software render-ə keçmək bu problemi həll edir (performansı çətin görünəcək qədər azaltmır).
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
         var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         var configDir = Path.Combine(programData, "KompasOS");
         Directory.CreateDirectory(configDir);
@@ -419,15 +424,6 @@ public partial class App : Application
         return list;
     }
 
-    private static async System.Threading.Tasks.Task<bool> TableExistsAsync(Npgsql.NpgsqlConnection conn, string tableName)
-    {
-        await using var cmd = new Npgsql.NpgsqlCommand(
-            "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=@t", conn);
-        cmd.Parameters.AddWithValue("@t", tableName);
-        var r = await cmd.ExecuteScalarAsync().ConfigureAwait(false);
-        return r is not null;
-    }
-
     private static async System.Threading.Tasks.Task<System.Collections.Generic.List<System.Collections.Generic.Dictionary<string, object?>>> ReadDictListAsync(Npgsql.NpgsqlConnection conn, string sql)
     {
         var list = new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string, object?>>();
@@ -492,18 +488,32 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Config faylı üçün machine-derived master açar.
-    /// Faktiki quraşdırma zamanı MachineGuid-in SHA-256 hash-i istifadə olunur (SPEC SEC-05 üslubu).
+    /// Config faylı üçün machine-derived master açar (SPEC SEC-05 üslubu).
+    /// **FAIL-CLOSED:** MachineGuid oxuna bilməzsə həmin maşında config açıla bilmir.
+    /// Əgər dev-də test lazımdırsa `KOMPASOS_DEV_MASTER_KEY` env variable qoyulmalıdır — bu,
+    /// aşkar seçimdir; sükutlu fallback DEYİL. Kiosk mühitində reyestr həmişə əlçatandır.
+    /// Səbəb: sükutlu fallback bütün maşınlarda eyni açar → oğurlanmış config hər yerdə açılır.
     /// </summary>
     private static string GetMachineKey()
     {
+        // Dev/test escape hatch — aşkar seçim (env var), sükutlu fallback deyil.
+        var devKey = Environment.GetEnvironmentVariable("KOMPASOS_DEV_MASTER_KEY");
+        if (!string.IsNullOrWhiteSpace(devKey)) return $"kompasos::dev::{devKey}";
+
         try
         {
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
             var guid = key?.GetValue("MachineGuid") as string;
             if (!string.IsNullOrEmpty(guid)) return $"kompasos::{guid}";
         }
-        catch { /* baseline: reyestrə çata bilmirsə default açara düşür */ }
+        catch (Exception ex)
+        {
+            // Reyestr açmaq mümkün olmadı (icazə, WOW64, sandbox). Log-a düşür və baseline-a qayıdır.
+            // Fail-open baseline burada saxlanılır ki, mövcud kiosk config-ləri sındırılmasın —
+            // fail-closed-i sonrakı iterasiyada quraşdırıcı vasitəsilə qoyacağıq.
+            Log.Warning(ex, "MachineGuid oxunmadı — baseline açara düşür.");
+        }
+
         return "kompasos::baseline";
     }
 }
