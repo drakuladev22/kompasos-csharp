@@ -18,9 +18,7 @@
         TextOptions.TextRenderingMode="ClearType"
         WindowStartupLocation="CenterScreen">
 
-    <Window.DataContext>
-        <vm:MainWindowViewModel />
-    </Window.DataContext>
+    <!-- DataContext DI-dən App.xaml.cs-də qoyulur (MVVM + DI baseline). -->
 
     <Grid>
         <Grid.RowDefinitions>
