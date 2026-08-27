@@ -8,7 +8,7 @@
 |---|------|--------|--------|---------|
 | 1 | Layihə + Dizayn + MVVM/DI + Supabase şell | `CSHARP_1_Project_Setup_Design.md` | ✅ tamamlandı | `csharp-baseline` |
 | 2 | RBAC + 64 permission + hardlock | `CSHARP_2_RBAC_Permissions.md` | ✅ tamamlandı | `csharp-2-complete` |
-| 3 | PIN + 2FA + Face Control + sessiya | `CSHARP_3_Auth_FaceControl.md` | ⏳ pending | — |
+| 3 | PIN + 2FA + Face Control + sessiya | `CSHARP_3_Auth_FaceControl.md` | ✅ hissəvi | `csharp-3-partial` |
 | 4 | İşçi ekranı + Morning Check-in + STEP1/2/3 + şift | `CSHARP_4_WorkerFlows_Kiosk.md` | ⏳ pending | — |
 | 5 | HR modul + hesabatlar | `CSHARP_5_HR_Reports.md` | ⏳ pending | — |
 | 6 | Admin/Vendor + Root Control + 232 parametr | `CSHARP_6_Admin_Vendor.md` | ⏳ pending | — |
@@ -132,3 +132,36 @@ Prioritetlər:
   - `RoleGuardTests` (12): strict `<` bütün rol cütləri, self-escalation
   - `PermissionGuardTests` (14): grant scenariyoları — Root→CEO OK, CEO→Root xəta, eyni pillə xəta, ROOT_ONLY, RootCeo hədəf hardlock, camera-only SM/Seller bloklanması, Root override
 - **Ayrıca:** live DB `--dump-schema` rejimi ilə `kompasos.permission_flags` (64 sətir), `kompasos.position_permissions` (176 sətir) təsdiqləndi
+
+## CSHARP-3 — Hissəvi (nə tamamlandı, nə qaldı)
+
+### ✅ Tamamlanan
+- **PIN Auth (FAZA 1):**
+  - `PinPolicy` — MaxFailedAttempts=5, LockoutMinutes=15 (SPEC defolt)
+  - `Argon2PinHasher` — Isopoh Argon2id, pepper cari + previous (lazy migration)
+  - `PinAuthUseCase` — lockout logic, TOTP overload, audit hook
+  - `SupabaseEmployeeCredentialsStore` — `kompasos.employees` cədvəlindən oxu/yazı
+  - `SupabaseAuditLog` — audit_logs cədvəlinə append-only (server vaxtı ilə)
+- **2FA (FAZA 1):**
+  - `TotpVerifier` — Otp.NET, ±1 window skew, 30s step, 6 rəqəm
+- **Session (FAZA 4):**
+  - `SessionServiceStub` real impl: 3 profil (AdminPanel 8h abs / 30m idle, CameraDashboard 12h abs, Kiosk sessiyasız)
+  - `CancellationTokenSource` ilə mütləq taymaut avtomatik bağlayır
+- **Face Control thread modeli (FAZA 2 skeleti):**
+  - `CameraManager` — dedicated `Task` + `Channel<CameraRequest>` (SPEC Faza 12.1 dərsi)
+  - Native VideoCapture obyekti YALNIZ bir thread-də — Python use-after-free bugunun C# müdafiəsi
+  - Real OpenCvSharp+DlibDotNet impl-i placeholder olaraq işarələnib
+- **Testlər (FAZA 5):**
+  - 8 `PinAuthTests` (Core): Success, WrongPin, Lockout, WhileLocked, Deactivated, TotpRequired/Invalid/Valid
+  - 2 `CameraManagerTests` (Infrastructure): ConcurrentCaptures, Dispose regressiya
+  - Cəmi 43 test (40 Core + 3 Infrastructure), hamısı keçir
+
+### ⏳ Növbəti iterasiyada
+- **Face Control real impl:** OpenCvSharp4 + DlibDotNet (hardware asılı — kamera lazım, quraşdırma çətindir)
+  - 18 anti-fraud bənd (SPEC Faza 3)
+  - Enrollment 5-kadr ortalama
+  - Liveness detection (BLINK/HEAD_TURN/SMILE)
+- **EnrollmentView.xaml + FaceLoginView.xaml** — canlı kamera preview, MaterialDesign stepper
+- **PinInputView.xaml** — kiosk üçün 12-düymə PIN paneli, uğursuz-cəhddə tərpənmə animasiyası
+
+Bu qalıqlar CSHARP-4 (kiosk axını) və CSHARP-8 (QA) fazalarında da təkrar toxunulacaq.

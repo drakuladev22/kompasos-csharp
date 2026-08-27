@@ -1,0 +1,108 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Interfaces;
+
+namespace KompasOS.Core.UseCases;
+
+/// <summary>
+/// SPEC Faza 3 — PIN + (istəyə bağlı) 2FA giriş axını. Lockout məntiqi burada mərkəzləşdirilib.
+/// Real infrastruktur (DB, TOTP) DI ilə injektə edilir.
+/// </summary>
+public sealed class PinAuthUseCase
+{
+    private readonly IEmployeeCredentialsStore _store;
+    private readonly IPinHasher _hasher;
+    private readonly ITotpVerifier _totp;
+    private readonly PinPolicy _policy;
+    private readonly IAuditLog _audit;
+
+    public PinAuthUseCase(
+        IEmployeeCredentialsStore store,
+        IPinHasher hasher,
+        ITotpVerifier totp,
+        IAuditLog audit,
+        PinPolicy? policy = null)
+    {
+        _store = store;
+        _hasher = hasher;
+        _totp = totp;
+        _audit = audit;
+        _policy = policy ?? PinPolicy.Default;
+    }
+
+    public async Task<AuthAttemptResult> AuthenticateAsync(Guid employeeId, string pin, string? totpCode, CancellationToken cancellationToken = default)
+    {
+        var creds = await _store.GetAsync(employeeId, cancellationToken).ConfigureAwait(false);
+        if (creds is null || creds.IsDeactivated)
+        {
+            await _audit.WriteAsync("auth.pin.no_user", employeeId, cancellationToken).ConfigureAwait(false);
+            return new AuthAttemptResult(AuthOutcome.Deactivated, null, null);
+        }
+
+        // Lockout yoxlaması — server vaxtı ilə.
+        if (creds.LockedUntilUtc is DateTimeOffset until && until > DateTimeOffset.UtcNow)
+        {
+            var remaining = until - DateTimeOffset.UtcNow;
+            await _audit.WriteAsync("auth.pin.locked", employeeId, cancellationToken).ConfigureAwait(false);
+            return new AuthAttemptResult(AuthOutcome.LockedOut, null, remaining);
+        }
+
+        if (string.IsNullOrEmpty(creds.PinHash) || !_hasher.Verify(pin, creds.PinHash))
+        {
+            var newFailed = creds.FailedAttempts + 1;
+            DateTimeOffset? newLocked = null;
+            if (newFailed >= _policy.MaxFailedAttempts)
+            {
+                newLocked = DateTimeOffset.UtcNow.AddMinutes(_policy.LockoutMinutes);
+            }
+            await _store.UpdateAttemptsAsync(employeeId, newFailed, newLocked, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync("auth.pin.invalid", employeeId, cancellationToken).ConfigureAwait(false);
+            return new AuthAttemptResult(AuthOutcome.InvalidCredentials, null, newLocked - DateTimeOffset.UtcNow);
+        }
+
+        // 2FA (əgər aktivdirsə)
+        if (creds.TotpSecret is not null)
+        {
+            if (string.IsNullOrEmpty(totpCode))
+            {
+                return new AuthAttemptResult(AuthOutcome.TotpRequired, null, null);
+            }
+            if (!_totp.Verify(creds.TotpSecret, totpCode))
+            {
+                await _audit.WriteAsync("auth.totp.invalid", employeeId, cancellationToken).ConfigureAwait(false);
+                return new AuthAttemptResult(AuthOutcome.TotpInvalid, null, null);
+            }
+        }
+
+        // Uğur — sayğac sıfırlanır.
+        await _store.UpdateAttemptsAsync(employeeId, 0, null, cancellationToken).ConfigureAwait(false);
+        await _audit.WriteAsync("auth.success", employeeId, cancellationToken).ConfigureAwait(false);
+        return new AuthAttemptResult(AuthOutcome.Success, employeeId, null);
+    }
+}
+
+public sealed record EmployeeCredentials(
+    Guid EmployeeId,
+    string? PinHash,
+    string? TotpSecret,
+    int FailedAttempts,
+    DateTimeOffset? LockedUntilUtc,
+    bool IsDeactivated);
+
+public interface IEmployeeCredentialsStore
+{
+    Task<EmployeeCredentials?> GetAsync(Guid employeeId, CancellationToken cancellationToken = default);
+    Task UpdateAttemptsAsync(Guid employeeId, int failedAttempts, DateTimeOffset? lockedUntilUtc, CancellationToken cancellationToken = default);
+}
+
+public interface ITotpVerifier
+{
+    bool Verify(string secret, string code);
+}
+
+public interface IAuditLog
+{
+    Task WriteAsync(string action, Guid? subjectId, CancellationToken cancellationToken = default);
+}

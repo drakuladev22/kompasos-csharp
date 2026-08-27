@@ -84,10 +84,17 @@ public partial class App : Application
 
                 // Xarici sistemlər — CSHARP-1 baseline stub-ları. Real impl-lər sonrakı fazalarda əvəz olunur.
                 services.AddSingleton<ISupabaseService, SupabaseService>();
-                services.AddSingleton<IAuthService, AuthServiceStub>();
                 services.AddSingleton<IPermissionService, SupabasePermissionService>(); // CSHARP-2: real
                 services.AddSingleton<IFaceControlService, FaceControlServiceStub>();
                 services.AddSingleton<ISessionService, SessionServiceStub>();
+
+                // CSHARP-3: PIN + 2FA + audit real impl-ləri
+                services.AddSingleton<IPinHasher, KompasOS.Infrastructure.Security.Argon2PinHasher>();
+                services.AddSingleton<KompasOS.Core.UseCases.ITotpVerifier, KompasOS.Infrastructure.Security.TotpVerifier>();
+                services.AddSingleton<KompasOS.Core.UseCases.IEmployeeCredentialsStore, KompasOS.Infrastructure.Database.SupabaseEmployeeCredentialsStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IAuditLog, KompasOS.Infrastructure.Database.SupabaseAuditLog>();
+                services.AddSingleton<KompasOS.Core.UseCases.PinAuthUseCase>();
+                services.AddSingleton<IAuthService, AuthServiceStub>();
 
                 // UI xidmətləri
                 services.AddSingleton<INavigationService, NavigationService>();

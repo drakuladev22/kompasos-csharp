@@ -10,8 +10,8 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface IAuthService
 {
-    /// <summary>PIN + (istəyə bağlı) TOTP kodu ilə giriş cəhdi.</summary>
-    Task<AuthAttemptResult> AuthenticateAsync(string pin, string? totpCode, CancellationToken cancellationToken = default);
+    /// <summary>PIN + (istəyə bağlı) TOTP kodu ilə giriş cəhdi. Kiosk-mühiti üçün overload.</summary>
+    Task<AuthAttemptResult> AuthenticateAsync(Guid employeeId, string pin, string? totpCode, CancellationToken cancellationToken = default);
 }
 
 public enum AuthOutcome

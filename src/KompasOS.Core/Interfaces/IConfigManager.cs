@@ -31,4 +31,7 @@ public sealed record KompasConfig(
     string? TenantSupabaseAnonKey,
     string? VendorSupabaseUrl,
     string? VendorSupabaseAnonKey,
-    string DeviceUuid);
+    string DeviceUuid,
+    // SPEC SEC-005: PIN Argon2id-də pepper (heç vaxt açıq mətnlə saxlanmır — kompasos.config AES-256-GCM içindədir).
+    string? HashPepper = null,
+    string? HashPepperPrevious = null);
