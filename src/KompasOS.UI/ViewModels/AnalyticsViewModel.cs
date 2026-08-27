@@ -32,7 +32,7 @@ public partial class AnalyticsViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
-        var emps = await _dir.ListActiveAsync().ConfigureAwait(false);
+        var emps = await _dir.ListActiveAsync();
         // Rol üzrə qruplama
         var byRole = emps
             .GroupBy(e => e.Role)

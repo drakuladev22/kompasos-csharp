@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
@@ -29,13 +30,16 @@ public sealed class SupabaseRootControlService : IRootControlService
         _log = log;
     }
 
+    private string? _valueColumn; // cache: system_limits-in dəyər sütununun faktiki adı
+
     public async Task<string?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return null;
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand(
-            "SELECT current_value FROM kompasos.system_limits WHERE key = @k", conn);
+        var col = await DiscoverValueColumnAsync(conn, cancellationToken).ConfigureAwait(false);
+        if (col is null) return null;
+        await using var cmd = new NpgsqlCommand($"SELECT {col} FROM kompasos.system_limits WHERE key = @k", conn);
         cmd.Parameters.AddWithValue("@k", key);
         var r = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         return r?.ToString();
@@ -54,15 +58,39 @@ public sealed class SupabaseRootControlService : IRootControlService
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return false;
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var col = await DiscoverValueColumnAsync(conn, cancellationToken).ConfigureAwait(false);
+        if (col is null)
+        {
+            _log.LogWarning("system_limits-də uyğun dəyər sütunu tapılmadı — SET buraxılır.");
+            return false;
+        }
         await using var cmd = new NpgsqlCommand(
-            @"INSERT INTO kompasos.system_limits (key, current_value)
-              VALUES (@k, @v)
-              ON CONFLICT (key) DO UPDATE SET current_value = @v", conn);
+            $@"INSERT INTO kompasos.system_limits (key, {col})
+               VALUES (@k, @v)
+               ON CONFLICT (key) DO UPDATE SET {col} = @v", conn);
         cmd.Parameters.AddWithValue("@k", key);
         cmd.Parameters.AddWithValue("@v", rawValue);
         var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         await _audit.WriteAsync($"root_control.set:{key}:{previous}→{rawValue}", actorId, cancellationToken).ConfigureAwait(false);
         return affected > 0;
+    }
+
+    /// <summary>
+    /// <c>system_limits</c>-də dəyər saxlayan sütunu tapır. Fərqli SPEC versiyaları
+    /// <c>current_value</c>, <c>value</c>, <c>value_json</c>, <c>value_text</c>, <c>data</c> istifadə edir.
+    /// </summary>
+    private async Task<string?> DiscoverValueColumnAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_valueColumn is not null) return _valueColumn;
+        await using var cmd = new NpgsqlCommand(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema='kompasos' AND table_name='system_limits'", conn);
+        var candidates = new[] { "current_value", "value", "value_text", "value_json", "raw_value", "data" };
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) found.Add(r.GetString(0));
+        foreach (var c in candidates)
+            if (found.Contains(c)) { _valueColumn = c; return c; }
+        return null;
     }
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)

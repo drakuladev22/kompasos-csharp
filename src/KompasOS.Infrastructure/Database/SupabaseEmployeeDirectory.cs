@@ -44,8 +44,13 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
 
             var positionExpr = columns.Contains("position") ? "position" : "NULL::text";
             var activeFilter = columns.Contains("is_active") ? "WHERE is_active = TRUE" : "";
+            // role sütununun adı fərqli olabilər (role, role_code, system_role)
+            var roleExpr = columns.Contains("role") ? "role"
+                : columns.Contains("role_code") ? "role_code"
+                : columns.Contains("system_role") ? "system_role"
+                : "'SELLER'::text";
 
-            var sql = $"SELECT id, COALESCE({nameExpr}, id::text), role, {positionExpr} " +
+            var sql = $"SELECT id, COALESCE({nameExpr}, id::text), {roleExpr}, {positionExpr} " +
                       $"FROM kompasos.employees {activeFilter} ORDER BY 2 LIMIT 200";
 
             await using var cmd = new NpgsqlCommand(sql, conn);

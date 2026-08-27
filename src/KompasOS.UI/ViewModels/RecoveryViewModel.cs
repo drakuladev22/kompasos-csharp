@@ -44,7 +44,7 @@ public partial class RecoveryViewModel : ObservableObject
         {
             IsBusy = true;
             HealthCheckMessage = "Bağlantı sınanılır…";
-            var r = await _supabase.HealthCheckAsync().ConfigureAwait(false);
+            var r = await _supabase.HealthCheckAsync();
             HealthCheckMessage = r.IsHealthy
                 ? $"✓ Bağlantı canlıdır. {r.DiagnosticMessage}"
                 : $"✗ {r.DiagnosticMessage}";

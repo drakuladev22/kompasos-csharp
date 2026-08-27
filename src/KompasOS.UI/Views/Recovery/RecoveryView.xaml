@@ -9,7 +9,7 @@
             <!-- Başlıq + gizlilik xəbərdarlığı -->
             <StackPanel Margin="0,0,0,16">
                 <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="LifebuoyRing" Width="32" Height="32"
+                    <materialDesign:PackIcon Kind="Lifebuoy" Width="32" Height="32"
                                              Foreground="{DynamicResource Brand.Amber}" VerticalAlignment="Center" />
                     <TextBlock Text="Bərpa Ekranı" Style="{StaticResource Text.PageTitle}"
                                Foreground="{DynamicResource Text.Primary}"

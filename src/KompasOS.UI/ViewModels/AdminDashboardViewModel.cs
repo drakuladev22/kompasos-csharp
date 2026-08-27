@@ -27,9 +27,10 @@ public partial class AdminDashboardViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
-        var h = await _db.HealthCheckAsync().ConfigureAwait(false);
+        // ConfigureAwait(true) — davamı UI thread-də qalır (ObservableCollection update-i)
+        var h = await _db.HealthCheckAsync();
         DbHealthMessage = h.IsHealthy ? $"✓ DB canlıdır — {h.DiagnosticMessage}" : $"✗ {h.DiagnosticMessage}";
-        var emps = await _dir.ListActiveAsync().ConfigureAwait(false);
+        var emps = await _dir.ListActiveAsync();
         Stats.Add(new StatCard("Aktiv işçilər", emps.Count.ToString(), "AccountCheck"));
     }
 }

@@ -3,31 +3,36 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using OpenCvSharp;
 
 namespace KompasOS.Infrastructure.FaceControl;
 
 /// <summary>
-/// SPEC Faza 12.1 — Native VideoCapture obyekti YALNIZ TƏK dedicated <see cref="Task"/>-a bağlıdır.
-/// Bütün oxu sorğuları <see cref="Channel{T}"/> vasitəsilə göndərilir; kilid tələb etmir.
-/// Python versiyasında kamera use-after-free bug-ının C# ekvivalent həllidir.
+/// SPEC Faza 12.1 — Native <see cref="VideoCapture"/> obyekti YALNIZ TƏK dedicated
+/// <see cref="Task"/>-a bağlıdır. Bütün oxu sorğuları <see cref="Channel{T}"/> vasitəsilə
+/// göndərilir; kilid tələb etmir. Python versiyasında kamera use-after-free bug-ının
+/// C# ekvivalent həllidir.
 /// </summary>
 /// <remarks>
-/// Real <c>OpenCvSharp4</c> inteqrasiyası CSHARP-3 FAZA 2 sonrakı iterasiyalarında əlavə olunacaq;
-/// bu sinif thread modelini indi qurur ki, sonrakı impl köhnə interfeysi qırmasın.
+/// **NIYƏ DEDICATED THREAD:** OpenCvSharp-in <c>VideoCapture</c>-i native V4L2/DirectShow
+/// resursu tutur — çoxlu thread-dən Read/Release çağrılışı native səviyyədə race yaradır.
+/// Python versiyasında bir sap açır, digəri bağlayır → use-after-free və app çökür.
+/// TƏK sap resursu təməldən idarə edir; başqa sap ancaq <c>Channel</c>-ə sorğu qoyur.
 /// </remarks>
 public sealed class CameraManager : IAsyncDisposable
 {
     private readonly ILogger<CameraManager> _log;
-    // Unbounded queue: sorğular ardıcıl icra üçün dedicated thread-ə düzülür.
-    // Hər sorğunun öz cancellation-i vardır — timeout individual thread-də deyil, çağırıcıda.
+    private readonly int _cameraIndex;
+
     private readonly Channel<CameraRequest> _requests = Channel.CreateUnbounded<CameraRequest>(
         new UnboundedChannelOptions { SingleReader = true });
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly Task _worker;
 
-    public CameraManager(ILogger<CameraManager> log)
+    public CameraManager(ILogger<CameraManager> log, int cameraIndex = 0)
     {
         _log = log;
+        _cameraIndex = cameraIndex;
         _worker = Task.Run(() => RunAsync(_shutdownCts.Token));
     }
 
@@ -44,28 +49,72 @@ public sealed class CameraManager : IAsyncDisposable
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        // BURADA VideoCapture obyekti YARADILIR — YALNIZ BU SAP OXUYUR.
-        // Real impl: `using var cap = new VideoCapture(0);`
+        VideoCapture? cap = null;
         _log.LogInformation("CameraManager dedicated thread başladı (thread id {Tid}).", Environment.CurrentManagedThreadId);
-        await foreach (var req in _requests.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+        try
+        {
+            await foreach (var req in _requests.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    switch (req.Op)
+                    {
+                        case CameraOp.Capture:
+                            var frame = TryCapture(ref cap);
+                            req.Completion.TrySetResult(frame);
+                            break;
+                    }
+                }
+                catch (OperationCanceledException) { req.Completion.TrySetCanceled(); }
+                catch (Exception ex)
+                {
+                    _log.LogError(ex, "Kamera sorğusu xətası");
+                    req.Completion.TrySetException(ex);
+                }
+            }
+        }
+        finally
+        {
+            // Resursun tək yerdə açıldığı və tək yerdə bağlandığı zəmanət.
+            cap?.Dispose();
+            _log.LogInformation("CameraManager thread dayandı.");
+        }
+    }
+
+    private CameraFrame? TryCapture(ref VideoCapture? cap)
+    {
+        // Lazy open: kamera yalnız birinci sorğuda açılır. Açıla bilmirsə null qaytarır
+        // və növbəti sorğuda yenidən cəhd edir (headless CI mühitində normal davranış).
+        if (cap is null)
         {
             try
             {
-                switch (req.Op)
+                var v = new VideoCapture(_cameraIndex);
+                if (!v.IsOpened())
                 {
-                    case CameraOp.Capture:
-                        // CSHARP-3 sonrakı iterasiyada: cap.Read(frame); Mat → BGRA konvertasiya
-                        req.Completion.TrySetResult(null); // placeholder
-                        break;
+                    v.Dispose();
+                    _log.LogWarning("VideoCapture({Index}) açılmadı — kamera yoxdur və ya artıq istifadədədir.", _cameraIndex);
+                    return null;
                 }
+                cap = v;
+                _log.LogInformation("VideoCapture({Index}) açıldı: {W}x{H}.", _cameraIndex, cap.FrameWidth, cap.FrameHeight);
             }
             catch (Exception ex)
             {
-                _log.LogError(ex, "Kamera sorğusu xətası");
-                req.Completion.TrySetException(ex);
+                _log.LogWarning(ex, "VideoCapture yaratmaq mümkün olmadı.");
+                return null;
             }
         }
-        _log.LogInformation("CameraManager thread dayandı.");
+
+        using var mat = new Mat();
+        if (!cap.Read(mat) || mat.Empty()) return null;
+
+        // Mat BGR-dir; BGRA-ya çeviririk ki, WPF `WriteableBitmap` (Bgra32) birbaşa götürsün.
+        using var bgra = new Mat();
+        Cv2.CvtColor(mat, bgra, ColorConversionCodes.BGR2BGRA);
+        var buffer = new byte[bgra.Rows * bgra.Cols * 4];
+        System.Runtime.InteropServices.Marshal.Copy(bgra.Data, buffer, 0, buffer.Length);
+        return new CameraFrame(bgra.Cols, bgra.Rows, buffer);
     }
 
     public async ValueTask DisposeAsync()

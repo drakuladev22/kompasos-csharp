@@ -42,7 +42,8 @@ public partial class LoginViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = "İşçilər yüklənir…";
             Employees.Clear();
-            var list = await _directory.ListActiveAsync(cancellationToken).ConfigureAwait(false);
+            // ConfigureAwait(true) — davamı UI thread-də qalır (ObservableCollection UI-only).
+            var list = await _directory.ListActiveAsync(cancellationToken);
             foreach (var e in list) Employees.Add(e);
             StatusMessage = list.Count > 0 ? $"{list.Count} işçi tapıldı." : "İşçi siyahısı boşdur (RLS və ya boş DB).";
         }

@@ -24,6 +24,7 @@ public partial class App : Application
 {
     private IHost? _host;
     private ILogger<App>? _logger;
+    private string? _captureMode;
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host hələ qurulmayıb.");
 
@@ -60,6 +61,17 @@ public partial class App : Application
             RunDumpSchemaMode(configPath).GetAwaiter().GetResult();
             Shutdown(0);
             return;
+        }
+
+        // `--capture-screens <dir>` — hər view-u ardıcıl renderləyib PNG-yə saxlayır.
+        // Sənədləşmə/skrinşot üçün istifadə olunur.
+        var capIdx = Array.IndexOf(e.Args, "--capture-screens");
+        if (capIdx >= 0)
+        {
+            var outDir = capIdx + 1 < e.Args.Length ? e.Args[capIdx + 1] : "screenshots";
+            System.IO.Directory.CreateDirectory(outDir);
+            // Serilog qurulmadan davam edirik — capture mode Serilog-a ehtiyac duymur.
+            _captureMode = outDir;
         }
 
         Log.Logger = new LoggerConfiguration()
@@ -217,6 +229,12 @@ public partial class App : Application
         main.Show();
 
         nav.NavigateTo("login");
+
+        // Capture mode: hər route-u ardıcıl renderlə və PNG-yə saxla.
+        if (_captureMode is not null)
+        {
+            _ = CaptureAllViewsAsync(main, nav, _captureMode);
+        }
 
         // Fon: Supabase HealthCheck (SPEC FAZA 5 tələbi — real bağlantı sınağı).
         _ = System.Threading.Tasks.Task.Run(async () =>
@@ -434,6 +452,43 @@ public partial class App : Application
             list.Add(row);
         }
         return list;
+    }
+
+    private async System.Threading.Tasks.Task CaptureAllViewsAsync(MainWindow main, NavigationService nav, string outDir)
+    {
+        var routes = new[] { "login", "kiosk", "admin", "analytics", "root", "recovery" };
+        // İlk render tam olsun deyə pəncərənin Layout Updated hadisəsini gözlə.
+        await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
+        foreach (var route in routes)
+        {
+            try
+            {
+                nav.NavigateTo(route);
+                // Async yüklənən view-lar üçün (LoginViewModel.InitializeAsync və s.) 1.5 sn gözlə.
+                await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(1500));
+                await main.Dispatcher.InvokeAsync(() => CaptureWindowToPng(main, System.IO.Path.Combine(outDir, $"{route}.png")));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Capture uğursuz: {Route}", route);
+            }
+        }
+        // 3 saniyə gözlə, sonra çıx (istifadəçi PNG-ləri açsın).
+        await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
+        await main.Dispatcher.InvokeAsync(() => Shutdown(0));
+    }
+
+    private static void CaptureWindowToPng(Window window, string path)
+    {
+        var w = (int)window.ActualWidth;
+        var h = (int)window.ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        rtb.Render(window);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+        using var fs = System.IO.File.Create(path);
+        enc.Save(fs);
     }
 
     /// <summary>

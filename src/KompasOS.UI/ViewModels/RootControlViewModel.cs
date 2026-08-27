@@ -63,7 +63,9 @@ public partial class RootControlViewModel : ObservableObject
             StatusMessage = "Cari dəyərlər Supabase-dən oxunur…";
             foreach (var row in AllRows())
             {
-                var v = await _service.GetAsync(row.Descriptor.Key).ConfigureAwait(false);
+                // ConfigureAwait(true) — UI thread-də qalmaq lazım çünki ObservableProperty
+                // dəyişikliyi CollectionView update-i tetikliyor.
+                var v = await _service.GetAsync(row.Descriptor.Key);
                 row.CurrentValue = v ?? row.Descriptor.DefaultRaw;
                 row.PendingValue = row.CurrentValue;
                 row.IsDirty = false;

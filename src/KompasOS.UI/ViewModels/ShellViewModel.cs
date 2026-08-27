@@ -24,7 +24,7 @@ public partial class ShellViewModel : ObservableObject
         new NavItem("admin", "Admin Panel", "ViewDashboardOutline"),
         new NavItem("analytics", "Analitika", "ChartBar"),
         new NavItem("root", "Root Control", "Cog"),
-        new NavItem("recovery", "Bərpa", "LifebuoyRing"),
+        new NavItem("recovery", "Bərpa", "Lifebuoy"),
     };
 
     public ShellViewModel(INavigationService nav)
