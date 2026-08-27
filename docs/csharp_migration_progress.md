@@ -7,7 +7,7 @@
 | # | Faza | Prompt | Status | Git tag |
 |---|------|--------|--------|---------|
 | 1 | Layihə + Dizayn + MVVM/DI + Supabase şell | `CSHARP_1_Project_Setup_Design.md` | ✅ tamamlandı | `csharp-baseline` |
-| 2 | RBAC + 64 permission + hardlock | `CSHARP_2_RBAC_Permissions.md` | ⏳ pending | — |
+| 2 | RBAC + 64 permission + hardlock | `CSHARP_2_RBAC_Permissions.md` | ✅ tamamlandı | `csharp-2-complete` |
 | 3 | PIN + 2FA + Face Control + sessiya | `CSHARP_3_Auth_FaceControl.md` | ⏳ pending | — |
 | 4 | İşçi ekranı + Morning Check-in + STEP1/2/3 + şift | `CSHARP_4_WorkerFlows_Kiosk.md` | ⏳ pending | — |
 | 5 | HR modul + hesabatlar | `CSHARP_5_HR_Reports.md` | ⏳ pending | — |
@@ -97,3 +97,38 @@ Prioritetlər:
 3. `PermissionGuard`, `RoleGuard` — strict `<` iyerarxiyası + 4-pilləli hardlock
 4. `PermissionServiceStub` → real `SupabasePermissionService`
 5. Testlər — hər hardlock qaydası ayrı test-lə (Root/CEO/eyni-pillə keçidləri)
+
+## CSHARP-2 — Nə tamamlandı
+
+### Faza 1 — Rol iyerarxiyası
+- `SystemRole` enum (7 rol) — Root=0, CEO=1, Admin=2, HR_Admin=3, StoreManager=4, CameraOperator=5, Seller=6
+- `RoleGuard.CanActOn(actor, target)` — strict `<` (bərabər DEYİL)
+- `RoleGuard.IsSelfEscalation(actorId, targetId)`
+
+### Faza 2 — 64 permission flag
+- `Permission` enum-u tam 64 dəyərlə
+- `PermissionCatalog` — `PermissionDescriptor` (Permission, DbKey, TəsvirAz, HardlockLevel, DefaultRoles, IsCameraOnly) hər 64 flag üçün
+- Cross-verify: Canlı DB-nin `kompasos.permission_flags` cədvəlində də DƏQİQ 64 sətir var
+- `HardlockLevel` — 4 səviyyə: None, Delegable, RootCeo, RootOnly
+- 8 ROOT_ONLY flag: `can_manage_break_glass`, `can_manage_license`, `can_manage_permissions`, `can_manage_plugins`, `can_manage_system_limits`, `can_manage_telegram_config`, `can_manage_webhooks`, `can_switch_db`
+
+### Faza 3 — Hardlock (app + DB)
+- `PermissionGuard.CanGrant(actorRole, actorId, targetRole, targetId, permission)` → `GrantDecision`
+- Yoxlamalar: SelfEscalation → Hierarchy → aktor-hardlock → hədəf-hardlock → camera-only
+- DB tərəfindəki `enforce_permission_hardlock()` trigger-i paralel müdafiə xəttidir
+
+### Faza 4 — Permission servisi
+- `IPermissionService` string-key ilə (DB uyğunluq)
+- `PermissionServiceExtensions` tip-təhlükəsiz `Permission` enum overload-larıyla
+- `SupabasePermissionService` (Infrastructure) — real Npgsql impl:
+  - `HasPermissionAsync`: `kompasos.v_effective_permissions` view-dan
+  - `CanGrantAsync`: DB-dən aktör+hədəf rolları çıxarıb `PermissionGuard`-a ötürür
+  - `GrantPermissionAsync` / `RevokePermissionAsync`: `kompasos.user_permission_overrides` cədvəlinə INSERT/UPDATE
+- App.xaml.cs DI: `IPermissionService` → `SupabasePermissionService` (stub-dan real-a keçdi)
+
+### Faza 5 — Testlər
+- **32 test, hamısı keçir** (`KompasOS.Core.Tests`):
+  - `PermissionCatalogTests` (6): 64 flag mövcud, 8 ROOT_ONLY, DbKey unikallıq, enum roundtrip
+  - `RoleGuardTests` (12): strict `<` bütün rol cütləri, self-escalation
+  - `PermissionGuardTests` (14): grant scenariyoları — Root→CEO OK, CEO→Root xəta, eyni pillə xəta, ROOT_ONLY, RootCeo hədəf hardlock, camera-only SM/Seller bloklanması, Root override
+- **Ayrıca:** live DB `--dump-schema` rejimi ilə `kompasos.permission_flags` (64 sətir), `kompasos.position_permissions` (176 sətir) təsdiqləndi

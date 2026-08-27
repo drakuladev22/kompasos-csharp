@@ -108,7 +108,7 @@ Hər faza tamamlandıqda bu cədvəli yenilə:
 | Faza | Ad | Status |
 |------|----|--------|
 | CSHARP-1 | Layihə + dizayn + real Postgres bağlantısı | ✅ tamamlandı (`csharp-baseline`) |
-| CSHARP-2 | RBAC + 64 permission | ⏳ pending |
+| CSHARP-2 | RBAC + 64 permission | ✅ tamamlandı (`csharp-2-complete`) |
 | CSHARP-3 | PIN/2FA/Face | ⏳ pending |
 | CSHARP-4 | İşçi/Kiosk axını | ⏳ pending |
 | CSHARP-5 | HR modul | ⏳ pending |

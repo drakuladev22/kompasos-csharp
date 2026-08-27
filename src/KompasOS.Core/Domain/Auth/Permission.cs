@@ -1,0 +1,77 @@
+namespace KompasOS.Core.Domain.Auth;
+
+/// <summary>
+/// SPEC Faza 2.3 — 64 `can_*` flag-i. Adlar SPEC-in `permission_flags` cədvəlindəki dəqiq
+/// snake-case adlarına uyğundur (bax <see cref="PermissionCatalog.DbKey"/>).
+/// Şərti-idarəçilik həddi (<see cref="HardlockLevel"/>) və defolt rollar
+/// <see cref="PermissionCatalog"/>-da.
+/// </summary>
+public enum Permission
+{
+    // Alfabet sırası ilə. Numerik dəyər sabit — DB seed ilə heç bir asılılıq YOX;
+    // sırf enum kimliyi. Ad → DbKey mapping-i PermissionCatalog-dadır.
+    CanApproveBreakGlass = 1,
+    CanApproveDualControlOverride = 2,
+    CanApproveLeaveAppeal = 3,
+    CanApproveShiftSwap = 4,
+    CanApproveTaskEvidence = 5,
+    CanApproveTransferRequest = 6,
+    CanAssignTasks = 7,
+    CanBroadcastAnnouncements = 8,
+    CanConductPerformanceReview = 9,
+    CanConductStoreAudit = 10,
+    CanConfigureExecutiveDigest = 11,
+    CanContactSupport = 12,
+    CanControlUserPermissions = 13,
+    CanEditDashboardWidgets = 14,
+    CanExportReports = 15,
+    CanFillDailyAttendance = 16,
+    CanIssueFines = 17,
+    CanManageBackups = 18,
+    CanManageBreakGlass = 19,
+    CanManageCampaignPeriods = 20,
+    CanManageDevices = 21,
+    CanManageDriveConnection = 22,
+    CanManageEmployeeDocuments = 23,
+    CanManageEmployees = 24,
+    CanManageErpConnections = 25,
+    CanManageErpServers = 26,
+    CanManageExportCorrections = 27,
+    CanManageFaceExemptions = 28,
+    CanManageFineTypes = 29,
+    CanManageLeaveBalances = 30,
+    CanManageLeaveTypes = 31,
+    CanManageLicense = 32,
+    CanManagePermissions = 33,
+    CanManagePlugins = 34,
+    CanManagePosThresholds = 35,
+    CanManagePositions = 36,
+    CanManageRoles = 37,
+    CanManageSalesPoints = 38,
+    CanManageShifts = 39,
+    CanManageSystemLimits = 40,
+    CanManageTelegramConfig = 41,
+    CanManageWebhooks = 42,
+    CanManageWorkModes = 43,
+    CanOverrideReturnTime = 44,
+    CanPerformBulkOperations = 45,
+    CanPublishFines = 46,
+    CanPublishWhatsNew = 47,
+    CanReportIncident = 48,
+    CanResetPassword = 49,
+    CanResetPin = 50,
+    CanResolveSyncConflicts = 51,
+    CanRevokeSessions = 52,
+    CanSwitchDb = 53,
+    CanVerifyReturns = 54,
+    CanViewAttritionRisk = 55,
+    CanViewAuditLogs = 56,
+    CanViewDashboardBuilder = 57,
+    CanViewEmployeeReports = 58,
+    CanViewExceptions = 59,
+    CanViewInternalRequests = 60,
+    CanViewOperatorPerformance = 61,
+    CanViewSystemHealth = 62,
+    CanViewTechnicalSupport = 63,
+    CanViewWhatsNew = 64
+}

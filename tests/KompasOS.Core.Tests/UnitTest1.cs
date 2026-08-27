@@ -1,10 +1,223 @@
+using System;
+using System.Linq;
+using KompasOS.Core.Domain.Auth;
+using Xunit;
+
 namespace KompasOS.Core.Tests;
 
-public class UnitTest1
+/// <summary>
+/// SPEC Faza 2 — RBAC və 64 permission-flag testləri.
+/// Testlər SPEC-in "İCAD ETMƏ" qırmızı xəttini müdafiə edir: cərgə sayı, adlar, hardlock-lar.
+/// </summary>
+public class PermissionCatalogTests
 {
     [Fact]
-    public void Test1()
+    public void All64FlagsExist()
     {
+        Assert.Equal(64, PermissionCatalog.All.Count);
+        Assert.Equal(64, System.Enum.GetValues<Permission>().Length);
+    }
 
+    [Fact]
+    public void Exactly8RootOnlyFlags()
+    {
+        Assert.Equal(8, PermissionCatalog.RootOnlyPermissions.Count);
+    }
+
+    [Fact]
+    public void RootOnlyFlagsAreExpected()
+    {
+        var expected = new[]
+        {
+            Permission.CanManageBreakGlass,
+            Permission.CanManageLicense,
+            Permission.CanManagePermissions,
+            Permission.CanManagePlugins,
+            Permission.CanManageSystemLimits,
+            Permission.CanManageTelegramConfig,
+            Permission.CanManageWebhooks,
+            Permission.CanSwitchDb,
+        };
+        Assert.Equal(expected.OrderBy(x => x), PermissionCatalog.RootOnlyPermissions.OrderBy(x => x));
+    }
+
+    [Fact]
+    public void DbKeysAreUnique()
+    {
+        var keys = PermissionCatalog.All.Select(p => p.DbKey).ToList();
+        Assert.Equal(keys.Count, keys.Distinct().Count());
+    }
+
+    [Fact]
+    public void DbKeysStartWithCanUnderscore()
+    {
+        Assert.All(PermissionCatalog.All, p => Assert.StartsWith("can_", p.DbKey));
+    }
+
+    [Fact]
+    public void ByPermissionCoversAllEnumValues()
+    {
+        foreach (var p in System.Enum.GetValues<Permission>())
+        {
+            Assert.True(PermissionCatalog.ByPermission.ContainsKey(p), $"Missing catalog entry: {p}");
+        }
+    }
+
+    [Fact]
+    public void RoundtripEnumDbKey()
+    {
+        foreach (var p in System.Enum.GetValues<Permission>())
+        {
+            var key = PermissionCatalog.DbKey(p);
+            Assert.Equal(p, PermissionCatalog.FromDbKey(key));
+        }
+    }
+}
+
+public class RoleGuardTests
+{
+    [Theory]
+    [InlineData(SystemRole.Root, SystemRole.Ceo, true)]
+    [InlineData(SystemRole.Root, SystemRole.Admin, true)]
+    [InlineData(SystemRole.Ceo, SystemRole.Admin, true)]
+    [InlineData(SystemRole.Admin, SystemRole.HrAdmin, true)]
+    [InlineData(SystemRole.HrAdmin, SystemRole.Seller, true)]
+    [InlineData(SystemRole.Ceo, SystemRole.Root, false)]   // aşağı → yuxarı: qadağan
+    [InlineData(SystemRole.Admin, SystemRole.Ceo, false)]
+    [InlineData(SystemRole.Root, SystemRole.Root, false)]  // bərabər pillə: qadağan
+    [InlineData(SystemRole.Ceo, SystemRole.Ceo, false)]
+    [InlineData(SystemRole.Admin, SystemRole.Admin, false)]
+    [InlineData(SystemRole.HrAdmin, SystemRole.HrAdmin, false)]
+    public void CanActOn_StrictHierarchy(SystemRole actor, SystemRole target, bool expected)
+    {
+        Assert.Equal(expected, RoleGuard.CanActOn(actor, target));
+    }
+
+    [Fact]
+    public void IsSelfEscalation_DetectsSameId()
+    {
+        var id = Guid.NewGuid();
+        Assert.True(RoleGuard.IsSelfEscalation(id, id));
+        Assert.False(RoleGuard.IsSelfEscalation(id, Guid.NewGuid()));
+    }
+}
+
+public class PermissionGuardTests
+{
+    private static readonly Guid RootId = new("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid CeoId = new("22222222-2222-2222-2222-222222222222");
+    private static readonly Guid AdminId = new("33333333-3333-3333-3333-333333333333");
+    private static readonly Guid HrId = new("44444444-4444-4444-4444-444444444444");
+    private static readonly Guid CameraId = new("55555555-5555-5555-5555-555555555555");
+    private static readonly Guid SmId = new("66666666-6666-6666-6666-666666666666");
+
+    [Fact]
+    public void Root_CanGrant_NormalFlag_ToCeo()
+    {
+        var d = PermissionGuard.CanGrant(SystemRole.Root, RootId, SystemRole.Ceo, CeoId, Permission.CanExportReports);
+        Assert.True(d.IsAllowed);
+    }
+
+    [Fact]
+    public void Ceo_CannotGrant_ToRoot_Hierarchy()
+    {
+        var d = PermissionGuard.CanGrant(SystemRole.Ceo, CeoId, SystemRole.Root, RootId, Permission.CanExportReports);
+        Assert.False(d.IsAllowed);
+        Assert.Equal("Hierarchy", d.ReasonCode);
+    }
+
+    [Fact]
+    public void SameTier_CannotGrant()
+    {
+        var d = PermissionGuard.CanGrant(SystemRole.Admin, AdminId, SystemRole.Admin, HrId, Permission.CanExportReports);
+        Assert.False(d.IsAllowed);
+        Assert.Equal("Hierarchy", d.ReasonCode);
+    }
+
+    [Fact]
+    public void SelfEscalation_Blocked()
+    {
+        var d = PermissionGuard.CanGrant(SystemRole.Root, RootId, SystemRole.Root, RootId, Permission.CanExportReports);
+        Assert.False(d.IsAllowed);
+        Assert.Equal("SelfEscalation", d.ReasonCode);
+    }
+
+    [Fact]
+    public void Ceo_CannotGrant_RootOnly_Flag()
+    {
+        // CEO Admin-ə can_switch_db verməyə cəhd
+        var d = PermissionGuard.CanGrant(SystemRole.Ceo, CeoId, SystemRole.Admin, AdminId, Permission.CanSwitchDb);
+        Assert.False(d.IsAllowed);
+        Assert.Equal("RootOnly", d.ReasonCode);
+    }
+
+    [Fact]
+    public void Root_CannotGrant_RootOnly_ToCeo_TargetHardlock()
+    {
+        var d = PermissionGuard.CanGrant(SystemRole.Root, RootId, SystemRole.Ceo, CeoId, Permission.CanManageSystemLimits);
+        Assert.False(d.IsAllowed);
+        Assert.Equal("RootOnlyTarget", d.ReasonCode);
+    }
+
+    [Fact]
+    public void Root_CannotGrant_RootCeo_ToAdmin_TargetHardlock()
+    {
+        var d = PermissionGuard.CanGrant(SystemRole.Root, RootId, SystemRole.Admin, AdminId, Permission.CanConfigureExecutiveDigest);
+        Assert.False(d.IsAllowed);
+        Assert.Equal("RootCeoTarget", d.ReasonCode);
+    }
+
+    [Fact]
+    public void CameraOnly_CannotGoTo_StoreManager()
+    {
+        var d = PermissionGuard.CanGrant(SystemRole.Root, RootId, SystemRole.StoreManager, SmId, Permission.CanVerifyReturns);
+        Assert.False(d.IsAllowed);
+        Assert.Equal("CameraOnly", d.ReasonCode);
+    }
+
+    [Fact]
+    public void CameraOnly_CannotGoTo_Seller()
+    {
+        var d = PermissionGuard.CanGrant(SystemRole.Root, RootId, SystemRole.Seller, SmId, Permission.CanIssueFines);
+        Assert.False(d.IsAllowed);
+        Assert.Equal("CameraOnly", d.ReasonCode);
+    }
+
+    [Fact]
+    public void CameraOnly_AllowedTo_CameraOperator()
+    {
+        var d = PermissionGuard.CanGrant(SystemRole.Root, RootId, SystemRole.CameraOperator, CameraId, Permission.CanVerifyReturns);
+        Assert.True(d.IsAllowed);
+    }
+
+    [Fact]
+    public void Admin_CannotGrant_ANotDefaultFlag()
+    {
+        // can_manage_backups → RootCeo hardlock; Admin verə bilməz.
+        var d = PermissionGuard.CanGrant(SystemRole.Admin, AdminId, SystemRole.HrAdmin, HrId, Permission.CanManageBackups);
+        Assert.False(d.IsAllowed);
+        Assert.Equal("RootCeo", d.ReasonCode);
+    }
+
+    [Fact]
+    public void SellerDefaults_ContainOnlyOne()
+    {
+        var sellerDefaults = PermissionCatalog.DefaultsByRole[SystemRole.Seller];
+        Assert.Single(sellerDefaults);
+        Assert.Contains(Permission.CanReportIncident, sellerDefaults);
+    }
+
+    [Fact]
+    public void StoreManagerAndSellerDefaults_ExcludeAllCameraOnly()
+    {
+        // Kamera-only semantik: SM/Seller BU FLAG-LƏRİ heç vaxt tuta bilməz (SEC-001 dual-control).
+        // Digər rollar (Root/CEO/Admin/HR_Admin) tuta bilər — bu, aşağıdakı Publish flag-i kimi.
+        var sm = PermissionCatalog.DefaultsByRole[SystemRole.StoreManager];
+        var seller = PermissionCatalog.DefaultsByRole[SystemRole.Seller];
+        foreach (var cameraFlag in PermissionCatalog.CameraOnlyPermissions)
+        {
+            Assert.DoesNotContain(cameraFlag, sm);
+            Assert.DoesNotContain(cameraFlag, seller);
+        }
     }
 }

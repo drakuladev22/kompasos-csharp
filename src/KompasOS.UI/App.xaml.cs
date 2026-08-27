@@ -53,6 +53,15 @@ public partial class App : Application
             return;
         }
 
+        // Diaq: `--dump-schema` DB-dən cədvəl/permission_flags/system_limits siyahılarını JSON-a yazır.
+        // Sirlər faylda yoxdur — yalnız metadata (adlar).
+        if (Array.IndexOf(e.Args, "--dump-schema") >= 0)
+        {
+            RunDumpSchemaMode(configPath).GetAwaiter().GetResult();
+            Shutdown(0);
+            return;
+        }
+
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
             .WriteTo.Console()
@@ -76,7 +85,7 @@ public partial class App : Application
                 // Xarici sistemlər — CSHARP-1 baseline stub-ları. Real impl-lər sonrakı fazalarda əvəz olunur.
                 services.AddSingleton<ISupabaseService, SupabaseService>();
                 services.AddSingleton<IAuthService, AuthServiceStub>();
-                services.AddSingleton<IPermissionService, PermissionServiceStub>();
+                services.AddSingleton<IPermissionService, SupabasePermissionService>(); // CSHARP-2: real
                 services.AddSingleton<IFaceControlService, FaceControlServiceStub>();
                 services.AddSingleton<ISessionService, SessionServiceStub>();
 
@@ -177,6 +186,143 @@ public partial class App : Application
         {
             try { File.WriteAllLines(diagPath, lines); } catch { /* diaqnostikanın özü sınırsa dayanma */ }
         }
+    }
+
+    /// <summary>
+    /// `--dump-schema` rejimi: config-dan DSN oxu, DB-dən metadata çıxar, JSON-a yaz.
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunDumpSchemaMode(string configPath)
+    {
+        var outPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "schema-snapshot.json");
+        var diagPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "dump-schema.log");
+        var diag = new System.Collections.Generic.List<string>
+        {
+            $"[dump-schema {DateTime.UtcNow:o}] başladı"
+        };
+        try
+        {
+            var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+            var cfg = await mgr.LoadAsync().ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn))
+            {
+                diag.Add("Config və ya PostgresDsn yoxdur.");
+                return;
+            }
+
+            var nb = new Npgsql.NpgsqlConnectionStringBuilder();
+            var uri = new Uri(cfg.PostgresDsn!);
+            nb.Host = uri.Host;
+            nb.Port = uri.Port > 0 ? uri.Port : 5432;
+            nb.Database = uri.AbsolutePath.TrimStart('/');
+            var parts = uri.UserInfo.Split(':', 2);
+            nb.Username = Uri.UnescapeDataString(parts[0]);
+            if (parts.Length == 2) nb.Password = Uri.UnescapeDataString(parts[1]);
+            nb.SslMode = Npgsql.SslMode.Require;
+
+            await using var conn = new Npgsql.NpgsqlConnection(nb.ConnectionString);
+            await conn.OpenAsync().ConfigureAwait(false);
+            diag.Add("Postgres qoşuldu.");
+
+            var snapshot = new System.Collections.Generic.Dictionary<string, object?>();
+
+            // Görünən sxemalar
+            snapshot["schemas"] = await ReadListAsync(conn,
+                "SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname != 'information_schema' ORDER BY nspname");
+            diag.Add($"görünən sxema sayı: {((System.Collections.Generic.List<string>)snapshot["schemas"]!).Count}");
+
+            // Cədvəllər (bütün user-sxemaları)
+            snapshot["tables"] = await ReadListAsync(conn,
+                "SELECT table_schema || '.' || table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY 1");
+            diag.Add($"cədvəl sayı: {((System.Collections.Generic.List<string>)snapshot["tables"]!).Count}");
+
+            // Cari istifadəçi + rol məlumatı
+            snapshot["current_user"] = await ReadScalarAsync(conn, "SELECT current_user");
+            snapshot["current_schemas"] = await ReadListAsync(conn, "SELECT unnest(current_schemas(true))");
+            snapshot["search_path"] = await ReadScalarAsync(conn, "SHOW search_path");
+
+            // Enum tipləri (biznes enum-larının SPEC ilə üst-üstə düşməsi üçün)
+            snapshot["enums"] = await ReadListAsync(conn,
+                "SELECT t.typname FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE t.typcategory='E' AND n.nspname='public' ORDER BY t.typname");
+
+            // permission_flags — 64 can_* flag üçün mənbə-həqiqət (kompasos sxemasında)
+            snapshot["permission_flags"] = await ReadDictListAsync(conn,
+                "SELECT * FROM kompasos.permission_flags ORDER BY 1");
+            diag.Add($"permission_flags cərgə: {((System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object?>>)snapshot["permission_flags"]!).Count}");
+
+            // position_permissions — hər rol/vəzifə üçün defolt flag dəsti
+            snapshot["position_permissions"] = await ReadDictListAsync(conn,
+                "SELECT * FROM kompasos.position_permissions ORDER BY 1, 2");
+            diag.Add($"position_permissions cərgə: {((System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object?>>)snapshot["position_permissions"]!).Count}");
+
+            // system_limits — 232 ROOT parametri
+            snapshot["system_limits"] = await ReadDictListAsync(conn,
+                "SELECT * FROM kompasos.system_limits ORDER BY 1");
+            diag.Add($"system_limits cərgə: {((System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object?>>)snapshot["system_limits"]!).Count}");
+
+            var json = System.Text.Json.JsonSerializer.Serialize(snapshot, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(outPath, json).ConfigureAwait(false);
+            diag.Add($"snapshot yazıldı: {outPath}");
+        }
+        catch (Exception ex)
+        {
+            diag.Add($"XETA: {ex.GetType().Name}: {ex.Message}");
+            diag.Add(ex.StackTrace ?? string.Empty);
+        }
+        finally
+        {
+            try { File.WriteAllLines(diagPath, diag); } catch { /* ignore */ }
+        }
+    }
+
+    private static async System.Threading.Tasks.Task<string?> ReadScalarAsync(Npgsql.NpgsqlConnection conn, string sql)
+    {
+        await using var cmd = new Npgsql.NpgsqlCommand(sql, conn);
+        var r = await cmd.ExecuteScalarAsync().ConfigureAwait(false);
+        return r?.ToString();
+    }
+
+    private static async System.Threading.Tasks.Task<System.Collections.Generic.List<string>> ReadListAsync(Npgsql.NpgsqlConnection conn, string sql)
+    {
+        var list = new System.Collections.Generic.List<string>();
+        await using var cmd = new Npgsql.NpgsqlCommand(sql, conn);
+        await using var r = await cmd.ExecuteReaderAsync().ConfigureAwait(false);
+        while (await r.ReadAsync().ConfigureAwait(false)) list.Add(r.GetString(0));
+        return list;
+    }
+
+    private static async System.Threading.Tasks.Task<bool> TableExistsAsync(Npgsql.NpgsqlConnection conn, string tableName)
+    {
+        await using var cmd = new Npgsql.NpgsqlCommand(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=@t", conn);
+        cmd.Parameters.AddWithValue("@t", tableName);
+        var r = await cmd.ExecuteScalarAsync().ConfigureAwait(false);
+        return r is not null;
+    }
+
+    private static async System.Threading.Tasks.Task<System.Collections.Generic.List<System.Collections.Generic.Dictionary<string, object?>>> ReadDictListAsync(Npgsql.NpgsqlConnection conn, string sql)
+    {
+        var list = new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string, object?>>();
+        await using var cmd = new Npgsql.NpgsqlCommand(sql, conn);
+        await using var r = await cmd.ExecuteReaderAsync().ConfigureAwait(false);
+        while (await r.ReadAsync().ConfigureAwait(false))
+        {
+            var row = new System.Collections.Generic.Dictionary<string, object?>();
+            for (var i = 0; i < r.FieldCount; i++)
+            {
+                var name = r.GetName(i);
+                var val = r.IsDBNull(i) ? null : r.GetValue(i);
+                // Serializable-a çevir
+                row[name] = val switch
+                {
+                    Guid g => g.ToString(),
+                    DateTime dt => dt.ToString("o"),
+                    DateTimeOffset dto => dto.ToString("o"),
+                    _ => val
+                };
+            }
+            list.Add(row);
+        }
+        return list;
     }
 
     /// <summary>
