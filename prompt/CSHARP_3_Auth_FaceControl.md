@@ -25,8 +25,15 @@ animasiyalı (uğursuz-cəhddə tərpənmə-animasiyası)
 **DAYAN, nəticəni göstər.**
 
 ===============================================================================
-FAZA 2 — FACE CONTROL (THREAD-TƏHLÜKƏSİZ)
+FAZA 2 — FACE CONTROL (THREAD-TƏHLÜKƏSİZ, YÜKSƏK DƏQİQLİK)
 ===============================================================================
+**Model seçimi — YÜKSƏK DƏQİQLİK üçün:**
+- `dotnet add package Microsoft.ML.OnnxRuntime` — ONNX icra mühiti
+- **RetinaFace (ONNX)** — üz-aşkarlama + alignment (dlib-dən dəqiq)
+- **InsightFace ArcFace R100 (ONNX)** — 512-ölçülü embedding, LFW-də
+  99.86% dəqiqlik (dlib-in ~99.38%-dən YÜKSƏKDİR)
+- ONNX modelləri `assets/models/` qovluğunda, `.exe` ilə birlikdə paketlənir
+
 **SPEC Faza 12-dəki kritik dərsi tətbiq et:**
 Kamera-obyekti (`VideoCapture`) YALNIZ bir `Task` (dedicated thread) içindən
 istifadə olunur — başqa heç bir yerə REF keçirilmir.
@@ -34,10 +41,11 @@ istifadə olunur — başqa heç bir yerə REF keçirilmir.
 `KompasOS.Infrastructure/FaceControl/`:
 ```
 FaceControlService.cs      ← açıq interfeys
-CameraManager.cs           ← VideoCapture, TƏK THREAD
+CameraManager.cs           ← VideoCapture, TƏK THREAD (Channel<T> ilə)
 FaceEnrollmentService.cs   ← enrollment axını
 FaceVerificationService.cs ← doğrulama axını
-FaceEncoder.cs             ← DlibDotNet embedding-hesablama
+FaceEncoder.cs             ← RetinaFace+ArcFace ONNX embedding-hesablama
+AntiSpoofingService.cs     ← liveness detection (CNN+LSTM, çoxlu-kadr)
 ```
 
 **Thread-təhlükəsizlik:**

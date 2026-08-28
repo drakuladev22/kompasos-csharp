@@ -93,8 +93,42 @@ FAZA 5 — SON PAKET VƏ SETUP
 **DAYAN, nəticəni göstər.**
 
 ===============================================================================
-FAZA 6 — YEKUN QƏRAR
+FAZA 5B — ÇOX-DİL DƏSTƏYİ (AZƏRBAYCAN + RUS + İNGİLİS)
 ===============================================================================
+WPF-in `.resx` lokalizasiya sistemindən istifadə et:
+
+**Fayl strukturu:**
+```
+KompasOS.UI/Resources/Localization/
+  Strings.az.resx    ← Azərbaycan (əsas dil, TAM doldurulur)
+  Strings.ru.resx    ← Rus (TAM doldurulur)
+  Strings.en.resx    ← İngilis (TAM doldurulur)
+```
+
+**Tətbiq qaydaları:**
+1. Kodda/XAML-də HEÇ BİR hardcode mətn QALMAMALIDIR — HAMISI `.resx`-ə
+   köçür. Bütün ekranları tara, hardcode mətn tapan yerdə `.resx`-ə əlavə et.
+2. XAML-də istifadə:
+   ```xml
+   xmlns:res="clr-namespace:KompasOS.UI.Resources.Localization"
+   <Button Content="{x:Static res:Strings.LoginButton}"/>
+   ```
+3. ROOT panelinin "Sistem & Lisenziya" tabına **"İnterfeys dili"** seçimi
+   əlavə et (Azərbaycan / Русский / English). Seçim dəyişəndə proqram
+   yenidən açılmadan interfeys yenilənsin (`ResourceDictionary` hot-swap).
+4. Seçilən dil `system_limits`-də `ui_language` kimi saxlanır.
+5. Tarix/vaxt formatları da dil-uyğun olsun:
+   - Azərbaycan: `dd.MM.yyyy`
+   - Rus: `dd.MM.yyyy`
+   - İngilis: `MM/dd/yyyy`
+
+**Üç dil eyni anda TAM DOLDURULUR** — heç biri "sonra" saxlanılmır.
+Əgər bir mətni rus/ingiliscə necə deyəcəyini bilmirsənsə, professional
+tərcümə istifadə et (DeepL API və ya ekvivalent), "TODO" kimi buraxma.
+
+**DAYAN, nəticəni göstər (hər dildə 5 nümunə mətn cütü).**
+
+
 YEKUN HESABAT:
 - Neçə ekran/funksiya tamamlandı (SPEC-in TAM siyahısı ilə müqayisə)
 - Sürət: konkret ölçülmüş rəqəmlər
