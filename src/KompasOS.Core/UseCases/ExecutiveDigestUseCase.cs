@@ -1,0 +1,192 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Digests;
+using KompasOS.Core.Interfaces;
+
+namespace KompasOS.Core.UseCases;
+
+/// <summary>
+/// SPEC kompas1.md Faza 6 — İcra Xülasəsi konfiqurasiya + planlayıcı girişi
+/// (Python <c>executive_digest.py</c> köçürməsi).
+/// <para>
+/// <b>İKİ MEXANİZM BİR-BİRİNİ TAMAMLAYIR:</b>
+/// (1) `app_scheduled_job_runs` — planlayıcının BU GÜNKÜ yoxlama dövrəsinin bir dəfə işləməsi
+///     (kobud, çox-terminallı mühafizə — burada yoxdur, planlayıcının vəzifəsidir);
+/// (2) <see cref="ExecutiveDigestConfig.LastSentAt"/> — BU SƏTİR üçün son göndəriş nə vaxt idi
+///     (incə, sətir-səviyyəli, təkrar-göndərmənin həqiqi qapısı).
+/// </para>
+/// <para>
+/// <b>BOŞ DÖVR SÜKUTLA ATLANMIR:</b> xülasə HƏMİŞƏ göndərilir (hətta bütün göstəricilər 0 olsa da).
+/// Sükutla atlansaydı, «bu həftə heç nə olmayıb» ilə «planlayıcı sınıb» arasındakı fərq
+/// görünməzdi (bax Python modul başlığı).
+/// </para>
+/// </summary>
+public sealed class ExecutiveDigestUseCase
+{
+    private const int WeeklyDedupeGapDays = 6;
+
+    private readonly IExecutiveDigestRepository _repo;
+    private readonly IDigestMetricProvider _provider;
+    private readonly IDigestNotifier _notifier;
+    private readonly IPermissionService _permissions;
+    private readonly IServerClock _clock;
+    private readonly IAuditLog _audit;
+
+    public ExecutiveDigestUseCase(
+        IExecutiveDigestRepository repo, IDigestMetricProvider provider,
+        IDigestNotifier notifier, IPermissionService permissions,
+        IServerClock clock, IAuditLog audit)
+    {
+        _repo = repo; _provider = provider; _notifier = notifier;
+        _permissions = permissions; _clock = clock; _audit = audit;
+    }
+
+    // ─────────────────────────── ROOT YAZI YOLU ─────────────────────────── //
+
+    public async Task<IReadOnlyList<ExecutiveDigestConfig>> ListForManagementAsync(
+        Guid tenantId, Guid actorId, CancellationToken ct = default)
+    {
+        await RequireAsync(actorId, "digest.list", ct).ConfigureAwait(false);
+        return await _repo.ListForTenantAsync(tenantId, includeInactive: true, ct).ConfigureAwait(false);
+    }
+
+    public async Task<ExecutiveDigestConfig> ConfigureAsync(
+        Guid tenantId, Guid actorId,
+        string recipientRole, DigestFrequency frequency, IReadOnlyList<DigestMetric> metrics,
+        CancellationToken ct = default)
+    {
+        await RequireAsync(actorId, "digest.configure", ct).ConfigureAwait(false);
+
+        var entry = new ExecutiveDigestConfig(
+            id: null, tenantId: tenantId, recipientRole: recipientRole,
+            frequency: frequency, metrics: metrics, createdBy: actorId);
+        var saved = await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"digest.configured:{saved.Id}:{frequency}", actorId, ct).ConfigureAwait(false);
+        return saved;
+    }
+
+    public async Task DeactivateAsync(Guid tenantId, Guid actorId, Guid configId, CancellationToken ct = default)
+    {
+        await RequireAsync(actorId, "digest.deactivate", ct).ConfigureAwait(false);
+        await _repo.DeactivateAsync(tenantId, configId, actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"digest.deactivated:{configId}", actorId, ct).ConfigureAwait(false);
+    }
+
+    // ─────────────────────────── PLANLAYICI ─────────────────────────── //
+
+    /// <summary>Gecəlik giriş — hər aktiv sətir üçün DUE-olmasını yoxlayır və göndərir.
+    /// <b>Aktor yoxdur:</b> bunu planlayıcı çağırır, düymə yox — səlahiyyət yoxlanmır.</summary>
+    public async Task<DigestRunReport> RunAsync(
+        Guid tenantId, DateTimeOffset now, DateTimeOffset scheduledFor,
+        int weeklyWeekdayIso = 1,
+        CancellationToken ct = default)
+    {
+        if (weeklyWeekdayIso < 1 || weeklyWeekdayIso > 7)
+            weeklyWeekdayIso = Math.Min(7, Math.Max(1, weeklyWeekdayIso));
+
+        var today = DateOnly.FromDateTime(scheduledFor.UtcDateTime);
+        var configs = await _repo.ListForTenantAsync(tenantId, includeInactive: false, ct).ConfigureAwait(false);
+
+        var sent = 0;
+        foreach (var config in configs)
+        {
+            var window = DueWindow(config, today, weeklyWeekdayIso);
+            if (window is null) continue;
+            var (periodStart, periodEnd) = window.Value;
+
+            var lines = await ComputeMetricLinesAsync(tenantId, config.Metrics, periodStart, periodEnd, ct).ConfigureAwait(false);
+            await _notifier.DeliverAsync(tenantId, config, periodStart, periodEnd, lines, ct).ConfigureAwait(false);
+            if (config.Id is Guid cid)
+                await _repo.MarkSentAsync(tenantId, cid, now, ct).ConfigureAwait(false);
+            config.MarkSent(now);
+            sent++;
+        }
+
+        return new DigestRunReport(Evaluated: configs.Count, Sent: sent);
+    }
+
+    private async Task<IReadOnlyList<string>> ComputeMetricLinesAsync(
+        Guid tenantId, IReadOnlyList<DigestMetric> metrics,
+        DateOnly start, DateOnly end, CancellationToken ct)
+    {
+        var lines = new List<string>();
+        foreach (var m in metrics)
+        {
+            var value = await _provider.MetricValueAsync(tenantId, m, start, end, ct).ConfigureAwait(false);
+            lines.Add($"{LabelOf(m)}: {value}");
+        }
+        return lines;
+    }
+
+    private static string LabelOf(DigestMetric m) => m switch
+    {
+        DigestMetric.FineCount => "Cərimə sayı",
+        DigestMetric.OvertimeHours => "Overtime saatı",
+        DigestMetric.TurnoverRisk => "Turnover riski",
+        DigestMetric.OpenExceptionCount => "Açıq istisnalar",
+        DigestMetric.LateCheckInCount => "Gecikən check-in",
+        _ => m.ToString(),
+    };
+
+    internal static (DateOnly Start, DateOnly End)? DueWindow(
+        ExecutiveDigestConfig config, DateOnly today, int weeklyWeekdayIso)
+    {
+        if (config.Frequency == DigestFrequency.Daily)
+        {
+            if (config.LastSentAt is DateTimeOffset ls && LocalDate(ls) >= today) return null;
+            return (today.AddDays(-1), today);
+        }
+        if (config.Frequency == DigestFrequency.Weekly)
+        {
+            // ISO həftə günü: Bazar ertəsi=1, ..., Bazar=7.
+            var iso = today.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)today.DayOfWeek;
+            if (iso != weeklyWeekdayIso) return null;
+            if (config.LastSentAt is DateTimeOffset ls2)
+            {
+                var gap = today.DayNumber - LocalDate(ls2).DayNumber;
+                if (gap < WeeklyDedupeGapDays) return null;
+            }
+            return (today.AddDays(-7), today);
+        }
+        // MONTHLY hələ dəstəklənmir — bax Python modul başlığı.
+        return null;
+    }
+
+    private static DateOnly LocalDate(DateTimeOffset moment) => DateOnly.FromDateTime(moment.UtcDateTime);
+
+    private async Task RequireAsync(Guid actorId, string auditKey, CancellationToken ct)
+    {
+        if (await _permissions.HasPermissionAsync(actorId, Permission.CanConfigureExecutiveDigest, ct).ConfigureAwait(false))
+            return;
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, ct).ConfigureAwait(false);
+        throw new UnauthorizedAccessException("«can_configure_executive_digest» səlahiyyəti yoxdur.");
+    }
+}
+
+public sealed record DigestRunReport(int Evaluated, int Sent)
+{
+    public int NotDue => Evaluated - Sent;
+}
+
+public interface IExecutiveDigestRepository
+{
+    Task<IReadOnlyList<ExecutiveDigestConfig>> ListForTenantAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default);
+    Task<ExecutiveDigestConfig> SaveAsync(ExecutiveDigestConfig entry, CancellationToken ct = default);
+    Task DeactivateAsync(Guid tenantId, Guid configId, Guid changedBy, CancellationToken ct = default);
+    Task MarkSentAsync(Guid tenantId, Guid configId, DateTimeOffset sentAt, CancellationToken ct = default);
+}
+
+public interface IDigestMetricProvider
+{
+    Task<string> MetricValueAsync(Guid tenantId, DigestMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default);
+}
+
+public interface IDigestNotifier
+{
+    Task DeliverAsync(Guid tenantId, ExecutiveDigestConfig config,
+        DateOnly periodStart, DateOnly periodEnd, IReadOnlyList<string> lines, CancellationToken ct = default);
+}
