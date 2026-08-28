@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using Xunit;
@@ -21,7 +22,7 @@ public class FineCalculationTests
             new NoopAudit());
 
         var r = await uc.CalculateAsync(Emp, "LATE_10");
-        Assert.Equal(61.53m, r.Amount);   // 1230.50 * 5% = 61.525 → 61.53
+        Assert.Equal(new Money(61.53m), r.Amount);   // 1230.50 * 5% = 61.525 → 61.53 (AwayFromZero)
         Assert.False(r.DeductFromBonus);
     }
 
@@ -33,7 +34,7 @@ public class FineCalculationTests
             new StaticSalary(2000m),
             new NoopAudit());
         var r = await uc.CalculateAsync(Emp, "MISS_FACE");
-        Assert.Equal(40m, r.Amount);
+        Assert.Equal(new Money(40m), r.Amount);
         Assert.True(r.DeductFromBonus);
     }
 
@@ -53,9 +54,9 @@ public class FineCalculationTests
     private sealed class EmptyRuleStore : IFineRuleStore { public Task<FineRule?> GetAsync(string c, CancellationToken ct = default) => Task.FromResult<FineRule?>(null); }
     private sealed class StaticSalary : IEmployeeSalaryStore
     {
-        private readonly decimal _v;
-        public StaticSalary(decimal v) => _v = v;
-        public Task<decimal> GetMonthlyAsync(Guid e, CancellationToken ct = default) => Task.FromResult(_v);
+        private readonly Money _v;
+        public StaticSalary(decimal v) => _v = new Money(v);
+        public Task<Money> GetMonthlyAsync(Guid e, CancellationToken ct = default) => Task.FromResult(_v);
     }
     private sealed class NoopAudit : IAuditLog { public Task WriteAsync(string a, Guid? s, CancellationToken ct = default) => Task.CompletedTask; }
 }

@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Application.Shifts;
+using KompasOS.Core.Domain;
+using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Shifts;
+using KompasOS.Core.Interfaces;
+using IServerClock = KompasOS.Core.UseCases.IServerClock;
+using IAuditLog = KompasOS.Core.UseCases.IAuditLog;
+using Xunit;
+
+namespace KompasOS.Core.Tests;
+
+/// <summary>SPEC bölmə 3 — <see cref="ShiftSwapUseCase"/> invariantları:
+/// self-approval qadağası, manager note statusu dəyişmir, qərar terminaldır.</summary>
+public class ShiftSwapUseCaseTests
+{
+    private static readonly Guid Tenant = new("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid Emp = new("22222222-2222-2222-2222-222222222222");
+    private static readonly Guid Manager = new("33333333-3333-3333-3333-333333333333");
+    private static readonly Guid Approver = new("44444444-4444-4444-4444-444444444444");
+    private static readonly DateOnly Day = new(2026, 3, 5);
+    private static readonly DateTimeOffset T0 = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Submit_Short_Reason_Blocked()
+    {
+        var uc = MakeUc(new Repo());
+        var r = await uc.SubmitAsync(Tenant, Emp, Day, "abc");
+        Assert.Equal(ShiftSwapOutcome.InvalidInput, r.Outcome);
+    }
+
+    [Fact]
+    public async Task Submit_Creates_Pending_Request()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var r = await uc.SubmitAsync(Tenant, Emp, Day, "səbəb yazıram burada");
+        Assert.Equal(ShiftSwapOutcome.Ok, r.Outcome);
+        Assert.Equal(SwapStatus.PendingApproval, r.Request!.Status);
+    }
+
+    [Fact]
+    public async Task AttachManagerNote_Keeps_Status_Pending()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var s = await uc.SubmitAsync(Tenant, Emp, Day, "səbəb yazıram burada");
+        var r = await uc.AttachManagerNoteAsync(Tenant, s.Request!.Id, Manager, "tövsiyə var");
+        Assert.Equal(ShiftSwapOutcome.Ok, r.Outcome);
+        Assert.Equal(SwapStatus.PendingApproval, r.Request!.Status);
+        Assert.Equal(Manager, r.Request.ManagerId);
+    }
+
+    [Fact]
+    public async Task Employee_Cannot_Approve_Own_Request()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var s = await uc.SubmitAsync(Tenant, Emp, Day, "səbəb yazıram burada");
+        var r = await uc.ApproveAsync(Tenant, s.Request!.Id, Emp);
+        Assert.Equal(ShiftSwapOutcome.InvalidState, r.Outcome);
+    }
+
+    [Fact]
+    public async Task Approve_Then_Second_Decision_Blocked()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var s = await uc.SubmitAsync(Tenant, Emp, Day, "səbəb yazıram burada");
+        var first = await uc.ApproveAsync(Tenant, s.Request!.Id, Approver);
+        Assert.Equal(ShiftSwapOutcome.Ok, first.Outcome);
+
+        var second = await uc.RejectAsync(Tenant, s.Request.Id, Approver, "yenidən rədd səbəbi");
+        Assert.Equal(ShiftSwapOutcome.InvalidState, second.Outcome);
+    }
+
+    [Fact]
+    public async Task Reject_Requires_MinDecisionReason()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var s = await uc.SubmitAsync(Tenant, Emp, Day, "səbəb yazıram burada");
+        var r = await uc.RejectAsync(Tenant, s.Request!.Id, Approver, "qısa");
+        Assert.Equal(ShiftSwapOutcome.InvalidState, r.Outcome);
+    }
+
+    // ─────────────────────────── köməkçilər ─────────────────────────── //
+
+    private static ShiftSwapUseCase MakeUc(Repo repo,
+        TimeTrustLevel trust = TimeTrustLevel.ServerVerified)
+    {
+        return new ShiftSwapUseCase(repo,
+            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit());
+    }
+
+    private sealed class Repo : IShiftSwapRepository
+    {
+        public ConcurrentDictionary<Guid, ShiftSwapRequest> All { get; } = new();
+        public Task<ShiftSwapRequest?> GetByIdAsync(Guid t, Guid id, CancellationToken ct = default) =>
+            Task.FromResult(All.TryGetValue(id, out var r) ? r : null);
+        public Task SaveAsync(ShiftSwapRequest r, CancellationToken ct = default) { All[r.Id] = r; return Task.CompletedTask; }
+    }
+
+    private sealed class StaticClock : IServerClock
+    {
+        private readonly DateTimeOffset _t;
+        private readonly TimeTrustLevel _trust;
+        public StaticClock(DateTimeOffset t, TimeTrustLevel trust) { _t = t; _trust = trust; }
+        public Task<(DateTimeOffset ServerTime, TimeTrustLevel Trust)> NowAsync(CancellationToken ct = default) =>
+            Task.FromResult((_t, _trust));
+    }
+
+    private sealed class NoopDispatcher : IDomainEventDispatcher
+    {
+        public Task DispatchAllAsync(IReadOnlyList<IDomainEvent> events, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class NoopAudit : IAuditLog
+    {
+        public Task WriteAsync(string a, Guid? s, CancellationToken ct = default) => Task.CompletedTask;
+    }
+}

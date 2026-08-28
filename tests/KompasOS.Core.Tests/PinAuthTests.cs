@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
@@ -97,7 +98,7 @@ public class PinAuthTests
 
     private static PinAuthUseCase MakeUseCase(InMemoryStore store, bool verifyResult, bool totpAccept = false)
     {
-        return new PinAuthUseCase(store, new FakeHasher(verifyResult), new FakeTotp(totpAccept), new NoopAudit(), PinPolicy.Default);
+        return new PinAuthUseCase(store, new FakeHasher(verifyResult), new FakeTotp(totpAccept), new NoopAudit(), new FakeClock(), PinPolicy.Default);
     }
 
     private sealed class InMemoryStore : IEmployeeCredentialsStore
@@ -132,5 +133,11 @@ public class PinAuthTests
     private sealed class NoopAudit : IAuditLog
     {
         public Task WriteAsync(string a, Guid? s, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class FakeClock : IServerClock
+    {
+        public Task<(DateTimeOffset ServerTime, TimeTrustLevel Trust)> NowAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult((DateTimeOffset.UtcNow, TimeTrustLevel.ServerVerified));
     }
 }

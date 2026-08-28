@@ -4,7 +4,12 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain;
+using KompasOS.Core.Domain.Fines;
+using KompasOS.Core.Domain.ValueObjects;
+using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using Microsoft.Extensions.Logging;
 
 namespace KompasOS.Infrastructure.Database;
 
@@ -113,8 +118,8 @@ public sealed class InMemoryFineRuleStore : IFineRuleStore
 /// </summary>
 public sealed class InMemoryEmployeeSalaryStore : IEmployeeSalaryStore
 {
-    public Task<decimal> GetMonthlyAsync(Guid employeeId, CancellationToken cancellationToken = default)
-        => Task.FromResult(1000m); // default baseline; real impl DB-dən oxuyacaq
+    public Task<Money> GetMonthlyAsync(Guid employeeId, CancellationToken cancellationToken = default)
+        => Task.FromResult(new Money(1000m)); // default baseline; real impl DB-dən oxuyacaq
 }
 
 /// <summary><c>kompasos.attendance_records</c>-dan bulk query üçün in-memory (boş).</summary>
@@ -198,4 +203,66 @@ public sealed class InMemoryAppVersionStore : IAppVersionStore
     }
 
     private sealed record VersionRecord(Guid Id, string Tag, IReadOnlyCollection<Guid> TargetTenants, bool IsRolledBack);
+}
+
+/// <summary>
+/// <c>kompasos.fines</c>-a yazacaq real impl yerinə in-memory. <see cref="FineIssuanceUseCase"/>
+/// DI konteynerdə boot olsun deyə buradadır — real Supabase impl-i sonrakı iterasiyada
+/// (SXEMA-ADAPTİV sorğu ilə, <see cref="SupabaseSystemLimits"/> tərzində).
+/// <para>
+/// Prosesdaxili idempotentlik: <see cref="Fine.IdempotencyKey"/> ilə eyni tenant üçün
+/// ikinci yazı yeni yaradılış deyil, mövcud aqreqatın üzərinə yenilənir.
+/// </para>
+/// </summary>
+public sealed class InMemoryFineRepository : IFineRepository
+{
+    private readonly ConcurrentDictionary<Guid, Fine> _byId = new();
+    private readonly ConcurrentDictionary<(Guid Tenant, Guid Key), Fine> _byIdem = new();
+
+    public Task<Fine?> GetByIdAsync(Guid fineId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_byId.TryGetValue(fineId, out var f) ? f : null);
+
+    public Task<Fine?> FindByIdempotencyKeyAsync(Guid tenantId, Guid idempotencyKey, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_byIdem.TryGetValue((tenantId, idempotencyKey), out var f) ? f : null);
+
+    public Task<IReadOnlyList<Fine>> ListPendingReviewAsync(Guid tenantId, Guid storeId, CancellationToken cancellationToken = default)
+    {
+        var list = new List<Fine>();
+        foreach (var f in _byId.Values)
+            if (f.TenantId == tenantId && f.StoreId == storeId && f.Status == FineStatus.PendingReview)
+                list.Add(f);
+        return Task.FromResult<IReadOnlyList<Fine>>(list);
+    }
+
+    public Task SaveAsync(Fine fine, CancellationToken cancellationToken = default)
+    {
+        _byId[fine.Id] = fine;
+        if (fine.IdempotencyKey is Guid key)
+            _byIdem[(fine.TenantId, key)] = fine;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Hadisələri LOG-a yazır, xaricə göndərmir — real handler-lər qoşulanadək əlaqələnmiş dispatcher.
+/// <para>
+/// CLAUDE.md §3: hadisələr <c>save</c>-dən SONRA çağırılır. Bu impl audit sətri yazmır —
+/// hər UseCase artıq öz <c>IAuditLog</c>-una yazır; təkrar audit dublikat sətir yaradardı.
+/// Yalnız diaqnostik izləmə üçün ILogger-a düşür.
+/// </para>
+/// </summary>
+public sealed class LoggingDomainEventDispatcher : IDomainEventDispatcher
+{
+    private readonly ILogger<LoggingDomainEventDispatcher> _log;
+    public LoggingDomainEventDispatcher(ILogger<LoggingDomainEventDispatcher> log) => _log = log;
+
+    public Task DispatchAllAsync(IReadOnlyList<IDomainEvent> events, CancellationToken cancellationToken = default)
+    {
+        for (var i = 0; i < events.Count; i++)
+        {
+            var e = events[i];
+            _log.LogInformation("Domain event: {Type} at {OccurredAt}", e.GetType().Name, e.OccurredAt);
+        }
+        return Task.CompletedTask;
+    }
 }

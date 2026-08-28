@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
 
 namespace KompasOS.Core.UseCases;
@@ -27,14 +28,19 @@ public sealed class FineCalculationUseCase
     /// Verilmiş cərimə növü + işçi üçün hesablama.
     /// <see cref="FineRule.PercentOfSalary"/> aylıq maaşa vurulur; nəticə
     /// <see cref="FineRule.DeductFromBonus"/> true olduqda "bonus balı-dan çıxarılacaq" kimi işarələnir (Dual-Track).
+    /// <para>
+    /// Nəticə <see cref="Money"/> value object-idir — DB NUMERIC(10,2) limiti və
+    /// AwayFromZero yuvarlaqlaşdırması <see cref="Money"/>-nin daxilində zorla saxlanılır.
+    /// </para>
     /// </summary>
     public async Task<FineCalculationResult> CalculateAsync(Guid employeeId, string fineTypeCode, CancellationToken ct = default)
     {
         var rule = await _rules.GetAsync(fineTypeCode, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Naməlum cərimə növü: {fineTypeCode}");
+        // Money-nın `*` operatoru daxildə AwayFromZero-ya yuvarlaqlaşdırır və MaxAmount-u yoxlayır —
+        // Math.Round + limit yoxlaması kod içində TƏKRAR OLUNMUR (VO tərəfindən mərkəzləşdirilib).
         var monthlySalary = await _salaries.GetMonthlyAsync(employeeId, ct).ConfigureAwait(false);
-        // Maliyyə hesabları üçün AwayFromZero (0.5 → yuxarı) — banker rounding YOX.
-        var amount = Math.Round(monthlySalary * rule.PercentOfSalary / 100m, 2, MidpointRounding.AwayFromZero);
+        var amount = monthlySalary * (rule.PercentOfSalary / 100m);
 
         await _audit.WriteAsync($"fine.calculated:{fineTypeCode}", employeeId, ct).ConfigureAwait(false);
         return new FineCalculationResult(amount, rule.DeductFromBonus);
@@ -42,7 +48,7 @@ public sealed class FineCalculationUseCase
 }
 
 public sealed record FineRule(string Code, decimal PercentOfSalary, bool DeductFromBonus);
-public sealed record FineCalculationResult(decimal Amount, bool DeductFromBonus);
+public sealed record FineCalculationResult(Money Amount, bool DeductFromBonus);
 
 public interface IFineRuleStore
 {
@@ -51,5 +57,7 @@ public interface IFineRuleStore
 
 public interface IEmployeeSalaryStore
 {
-    Task<decimal> GetMonthlyAsync(Guid employeeId, CancellationToken cancellationToken = default);
+    /// <summary>İşçinin aylıq maaşı — <see cref="Money"/> value object. Impl DB-dən oxuyanda
+    /// limit/rounding invariantları konstruktorda avtomatik tətbiq olunur.</summary>
+    Task<Money> GetMonthlyAsync(Guid employeeId, CancellationToken cancellationToken = default);
 }
