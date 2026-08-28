@@ -153,6 +153,91 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.Interfaces.IFineRepository, KompasOS.Infrastructure.Database.InMemoryFineRepository>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IDomainEventDispatcher, KompasOS.Infrastructure.Database.LoggingDomainEventDispatcher>();
 
+                // ─────────────────────────────────────────────────────────────────
+                // Wave 1 + Wave 2a — autonomous parity port (24 UC + ~30 interface)
+                // Default: in-memory impl (DI dərhal boot olsun deyə). Real Supabase
+                // impl-lər Infrastructure/Database/Supabase*.cs-də mövcuddur —
+                // production-a keçəndə hər sətri swap et.
+                // ─────────────────────────────────────────────────────────────────
+
+                // HR/Users cluster (7 UC + 4 interface)
+                services.AddSingleton<KompasOS.Core.Interfaces.IPositionRepository, KompasOS.Infrastructure.Database.InMemoryPositionRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeDocumentRepository, KompasOS.Infrastructure.Database.InMemoryEmployeeDocumentRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IStaffingPatternRepository, KompasOS.Infrastructure.Database.InMemoryStaffingPatternRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IStaffingHistoryProvider, KompasOS.Infrastructure.Database.InMemoryStaffingHistoryProvider>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IBackupCatalog, KompasOS.Infrastructure.Database.InMemoryBackupCatalog>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IBackupOperations, KompasOS.Infrastructure.Database.InMemoryBackupOperations>();
+                services.AddSingleton<KompasOS.Core.Application.Employees.BulkOperationsUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.UserManagementUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.EmployeeProfileUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.EmployeeDocumentsUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.PositionManagementUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.DocumentComplianceUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.StaffingPatternUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.BackupAccessUseCase>();
+
+                // Integration/Config cluster (7 UC + 13 interface + SecretCipher + 3 Erp testers)
+                services.AddSingleton<KompasOS.Infrastructure.Security.SecretCipher>();
+                services.AddSingleton<KompasOS.Core.Interfaces.ITelegramConfigRepository, KompasOS.Infrastructure.Database.InMemoryTelegramConfigRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IPluginRegistry, KompasOS.Infrastructure.Database.InMemoryPluginRegistry>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IPluginSignatureVerifier, KompasOS.Infrastructure.Database.InMemoryPluginSignatureVerifier>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IErpServerRepository, KompasOS.Infrastructure.Database.InMemoryErpServerRepository>();
+                services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.HttpOneCConnectionTester>();
+                services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.ComOneCConnectionTester>();
+                services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.FileExchangeConnectionTester>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IErpConnectionTester, KompasOS.Infrastructure.Integrations.OneC.ErpConnectionTester>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IWebhookRepository, KompasOS.Infrastructure.Database.InMemoryWebhookRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.ITenantBrandingRepository, KompasOS.Infrastructure.Database.InMemoryTenantBrandingRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IFirstRunEmployeeWriter, KompasOS.Infrastructure.Database.InMemoryFirstRunEmployeeWriter>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IFirstRunStoreWriter, KompasOS.Infrastructure.Database.InMemoryFirstRunStoreWriter>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IFirstRunPositionLookup, KompasOS.Infrastructure.Database.InMemoryFirstRunPositionLookup>();
+                services.AddSingleton<KompasOS.Core.Interfaces.ITenantProvisioning, KompasOS.Infrastructure.Database.InMemoryTenantProvisioning>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IDbEndpointRepository, KompasOS.Infrastructure.Database.InMemoryDbEndpointRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IDatabaseMigrator, KompasOS.Infrastructure.Database.InMemoryDatabaseMigrator>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IReadOnlyModeController, KompasOS.Infrastructure.Database.InMemoryReadOnlyModeController>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IOfflineBufferDrain, KompasOS.Infrastructure.Database.InMemoryOfflineBufferDrain>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IMigrationEventLog, KompasOS.Infrastructure.Database.InMemoryMigrationEventLog>();
+                // Qeyd: port-int UC-ləri Application/{Feature}/ alt-namespace-lərində
+                services.AddSingleton<KompasOS.Core.Application.Notifications.TelegramConfigUseCase>();
+                services.AddSingleton<KompasOS.Core.Application.Plugins.PluginManagementUseCase>();
+                services.AddSingleton<KompasOS.Core.Application.Erp.ErpConnectionUseCase>();
+                services.AddSingleton<KompasOS.Core.Application.Webhooks.WebhookRegistryUseCase>();
+                services.AddSingleton<KompasOS.Core.Application.Branding.TenantBrandingUseCase>();
+                services.AddSingleton<KompasOS.Core.Application.Onboarding.FirstRunSetupUseCase>();
+                services.AddSingleton<KompasOS.Core.Application.Infrastructure.DbSwitchUseCase>();
+
+                // POS/Ops/Analytics cluster (10 UC + 15 interface + 3 log-notifiers)
+                // Qeyd: bu interface-lər UseCase faylının yanındadır (CLAUDE.md-nin
+                // "UseCase-lə bağlı struktur qaytarırsa use-case faylının yanında" qaydası)
+                // → namespace `KompasOS.Core.UseCases`, `Interfaces` DEYİL.
+                services.AddSingleton<KompasOS.Core.UseCases.ICatalogRepository, KompasOS.Infrastructure.Database.InMemoryCatalogRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.ICampaignPeriodRepository, KompasOS.Infrastructure.Database.InMemoryCampaignPeriodRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IPosThresholdRepository, KompasOS.Infrastructure.Database.InMemoryPosThresholdRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IPosThresholdRoleLookup, KompasOS.Infrastructure.Database.InMemoryPosThresholdRoleLookup>();
+                services.AddSingleton<KompasOS.Core.UseCases.ISalesReviewQueueRepository, KompasOS.Infrastructure.Database.InMemorySalesReviewQueueRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.ISalesPointsAdjuster, KompasOS.Infrastructure.Database.InMemorySalesPointsAdjuster>();
+                services.AddSingleton<KompasOS.Core.UseCases.ISyncConflictRepository, KompasOS.Infrastructure.Database.InMemorySyncConflictRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IFineBatchQueries, KompasOS.Infrastructure.Database.InMemoryFineBatchQueries>();
+                services.AddSingleton<KompasOS.Core.UseCases.IOvertimeLogRepository, KompasOS.Infrastructure.Database.InMemoryOvertimeLogRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IWorkedHoursProvider, KompasOS.Infrastructure.Database.InMemoryWorkedHoursProvider>();
+                services.AddSingleton<KompasOS.Core.UseCases.IOvertimeNotifier, KompasOS.Infrastructure.Notifications.LogOvertimeNotifier>();
+                services.AddSingleton<KompasOS.Core.UseCases.ISentReminderLog, KompasOS.Infrastructure.Database.InMemorySentReminderLog>();
+                services.AddSingleton<KompasOS.Core.UseCases.IReminderSender, KompasOS.Infrastructure.Notifications.LogReminderSender>();
+                services.AddSingleton<KompasOS.Core.UseCases.IExecutiveDigestRepository, KompasOS.Infrastructure.Database.InMemoryExecutiveDigestRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IDigestMetricProvider, KompasOS.Infrastructure.Database.InMemoryDigestMetricProvider>();
+                services.AddSingleton<KompasOS.Core.UseCases.IDigestNotifier, KompasOS.Infrastructure.Notifications.LogDigestNotifier>();
+                services.AddSingleton<KompasOS.Core.UseCases.IBenchmarkMetricProvider, KompasOS.Infrastructure.Database.InMemoryBenchmarkMetricProvider>();
+                services.AddSingleton<KompasOS.Core.UseCases.CatalogManagementUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.CampaignPeriodsUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.PosThresholdUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.SalesReviewQueueUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.SyncConflictsUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.FineManagementUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.OvertimeTrackingUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.PaymentRemindersUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.ExecutiveDigestUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.MultiStoreBenchmarkUseCase>();
+
                 // Use-case-lər
                 services.AddSingleton<KompasOS.Core.UseCases.MorningCheckInUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.AttendanceApprovalUseCase>();
