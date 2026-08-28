@@ -1,0 +1,318 @@
+using System;
+using KompasOS.Core.Domain.ValueObjects;
+
+namespace KompasOS.Core.Domain.Fines;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Cərimə aqreqatı — SPEC bölmə 4, 6 (Python `entities/fine.py` köçürməsi).
+//
+// DƏYİŞMƏZLİK QAYDASI (bölmə 4): «orijinal qeyd heç vaxt silinmir (yalnız
+// «REVERSED» statusu əlavə olunur)».
+//
+// İKİ MƏRHƏLƏLİ GÖRÜNMƏ (migration 003) — cərimə YARADILDIĞI AN işçiyə
+// GÖRÜNMÜR:
+//     PENDING_REVIEW → (Aylıq İcmal, «Bütün Filiallara Göndər») → PUBLISHED
+//                    → (etiraz və ya idarə qərarı)              → REVERSED / REDUCED
+//
+// 72 SAAT `published_at`-DAN HESABLANIR (ƏN VACİB DETAL): cərimə həftələrlə
+// icmalda qala bilər. Sayğac yaradılışdan başlasaydı, işçi cəriməni GÖRMƏMİŞ
+// onun etiraz müddəti bitə bilərdi — həm ədalətsizlik, həm hüquqi risk. Ona
+// görə pəncərə <see cref="Publish"/> anında açılır.
+//
+// EXPORT KİLİDİ (bölmə 6, HÜQUQİ RİSK) — DÖRD ŞƏRT (bax <see cref="IsExportable"/>):
+//   (a) status <see cref="FineStatus.Published"/> və ya
+//       <see cref="FineStatus.Reduced"/>,
+//   (b) etiraz pəncərəsi bağlıdır,
+//   (c) əvvəllər export olunmayıb,
+//   (d) qərarsız etirazı yoxdur.
+//
+// DÖRDÜNCÜ ŞƏRT NİYƏ (M-6): əvvəl üç şərt vardı və HR baxmayanda 72-ci saatda
+// pəncərənin bağlanması cəriməni export-a AÇIRDI — pul kəsilirdi, etiraza isə
+// heç vaxt baxılmırdı. HR-ın süstlüyü işçinin cibindən ödənə bilməz.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// <summary>Cərimə aqreqatı.</summary>
+public sealed class Fine : AggregateRoot
+{
+    /// <summary>Etiraz pəncərəsi fallback-ı (saat). Həqiqi mənbə tenant-ın
+    /// <see cref="KompasOS.Core.Domain.Policies.SystemLimitKey.FineAppealWindowHours"/>
+    /// limitidir — bu sabit yalnız `Publish` çağırılarkən limit ötürülmədikdə
+    /// dövrəyə düşür.</summary>
+    public const int DefaultAppealWindowHours = 72;
+
+    /// <summary>Ləğv səbəbinin minimum uzunluğu (SPEC bölmə 4). Fallback deyil —
+    /// «Root parametri deyil»: qısa səbəb sükutla təsdiq kimi işləyərdi, ona
+    /// görə Root onu 0-a endirə bilməməlidir.</summary>
+    public const int MinReversalReasonLength = 10;
+
+    private Fine(
+        Guid id,
+        Guid tenantId,
+        Guid employeeId,
+        Guid storeId,
+        FineSource source,
+        Money amount,
+        DateTimeOffset issuedAt,
+        int appealWindowHours,
+        Guid? fineTypeId,
+        Guid? leaveRequestId,
+        Guid? issuedBy,
+        string? photoEvidenceUrl,
+        Guid? idempotencyKey)
+    {
+        Id = id;
+        TenantId = tenantId;
+        EmployeeId = employeeId;
+        StoreId = storeId;
+        Source = source;
+        Amount = amount;
+        OriginalAmount = amount;
+        IssuedAt = issuedAt;
+        AppealWindowHours = appealWindowHours;
+        FineTypeId = fineTypeId;
+        LeaveRequestId = leaveRequestId;
+        IssuedBy = issuedBy;
+        PhotoEvidenceUrl = photoEvidenceUrl;
+        IdempotencyKey = idempotencyKey;
+        Status = FineStatus.PendingReview;
+    }
+
+    public Guid Id { get; }
+    public Guid TenantId { get; }
+    public Guid EmployeeId { get; }
+    public Guid StoreId { get; }
+    public FineSource Source { get; }
+
+    /// <summary>Cari məbləğ. `Reverse` tam ləğv edərsə <see cref="Money.Zero"/>-ya düşür.</summary>
+    public Money Amount { get; private set; }
+
+    /// <summary>Yaradılış anındakı orijinal məbləğ — mübahisə halında sübut kimi əbədi saxlanılır (bölmə 4).</summary>
+    public Money OriginalAmount { get; }
+
+    public DateTimeOffset IssuedAt { get; }
+    public int AppealWindowHours { get; private set; }
+    public Guid? FineTypeId { get; }
+    public Guid? LeaveRequestId { get; }
+    public Guid? IssuedBy { get; }
+    public string? PhotoEvidenceUrl { get; }
+
+    /// <summary>D7 audit tapıntısı — İKİQAT GÖNDƏRİŞ ZƏMANƏTİNİN DB YARISI.
+    /// GUI FORMA AÇILANDA bir dəfə yaradılır (hər klikdə YOX), DB-də qismən
+    /// unikal indeks eyni açarla ikinci sətri rədd edir.</summary>
+    public Guid? IdempotencyKey { get; }
+
+    public FineStatus Status { get; private set; }
+    public DateTimeOffset? PublishedAt { get; private set; }
+    public Guid? ReviewedBy { get; private set; }
+    public string? ReviewDecisionReason { get; private set; }
+    public DateTimeOffset? AppealWindowClosesAt { get; private set; }
+    public Guid? ReversedBy { get; private set; }
+    public DateTimeOffset? ReversedAt { get; private set; }
+    public string? ReversalReason { get; private set; }
+    public string? ExportedPeriod { get; private set; }
+
+    /// <summary>Hansı Aylıq İcmal partiyasında qərar verildi (SEC-8 audit tapıntısı).
+    /// Saga kompensasiyası ilə silinən cərimədə <c>null</c>-dur — o, TOPLU nəşrin hissəsi deyil.</summary>
+    public Guid? ReviewBatchId { get; private set; }
+
+    /// <summary>«Bu cəriməyə qərar verilməmiş etiraz varmı» — <c>fine_appeals.status</c>-un
+    /// TÖRƏMƏSİDİR. Ayrıca sütun kimi saxlamaq iki mənbə yaradardı; SQL-də
+    /// <c>EXISTS(...)</c> ilə hesablanır, burada yalnız yaddaşda saxlanılır.</summary>
+    public bool HasOpenAppeal { get; private set; }
+
+    /// <summary>Yeni cərimə yaratmaq — bütün mənbəyə-bağlı validasiyaları icra edir.</summary>
+    public static Fine Issue(
+        Guid fineId,
+        Guid tenantId,
+        Guid employeeId,
+        Guid storeId,
+        FineSource source,
+        Money amount,
+        DateTimeOffset issuedAt,
+        int appealWindowHours = DefaultAppealWindowHours,
+        Guid? fineTypeId = null,
+        Guid? leaveRequestId = null,
+        Guid? issuedBy = null,
+        string? photoEvidenceUrl = null,
+        Guid? idempotencyKey = null)
+    {
+        if (amount.IsNegative)
+            throw new DomainRuleException("Cərimə məbləği mənfi ola bilməz.");
+
+        // Mənbəyə görə məcburi sahələr (DB CHECK-ləri ilə eyni — CLAUDE.md §5).
+        if (source == FineSource.ManualCamera)
+        {
+            if (fineTypeId is null)
+                throw new DomainRuleException(
+                    "Manual cərimə üçün Cərimə Növü seçilməlidir — operator sərbəst məbləğ təyin edə bilməz (anti-fraud, bölmə 4).");
+            if (string.IsNullOrWhiteSpace(photoEvidenceUrl))
+                throw new DomainRuleException("Manual cərimə üçün foto sübutu MƏCBURİDİR (bölmə 4).");
+            if (issuedBy is null)
+                throw new DomainRuleException("Manual cərimə üçün operator ID məcburidir.");
+        }
+        else if (leaveRequestId is null)
+        {
+            throw new DomainRuleException("AUTO_DELAY cəriməsi bir icazə sorğusuna bağlanmalıdır.");
+        }
+
+        var fine = new Fine(
+            fineId, tenantId, employeeId, storeId, source, amount, issuedAt,
+            appealWindowHours, fineTypeId, leaveRequestId, issuedBy,
+            photoEvidenceUrl, idempotencyKey);
+
+        fine.RecordEvent(new FineIssuedEvent(fineId, employeeId, storeId, source, amount, tenantId, issuedBy, issuedAt));
+        return fine;
+    }
+
+    /// <summary>İşçi/mağaza meneceri/HR görünüşlərində göstərilə bilərmi.
+    /// Kamera operatorunun ÖZ fəaliyyət siyahısı bu qaydadan istisnadır.</summary>
+    public bool IsVisibleToEmployee => Status is not FineStatus.PendingReview;
+
+    /// <summary>«Bütün Filiallara Göndər» — cərimə işçiyə açılır. Etiraz
+    /// pəncərəsi MƏHZ BURADA başlayır.</summary>
+    /// <param name="appealWindowHours">Tenant-ın nəşr anındakı
+    /// <c>FINE_APPEAL_WINDOW_HOURS</c> limiti. Verilmirsə obyektin yaradılışda
+    /// dondurduğu dəyər saxlanılır.</param>
+    public void Publish(Guid reviewedBy, DateTimeOffset publishedAt, int? appealWindowHours = null, Guid? reviewBatchId = null)
+    {
+        if (Status is not FineStatus.PendingReview)
+            throw new DomainRuleException($"Yalnız icmal gözləyən cərimə nəşr edilə bilər, cari status: {Status}");
+        if (appealWindowHours is int hours)
+        {
+            if (hours <= 0)
+                throw new DomainRuleException("Etiraz pəncərəsi müsbət saat olmalıdır.");
+            AppealWindowHours = hours;
+        }
+        Status = FineStatus.Published;
+        PublishedAt = publishedAt;
+        ReviewedBy = reviewedBy;
+        AppealWindowClosesAt = publishedAt.AddHours(AppealWindowHours);
+        if (reviewBatchId is Guid batch)
+            ReviewBatchId = batch;
+    }
+
+    /// <summary>İcmalda «Sil» seçimi — qeyd FİZİKİ SİLİNMİR, <see cref="FineStatus.Reversed"/> olur.
+    /// Bu, <see cref="Reverse"/>-dən fərqlidir: orada cərimə artıq işçiyə görünüb və
+    /// etiraz nəticəsində ləğv olunur; burada isə heç vaxt görünməyib.</summary>
+    public void DiscardInReview(Guid reviewedBy, DateTimeOffset reviewedAt, string reason, Guid? reviewBatchId = null)
+    {
+        if (Status is not FineStatus.PendingReview)
+            throw new DomainRuleException($"Yalnız icmal gözləyən cərimə bu yolla ləğv edilə bilər, cari status: {Status}");
+        var cleaned = (reason ?? string.Empty).Trim();
+        if (cleaned.Length < MinReversalReasonLength)
+            throw new DomainRuleException($"Ləğv səbəbi minimum {MinReversalReasonLength} simvol olmalıdır.");
+
+        Status = FineStatus.Reversed;
+        Amount = Money.Zero;
+        ReviewedBy = reviewedBy;
+        ReviewDecisionReason = cleaned;
+        ReversedBy = reviewedBy;
+        ReversedAt = reviewedAt;
+        ReversalReason = cleaned;
+        if (reviewBatchId is Guid batch)
+            ReviewBatchId = batch;
+    }
+
+    /// <summary>İşçi etiraz göndərdi — cərimə MÜBAHİSƏLİ olur (M-6). Qərar
+    /// verilənə qədər export-a düşmür.</summary>
+    public void MarkAppealOpened() => HasOpenAppeal = true;
+
+    /// <summary>Etiraza QƏRAR verildi (qəbul və ya rədd) — mübahisə bağlandı.</summary>
+    public void MarkAppealDecided() => HasOpenAppeal = false;
+
+    /// <summary>Export-dan SONRA ləğv/azaldılıb — maaşda düzəliş lazımdır (M-6).
+    /// <see cref="ExportedPeriod"/> QƏSDƏN sıfırlanmır: növbəti export sətri
+    /// yenidən tutub ikiqat kəsinti yaratmasın.</summary>
+    public bool RequiresPayrollCorrection =>
+        ExportedPeriod is not null && (Status is FineStatus.Reversed or FineStatus.Reduced);
+
+    /// <summary>Nəşr olunmamış cərimənin pəncərəsi hələ AÇILMAYIB — «bağlanıb»
+    /// deyib export-a icazə vermək olardı, ona görə <c>true</c> qaytarılır.</summary>
+    public bool IsAppealWindowOpen(DateTimeOffset now)
+    {
+        if (AppealWindowClosesAt is null) return true;
+        return now < AppealWindowClosesAt.Value;
+    }
+
+    /// <summary>Etirazın nəticəsi: cərimə ləğv və ya azaldılır. Orijinal qeyd
+    /// SİLİNMİR — <see cref="OriginalAmount"/> saxlanılır, yalnız statusu dəyişir.</summary>
+    /// <param name="newAmount"><c>null</c> və ya sıfır olarsa tam ləğv; müsbətdirsə
+    /// azaldılır. Mənfi dəyər QƏBUL EDİLMİR (D-R2-01 audit tapıntısı: sükutla
+    /// «tam ləğv»ə çevrilmə hüquqi risk olardı).</param>
+    public void Reverse(Guid decidedBy, DateTimeOffset decidedAt, string reason, Guid? appealId = null, Money? newAmount = null)
+    {
+        if (Status is not FineStatus.Published)
+            throw new DomainRuleException($"Yalnız nəşr olunmuş cərimə ləğv edilə bilər, cari status: {Status}");
+        var cleaned = (reason ?? string.Empty).Trim();
+        if (cleaned.Length < MinReversalReasonLength)
+            throw new DomainRuleException($"Ləğv səbəbi minimum {MinReversalReasonLength} simvol olmalıdır.");
+        if (newAmount is Money value && value.IsNegative)
+            throw new DomainRuleException("Yeni məbləğ mənfi ola bilməz.");
+
+        if (newAmount is Money positive && positive.IsPositive)
+        {
+            if (positive >= OriginalAmount)
+                throw new DomainRuleException("Azaldılmış məbləğ orijinaldan kiçik olmalıdır.");
+            Amount = positive;
+            Status = FineStatus.Reduced;
+        }
+        else
+        {
+            Amount = Money.Zero;
+            Status = FineStatus.Reversed;
+        }
+
+        ReversedBy = decidedBy;
+        ReversedAt = decidedAt;
+        ReversalReason = cleaned;
+
+        RecordEvent(new FineReversedEvent(Id, appealId, decidedBy, Amount, TenantId, decidedAt));
+    }
+
+    /// <summary>Premiya&amp;Cərimə hesabatına düşə bilərmi (bölmə 6, LOCK MEXANİZMİ).
+    /// Dörd şərt: nəşr olunub + pəncərə bağlıdır + əvvəllər export olunmayıb +
+    /// qərarsız etirazı yoxdur.</summary>
+    public bool IsExportable(DateTimeOffset now)
+    {
+        if (!FineStatusExtensions.Exportable.Contains(Status)) return false;
+        if (ExportedPeriod is not null) return false;
+        if (HasOpenAppeal) return false;                // M-6: MÜBAHİSƏLİ — pul kəsintisi mübahisənin nəticəsindən əvvəl edilə bilməz.
+        return !IsAppealWindowOpen(now);
+    }
+
+    /// <summary>Export edilmiş kimi işarələyir (<c>YYYY-MM</c>) — təkrar tutulmanın qarşısını alır.</summary>
+    public void MarkExported(string period, DateTimeOffset now)
+    {
+        if (!IsExportable(now))
+            throw new DomainRuleException(
+                "Bu cərimə hələ export edilə bilməz — etiraz pəncərəsi açıqdır, qərarsız etiraz var, cərimə ləğv edilib və ya artıq export olunub.");
+        ExportedPeriod = period;
+    }
+}
+
+/// <summary>Domendəki biznes qaydası pozulanda atılır — infrastruktur istisnaları ilə qarışmasın.</summary>
+public sealed class DomainRuleException : Exception
+{
+    public DomainRuleException(string message) : base(message) { }
+    public DomainRuleException(string message, Exception inner) : base(message, inner) { }
+}
+
+/// <summary>Cərimə yaradıldı — audit və bildiriş üçün.</summary>
+public sealed record FineIssuedEvent(
+    Guid FineId,
+    Guid EmployeeId,
+    Guid StoreId,
+    FineSource Source,
+    Money Amount,
+    Guid TenantId,
+    Guid? IssuedBy,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+/// <summary>Cərimə ləğv/azaldıldı — audit və bildiriş üçün.</summary>
+public sealed record FineReversedEvent(
+    Guid FineId,
+    Guid? AppealId,
+    Guid DecidedBy,
+    Money NewAmount,
+    Guid TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;

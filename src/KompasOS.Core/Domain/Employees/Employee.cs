@@ -1,0 +1,339 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using KompasOS.Core.Domain.Auth;
+
+namespace KompasOS.Core.Domain.Employees;
+
+/// <summary>
+/// İşçi aqreqatı — SPEC §2/§3/§4. Python <c>domain/entities/employee.py</c> köçürməsi.
+/// <para>
+/// <b>İKİ AYRI AUTENTİFİKASİYA KONTEKSTİ (SPEC §2):</b>
+/// <list type="bullet">
+/// <item><b>Kiosk PIN:</b> 4 rəqəm, YALNIZ İcazə/Qayıdış və Morning Check-in axını
+/// üçün. Mağaza meneceri daxil bütün rollar. Admin panelə girişə İSTİFADƏ OLUNMUR.</item>
+/// <item><b>Admin-tier:</b> istifadəçi adı + güclü şifrə (SEC-016). Kamera
+/// Nəzarətçisi də bu tier-dədir.</item>
+/// </list>
+/// </para>
+/// <para>
+/// <b>Notification email autentifikasiyadan ayrılıb (SEC-016):</b>
+/// <see cref="NotificationEmail"/> yalnız bildiriş ünvanıdır — girişə TƏSİRİ
+/// YOXDUR və boş ola bilər.
+/// </para>
+/// <para>
+/// <b>Effektiv icazə:</b> rol-defolt + fərdi override (override üstündür).
+/// </para>
+/// </summary>
+public sealed class Employee : AggregateRoot
+{
+    /// <summary>Kiosk PIN-i olmayan, YALNIZ admin-tier ilə girən rollar (SPEC §2).</summary>
+    public static readonly IReadOnlySet<SystemRole> AdminTierRoles = new HashSet<SystemRole>
+    {
+        SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin, SystemRole.CameraOperator,
+    };
+
+    private readonly Dictionary<Permission, PermissionOverride> _overrides = new();
+    private readonly HashSet<Guid> _assignedStoreIds = new();
+
+    public Employee(
+        Guid employeeId,
+        Guid tenantId,
+        Position position,
+        EmployeeName name,
+        Guid? storeId = null,
+        string? username = null,
+        string? notificationEmail = null,
+        bool hasPassword = false,
+        bool hasPin = false,
+        bool mustChangePassword = false,
+        bool isActive = true,
+        string? profilePhotoUrl = null,
+        DateOnly? hireDate = null,
+        DateOnly? dateOfBirth = null,
+        DateOnly? scheduledDeactivationDate = null,
+        Guid? referredByEmployeeId = null,
+        DateTimeOffset? dataAnonymizedAt = null)
+    {
+        Id = employeeId;
+        TenantId = tenantId;
+        Position = position ?? throw new ArgumentNullException(nameof(position));
+        Name = name;
+        StoreId = storeId;
+        Username = string.IsNullOrWhiteSpace(username) ? null : username.Trim().ToLowerInvariant();
+        NotificationEmail = string.IsNullOrWhiteSpace(notificationEmail) ? null : notificationEmail.Trim();
+        HasPassword = hasPassword;
+        HasPin = hasPin;
+        MustChangePassword = mustChangePassword;
+        IsActive = isActive;
+        ProfilePhotoUrl = profilePhotoUrl;
+        HireDate = hireDate;
+        DateOfBirth = dateOfBirth;
+        ScheduledDeactivationDate = scheduledDeactivationDate;
+        ReferredByEmployeeId = referredByEmployeeId;
+        DataAnonymizedAt = dataAnonymizedAt;
+
+        PinSecurity = new PinSecurityState();
+
+        AssertHasAuthenticationMethod();
+    }
+
+    public Guid Id { get; }
+    public Guid TenantId { get; }
+    public Position Position { get; private set; }
+    public EmployeeName Name { get; private set; }
+    public Guid? StoreId { get; private set; }
+    public string? Username { get; private set; }
+    public string? NotificationEmail { get; private set; }
+    public bool HasPassword { get; private set; }
+    public bool HasPin { get; private set; }
+    public bool MustChangePassword { get; set; }
+    public bool IsActive { get; private set; }
+    public string? ProfilePhotoUrl { get; private set; }
+    public DateOnly? HireDate { get; }
+    public DateOnly? DateOfBirth { get; private set; }
+    public DateOnly? ScheduledDeactivationDate { get; set; }
+    public Guid? ReferredByEmployeeId { get; }
+    public DateTimeOffset? DataAnonymizedAt { get; private set; }
+
+    /// <summary>PIN lockout vəziyyəti (SPEC §2: 5 səhv → 15 dəqiqə).</summary>
+    public PinSecurityState PinSecurity { get; }
+
+    /// <summary>Fərdi override-lərin oxu-yönlü görüntüsü.</summary>
+    public IReadOnlyDictionary<Permission, PermissionOverride> Overrides =>
+        new ReadOnlyDictionary<Permission, PermissionOverride>(_overrides);
+
+    /// <summary>Kamera operatoruna təyin edilmiş mağazalar (çox-mağazalı, SPEC §4).</summary>
+    public IReadOnlySet<Guid> AssignedStoreIds => _assignedStoreIds;
+
+    public string FullName => Name.Full;
+
+    // -------------------- autentifikasiya --------------------
+
+    /// <summary>DB-dəki <c>chk_employee_auth</c> ilə eyni invariant.</summary>
+    private void AssertHasAuthenticationMethod()
+    {
+        if (!HasPin && !(Username is not null && HasPassword))
+            throw new InvalidOperationException(
+                "İşçinin ən azı bir autentifikasiya vasitəsi olmalıdır (PIN, və ya istifadəçi adı + şifrə).");
+    }
+
+    /// <summary>Bu rol admin panelə istifadəçi adı + şifrə ilə girməlidirmi (SPEC §2).</summary>
+    public bool RequiresAdminTierAuth => AdminTierRoles.Contains(Position.EffectiveSystemRole);
+
+    /// <summary>
+    /// Kiosk PIN handshake-i bu işçi üçün mümkündürmü.
+    /// Kamera Nəzarətçisi SPEC §2-də sadə PIN-dən istisna edilib.
+    /// </summary>
+    public bool CanUseKioskPin =>
+        HasPin && Position.EffectiveSystemRole != SystemRole.CameraOperator;
+
+    /// <summary>Admin panelə giriş ön-şərtləri.</summary>
+    public void AssertAdminLoginAllowed()
+    {
+        if (!IsActive)
+            throw new InvalidOperationException("Hesab deaktiv edilib.");
+        if (Username is null || !HasPassword)
+            throw new InvalidOperationException(
+                "Admin girişi üçün istifadəçi adı və şifrə təyin edilməlidir.");
+    }
+
+    // -------------------- PIN lockout --------------------
+
+    /// <summary>
+    /// Səhv PIN cəhdini qeyd edir. Kilidləndisə <c>true</c> qaytarır.
+    /// Limitlər ISystemLimits-dən oxunmalıdır — burada verilən <paramref name="maxAttempts"/>/
+    /// <paramref name="lockoutMinutes"/> use case tərəfindən ötürülür (SPEC defoltu: 5/15).
+    /// </summary>
+    public bool RegisterFailedPinAttempt(DateTimeOffset nowUtc, int maxAttempts, int lockoutMinutes)
+    {
+        if (nowUtc.Offset != TimeSpan.Zero)
+            throw new ArgumentException("Vaxt UTC olmalıdır.", nameof(nowUtc));
+        PinSecurity.FailedAttempts += 1;
+        if (PinSecurity.FailedAttempts >= maxAttempts)
+        {
+            PinSecurity.LockedUntilUtc = nowUtc.AddMinutes(lockoutMinutes);
+            return true;
+        }
+        return false;
+    }
+
+    public void RegisterSuccessfulPinAttempt()
+    {
+        PinSecurity.FailedAttempts = 0;
+        PinSecurity.LockedUntilUtc = null;
+    }
+
+    public bool IsPinLocked(DateTimeOffset nowUtc) => PinSecurity.IsLocked(nowUtc);
+
+    // -------------------- icazələr --------------------
+
+    /// <summary>
+    /// Fərdi grant/deny əlavə edir. AKTOR YOXLAMASI (Hierarchy/Self-Escalation) BURADA
+    /// APARILMIR — use case səviyyəsindədir (SPEC §3).
+    /// </summary>
+    public void ApplyOverride(PermissionOverride @override)
+    {
+        _overrides[@override.Permission] = @override;
+    }
+
+    public void RemoveOverride(Permission permission) => _overrides.Remove(permission);
+
+    /// <summary>
+    /// Rolu dəyişir və yeni rolda qadağan olan override-ları silir (SPEC §3 anti-fraud).
+    /// </summary>
+    /// <returns>Silinən flag-lərin siyahısı — çağıran onları audit-ə yazır.</returns>
+    public IReadOnlyList<Permission> ChangePosition(Position position)
+    {
+        Position = position ?? throw new ArgumentNullException(nameof(position));
+        var removed = new List<Permission>();
+        foreach (var flag in new List<Permission>(_overrides.Keys))
+        {
+            var descriptor = PermissionCatalog.ByPermission[flag];
+            var isStoreTier = position.IsStoreTier
+                              || position.EffectiveSystemRole == SystemRole.StoreManager
+                              || position.EffectiveSystemRole == SystemRole.Seller;
+            if (descriptor.IsCameraOnly && isStoreTier)
+            {
+                _overrides.Remove(flag);
+                removed.Add(flag);
+                continue;
+            }
+            if (descriptor.Hardlock == HardlockLevel.RootOnly
+                && position.EffectiveSystemRole != SystemRole.Root)
+            {
+                _overrides.Remove(flag);
+                removed.Add(flag);
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// EFFEKTİV icazə: fərdi override → rol-defolt → <c>false</c>.
+    /// SPEC §3: "Fərdi override rol-səviyyəli defolt icazədən üstün olur."
+    /// </summary>
+    public bool HasPermission(Permission permission, DateTimeOffset nowUtc)
+    {
+        if (_overrides.TryGetValue(permission, out var @override) && @override.IsActive(nowUtc))
+            return @override.Effect == PermissionEffect.Grant;
+        return Position.HasFlag(permission)
+               || PermissionCatalog.DefaultsByRole[Position.EffectiveSystemRole].Contains(permission);
+    }
+
+    public int Priority => Position.Priority;
+
+    /// <summary>Strict Hierarchy Guard: bərabər pillə <c>false</c> qaytarır.</summary>
+    public bool Outranks(Employee other)
+    {
+        if (other is null) throw new ArgumentNullException(nameof(other));
+        return Position.Outranks(other.Position);
+    }
+
+    // -------------------- kamera operatoru: mağaza scope --------------------
+
+    /// <summary>Kamera Operatoruna mağaza təyin edir (SPEC §4 çox-mağazalı).</summary>
+    public void AssignStore(Guid storeId)
+    {
+        if (Position.EffectiveSystemRole != SystemRole.CameraOperator)
+            throw new InvalidOperationException(
+                $"Mağaza təyinatı yalnız Kamera Operatoru üçündür — cari rol: {Position.Code}.");
+        _assignedStoreIds.Add(storeId);
+    }
+
+    public void UnassignStore(Guid storeId) => _assignedStoreIds.Remove(storeId);
+
+    /// <summary>
+    /// DEFOLT-TƏHLÜKƏSİZ (SPEC §4): kamera operatoru üçün təyinat yoxdursa
+    /// HEÇ NƏ görünmür.
+    /// </summary>
+    public bool CanSeeStore(Guid storeId)
+    {
+        if (Position.EffectiveSystemRole == SystemRole.CameraOperator)
+            return _assignedStoreIds.Contains(storeId);
+        return StoreId == storeId;
+    }
+
+    // -------------------- profil --------------------
+
+    public void ChangeName(EmployeeName name) => Name = name;
+
+    public void ChangeStore(Guid? storeId) => StoreId = storeId;
+
+    public void SetUsername(string? username)
+    {
+        Username = string.IsNullOrWhiteSpace(username) ? null : username.Trim().ToLowerInvariant();
+        AssertHasAuthenticationMethod();
+    }
+
+    public void SetNotificationEmail(string? email) =>
+        NotificationEmail = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+
+    public void MarkPasswordSet() { HasPassword = true; MustChangePassword = false; }
+
+    public void MarkPasswordReset() { HasPassword = true; MustChangePassword = true; }
+
+    public void MarkPinSet() => HasPin = true;
+
+    public void Deactivate() => IsActive = false;
+
+    /// <summary>
+    /// İşçini yenidən aktivləşdirir. Artıq aktivdirsə <c>false</c> qaytarır
+    /// (idempotent — audit sətri yalnız həqiqi dəyişiklikdə yazılır).
+    /// </summary>
+    public bool Activate()
+    {
+        if (IsActive) return false;
+        IsActive = true;
+        return true;
+    }
+
+    /// <summary>
+    /// SPEC §3.2 — retensiya müddəti keçmiş deaktiv işçinin PII sahələrini təmizləyir.
+    /// İdempotent: artıq anonimləşdirilmiş işçidə <c>false</c> qaytarır.
+    /// </summary>
+    public bool AnonymizePersonalData(DateTimeOffset nowUtc)
+    {
+        if (IsActive)
+            throw new InvalidOperationException(
+                "Aktiv işçinin şəxsi məlumatı anonimləşdirilə bilməz.");
+        if (DataAnonymizedAt is not null) return false;
+
+        Name = EmployeeName.Anonymized;
+        NotificationEmail = null;
+        ProfilePhotoUrl = null;
+        DateOfBirth = null;
+        DataAnonymizedAt = nowUtc.ToUniversalTime();
+        return true;
+    }
+
+    public override string ToString() => $"Employee(id={Id}, role={Position.Code})";
+}
+
+/// <summary>PIN lockout vəziyyəti (SPEC §2). Mutable — Employee-nin daxili state-i.</summary>
+public sealed class PinSecurityState
+{
+    public int FailedAttempts { get; set; }
+    public DateTimeOffset? LockedUntilUtc { get; set; }
+    public int PepperVersion { get; set; } = 1;
+
+    public bool IsLocked(DateTimeOffset nowUtc) =>
+        LockedUntilUtc is DateTimeOffset until && nowUtc < until;
+}
+
+/// <summary>Fərdi grant/deny — rol-defoltdan üstündür.</summary>
+public sealed record PermissionOverride(
+    Permission Permission,
+    PermissionEffect Effect,
+    Guid GrantedBy,
+    DateTimeOffset? ExpiresAt = null)
+{
+    public bool IsActive(DateTimeOffset nowUtc) =>
+        ExpiresAt is null || nowUtc < ExpiresAt;
+}
+
+public enum PermissionEffect
+{
+    Grant = 0,
+    Deny = 1,
+}
