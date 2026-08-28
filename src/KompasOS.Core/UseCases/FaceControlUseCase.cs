@@ -1,0 +1,105 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Interfaces;
+
+namespace KompasOS.Core.UseCases;
+
+/// <summary>
+/// SPEC Faza 3 (facecontrol.md) — üz təsdiqi biznes qapısı.
+/// <para>
+/// PIN-i ƏVƏZ ETMİR: PIN «bilirsən» sualına, üz «kimsən» sualına cavab verir.
+/// Bu use case mövcud <see cref="IFaceControlService"/> portunun (RetinaFace + ArcFace +
+/// MiniFASNet skeleti Infrastructure/FaceControl/) ÜZƏRİNDƏ oturur və nəticəni struktur
+/// bir qərara (<see cref="FaceGateDecision"/>) çevirir. Model faylı olmadıqda port
+/// <c>NotApplicable</c> qaytarır — «möhtəşəm deqradasiya» paterni: kiosk əməliyyatları
+/// dayanmır, HR_Admin/CEO isə manual təsdiq qutusunda görür (bənd 5).
+/// </para>
+/// <para>
+/// <b>Audit hər yolda:</b> ALLOWED, BLOCKED, LOCKED, MANUAL_APPROVAL_REQUIRED, DUAL_CONTROL_REQUIRED —
+/// hər biri jurnala düşür (istisna udulmur). «Baxıldı, keçdi» də dərs sətridir:
+/// sonrakı araşdırma «üz-təsdiqi bu vaxt işlədi» sualına burdan cavab tapır.
+/// </para>
+/// </summary>
+public sealed class FaceControlUseCase
+{
+    /// <summary>Aşağı-etibar zolağının bal həddi (SPEC bənd 12) — fallback, mənbə system_limits.</summary>
+    public const double DefaultLowConfidenceThreshold = 0.70;
+
+    private readonly IFaceControlService _face;
+    private readonly IServerClock _clock;
+    private readonly IAuditLog _audit;
+
+    public FaceControlUseCase(IFaceControlService face, IServerClock clock, IAuditLog audit)
+    {
+        _face = face;
+        _clock = clock;
+        _audit = audit;
+    }
+
+    /// <summary>
+    /// PIN-dən sonra çağırılan qapı.
+    /// <para>
+    /// Kiosk kontrolleri qərarı oxuyub davam qərar verir; MANUAL_APPROVAL_REQUIRED və
+    /// DUAL_CONTROL_REQUIRED səssiz PIN-only rejim ƏMƏLƏ GƏTİRMİR — sadəcə ikinci
+    /// insan qapısına yönləndirir.
+    /// </para>
+    /// </summary>
+    public async Task<FaceGateDecision> VerifyAsync(
+        Guid userId, FaceGatePoint point,
+        double? lowConfidenceThresholdOverride = null,
+        CancellationToken ct = default)
+    {
+        var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+        {
+            await _audit.WriteAsync($"face.verify.untrusted_clock:{point}", userId, ct).ConfigureAwait(false);
+            return new FaceGateDecision(FaceGateOutcome.ManualApprovalRequired, 0.0, point,
+                "Server saatı doğrulanmayıb — manual təsdiq axını.", now);
+        }
+
+        if (!_face.IsAvailable)
+        {
+            // Bənd 5 — kamera nasazlığında SESSIZ PIN-only YOX, eskalasiya.
+            await _audit.WriteAsync($"face.verify.camera_unavailable:{point}", userId, ct).ConfigureAwait(false);
+            return new FaceGateDecision(FaceGateOutcome.ManualApprovalRequired, 0.0, point,
+                "Kamera əlçatmazdır — manual təsdiq axını.", now);
+        }
+
+        var result = await _face.VerifyAsync(userId, point, ct).ConfigureAwait(false);
+        var lowThreshold = lowConfidenceThresholdOverride ?? DefaultLowConfidenceThreshold;
+
+        // Bənd 12: allowed sətirdə bal aşağı-etibar zolağındadırsa nişanlanır.
+        var normalizedOutcome = result.Outcome;
+        if (normalizedOutcome == FaceGateOutcome.Allowed && result.Score > 0 && result.Score < lowThreshold)
+            normalizedOutcome = FaceGateOutcome.AllowedLowConfidence;
+
+        await _audit.WriteAsync(
+            $"face.verify.{normalizedOutcome}:{point}:{result.Score:F3}",
+            userId, ct).ConfigureAwait(false);
+
+        return new FaceGateDecision(normalizedOutcome, result.Score, point, result.Reason, now);
+    }
+
+    /// <summary>
+    /// Qapı əməliyyatın davam edə biləcəyini bildirirmi.
+    /// <see cref="FaceGateOutcome.AllowedLowConfidence"/> də davam edir (bənd 12: yalnız nişan).
+    /// <see cref="FaceGateOutcome.NotApplicable"/> də davam edir (modul söndürülüb / mağaza kənarda).
+    /// </summary>
+    public static bool AllowsOperation(FaceGateOutcome outcome) => outcome is
+        FaceGateOutcome.Allowed or
+        FaceGateOutcome.AllowedLowConfidence or
+        FaceGateOutcome.NotApplicable;
+}
+
+/// <summary>Bir üz-qapısı cəhdinin nəticəsi + izləyici məlumat.</summary>
+public sealed record FaceGateDecision(
+    FaceGateOutcome Outcome,
+    double Score,
+    FaceGatePoint Point,
+    string? Message,
+    DateTimeOffset DecidedAt)
+{
+    public bool AllowsOperation => FaceControlUseCase.AllowsOperation(Outcome);
+}

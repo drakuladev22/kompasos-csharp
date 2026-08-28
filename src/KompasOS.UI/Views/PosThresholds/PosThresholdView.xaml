@@ -1,0 +1,155 @@
+<UserControl x:Class="KompasOS.UI.Views.PosThresholds.PosThresholdView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="POS Səlahiyyət Siyasəti"
+                       Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="Endirim faizi, ləğv və geri qaytarma səlahiyyəti. Bu ekran POS əməliyyatını tutmur — HR/audit qeydidir."
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <!-- Employee selector -->
+        <materialDesign:Card Grid.Row="1"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="12"
+                             Margin="0,0,0,12"
+                             Background="{DynamicResource Bg.Card}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox Grid.Column="0"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          materialDesign:HintAssist.Hint="İşçi (aktor öz-özünə hədd təyin edə bilməz — self-escalation guard)"
+                          ItemsSource="{Binding Employees}"
+                          DisplayMemberPath="FullName"
+                          SelectedItem="{Binding SelectedEmployee}" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding ExistingStatus}"
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           VerticalAlignment="Center"
+                           Margin="12,0,0,0" />
+            </Grid>
+        </materialDesign:Card>
+
+        <!-- Threshold editor -->
+        <materialDesign:Card Grid.Row="2"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="12"
+                             Background="{DynamicResource Bg.Card}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="Endirim faizi (0–100)"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="80" />
+                        </Grid.ColumnDefinitions>
+                        <Slider Grid.Column="0"
+                                Minimum="0" Maximum="100"
+                                SmallChange="1" LargeChange="5"
+                                TickFrequency="10"
+                                TickPlacement="BottomRight"
+                                IsSnapToTickEnabled="False"
+                                Value="{Binding MaxDiscountPct}"
+                                VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1"
+                                 Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                 Text="{Binding MaxDiscountPct, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="12,0,0,0" />
+                    </Grid>
+
+                    <TextBlock Text="Əməliyyat səlahiyyətləri"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               Margin="0,0,0,8" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                        <ToggleButton Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                      IsChecked="{Binding CanVoid}"
+                                      Margin="0,0,8,0" />
+                        <TextBlock Text="Kassa çekini ləğv edə bilər (VOID)"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,0,24,0" />
+                        <ToggleButton Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                      IsChecked="{Binding CanRefund}"
+                                      Margin="0,0,8,0" />
+                        <TextBlock Text="Geri qaytarma edə bilər (REFUND)"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </StackPanel>
+
+                    <TextBlock Text="Qeyd (istəyə bağlı)"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               Margin="0,0,0,8" />
+                    <TextBox Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             materialDesign:HintAssist.Hint="Məhdudiyyət, kampaniya və s. haqqında qısa qeyd"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             Height="72"
+                             Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                Margin="0,16,0,0">
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Command="{Binding RevokeCommand}"
+                                IsEnabled="{Binding HasExistingActive}"
+                                Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="CancelCircleOutline"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,6,0" />
+                                <TextBlock Text="Geri al (soft)" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                                Command="{Binding SaveCommand}"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="ContentSave"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,6,0" />
+                                <TextBlock Text="Yadda saxla" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </materialDesign:Card>
+
+        <Border Grid.Row="3"
+                Margin="0,12,0,0"
+                Padding="{StaticResource Padding.Sm}"
+                Background="{DynamicResource Bg.Surface}"
+                CornerRadius="{StaticResource Radius.Sm}">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       TextWrapping="Wrap" />
+        </Border>
+    </Grid>
+</UserControl>

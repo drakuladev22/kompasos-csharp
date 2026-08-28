@@ -1,0 +1,207 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Support;
+using KompasOS.Core.Interfaces;
+
+namespace KompasOS.Core.UseCases;
+
+/// <summary>
+/// SPEC bölmə 8 + CHAT-1 — tenant tərəfindəki dəstək widget-i (İŞÇİ ucu).
+/// <para>
+/// PIN-lockout naxışı (SEC-01) + Faza 12.1 sürət-həddi: rate-limit qapısı GÖNDƏRMƏDƏN
+/// ƏVVƏL yoxlanır — qiflənmiş istifadəçinin mesajı NƏ ticket açır, NƏ də sayğacı artırır.
+/// </para>
+/// <para>
+/// Mesaj matni AUDİT-LƏNMİR (support_messages onsuz da append-only iz saxlayır);
+/// söhbətin STATUS dəyişikliyi isə audit-lənir (Reply/Set-status use case ekstensiyasında).
+/// </para>
+/// </summary>
+public sealed class SupportChatUseCase
+{
+    public const int MinBodyLength = 2;
+    public const int MaxBodyLength = 4000;
+    public const int MinSubjectLength = 3;
+    public const int MaxSubjectLength = 200;
+
+    private readonly ISupportTicketRepository _tickets;
+    private readonly ISupportThrottleRepository _throttle;
+    private readonly IServerClock _clock;
+    private readonly IPermissionService _permissions;
+    private readonly IAuditLog _audit;
+
+    public SupportChatUseCase(
+        ISupportTicketRepository tickets,
+        ISupportThrottleRepository throttle,
+        IServerClock clock,
+        IPermissionService permissions,
+        IAuditLog audit)
+    {
+        _tickets = tickets;
+        _throttle = throttle;
+        _clock = clock;
+        _permissions = permissions;
+        _audit = audit;
+    }
+
+    /// <summary>
+    /// Mesaj göndərir; həmin kanalda açıq müraciət yoxdursa yenisini açır.
+    /// <para>
+    /// KANAL DƏYİŞMİR: mövcud açıq müraciət tapılırsa mesaj ONUN kanalına düşür.
+    /// Orta yerdə kanal dəyişsəydi, yazışmanın yarısı CEO qutusunda, yarısı hazırlayıcıda qalardı.
+    /// </para>
+    /// </summary>
+    public async Task<SupportChatResult> SendAsync(
+        Guid tenantId,
+        Guid actorId,
+        string body,
+        SupportChannel channel = SupportChannel.Technical,
+        string subject = "",
+        bool urgent = false,
+        CancellationToken ct = default)
+    {
+        var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+            return new SupportChatResult(SupportChatOutcome.UntrustedClock, null);
+
+        if (!await _permissions.HasPermissionAsync(actorId, PermissionCatalog.DbKey(Permission.CanContactSupport), ct)
+                .ConfigureAwait(false))
+        {
+            await _audit.WriteAsync("support.send.denied", actorId, ct).ConfigureAwait(false);
+            return new SupportChatResult(SupportChatOutcome.Denied, null);
+        }
+
+        // Faza 12.1 — GÖNDƏRMƏDƏN ƏVVƏL sürət qapısı.
+        var lockedUntil = await _throttle.LockoutUntilAsync(tenantId, actorId, ct).ConfigureAwait(false);
+        if (lockedUntil is DateTimeOffset until && until > now)
+            return new SupportChatResult(SupportChatOutcome.RateLimited, null, until);
+
+        var cleaned = CleanBody(body);
+        if (cleaned is null)
+            return new SupportChatResult(SupportChatOutcome.InvalidBody, null);
+
+        var ticketId = await _tickets.FindOpenTicketAsync(tenantId, channel, actorId, ct).ConfigureAwait(false);
+        if (ticketId is null)
+        {
+            var subjectResolved = string.IsNullOrWhiteSpace(subject)
+                ? DeriveSubjectFrom(cleaned)
+                : subject.Trim();
+            if (subjectResolved.Length < MinSubjectLength || subjectResolved.Length > MaxSubjectLength)
+                return new SupportChatResult(SupportChatOutcome.InvalidSubject, null);
+            ticketId = Guid.NewGuid();
+            await _tickets.OpenTicketAsync(ticketId.Value, tenantId, actorId,
+                subjectResolved, channel, urgent, now, ct).ConfigureAwait(false);
+        }
+        else if (urgent)
+        {
+            await _tickets.RaiseUrgencyAsync(ticketId.Value, ct).ConfigureAwait(false);
+        }
+
+        var messageId = Guid.NewGuid();
+        await _tickets.AppendMessageAsync(messageId, ticketId.Value, actorId,
+            cleaned, isFromDeveloper: false, fromTelegram: false, now, ct).ConfigureAwait(false);
+
+        // Faza 12.1 — sayğac YALNIZ uğurlu mesajdan sonra artır.
+        await _throttle.RegisterMessageAsync(tenantId, actorId, now, ct).ConfigureAwait(false);
+
+        // AVTOMATİK KEÇİD 1 (tg1.md Faza 6): işçi cavab yazdıqda söhbət Open-ə qayıdır.
+        var thread = await _tickets.GetThreadAsync(ticketId.Value, ct).ConfigureAwait(false);
+        if (thread is not null && thread.Status != SupportTicketStatus.Open)
+        {
+            await _tickets.SetStatusAsync(ticketId.Value, SupportTicketStatus.Open, now, ct).ConfigureAwait(false);
+            thread = await _tickets.GetThreadAsync(ticketId.Value, ct).ConfigureAwait(false);
+        }
+        return new SupportChatResult(SupportChatOutcome.Ok, thread);
+    }
+
+    /// <summary>Söhbətin statusunu dəyişir və audit-ə düşür — dörd düymənin hamısı bu metoddan keçir.</summary>
+    public async Task<SupportChatResult> SetStatusAsync(
+        Guid tenantId, Guid actorId, Guid ticketId, SupportTicketStatus target, CancellationToken ct = default)
+    {
+        var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+            return new SupportChatResult(SupportChatOutcome.UntrustedClock, null);
+
+        var thread = await _tickets.GetThreadAsync(ticketId, ct).ConfigureAwait(false);
+        if (thread is null)
+            return new SupportChatResult(SupportChatOutcome.NotFound, null);
+
+        try { thread.Status.AssertTransitionAllowed(target); }
+        catch (InvalidOperationException)
+        {
+            return new SupportChatResult(SupportChatOutcome.InvalidState, thread);
+        }
+
+        if (thread.Status == target)
+            return new SupportChatResult(SupportChatOutcome.Ok, thread);
+
+        await _tickets.SetStatusAsync(ticketId, target, now, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"SUPPORT_TICKET_{target}:{ticketId}", actorId, ct).ConfigureAwait(false);
+        var refreshed = await _tickets.GetThreadAsync(ticketId, ct).ConfigureAwait(false);
+        return new SupportChatResult(SupportChatOutcome.Ok, refreshed);
+    }
+
+    private static string? CleanBody(string raw)
+    {
+        var cleaned = (raw ?? string.Empty).Trim();
+        if (cleaned.Length < MinBodyLength || cleaned.Length > MaxBodyLength) return null;
+        return cleaned;
+    }
+
+    /// <summary>
+    /// Boş mövzu ilə müraciət açmaq hazırlayıcı inbox-unda «(başlıqsız)» sətirlər yaradar
+    /// və 21 tenant-ın müraciətini bir-birindən ayırmaq çətinləşərdi.
+    /// </summary>
+    private static string DeriveSubjectFrom(string body)
+    {
+        var words = body.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var snippet = string.Join(' ', words[..Math.Min(8, words.Length)]);
+        if (snippet.Length > MaxSubjectLength) snippet = snippet[..MaxSubjectLength];
+        if (snippet.Length < MinSubjectLength) snippet = snippet.PadRight(MinSubjectLength, '·');
+        return snippet;
+    }
+}
+
+public enum SupportChatOutcome
+{
+    Ok = 0,
+    UntrustedClock = 1,
+    Denied = 2,
+    RateLimited = 3,
+    InvalidBody = 4,
+    InvalidSubject = 5,
+    NotFound = 6,
+    InvalidState = 7,
+}
+
+public sealed record SupportChatResult(
+    SupportChatOutcome Outcome,
+    SupportThread? Thread,
+    DateTimeOffset? LockedUntil = null);
+
+/// <summary>
+/// support_tickets + support_messages — tenant tərəfi.
+/// </summary>
+public interface ISupportTicketRepository
+{
+    Task<Guid?> FindOpenTicketAsync(Guid tenantId, SupportChannel channel, Guid openedBy, CancellationToken ct = default);
+    Task OpenTicketAsync(Guid ticketId, Guid tenantId, Guid openedBy, string subject,
+        SupportChannel channel, bool urgent, DateTimeOffset createdAt, CancellationToken ct = default);
+    Task<SupportThread?> GetThreadAsync(Guid ticketId, CancellationToken ct = default);
+    Task AppendMessageAsync(Guid messageId, Guid ticketId, Guid? senderId, string body,
+        bool isFromDeveloper, bool fromTelegram, DateTimeOffset createdAt, CancellationToken ct = default);
+    Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default);
+    Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Faza 12.1 — mesaj sürət sayğacının iki primitivi. Riyaziyyat DB trigger-indədir
+/// (qəsdən dar port: geniş səth sayğacı tətbiq tərəfdən manipulyasiya edilə bilən edərdi).
+/// </summary>
+public interface ISupportThrottleRepository
+{
+    Task<DateTimeOffset?> LockoutUntilAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default);
+    Task RegisterMessageAsync(Guid tenantId, Guid employeeId, DateTimeOffset at, CancellationToken ct = default);
+}

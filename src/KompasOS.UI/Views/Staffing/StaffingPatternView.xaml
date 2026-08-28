@@ -1,0 +1,151 @@
+<UserControl x:Class="KompasOS.UI.Views.Staffing.StaffingPatternView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Kadr nümunəsi"
+                       Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="Son həftələrin davamiyyət tarixçəsindən həftə-günü orta işçi sayı. Bloklamayan məsləhətdir."
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <!-- Toolbar -->
+        <materialDesign:Card Grid.Row="1"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="12"
+                             Margin="0,0,0,12"
+                             Background="{DynamicResource Bg.Card}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="Pəncərə (həftə):"
+                           VerticalAlignment="Center"
+                           Margin="0,0,8,0"
+                           Foreground="{DynamicResource Text.Secondary}" />
+                <TextBox Grid.Column="1"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         Width="80"
+                         Text="{Binding BasedOnWeeks, UpdateSourceTrigger=PropertyChanged}" />
+                <Button Grid.Column="3"
+                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Command="{Binding RefreshCommand}"
+                        Margin="0,0,8,0">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Yenilə" />
+                    </StackPanel>
+                </Button>
+                <Button Grid.Column="4"
+                        Style="{StaticResource MaterialDesignRaisedButton}"
+                        Command="{Binding RecalculateCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Calculator" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Yenidən hesabla" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </materialDesign:Card>
+
+        <!-- Chart -->
+        <materialDesign:Card Grid.Row="2"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="12"
+                             Background="{DynamicResource Bg.Card}">
+            <Grid MinHeight="280">
+                <lvc:CartesianChart Series="{Binding Series}"
+                                    XAxes="{Binding XAxes}"
+                                    YAxes="{Binding YAxes}"
+                                    LegendPosition="Bottom"
+                                    AutomationProperties.Name="Kadr nümunəsi diaqramı" />
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
+                    <materialDesign:PackIcon Kind="ChartBarStacked"
+                                             Width="48" Height="48"
+                                             HorizontalAlignment="Center"
+                                             Opacity="0.5"
+                                             Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock Text="Zəif siqnal — hələ heç bir müşahidə yoxdur"
+                               Margin="0,12,0,0"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
+                    <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                                 IsIndeterminate="True" Width="40" Height="40"
+                                 HorizontalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+        </materialDesign:Card>
+
+        <!-- Table -->
+        <materialDesign:Card Grid.Row="3"
+                             Padding="{StaticResource Padding.Sm}"
+                             UniformCornerRadius="12"
+                             Margin="0,12,0,0"
+                             Background="{DynamicResource Bg.Card}">
+            <DataGrid ItemsSource="{Binding Rows}"
+                      AutoGenerateColumns="False"
+                      HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal"
+                      IsReadOnly="True"
+                      Background="Transparent"
+                      MaxHeight="220">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Gün" Binding="{Binding WeekdayName}" Width="90" />
+                    <DataGridTextColumn Header="Orta işçi sayı" Binding="{Binding AvgText}" Width="140" />
+                    <DataGridTextColumn Header="Kampaniya düzəlişi" Binding="{Binding CampaignText}" Width="160" />
+                    <DataGridTextColumn Header="Əsas (həftə)" Binding="{Binding BasedOnWeeks}" Width="120" />
+                    <DataGridTextColumn Header="Son hesablama" Binding="{Binding CalculatedText}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </materialDesign:Card>
+
+        <!-- Status -->
+        <Border Grid.Row="4"
+                Margin="0,12,0,0"
+                Padding="{StaticResource Padding.Sm}"
+                Background="{DynamicResource Bg.Surface}"
+                CornerRadius="{StaticResource Radius.Sm}">
+            <StackPanel>
+                <TextBlock Text="{Binding StatusMessage}"
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ErrorMessage}"
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource State.Danger}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"
+                           Visibility="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyToVisibility}}" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,281 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using KompasOS.Core.Application.Onboarding;
+using KompasOS.Core.Domain.Onboarding;
+using Microsoft.Extensions.Logging;
+
+namespace KompasOS.UI.ViewModels.Onboarding;
+
+/// <summary>
+/// SPEC bölmə 7 — İlk quraşdırma sihirbazı (4 addım).
+/// <para>
+/// Ekran YALNIZ <see cref="FirstRunSetupUseCase.IsRequiredAsync"/> true olduqda göstərilir
+/// (tenant boşdur — heç bir Executive yoxdur). Bu ekranda səlahiyyət yoxlaması OLA BİLMƏZ —
+/// aktor yoxdur.
+/// </para>
+/// </summary>
+public partial class FirstRunSetupWizardViewModel : ObservableObject
+{
+    private readonly FirstRunSetupUseCase _useCase;
+    private readonly ILogger<FirstRunSetupWizardViewModel> _log;
+
+    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+
+    public ObservableCollection<StoreDraftRow> Stores { get; } = new();
+    public ObservableCollection<InviteDraftRow> Invites { get; } = new();
+
+    // Step 1 — stores
+    [ObservableProperty] private string _storeCode = string.Empty;
+    [ObservableProperty] private string _storeName = string.Empty;
+    [ObservableProperty] private string _storeBrand = string.Empty;
+    [ObservableProperty] private string _storeAddress = string.Empty;
+
+    // Step 2 — Executive account (SEC-024: CEO, Root DEYİL)
+    [ObservableProperty] private string _executiveFirstName = string.Empty;
+    [ObservableProperty] private string _executiveLastName = string.Empty;
+    [ObservableProperty] private string _executiveUsername = string.Empty;
+    [ObservableProperty] private string _executivePassword = string.Empty;
+    [ObservableProperty] private string? _recoveryEmail;
+
+    // Step 3 — invites
+    [ObservableProperty] private string _inviteFirstName = string.Empty;
+    [ObservableProperty] private string _inviteLastName = string.Empty;
+    [ObservableProperty] private string _inviteUsername = string.Empty;
+    [ObservableProperty] private string _inviteRoleCode = "HR_ADMIN";
+    [ObservableProperty] private string _inviteTemporaryPassword = string.Empty;
+    [ObservableProperty] private string? _inviteEmail;
+
+    // Step 4 — provisioning
+    [ObservableProperty] private bool _provisionTenant = true;
+    [ObservableProperty] private int _recommendedAdminCount = FirstRunSetupUseCase.DefaultRecommendedAdminCount;
+
+    [ObservableProperty] private int _currentStep;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string? _statusMessage;
+    [ObservableProperty] private bool _isRequired = true;
+    [ObservableProperty] private bool _isCompleted;
+    [ObservableProperty] private string? _completionWarning;
+
+    public int TotalSteps { get; } = 4;
+
+    public bool IsStep0Visible => CurrentStep == 0;
+    public bool IsStep1Visible => CurrentStep == 1;
+    public bool IsStep2Visible => CurrentStep == 2;
+    public bool IsStep3Visible => CurrentStep == 3;
+
+    public string StepTitle => CurrentStep switch
+    {
+        0 => "1. Mağazalar",
+        1 => "2. CEO hesabı",
+        2 => "3. Dəvətlər (istəyə bağlı)",
+        3 => "4. Təchizat və tamamlama",
+        _ => string.Empty,
+    };
+
+    public FirstRunSetupWizardViewModel(
+        FirstRunSetupUseCase useCase,
+        ILogger<FirstRunSetupWizardViewModel> log)
+    {
+        _useCase = useCase;
+        _log = log;
+    }
+
+    partial void OnCurrentStepChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsStep0Visible));
+        OnPropertyChanged(nameof(IsStep1Visible));
+        OnPropertyChanged(nameof(IsStep2Visible));
+        OnPropertyChanged(nameof(IsStep3Visible));
+        OnPropertyChanged(nameof(StepTitle));
+    }
+
+    public async Task LoadAsync()
+    {
+        try
+        {
+            IsBusy = true;
+            IsRequired = await _useCase.IsRequiredAsync(ScopeTenantId);
+            if (!IsRequired)
+            {
+                StatusMessage = "Sistem artıq qurulub — sihirbaz lazım deyil.";
+                IsCompleted = true;
+            }
+            else
+            {
+                StatusMessage = "Yeni tenant. Zəhmət olmasa 4 addımı tamamlayın.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Onboard vəziyyəti alınmadı");
+            StatusMessage = $"Xəta: {ex.Message}";
+        }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand]
+    private void AddStore()
+    {
+        if (string.IsNullOrWhiteSpace(StoreCode) ||
+            string.IsNullOrWhiteSpace(StoreName) ||
+            string.IsNullOrWhiteSpace(StoreBrand))
+        {
+            StatusMessage = "Mağaza kodu, adı və brendi boş ola bilməz.";
+            return;
+        }
+        Stores.Add(new StoreDraftRow(StoreCode.Trim(), StoreName.Trim(), StoreBrand.Trim(),
+            (StoreAddress ?? string.Empty).Trim()));
+        StoreCode = StoreName = StoreBrand = StoreAddress = string.Empty;
+        StatusMessage = $"{Stores.Count} mağaza əlavə edildi.";
+    }
+
+    [RelayCommand]
+    private void RemoveStore(StoreDraftRow row)
+    {
+        if (row is null) return;
+        Stores.Remove(row);
+    }
+
+    [RelayCommand]
+    private void AddInvite()
+    {
+        if (string.IsNullOrWhiteSpace(InviteFirstName) ||
+            string.IsNullOrWhiteSpace(InviteLastName) ||
+            string.IsNullOrWhiteSpace(InviteUsername) ||
+            string.IsNullOrWhiteSpace(InviteRoleCode) ||
+            string.IsNullOrWhiteSpace(InviteTemporaryPassword))
+        {
+            StatusMessage = "Ad, soyad, istifadəçi adı, rol kodu və müvəqqəti şifrə boş ola bilməz.";
+            return;
+        }
+        Invites.Add(new InviteDraftRow(
+            InviteFirstName.Trim(), InviteLastName.Trim(),
+            InviteUsername.Trim(), InviteRoleCode.Trim().ToUpperInvariant(),
+            InviteTemporaryPassword, string.IsNullOrWhiteSpace(InviteEmail) ? null : InviteEmail!.Trim()));
+        InviteFirstName = InviteLastName = InviteUsername = InviteTemporaryPassword = string.Empty;
+        InviteEmail = null;
+        StatusMessage = $"{Invites.Count} dəvət hazırlandı.";
+    }
+
+    [RelayCommand]
+    private void RemoveInvite(InviteDraftRow row)
+    {
+        if (row is null) return;
+        Invites.Remove(row);
+    }
+
+    [RelayCommand]
+    private void GoNext()
+    {
+        if (CurrentStep == 0 && Stores.Count == 0)
+        {
+            StatusMessage = "Ən azı bir mağaza əlavə edin.";
+            return;
+        }
+        if (CurrentStep == 1 && !ExecutiveIsFilled())
+        {
+            StatusMessage = "CEO hesabı üçün ad, soyad, istifadəçi adı və şifrə tələb olunur.";
+            return;
+        }
+        if (CurrentStep < TotalSteps - 1) CurrentStep++;
+    }
+
+    [RelayCommand]
+    private void GoBack()
+    {
+        if (CurrentStep > 0) CurrentStep--;
+    }
+
+    [RelayCommand]
+    private async Task CompleteAsync()
+    {
+        if (Stores.Count == 0)
+        {
+            StatusMessage = "Ən azı bir mağaza olmalıdır.";
+            CurrentStep = 0;
+            return;
+        }
+        if (!ExecutiveIsFilled())
+        {
+            StatusMessage = "CEO hesabı hələ doldurulmayıb.";
+            CurrentStep = 1;
+            return;
+        }
+        if (ProvisionTenant && string.IsNullOrWhiteSpace(RecoveryEmail))
+        {
+            StatusMessage = "Öz-hosted tenant üçün bərpa e-poçtu tələb olunur.";
+            CurrentStep = 1;
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            StatusMessage = "Quraşdırma tamamlanır…";
+            var executive = new ExecutiveAccountDraft(
+                ExecutiveFirstName.Trim(), ExecutiveLastName.Trim(),
+                ExecutiveUsername.Trim(), ExecutivePassword,
+                string.IsNullOrWhiteSpace(RecoveryEmail) ? null : RecoveryEmail!.Trim());
+            var stores = Stores.Select(s => new StoreDraft(s.Code, s.Name, s.Brand, s.Address)).ToList();
+            var invites = Invites.Select(i => new InviteDraft(
+                i.FirstName, i.LastName, i.Username, i.RoleCode, i.TemporaryPassword,
+                StoreId: null, NotificationEmail: i.Email)).ToList();
+
+            var result = await _useCase.CompleteAsync(
+                ScopeTenantId, executive, stores, invites, ProvisionTenant, RecommendedAdminCount);
+
+            switch (result.Outcome)
+            {
+                case SetupOutcome.Ok:
+                    IsCompleted = true;
+                    CompletionWarning = result.Checklist?.SingleAdminWarning;
+                    StatusMessage = "Quraşdırma tamamlandı — sistem indi hazırdır.";
+                    break;
+                case SetupOutcome.AlreadyCompleted:
+                    IsCompleted = true;
+                    StatusMessage = "Sistem başqa cihazdan artıq qurulub — bu sihirbaz atlanır.";
+                    break;
+                case SetupOutcome.NoStores:
+                    StatusMessage = "Ən azı bir mağaza tələb olunur.";
+                    CurrentStep = 0;
+                    break;
+                case SetupOutcome.PositionSeedMissing:
+                    StatusMessage = "Rol kodu tapılmadı — DB seed tam deyil (dəvətin rol kodunu yoxlayın: CEO, HR_ADMIN, STORE_MANAGER, SELLER).";
+                    break;
+                case SetupOutcome.ProvisioningPortMissing:
+                    StatusMessage = "Öz-hosted tenant portu bağlanmayıb — provisionTenant seçimini söndürün.";
+                    break;
+                case SetupOutcome.RecoveryEmailRequired:
+                    StatusMessage = "Öz-hosted tenant üçün bərpa e-poçtu tələb olunur.";
+                    CurrentStep = 1;
+                    break;
+                case SetupOutcome.UntrustedClock:
+                    StatusMessage = "Server saatı etibarsızdır — hazırda quraşdırma tamamlana bilməz.";
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Onboard uğursuz oldu");
+            StatusMessage = $"Xəta: {ex.Message}";
+        }
+        finally { IsBusy = false; }
+    }
+
+    private bool ExecutiveIsFilled() =>
+        !string.IsNullOrWhiteSpace(ExecutiveFirstName) &&
+        !string.IsNullOrWhiteSpace(ExecutiveLastName) &&
+        !string.IsNullOrWhiteSpace(ExecutiveUsername) &&
+        !string.IsNullOrWhiteSpace(ExecutivePassword);
+}
+
+public sealed record StoreDraftRow(string Code, string Name, string Brand, string Address);
+
+public sealed record InviteDraftRow(
+    string FirstName, string LastName, string Username, string RoleCode,
+    string TemporaryPassword, string? Email);

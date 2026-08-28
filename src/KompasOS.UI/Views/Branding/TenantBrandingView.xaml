@@ -1,0 +1,182 @@
+<UserControl x:Class="KompasOS.UI.Views.Branding.TenantBrandingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid Margin="{StaticResource Padding.Md}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,16">
+                <TextBlock Text="Şirkət kimliyi"
+                           Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Text="Loqo, vurğu rəngi və şirkət adı — giriş ekranı, başlıq zolağı və PDF hesabatlarda görünür."
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0" />
+            </StackPanel>
+
+            <!-- Warning (WCAG kontrastı) -->
+            <Border Grid.Row="1"
+                    Margin="0,0,0,12"
+                    Padding="{StaticResource Padding.Md}"
+                    CornerRadius="{StaticResource Radius.Sm}"
+                    Background="{DynamicResource State.Warning}"
+                    Visibility="{Binding AccessibilityWarning, Converter={StaticResource StringNotEmptyToVisibility}}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="AlertOctagonOutline"
+                                             Foreground="White"
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,8,0" />
+                    <TextBlock Text="{Binding AccessibilityWarning}"
+                               Foreground="White"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="360" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Form -->
+                <materialDesign:Card Grid.Column="0"
+                                     Padding="{StaticResource Padding.Md}"
+                                     UniformCornerRadius="12"
+                                     Background="{DynamicResource Bg.Card}">
+                    <StackPanel>
+                        <TextBlock Text="Şirkət adı"
+                                   Style="{StaticResource Text.CardTitle}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,0,0,8" />
+                        <TextBox Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                 materialDesign:HintAssist.Hint="Şirkət adı"
+                                 Text="{Binding CompanyName, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,0,0,16" />
+
+                        <TextBlock Text="Vurğu rəngi (#RRGGBB)"
+                                   Style="{StaticResource Text.CardTitle}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="#F5A623"
+                                     Text="{Binding AccentColor, UpdateSourceTrigger=PropertyChanged}" />
+                            <Border Grid.Column="1"
+                                    Width="44" Height="44"
+                                    CornerRadius="8"
+                                    Margin="8,0,0,0"
+                                    BorderThickness="1"
+                                    BorderBrush="{DynamicResource Text.Secondary}"
+                                    Background="{Binding AccentPreview}" />
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource MaterialDesignFlatButton}"
+                                    Command="{Binding ClearAccentCommand}"
+                                    Margin="8,0,0,0"
+                                    Content="Təmizlə" />
+                        </Grid>
+
+                        <TextBlock Text="Loqo (PNG, maks. 512 KB)"
+                                   Style="{StaticResource Text.CardTitle}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Command="{Binding PickLogoCommand}"
+                                    Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <materialDesign:PackIcon Kind="ImagePlusOutline"
+                                                             VerticalAlignment="Center"
+                                                             Margin="0,0,6,0" />
+                                    <TextBlock Text="Fayl seç" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                    Command="{Binding ClearLogoCommand}"
+                                    Content="Loqonu təmizlə" />
+                        </StackPanel>
+                    </StackPanel>
+                </materialDesign:Card>
+
+                <!-- Preview -->
+                <materialDesign:Card Grid.Column="1"
+                                     Margin="12,0,0,0"
+                                     Padding="{StaticResource Padding.Md}"
+                                     UniformCornerRadius="12"
+                                     Background="{DynamicResource Bg.Card}">
+                    <StackPanel>
+                        <TextBlock Text="Önizləmə"
+                                   Style="{StaticResource Text.CardTitle}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,0,0,12" />
+                        <Border Height="160"
+                                CornerRadius="8"
+                                Background="{DynamicResource Bg.Surface}"
+                                Margin="0,0,0,12">
+                            <Image Source="{Binding LogoPreview}"
+                                   Stretch="Uniform"
+                                   Margin="12" />
+                        </Border>
+                        <Border Height="48"
+                                CornerRadius="8"
+                                Background="{Binding AccentPreview}">
+                            <TextBlock Text="{Binding CompanyName}"
+                                       Foreground="White"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Center" />
+                        </Border>
+                    </StackPanel>
+                </materialDesign:Card>
+            </Grid>
+
+            <!-- Alt panel -->
+            <Border Grid.Row="3"
+                    Margin="0,12,0,0"
+                    Padding="{StaticResource Padding.Md}"
+                    Background="{DynamicResource Bg.Surface}"
+                    BorderThickness="0,1,0,0"
+                    BorderBrush="{DynamicResource Bg.Content}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding StatusMessage}"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <Button Grid.Column="1"
+                            Style="{StaticResource MaterialDesignRaisedButton}"
+                            Command="{Binding SaveCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="ContentSave" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Saxla" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

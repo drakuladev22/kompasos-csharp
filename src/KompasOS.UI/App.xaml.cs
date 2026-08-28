@@ -335,6 +335,35 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.Fines.FineManagementView>();
                 services.AddSingleton<KompasOS.UI.Views.Campaigns.CampaignPeriodsView>();
 
+                // Wave 3 — 14 yeni UC + 6 yeni view
+                services.AddSingleton<KompasOS.Core.UseCases.LaborComplianceUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.PerformanceReviewsUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.BehaviorBaselineUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.AttritionRiskUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.PairCorrelationUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.DashboardLayoutUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.ReportingUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.JobRunnerUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.AuditQueryUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.DeveloperConsoleUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.SupportChatUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.FaceControlUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.FaceDuplicatesUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.ExportPreflightUseCase>();
+
+                services.AddSingleton<KompasOS.UI.ViewModels.Branding.TenantBrandingViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Onboarding.FirstRunSetupWizardViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Staffing.StaffingPatternViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Compliance.DocumentComplianceViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Overtime.OvertimeTrackingViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.PosThresholds.PosThresholdViewModel>();
+                services.AddSingleton<KompasOS.UI.Views.Branding.TenantBrandingView>();
+                services.AddSingleton<KompasOS.UI.Views.Onboarding.FirstRunSetupWizard>();
+                services.AddSingleton<KompasOS.UI.Views.Staffing.StaffingPatternView>();
+                services.AddSingleton<KompasOS.UI.Views.Compliance.DocumentComplianceView>();
+                services.AddSingleton<KompasOS.UI.Views.Overtime.OvertimeTrackingView>();
+                services.AddSingleton<KompasOS.UI.Views.PosThresholds.PosThresholdView>();
+
                 // Views (UI-1..UI-6): hamısı real
                 services.AddSingleton<KompasOS.UI.Views.Login.LoginView>();
                 services.AddSingleton<KompasOS.UI.Views.RootControl.RootControlCenterView>();
@@ -380,6 +409,14 @@ public partial class App : Application
         nav.Register("sync-conflicts", typeof(KompasOS.UI.Views.SyncConflicts.SyncConflictsView));
         nav.Register("fine-management", typeof(KompasOS.UI.Views.Fines.FineManagementView));
         nav.Register("campaigns", typeof(KompasOS.UI.Views.Campaigns.CampaignPeriodsView));
+
+        // Wave 3 — 6 yeni view route
+        nav.Register("branding", typeof(KompasOS.UI.Views.Branding.TenantBrandingView));
+        nav.Register("onboarding", typeof(KompasOS.UI.Views.Onboarding.FirstRunSetupWizard));
+        nav.Register("staffing", typeof(KompasOS.UI.Views.Staffing.StaffingPatternView));
+        nav.Register("compliance", typeof(KompasOS.UI.Views.Compliance.DocumentComplianceView));
+        nav.Register("overtime", typeof(KompasOS.UI.Views.Overtime.OvertimeTrackingView));
+        nav.Register("pos-thresholds", typeof(KompasOS.UI.Views.PosThresholds.PosThresholdView));
 
         var main = _host.Services.GetRequiredService<MainWindow>();
         main.DataContext = _host.Services.GetRequiredService<ShellViewModel>();

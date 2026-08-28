@@ -1,0 +1,372 @@
+<UserControl x:Class="KompasOS.UI.Views.Onboarding.FirstRunSetupWizard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,8">
+            <TextBlock Text="İlk quraşdırma sihirbazı"
+                       Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="Bu tenant hələ boşdur — 4 addımı tamamlayaraq mağazaları, ilk CEO hesabını və dəvətləri hazırlayın."
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1"
+                    Orientation="Horizontal"
+                    Margin="0,0,0,12">
+            <TextBlock Text="{Binding StepTitle}"
+                       Style="{StaticResource Text.CardTitle}"
+                       Foreground="{DynamicResource Text.Primary}"
+                       Margin="0,0,16,0" />
+            <ProgressBar Value="{Binding CurrentStep}"
+                         Minimum="0" Maximum="3"
+                         Width="200" Height="6"
+                         VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- Step content -->
+        <materialDesign:Card Grid.Row="2"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="12"
+                             Background="{DynamicResource Bg.Card}">
+            <Grid>
+                <!-- Step 0 — Stores -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding IsStep0Visible, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="Mağaza əlavə edin (ən azı biri)"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   Margin="0,0,0,8" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="Kod"
+                                     Text="{Binding StoreCode, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,8,0" />
+                            <TextBox Grid.Column="1"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="Ad"
+                                     Text="{Binding StoreName, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,8,0" />
+                            <TextBox Grid.Column="2"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="Brend"
+                                     Text="{Binding StoreBrand, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,8,0" />
+                            <TextBox Grid.Column="3"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="Ünvan"
+                                     Text="{Binding StoreAddress, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,8,0" />
+                            <Button Grid.Column="4"
+                                    Style="{StaticResource MaterialDesignRaisedButton}"
+                                    Command="{Binding AddStoreCommand}">
+                                <StackPanel Orientation="Horizontal">
+                                    <materialDesign:PackIcon Kind="StorePlus" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="Əlavə et" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Stores}" Margin="0,12,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="10" Margin="0,0,0,6"
+                                            Background="{DynamicResource Bg.Surface}"
+                                            CornerRadius="{StaticResource Radius.Sm}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Text.Primary}"
+                                                           Text="{Binding Name}" />
+                                                <TextBlock Style="{StaticResource Text.Caption}"
+                                                           Foreground="{DynamicResource Text.Secondary}"
+                                                           Text="{Binding Code, StringFormat='Kod: {0}'}" />
+                                                <TextBlock Style="{StaticResource Text.Caption}"
+                                                           Foreground="{DynamicResource Text.Secondary}"
+                                                           Text="{Binding Brand, StringFormat='Brend: {0}'}" />
+                                            </StackPanel>
+                                            <Button Grid.Column="1"
+                                                    Style="{StaticResource MaterialDesignFlatButton}"
+                                                    Command="{Binding DataContext.RemoveStoreCommand,
+                                                        RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}">
+                                                <materialDesign:PackIcon Kind="Delete" />
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Step 1 — CEO -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding IsStep1Visible, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="CEO hesabı — sistemin ən yüksək müştəri hesabı (SEC-024: Root DEYİL)."
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,12" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="Ad"
+                                     Text="{Binding ExecutiveFirstName, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,8,12" />
+                            <TextBox Grid.Column="1"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="Soyad"
+                                     Text="{Binding ExecutiveLastName, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="8,0,0,12" />
+                        </Grid>
+                        <TextBox Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                 materialDesign:HintAssist.Hint="İstifadəçi adı"
+                                 Text="{Binding ExecutiveUsername, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,0,0,12" />
+                        <PasswordBox x:Name="ExecutivePasswordBox"
+                                     Style="{StaticResource MaterialDesignOutlinedPasswordBox}"
+                                     materialDesign:HintAssist.Hint="Şifrə"
+                                     PasswordChanged="ExecutivePasswordBox_PasswordChanged"
+                                     Margin="0,0,0,12" />
+                        <TextBox Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                 materialDesign:HintAssist.Hint="Bərpa e-poçtu (öz-hosted tenant üçün MƏCBURİ)"
+                                 Text="{Binding RecoveryEmail, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Step 2 — Invites -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding IsStep2Visible, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="HR_ADMIN, STORE_MANAGER, SELLER üçün dəvətlər. Hər dəvət olunan öz şifrəsini MƏCBURİ dəyişəcək."
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,12" />
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="Ad"
+                                     Text="{Binding InviteFirstName, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,8,0" />
+                            <TextBox Grid.Column="1"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="Soyad"
+                                     Text="{Binding InviteLastName, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="8,0,0,0" />
+                        </Grid>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="İstifadəçi adı"
+                                     Text="{Binding InviteUsername, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,8,0" />
+                            <ComboBox Grid.Column="1"
+                                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                                      materialDesign:HintAssist.Hint="Rol kodu"
+                                      SelectedItem="{Binding InviteRoleCode}"
+                                      Margin="8,0,0,0">
+                                <ComboBox.ItemsSource>
+                                    <x:Array Type="{x:Type sys:String}"
+                                             xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+                                        <sys:String>HR_ADMIN</sys:String>
+                                        <sys:String>STORE_MANAGER</sys:String>
+                                        <sys:String>SELLER</sys:String>
+                                        <sys:String>CAMERA_OPERATOR</sys:String>
+                                    </x:Array>
+                                </ComboBox.ItemsSource>
+                            </ComboBox>
+                        </Grid>
+                        <TextBox Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                 materialDesign:HintAssist.Hint="Bildiriş e-poçtu (istəyə bağlı)"
+                                 Text="{Binding InviteEmail, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,0,0,12" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <PasswordBox x:Name="InvitePasswordBox"
+                                         Grid.Column="0"
+                                         Style="{StaticResource MaterialDesignOutlinedPasswordBox}"
+                                         materialDesign:HintAssist.Hint="Müvəqqəti şifrə"
+                                         PasswordChanged="InvitePasswordBox_PasswordChanged"
+                                         Margin="0,0,8,0" />
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource MaterialDesignRaisedButton}"
+                                    Command="{Binding AddInviteCommand}"
+                                    Click="InvitePasswordBox_ClearAfterAdd">
+                                <StackPanel Orientation="Horizontal">
+                                    <materialDesign:PackIcon Kind="AccountPlus" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="Əlavə et" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Invites}" Margin="0,12,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="10" Margin="0,0,0,6"
+                                            Background="{DynamicResource Bg.Surface}"
+                                            CornerRadius="{StaticResource Radius.Sm}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Text.Primary}">
+                                                    <Run Text="{Binding FirstName}" />
+                                                    <Run Text=" " />
+                                                    <Run Text="{Binding LastName}" />
+                                                </TextBlock>
+                                                <TextBlock Style="{StaticResource Text.Caption}"
+                                                           Foreground="{DynamicResource Text.Secondary}"
+                                                           Text="{Binding RoleCode, StringFormat='Rol: {0}'}" />
+                                                <TextBlock Style="{StaticResource Text.Caption}"
+                                                           Foreground="{DynamicResource Text.Secondary}"
+                                                           Text="{Binding Username, StringFormat='İstifadəçi adı: {0}'}" />
+                                            </StackPanel>
+                                            <Button Grid.Column="1"
+                                                    Style="{StaticResource MaterialDesignFlatButton}"
+                                                    Command="{Binding DataContext.RemoveInviteCommand,
+                                                        RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}">
+                                                <materialDesign:PackIcon Kind="Delete" />
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Step 3 — Provision -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding IsStep3Visible, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="Öz-hosted tenant üçün license_tenants sətri yaradılsın? Mərkəzi lisenziya varsa söndürün."
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,12" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                            <ToggleButton Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                          IsChecked="{Binding ProvisionTenant}"
+                                          Margin="0,0,8,0" />
+                            <TextBlock Text="Tenant sətrini bu quraşdırma yaratsın"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Text.Primary}" />
+                        </StackPanel>
+                        <TextBlock Text="Tövsiyə olunan admin sayı:"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   Margin="0,0,0,4" />
+                        <TextBox Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                 Width="120" HorizontalAlignment="Left"
+                                 Text="{Binding RecommendedAdminCount, UpdateSourceTrigger=PropertyChanged}" />
+                        <Border Margin="0,16,0,0"
+                                Padding="12"
+                                CornerRadius="{StaticResource Radius.Sm}"
+                                Background="{DynamicResource Bg.Surface}"
+                                Visibility="{Binding CompletionWarning, Converter={StaticResource StringNotEmptyToVisibility}}">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="AlertOctagonOutline"
+                                                         Foreground="{DynamicResource State.Warning}"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding CompletionWarning}"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Text.Primary}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </materialDesign:Card>
+
+        <!-- Navigation -->
+        <Grid Grid.Row="3" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0"
+                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Command="{Binding GoBackCommand}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="ChevronLeft" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Geri" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="2"
+                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Command="{Binding GoNextCommand}"
+                    Margin="0,0,8,0">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="İrəli" />
+                    <materialDesign:PackIcon Kind="ChevronRight" VerticalAlignment="Center" Margin="6,0,0,0" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="3"
+                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    Command="{Binding CompleteCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="CheckCircleOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Tamamla" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <Border Grid.Row="4"
+                Margin="0,12,0,0"
+                Padding="{StaticResource Padding.Sm}"
+                Background="{DynamicResource Bg.Surface}"
+                CornerRadius="{StaticResource Radius.Sm}">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       TextWrapping="Wrap" />
+        </Border>
+    </Grid>
+</UserControl>

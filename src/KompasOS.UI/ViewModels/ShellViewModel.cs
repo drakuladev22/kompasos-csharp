@@ -94,6 +94,18 @@ public partial class ShellViewModel : ObservableObject
         if (defaults.Contains(Permission.CanManageBackups))
             NavItems.Add(new NavItem("backup", "Backup", "BackupRestore"));
 
+        // Wave 3 — brendinq, onboarding, HR məsləhət
+        if (defaults.Contains(Permission.CanManageSystemLimits))
+            NavItems.Add(new NavItem("branding", "Brend", "PaletteOutline"));
+        if (defaults.Contains(Permission.CanManageEmployeeDocuments))
+            NavItems.Add(new NavItem("compliance", "Sənəd Uyğunluğu", "FileCheckOutline"));
+        if (defaults.Contains(Permission.CanManageShifts))
+            NavItems.Add(new NavItem("staffing", "Kadr Şablonu", "AccountMultipleCheckOutline"));
+        if (defaults.Contains(Permission.CanFillDailyAttendance))
+            NavItems.Add(new NavItem("overtime", "Overtime", "ClockAlertOutline"));
+        if (defaults.Contains(Permission.CanManagePosThresholds))
+            NavItems.Add(new NavItem("pos-thresholds", "POS Hədləri", "GateAnd"));
+
         // Analitika + admin
         NavItems.Add(new NavItem("analytics", "Analitika", "ChartBar"));
         NavItems.Add(new NavItem("root", "Root Control", "Cog"));
