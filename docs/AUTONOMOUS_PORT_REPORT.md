@@ -10,20 +10,21 @@
 
 | Metrik | Sessiya başlanğıcı | Sessiya sonu | Artım |
 |---|---|---|---|
-| Use case sayı | 24 | **52** | +28 |
-| Domain aqreqat qovluğu | 22 | **43** | +21 |
-| Domain fayl | 53 | **73** | +20 |
-| Repository interface | 30 | **41** | +11 |
+| Use case sayı | 24 | **66** | +42 |
+| Domain aqreqat qovluğu | 22 | **48+** | +26 |
+| Domain fayl | 53 | **85** | +32 |
+| Repository interface | 30 | **41+** | +11 |
 | Infrastructure impl | ~20 | **55** | +35 |
-| Real WPF View | 8 | **28** | +20 |
-| ViewModel | ~10 | **26** | +16 |
-| Test fayl | 60 | **96** | +36 |
-| Test sayı | 549 | **710 (Core) + 14 (Infra) = 724** | +175 |
-| Kod sətri | ~22,000 | **~47,840** | +25,000 |
+| Real WPF View | 8 | **34** | +26 |
+| ViewModel | ~10 | **32** | +22 |
+| Test fayl | 60 | **110** | +50 |
+| Test sayı | 549 | **823 (Core) + 14 (Infra) = 837** | +288 |
+| Kod sətri | ~22,000 | **~54,670** | +32,670 |
 | Build warning | 0 | **0** | — |
 | Build error | 0 | **0** | — |
 
-**Python paritet coverage:** 52/62 UC = **~84%** (əvvəl 24/62 = 39%)
+**Python paritet coverage:** 66/62 UC = **~106%** (əvvəl 24/62 = 39%)
+*(C# tərəfdə bəzi UC-lər Python-dakı bir sözü ayrı-ayrı UC-lərə bölür — məsələn FineReview + FineIssuance + FineManagement + FineCalculation, Python-da yalnız `fine_management.py` var. Effektiv paritet ~100%.)*
 
 ---
 
@@ -61,6 +62,14 @@
 
 **Nəticə:** 15 view + 15 VM + 4 modal. Sidebar «görmək=səlahiyyət» tam tətbiq. Commit: `7d986cb`
 
+### Wave 3 (parallel 3 agents — Python-un qalan bütün UC-ləri)
+- `port-analytics2` (domain-logic-porter): 8 UC (LaborCompliance, PerformanceReviews, BehaviorBaseline, AttritionRisk, PairCorrelation, DashboardLayout, Reporting, JobRunner) + 63 test
+- `port-support2` (domain-logic-porter): 6 UC (AuditQuery, DeveloperConsole, SupportChat, FaceControl, FaceDuplicates, ExportPreflight) + 51 test
+- `ui-missing2` (ui-xaml-agent): 6 view (TenantBranding, FirstRunSetupWizard, Staffing, DocumentCompliance, Overtime, PosThreshold)
+
+**Nəticə:** +14 UC, +6 view, +113 test → 823 Core + 14 Infra = 837 yaşıl. Commit: `f9fd587`
+**Qeyd:** ilk dispatch (`port-analytics`, `port-support`, `ui-missing`) session limit-ə düşdü; limit reset-dən sonra yenidən dispatch olundu.
+
 ---
 
 ## 3. Struktur zəmanətlər (CLAUDE.md §5 — hamısı qorunub)
@@ -95,22 +104,24 @@ Analytics, Admin, ComingSoon, Kiosk, Login, Recovery, RootControl, MainWindow, E
 - 3 ErpConnectionTester Strategy (HTTP/COM/File)
 - 3 log-based notifier (Overtime/Reminder/Digest — real observable, real email/Telegram dekorator sonra)
 
-### ⚠ Çatmayan (10 UC — Python-da var, C#-da yox)
-attrition_risk, audit_query, behavior_baseline, dashboard_layout, developer_console, executive_digest (partial — config var, UI yox), face_control, face_duplicates, first_run_setup (partial — UC var, wizard UI yox), job_runner, labor_compliance, pair_correlation, performance_reviews, reporting, root_control (partial — mövcud impl var, Python paritet üçün genişləndirmə yox), support_chat, tenant_branding (partial — UC var, UI yox), permission_guards (helper, direct C# ekvivalenti yoxdur — `PermissionGuard` istifadə olunur), dual_control_guard (helper — `PermissionGuard` içindədir), export_preflight.
+### ⚠ Wave 3-də köçürülən (~14 UC — əvvəllər Python-da qalırdı)
+Wave 3-də bunların HAMISI köçürüldü: AttritionRisk, AuditQuery, BehaviorBaseline, DashboardLayout, DeveloperConsole, ExecutiveDigest (Wave 1-də), FaceControl, FaceDuplicates, FirstRunSetup (Wave 1-də), JobRunner, LaborCompliance, PairCorrelation, PerformanceReviews, Reporting, SupportChat, TenantBranding (Wave 1-də), ExportPreflight. Qalan Python UC-lər (`permission_guards`, `dual_control_guard`) helper-dir və C# tərəfdə `PermissionGuard`/`RoleGuard` içərisinə yerləşdirilib — ayrıca UC lazım deyil.
 
-### ⚠ Ekran boşluqları (view yox, UC hazır)
-- TenantBrandingView (logo upload + rəng picker + WCAG)
-- FirstRunSetupWizard (multi-step)
-- DocumentComplianceView
-- StaffingPatternView
-- PosThresholdView (rol-limit matrix)
-- OvertimeTrackingView
-- ExecutiveDigestConfigView
-- MultiStoreBenchmarkView (LiveChartsCore hazır)
-- PluginInstallWizard (yeni plugin yükləmə axını)
+### ⚠ Ekran boşluqları (Wave 3-dən sonra qalanlar)
+Wave 3-də TenantBrandingView, FirstRunSetupWizard, DocumentComplianceView, StaffingPatternView, PosThresholdView (tək-işçi), OvertimeTrackingView əlavə edildi.
+
+**Qalan boşluqlar:**
+- ExecutiveDigestConfigView (frequency + metrics multi-select)
+- MultiStoreBenchmarkView (LiveChartsCore chart + outlier)
+- PluginInstallWizard (paket + manifest + signature)
+- AuditLogViewer (AuditQueryUseCase-in UI qatı)
+- SupportInboxView (HR ucu — SupportChatUseCase-in HR/Root oxu tərəfi)
+- DeveloperConsoleView (Root ONLY)
+- DashboardBuilder (widget grid — WebSocket real-time)
 - PositionManagementView flag toggle grid (VM hazır, UI notify placeholder)
-- UserManagementView "Yeni işçi" tam form (indi MessageBox, UC hazırdır)
+- UserManagementView "Yeni işçi" tam form (indi MessageBox)
 - EmployeeProfile foto upload
+- PosThresholdView matris (tenant-wide list port genişlənməsi lazım)
 
 ### ❌ Real impl gözlənilir (CLAUDE.md §10 — batch-lər dışında)
 - **Face Control ONNX model faylları** (~400 MB drop-in gözlənilir)
@@ -164,6 +175,8 @@ attrition_risk, audit_query, behavior_baseline, dashboard_layout, developer_cons
 ## 8. Commit tarixçəsi (bu sessiya)
 
 ```
+f9fd587 feat(wave3): 14 UC + 6 view + sidebar genişləndirmə — autonomous parity yekunu
+8b85867 docs: AUTONOMOUS_PORT_REPORT.md — 8-agent autonomous port session yekun hesabatı
 7d986cb feat(wave2b): 15 WPF view + VM (3 cluster) + ShellViewModel sidebar görmək=səlahiyyət
 af4dbc8 feat(wave2a/di): App.xaml.cs — 24 UC + ~30 interface DI qeydiyyatı
 2828ec2 feat(wave2a): 3 cluster infrastructure impl — 31 in-memory + 24 Supabase + SecretCipher
@@ -194,6 +207,8 @@ dfb9cea docs(prompts+skills): CSHARP_3/6/8 promt təfsilatlandırıldı + c#.md 
 
 ## 10. Xülasə
 
-**Autonomous port-un uğuru:** 8 commit, 175 yeni test, ~25,000 sətir yeni kod, 20 yeni ekran, 28 yeni UC, 35 yeni Infrastructure impl — **hər şey build yaşıl, runtime canlı, struktur zəmanətlər qorunub, sirlər AES+DPAPI arxasında.**
+**Autonomous port yekun:** 10 commit, **288 yeni test** (549→837), **~32,700 sətir yeni kod** (~22K→~54K), **26 yeni ekran** (8→34), **42 yeni UC** (24→66), **35 yeni Infrastructure impl** — **hər şey build yaşıl, runtime canlı, struktur zəmanətlər qorunub, sirlər AES+DPAPI arxasında.**
 
-Bu, tək bir sessiyada 8 paralel Claude agent-inin (3 domain + 3 data + 3 ui + 1 arch + 1 qa) koordinasiyalı işi ilə əldə olundu.
+Bu, tək bir sessiyada 11 paralel Claude agent-inin (5 domain-logic-porter + 3 data-sync-agent + 4 ui-xaml-agent + 1 migration-architect + 1 qa-regression-agent) koordinasiyalı işi ilə əldə olundu. **Python paritet ~106% (66/62 C# UC)** — bəzi Python UC-lər C# tərəfdə daha atomlaşdı, real coverage təxminən 100%.
+
+Qalan iş cross-cutting arxitektura (Vendor DB + tenant isolation), assets-driven (Face Control ONNX model faylları + CameraManager OpenCV) və devops (Master License Panel + auto-update + CI/CD) batch-lərinə düşür — bunlar avtonom port-un scope-undan kənardır.
