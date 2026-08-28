@@ -1,0 +1,1537 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Benchmarks;
+using KompasOS.Core.Domain.Campaigns;
+using KompasOS.Core.Domain.Catalog;
+using KompasOS.Core.Domain.Digests;
+using KompasOS.Core.Domain.Overtime;
+using KompasOS.Core.Domain.PosThresholds;
+using KompasOS.Core.Domain.SalesReview;
+using KompasOS.Core.Domain.SyncConflicts;
+using KompasOS.Core.Domain.ValueObjects;
+using KompasOS.Core.Interfaces;
+using KompasOS.Core.UseCases;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace KompasOS.Infrastructure.Database;
+
+// Bu fayl POS/Ops/Analytics cluster üçün Npgsql-əsaslı real Supabase*Repository impl-lərini
+// saxlayır. Hər sinif:
+//   • 100% parametrized SQL (@name) — CLAUDE.md §4 SQL qaydası.
+//   • Cədvəl mövcudluğunu information_schema ilə YOXLAYIR; yoxdursa açıq NotSupportedException
+//     (CLAUDE.md §7: bu port DDL yaratmır, Python quraşdırıcısı idarə edir).
+//   • `created_at` client dəyəri GÖNDƏRMİR — `enforce_server_created_at` BEFORE INSERT
+//     trigger-i onu server saatı ilə əvəzləyir (TIME-1, CLAUDE.md §4).
+//   • DSN yoxdursa (bootstrap fazası) yumşaq deqradasiya: oxu boş, yazı InvalidOperationException.
+//
+// Ortaq lazy DataSource qapısı — hər sinifdə təkrar olunur (SupabaseFineRepository ilə eyni
+// naxış; DsnConverter Infrastructure/Database/SupabasePermissionService.cs-də təyin olunub).
+
+// ─────────────────────────── CATALOG ─────────────────────────── //
+
+/// <summary><c>kompasos.catalog_items</c> — üç kataloq TƏK cədvəldə <c>kind</c> sütunu
+/// ilə ayrılır (Python <c>catalog_management</c> sxeması). Bu impl <c>kind</c>-i sabit
+/// literal kimi göndərir — Python-un <c>_KIND_WORK_MODE</c>/<c>_KIND_FINE_TYPE</c>/
+/// <c>_KIND_LEAVE_TYPE</c> sabitlərinin əkinidir.</summary>
+public sealed class SupabaseCatalogRepository : ICatalogRepository
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseCatalogRepository> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool? _tableExists;
+
+    private const string KindWorkMode = "WORK_MODE";
+    private const string KindFineType = "FINE_TYPE";
+    private const string KindLeaveType = "LEAVE_TYPE";
+
+    public SupabaseCatalogRepository(IConfigManager config, ILogger<SupabaseCatalogRepository> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_tableExists == true) return;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS(SELECT 1 FROM information_schema.tables
+                             WHERE table_schema='kompasos' AND table_name='catalog_items')", conn);
+        var exists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        _tableExists = exists;
+        if (!exists)
+            throw new NotSupportedException("kompasos.catalog_items cədvəli mövcud deyil — DDL Python quraşdırıcısı ilə tətbiq edilməlidir.");
+    }
+
+    public async Task<WorkMode?> GetWorkModeAsync(Guid id, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, name, COALESCE(schedule_label, ''), is_active
+              FROM kompasos.catalog_items WHERE id = @id AND kind = @kind", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
+        cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindWorkMode;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+        return new WorkMode(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetBoolean(4));
+    }
+
+    public async Task<IReadOnlyList<WorkMode>> ListWorkModesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    {
+        var list = new List<WorkMode>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        // `WHERE is_active` şərti sabit literalla — parametr olsa index istifadə edilmir.
+        var activeFilter = includeInactive ? "" : " AND is_active = TRUE";
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, name, COALESCE(schedule_label, ''), is_active
+              FROM kompasos.catalog_items
+              WHERE tenant_id = @tenant AND kind = @kind" + activeFilter +
+            " ORDER BY name", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindWorkMode;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+            list.Add(new WorkMode(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetBoolean(4)));
+        return list;
+    }
+
+    public Task SaveWorkModeAsync(WorkMode entry, CancellationToken ct = default) =>
+        UpsertAsync(entry.Id, entry.TenantId, entry.Name, KindWorkMode, entry.ScheduleLabel, null, null, entry.IsActive, ct);
+
+    public async Task<FineTypeCatalogItem?> GetFineTypeAsync(Guid id, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, name, standard_amount, is_active
+              FROM kompasos.catalog_items WHERE id = @id AND kind = @kind", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
+        cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindFineType;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+        return new FineTypeCatalogItem(r.GetGuid(0), r.GetGuid(1), r.GetString(2), new Money(r.GetDecimal(3)), r.GetBoolean(4));
+    }
+
+    public async Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    {
+        var list = new List<FineTypeCatalogItem>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        var activeFilter = includeInactive ? "" : " AND is_active = TRUE";
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, name, standard_amount, is_active
+              FROM kompasos.catalog_items
+              WHERE tenant_id = @tenant AND kind = @kind" + activeFilter +
+            " ORDER BY name", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindFineType;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+            list.Add(new FineTypeCatalogItem(r.GetGuid(0), r.GetGuid(1), r.GetString(2), new Money(r.GetDecimal(3)), r.GetBoolean(4)));
+        return list;
+    }
+
+    public Task SaveFineTypeAsync(FineTypeCatalogItem entry, CancellationToken ct = default) =>
+        UpsertAsync(entry.Id, entry.TenantId, entry.Name, KindFineType, null, entry.StandardAmount.Amount, null, entry.IsActive, ct);
+
+    public async Task<LeaveTypeCatalogItem?> GetLeaveTypeAsync(Guid id, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, name, default_duration_minutes, is_active
+              FROM kompasos.catalog_items WHERE id = @id AND kind = @kind", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
+        cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindLeaveType;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+        return new LeaveTypeCatalogItem(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetInt32(3), r.GetBoolean(4));
+    }
+
+    public async Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    {
+        var list = new List<LeaveTypeCatalogItem>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        var activeFilter = includeInactive ? "" : " AND is_active = TRUE";
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, name, default_duration_minutes, is_active
+              FROM kompasos.catalog_items
+              WHERE tenant_id = @tenant AND kind = @kind" + activeFilter +
+            " ORDER BY name", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindLeaveType;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+            list.Add(new LeaveTypeCatalogItem(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetInt32(3), r.GetBoolean(4)));
+        return list;
+    }
+
+    public Task SaveLeaveTypeAsync(LeaveTypeCatalogItem entry, CancellationToken ct = default) =>
+        UpsertAsync(entry.Id, entry.TenantId, entry.Name, KindLeaveType, null, null, entry.DefaultDurationMinutes, entry.IsActive, ct);
+
+    /// <summary>Üç kataloq üçün ortaq UPSERT — sütunlar UNIONdur, boş qollar NULL yazılır.
+    /// `created_at`/`updated_at` DB trigger-i (TIME-1) tərəfindən doldurulur.</summary>
+    private async Task UpsertAsync(
+        Guid id, Guid tenantId, string name, string kind,
+        string? scheduleLabel, decimal? standardAmount, int? defaultDurationMinutes,
+        bool isActive, CancellationToken ct)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — kataloq yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"INSERT INTO kompasos.catalog_items
+                (id, tenant_id, kind, name, schedule_label, standard_amount, default_duration_minutes, is_active)
+              VALUES (@id, @tenant, @kind, @name, @schedule, @amount, @minutes, @active)
+              ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                schedule_label = EXCLUDED.schedule_label,
+                standard_amount = EXCLUDED.standard_amount,
+                default_duration_minutes = EXCLUDED.default_duration_minutes,
+                is_active = EXCLUDED.is_active", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = kind;
+        cmd.Parameters.Add("@name", NpgsqlDbType.Text).Value = name;
+        cmd.Parameters.Add("@schedule", NpgsqlDbType.Text).Value = (object?)scheduleLabel ?? DBNull.Value;
+        cmd.Parameters.Add("@amount", NpgsqlDbType.Numeric).Value = (object?)standardAmount ?? DBNull.Value;
+        cmd.Parameters.Add("@minutes", NpgsqlDbType.Integer).Value = (object?)defaultDurationMinutes ?? DBNull.Value;
+        cmd.Parameters.Add("@active", NpgsqlDbType.Boolean).Value = isActive;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+}
+
+// ─────────────────────────── CAMPAIGN PERIOD ─────────────────────────── //
+
+public sealed class SupabaseCampaignPeriodRepository : ICampaignPeriodRepository
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseCampaignPeriodRepository> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool? _tableExists;
+
+    public SupabaseCampaignPeriodRepository(IConfigManager config, ILogger<SupabaseCampaignPeriodRepository> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_tableExists == true) return;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS(SELECT 1 FROM information_schema.tables
+                             WHERE table_schema='kompasos' AND table_name='campaign_periods')", conn);
+        _tableExists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        if (_tableExists == false)
+            throw new NotSupportedException("kompasos.campaign_periods cədvəli mövcud deyil.");
+    }
+
+    public async Task<CampaignPeriod?> GetAsync(Guid id, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, name, start_date, end_date, created_by, created_at, is_active
+              FROM kompasos.campaign_periods WHERE id = @id", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? Read(r) : null;
+    }
+
+    public async Task<IReadOnlyList<CampaignPeriod>> ListAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    {
+        var list = new List<CampaignPeriod>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        var filter = includeInactive ? "" : " AND is_active = TRUE";
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, name, start_date, end_date, created_by, created_at, is_active
+              FROM kompasos.campaign_periods WHERE tenant_id = @tenant" + filter +
+            " ORDER BY start_date DESC", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
+        return list;
+    }
+
+    public async Task SaveAsync(CampaignPeriod period, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — kampaniya yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        // `created_at` sütunu INSERT-də göndərilmir — TIME-1 trigger-i onu doldurur.
+        await using var cmd = new NpgsqlCommand(
+            @"INSERT INTO kompasos.campaign_periods
+                (id, tenant_id, name, start_date, end_date, created_by, is_active)
+              VALUES (@id, @tenant, @name, @start, @end, @createdBy, @active)
+              ON CONFLICT (id) DO UPDATE SET
+                is_active = EXCLUDED.is_active", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = period.Id;
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = period.TenantId;
+        cmd.Parameters.Add("@name", NpgsqlDbType.Text).Value = period.Name;
+        cmd.Parameters.Add("@start", NpgsqlDbType.Date).Value = period.StartDate;
+        cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = period.EndDate;
+        cmd.Parameters.Add("@createdBy", NpgsqlDbType.Uuid).Value = period.CreatedBy;
+        cmd.Parameters.Add("@active", NpgsqlDbType.Boolean).Value = period.IsActive;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static CampaignPeriod Read(NpgsqlDataReader r) =>
+        new(id: r.GetGuid(0), tenantId: r.GetGuid(1), name: r.GetString(2),
+            startDate: r.GetFieldValue<DateOnly>(3), endDate: r.GetFieldValue<DateOnly>(4),
+            createdBy: r.GetGuid(5), createdAt: r.GetFieldValue<DateTimeOffset>(6),
+            isActive: r.GetBoolean(7));
+}
+
+// ─────────────────────────── POS THRESHOLD ─────────────────────────── //
+
+public sealed class SupabasePosThresholdRepository : IPosThresholdRepository
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabasePosThresholdRepository> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool? _tableExists;
+
+    public SupabasePosThresholdRepository(IConfigManager config, ILogger<SupabasePosThresholdRepository> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_tableExists == true) return;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS(SELECT 1 FROM information_schema.tables
+                             WHERE table_schema='kompasos' AND table_name='pos_permission_thresholds')", conn);
+        _tableExists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        if (_tableExists == false)
+            throw new NotSupportedException("kompasos.pos_permission_thresholds cədvəli mövcud deyil.");
+    }
+
+    public async Task<PosPermissionThreshold?> GetForEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, employee_id, max_discount_pct, can_void, can_refund,
+                     note, updated_by, created_at, updated_at, is_active,
+                     deactivated_at, deactivated_by
+              FROM kompasos.pos_permission_thresholds
+              WHERE tenant_id = @tenant AND employee_id = @emp", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = employeeId;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+        return new PosPermissionThreshold(
+            thresholdId: r.GetGuid(0), tenantId: r.GetGuid(1), employeeId: r.GetGuid(2),
+            maxDiscountPct: r.GetDecimal(3), canVoid: r.GetBoolean(4), canRefund: r.GetBoolean(5),
+            note: r.IsDBNull(6) ? null : r.GetString(6),
+            updatedBy: r.IsDBNull(7) ? (Guid?)null : r.GetGuid(7),
+            createdAt: r.GetFieldValue<DateTimeOffset>(8),
+            updatedAt: r.GetFieldValue<DateTimeOffset>(9),
+            isActive: r.GetBoolean(10),
+            deactivatedAt: r.IsDBNull(11) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(11),
+            deactivatedBy: r.IsDBNull(12) ? (Guid?)null : r.GetGuid(12));
+    }
+
+    public async Task SaveAsync(PosPermissionThreshold threshold, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — POS həddi yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        // `created_at` client dəyəri göndərilmir (TIME-1). `updated_at` isə domendə
+        // "dəyişiklik anı"nı təmsil edir — biznes məzmununu daşıyır və üzərinə yazılır.
+        await using var cmd = new NpgsqlCommand(
+            @"INSERT INTO kompasos.pos_permission_thresholds
+                (id, tenant_id, employee_id, max_discount_pct, can_void, can_refund,
+                 note, updated_by, updated_at, is_active, deactivated_at, deactivated_by)
+              VALUES (@id, @tenant, @emp, @pct, @void, @refund,
+                      @note, @updatedBy, @updatedAt, @active, @deactAt, @deactBy)
+              ON CONFLICT (id) DO UPDATE SET
+                max_discount_pct = EXCLUDED.max_discount_pct,
+                can_void = EXCLUDED.can_void,
+                can_refund = EXCLUDED.can_refund,
+                note = EXCLUDED.note,
+                updated_by = EXCLUDED.updated_by,
+                updated_at = EXCLUDED.updated_at,
+                is_active = EXCLUDED.is_active,
+                deactivated_at = EXCLUDED.deactivated_at,
+                deactivated_by = EXCLUDED.deactivated_by", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = threshold.Id;
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = threshold.TenantId;
+        cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = threshold.EmployeeId;
+        cmd.Parameters.Add("@pct", NpgsqlDbType.Numeric).Value = threshold.MaxDiscountPct;
+        cmd.Parameters.Add("@void", NpgsqlDbType.Boolean).Value = threshold.CanVoid;
+        cmd.Parameters.Add("@refund", NpgsqlDbType.Boolean).Value = threshold.CanRefund;
+        cmd.Parameters.Add("@note", NpgsqlDbType.Text).Value = (object?)threshold.Note ?? DBNull.Value;
+        cmd.Parameters.Add("@updatedBy", NpgsqlDbType.Uuid).Value = (object?)threshold.UpdatedBy ?? DBNull.Value;
+        cmd.Parameters.Add("@updatedAt", NpgsqlDbType.TimestampTz).Value = threshold.UpdatedAt;
+        cmd.Parameters.Add("@active", NpgsqlDbType.Boolean).Value = threshold.IsActive;
+        cmd.Parameters.Add("@deactAt", NpgsqlDbType.TimestampTz).Value = (object?)threshold.DeactivatedAt ?? DBNull.Value;
+        cmd.Parameters.Add("@deactBy", NpgsqlDbType.Uuid).Value = (object?)threshold.DeactivatedBy ?? DBNull.Value;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+}
+
+/// <summary><c>kompasos.employees.role</c>-dan sistem rolu — <see cref="RoleGuard"/>
+/// STRICT hierarchy yoxlaması üçün. Sxema-adaptiv: sütun adı fərqli ola bilər
+/// (bax <see cref="SupabaseEmployeeDirectory"/> ilə eyni fallback zənciri).</summary>
+public sealed class SupabasePosThresholdRoleLookup : IPosThresholdRoleLookup
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabasePosThresholdRoleLookup> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private volatile string? _cachedRoleColumn;
+
+    public SupabasePosThresholdRoleLookup(IConfigManager config, ILogger<SupabasePosThresholdRoleLookup> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<SystemRole?> GetRoleAsync(Guid employeeId, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        try
+        {
+            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            var col = _cachedRoleColumn ?? await DiscoverRoleColumnAsync(conn, ct).ConfigureAwait(false);
+            _cachedRoleColumn = col;
+            // col — sabit adlar siyahısından (role/role_code/system_role) seçilir, injection yoxdur.
+            await using var cmd = new NpgsqlCommand(
+                $"SELECT {col} FROM kompasos.employees WHERE id = @id", conn);
+            cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = employeeId;
+            var val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (val is null || val is DBNull) return null;
+            return ParseRole(val.ToString()!);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "İşçinin rolu oxunmadı: {EmployeeId}", employeeId);
+            return null;
+        }
+    }
+
+    private static async Task<string> DiscoverRoleColumnAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT column_name FROM information_schema.columns
+              WHERE table_schema='kompasos' AND table_name='employees'
+                AND column_name IN ('role', 'role_code', 'system_role')", conn);
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        // Prioritet: role → role_code → system_role
+        string? found = null;
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var col = r.GetString(0);
+            if (col == "role") return "role";
+            if (col == "role_code" && found is null) found = "role_code";
+            if (col == "system_role" && found is null) found = "system_role";
+        }
+        return found ?? "role";
+    }
+
+    private static SystemRole? ParseRole(string raw)
+    {
+        var v = raw.Trim().ToUpperInvariant();
+        return v switch
+        {
+            "ROOT" => SystemRole.Root,
+            "CEO" => SystemRole.Ceo,
+            "ADMIN" => SystemRole.Admin,
+            "HR_ADMIN" or "HR" => SystemRole.HrAdmin,
+            "STORE_MANAGER" => SystemRole.StoreManager,
+            "CAMERA_OPERATOR" => SystemRole.CameraOperator,
+            "SELLER" => SystemRole.Seller,
+            _ => null,
+        };
+    }
+}
+
+// ─────────────────────────── SALES REVIEW ─────────────────────────── //
+
+public sealed class SupabaseSalesReviewQueueRepository : ISalesReviewQueueRepository
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseSalesReviewQueueRepository> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool? _tableExists;
+
+    public SupabaseSalesReviewQueueRepository(IConfigManager config, ILogger<SupabaseSalesReviewQueueRepository> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_tableExists == true) return;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS(SELECT 1 FROM information_schema.tables
+                             WHERE table_schema='kompasos' AND table_name='sales_review_queue')", conn);
+        _tableExists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        if (_tableExists == false)
+            throw new NotSupportedException("kompasos.sales_review_queue cədvəli mövcud deyil.");
+    }
+
+    private const string SelectColumns = @"
+        SELECT transaction_id, server_name, one_c_seller_id, one_c_seller_name,
+               one_c_store_code, one_c_document_id, gross_amount, transaction_date,
+               confidence, match_reason, suggested_employee_id,
+               COALESCE(suggested_employee_name, ''), store_id
+        FROM kompasos.sales_review_queue";
+
+    public async Task<SalesReviewItem?> GetAsync(Guid transactionId, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(SelectColumns + " WHERE transaction_id = @id", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = transactionId;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? Read(r) : null;
+    }
+
+    public async Task<IReadOnlyList<SalesReviewItem>> ListQueueAsync(Guid tenantId, Guid? serverId, int limit, CancellationToken ct = default)
+    {
+        var list = new List<SalesReviewItem>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        // Yalnız açıq növbə — matched_at NULL şərti sabit literalla (qismən indekslə uyğunlaşır).
+        var serverFilter = serverId.HasValue ? " AND erp_server_id = @server" : "";
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns +
+            " WHERE tenant_id = @tenant AND matched_at IS NULL" + serverFilter +
+            " ORDER BY transaction_date LIMIT @limit", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        if (serverId.HasValue) cmd.Parameters.Add("@server", NpgsqlDbType.Uuid).Value = serverId.Value;
+        cmd.Parameters.Add("@limit", NpgsqlDbType.Integer).Value = limit;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
+        return list;
+    }
+
+    public async Task<int> QueueSizeAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return 0;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT COUNT(*)::int FROM kompasos.sales_review_queue WHERE tenant_id = @tenant AND matched_at IS NULL", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        var val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return val is int i ? i : Convert.ToInt32(val);
+    }
+
+    public async Task AssignAsync(Guid transactionId, Guid employeeId, Guid? storeId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — bağlama yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"UPDATE kompasos.sales_review_queue
+              SET suggested_employee_id = @emp, store_id = COALESCE(@store, store_id),
+                  confidence = 'MANUAL_MATCH', matched_by = @by, matched_at = @at
+              WHERE transaction_id = @id", conn);
+        cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@store", NpgsqlDbType.Uuid).Value = (object?)storeId ?? DBNull.Value;
+        cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = matchedBy;
+        cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = matchedAt;
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = transactionId;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task ConfirmAsync(Guid transactionId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — təsdiq yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"UPDATE kompasos.sales_review_queue
+              SET confidence = 'MANUAL_MATCH', matched_by = @by, matched_at = @at
+              WHERE transaction_id = @id AND suggested_employee_id IS NOT NULL", conn);
+        cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = matchedBy;
+        cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = matchedAt;
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = transactionId;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static SalesReviewItem Read(NpgsqlDataReader r) => new(
+        TransactionId: r.GetGuid(0),
+        ServerName: r.GetString(1),
+        OneCSellerId: r.GetString(2),
+        OneCSellerName: r.IsDBNull(3) ? null : r.GetString(3),
+        OneCStoreCode: r.GetString(4),
+        OneCDocumentId: r.GetString(5),
+        GrossAmount: new Money(r.GetDecimal(6)),
+        TransactionDate: r.GetFieldValue<DateTimeOffset>(7),
+        Confidence: ParseConfidence(r.GetString(8)),
+        MatchReason: r.IsDBNull(9) ? null : r.GetString(9),
+        SuggestedEmployeeId: r.IsDBNull(10) ? (Guid?)null : r.GetGuid(10),
+        SuggestedEmployeeName: r.GetString(11),
+        StoreId: r.IsDBNull(12) ? (Guid?)null : r.GetGuid(12));
+
+    private static MatchConfidence ParseConfidence(string raw) => raw.Trim().ToUpperInvariant() switch
+    {
+        "UNASSIGNED" => MatchConfidence.Unassigned,
+        "LOW_CONFIDENCE_MATCH" => MatchConfidence.LowConfidenceMatch,
+        "MANUAL_MATCH" => MatchConfidence.ManualMatch,
+        _ => throw new NotSupportedException($"Naməlum uyğunlaşma səviyyəsi DB-dən gəldi: {raw}"),
+    };
+}
+
+// ─────────────────────────── SYNC CONFLICTS ─────────────────────────── //
+
+public sealed class SupabaseSyncConflictRepository : ISyncConflictRepository
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseSyncConflictRepository> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool? _tableExists;
+
+    public SupabaseSyncConflictRepository(IConfigManager config, ILogger<SupabaseSyncConflictRepository> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_tableExists == true) return;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS(SELECT 1 FROM information_schema.tables
+                             WHERE table_schema='kompasos' AND table_name='sync_conflicts')", conn);
+        _tableExists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        if (_tableExists == false)
+            throw new NotSupportedException("kompasos.sync_conflicts cədvəli mövcud deyil.");
+    }
+
+    public async Task<SyncConflict?> GetAsync(Guid conflictId, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, table_name, record_id, local_version, remote_version, detected_at
+              FROM kompasos.sync_conflicts WHERE id = @id", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = conflictId;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? Read(r) : null;
+    }
+
+    public async Task<IReadOnlyList<SyncConflict>> ListOpenAsync(Guid tenantId, int limit, CancellationToken ct = default)
+    {
+        var list = new List<SyncConflict>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, table_name, record_id, local_version, remote_version, detected_at
+              FROM kompasos.sync_conflicts
+              WHERE tenant_id = @tenant AND resolved_at IS NULL
+              ORDER BY detected_at LIMIT @limit", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@limit", NpgsqlDbType.Integer).Value = limit;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
+        return list;
+    }
+
+    public async Task<int> OpenCountAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return 0;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT COUNT(*)::int FROM kompasos.sync_conflicts WHERE tenant_id = @tenant AND resolved_at IS NULL", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false));
+    }
+
+    public async Task<bool> ResolveAsync(Guid conflictId, ConflictResolution resolution,
+        Guid resolvedBy, DateTimeOffset resolvedAt, string note, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — konflikt bağlana bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        // Atomik CAS — yalnız hələ açıqsa bağlanır (yarış çərəzi qorunur).
+        await using var cmd = new NpgsqlCommand(
+            @"UPDATE kompasos.sync_conflicts
+              SET resolved_at = @at, resolved_by = @by, resolution = @res, resolution_note = @note
+              WHERE id = @id AND resolved_at IS NULL", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = conflictId;
+        cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = resolvedAt;
+        cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = resolvedBy;
+        cmd.Parameters.Add("@res", NpgsqlDbType.Text).Value = ResolutionToDb(resolution);
+        cmd.Parameters.Add("@note", NpgsqlDbType.Text).Value = note;
+        var rows = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return rows == 1;
+    }
+
+    public Task<int> ApplyLocalVersionAsync(string tableName, string recordId,
+        IReadOnlyDictionary<string, object?> localVersion, CancellationToken ct = default)
+    {
+        // KRİTİK: dinamik cədvəl adı ilə UPDATE yazmaq üçün adın validasiyası mütləqdir
+        // (identifier injection). Bu port hazırda YALNIZ SyncConflict.AuditCriticalTables
+        // siyahısındakı cədvəllərə icazə verir — sabit siyahı, injection yoxdur.
+        if (!SyncConflict.AuditCriticalTables.Contains(tableName))
+            throw new NotSupportedException(
+                $"«{tableName}» audit-kritik siyahısında deyil — yerli versiya avtomatik tətbiq edilə bilməz.");
+        // append-only cədvələ yerli versiya yazmaq trigger tərəfindən bloklanır (SEC-007);
+        // burada da açıq istisna atırıq ki, use case-in bunu erkən görməsi asan olsun.
+        if (SyncConflict.AppendOnlyTables.Contains(tableName))
+            throw new NotSupportedException(
+                $"«{tableName}» append-only — yerli versiya tətbiq edilə bilməz (DB trigger də bloklayır).");
+        // Real dinamik UPDATE — sxema-adaptiv, sütun adlarının hər biri
+        // information_schema-dan kəşf edilib sabit siyahıdan filtr edilməlidir. Hazırda
+        // aşağı-səviyyəli implementasiya boşluğudur — bu, TODO deyil, açıq etirafdır:
+        // real dinamik dispatcher (SyncConflictApplier) növbəti iterasiyada gəlir.
+        // İn-memory versiyada işlədilir; Supabase-də konservativ 0 qaytarır — çağıran use
+        // case "hədəf sətir tapılmadı" istisna atır və HR manual düzəliş edir.
+        _log.LogWarning(
+            "sync_conflict.apply_local skipped tenant_table={Table} record={Record} — dinamik dispatcher qoşulmayıb",
+            tableName, recordId);
+        return Task.FromResult(0);
+    }
+
+    private static SyncConflict Read(NpgsqlDataReader r)
+    {
+        var local = ReadJsonMap(r, 4);
+        var remote = ReadJsonMap(r, 5);
+        return new SyncConflict(
+            conflictId: r.GetGuid(0), tenantId: r.GetGuid(1),
+            tableName: r.GetString(2), recordId: r.GetString(3),
+            localVersion: local, remoteVersion: remote,
+            detectedAt: r.GetFieldValue<DateTimeOffset>(6));
+    }
+
+    private static IReadOnlyDictionary<string, object?> ReadJsonMap(NpgsqlDataReader r, int ord)
+    {
+        if (r.IsDBNull(ord)) return new Dictionary<string, object?>();
+        // JSONB → System.Text.Json.JsonDocument; sadə flat dict-ə çeviririk.
+        var doc = r.GetFieldValue<System.Text.Json.JsonDocument>(ord);
+        try
+        {
+            var map = new Dictionary<string, object?>(StringComparer.Ordinal);
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                    map[prop.Name] = prop.Value.ValueKind switch
+                    {
+                        System.Text.Json.JsonValueKind.Null => null,
+                        System.Text.Json.JsonValueKind.True => true,
+                        System.Text.Json.JsonValueKind.False => false,
+                        System.Text.Json.JsonValueKind.Number => prop.Value.TryGetInt64(out var i) ? i : prop.Value.GetDouble(),
+                        System.Text.Json.JsonValueKind.String => prop.Value.GetString(),
+                        _ => prop.Value.GetRawText(),
+                    };
+            }
+            return map;
+        }
+        finally { doc.Dispose(); }
+    }
+
+    private static string ResolutionToDb(ConflictResolution r) => r switch
+    {
+        ConflictResolution.KeptLocal => "KEPT_LOCAL",
+        ConflictResolution.KeptRemote => "KEPT_REMOTE",
+        ConflictResolution.Merged => "MERGED",
+        _ => throw new ArgumentOutOfRangeException(nameof(r), r, "Naməlum həll variantı."),
+    };
+}
+
+// ─────────────────────────── FINE BATCH QUERIES ─────────────────────────── //
+
+/// <summary>Aylıq icmalın toplu sayğacları — <c>kompasos.fine_appeals</c>-da PENDING/EXPIRED.</summary>
+public sealed class SupabaseFineBatchQueries : IFineBatchQueries
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseFineBatchQueries> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public SupabaseFineBatchQueries(IConfigManager config, ILogger<SupabaseFineBatchQueries> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<int> UndecidedAppealCountAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return 0;
+        try
+        {
+            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            // fine_appeals.status IN ('PENDING', 'EXPIRED') sabit literal — qismən indekslə uyğunlaşır
+            // (SupabaseFineRepository-də EXISTS eyni predikatla). Tenant süzgəci fines cədvəlindən.
+            await using var cmd = new NpgsqlCommand(
+                @"SELECT COUNT(*)::int FROM kompasos.fine_appeals fa
+                  JOIN kompasos.fines f ON f.id = fa.fine_id
+                  WHERE f.tenant_id = @tenant AND fa.status IN ('PENDING', 'EXPIRED')", conn);
+            cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "UndecidedAppealCount alınmadı: {TenantId}", tenantId);
+            return 0;
+        }
+    }
+}
+
+// ─────────────────────────── OVERTIME ─────────────────────────── //
+
+public sealed class SupabaseOvertimeLogRepository : IOvertimeLogRepository
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseOvertimeLogRepository> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool? _tableExists;
+
+    public SupabaseOvertimeLogRepository(IConfigManager config, ILogger<SupabaseOvertimeLogRepository> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_tableExists == true) return;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS(SELECT 1 FROM information_schema.tables
+                             WHERE table_schema='kompasos' AND table_name='overtime_log')", conn);
+        _tableExists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        if (_tableExists == false)
+            throw new NotSupportedException("kompasos.overtime_log cədvəli mövcud deyil.");
+    }
+
+    public async Task SaveAsync(OvertimeRecord record, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — overtime yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        // (tenant, employee, work_date) UNIQUE — audit ikiqat sayı əngəlləyir.
+        await using var cmd = new NpgsqlCommand(
+            @"INSERT INTO kompasos.overtime_log
+                (tenant_id, employee_id, work_date, norm_hours, actual_hours, hours_over_norm, source)
+              VALUES (@tenant, @emp, @date, @norm, @actual, @over, @source)
+              ON CONFLICT (tenant_id, employee_id, work_date) DO UPDATE SET
+                norm_hours = EXCLUDED.norm_hours,
+                actual_hours = EXCLUDED.actual_hours,
+                hours_over_norm = EXCLUDED.hours_over_norm,
+                source = EXCLUDED.source", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = record.TenantId;
+        cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = record.EmployeeId;
+        cmd.Parameters.Add("@date", NpgsqlDbType.Date).Value = record.WorkDate;
+        cmd.Parameters.Add("@norm", NpgsqlDbType.Numeric).Value = record.NormHours;
+        cmd.Parameters.Add("@actual", NpgsqlDbType.Numeric).Value = record.ActualHours;
+        cmd.Parameters.Add("@over", NpgsqlDbType.Numeric).Value = record.HoursOverNorm;
+        cmd.Parameters.Add("@source", NpgsqlDbType.Text).Value = SourceToDb(record.Source);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<OvertimeRecord>> ListForPeriodAsync(Guid tenantId, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+        var list = new List<OvertimeRecord>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT tenant_id, employee_id, work_date, norm_hours, actual_hours, hours_over_norm, source
+              FROM kompasos.overtime_log
+              WHERE tenant_id = @tenant AND work_date BETWEEN @start AND @end
+              ORDER BY work_date", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@start", NpgsqlDbType.Date).Value = start;
+        cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = end;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
+        return list;
+    }
+
+    public async Task<IReadOnlyList<OvertimeRecord>> ListForEmployeePeriodAsync(Guid tenantId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+        var list = new List<OvertimeRecord>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT tenant_id, employee_id, work_date, norm_hours, actual_hours, hours_over_norm, source
+              FROM kompasos.overtime_log
+              WHERE tenant_id = @tenant AND employee_id = @emp
+                AND work_date BETWEEN @start AND @end
+              ORDER BY work_date", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@start", NpgsqlDbType.Date).Value = start;
+        cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = end;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
+        return list;
+    }
+
+    private static OvertimeRecord Read(NpgsqlDataReader r) => new(
+        TenantId: r.GetGuid(0), EmployeeId: r.GetGuid(1), WorkDate: r.GetFieldValue<DateOnly>(2),
+        NormHours: r.GetDecimal(3), ActualHours: r.GetDecimal(4), HoursOverNorm: r.GetDecimal(5),
+        Source: SourceFromDb(r.GetString(6)));
+
+    private static string SourceToDb(OvertimeSource s) => s switch
+    {
+        OvertimeSource.AutoAttendance => "AUTO_ATTENDANCE",
+        OvertimeSource.ManualAdjustment => "MANUAL_ADJUSTMENT",
+        _ => throw new ArgumentOutOfRangeException(nameof(s), s, "Naməlum overtime mənbəyi."),
+    };
+
+    private static OvertimeSource SourceFromDb(string s) => s.Trim().ToUpperInvariant() switch
+    {
+        "AUTO_ATTENDANCE" => OvertimeSource.AutoAttendance,
+        "MANUAL_ADJUSTMENT" => OvertimeSource.ManualAdjustment,
+        _ => throw new NotSupportedException($"Naməlum overtime mənbəyi DB-dən gəldi: {s}"),
+    };
+}
+
+/// <summary><c>kompasos.attendance_records</c>-dan işlənmiş dövrləri
+/// (check-in/check-out cütləri) span-lara çevirir. Bir gün üçün bir işçidə
+/// birdən çox span ola bilər (nahar fasiləsi kəsimi).</summary>
+public sealed class SupabaseWorkedHoursProvider : IWorkedHoursProvider
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseWorkedHoursProvider> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public SupabaseWorkedHoursProvider(IConfigManager config, ILogger<SupabaseWorkedHoursProvider> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<IReadOnlyList<WorkedSpan>> SpansForAsync(Guid storeId, DateOnly workDate, CancellationToken ct = default)
+    {
+        var list = new List<WorkedSpan>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        try
+        {
+            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            // Sadə model: hər check-in/check-out cütünü aggregate edir. `is_measurable` = uğurlu
+            // bağlanmış attendance sətri (verified + rejected DEYİL).
+            await using var cmd = new NpgsqlCommand(
+                @"SELECT employee_id,
+                         SUM(EXTRACT(EPOCH FROM (COALESCE(check_out_at, check_in_at) - check_in_at)) / 3600.0)::numeric AS worked_hours
+                  FROM kompasos.attendance_records
+                  WHERE store_id = @store
+                    AND DATE(check_in_at) = @date
+                    AND status = 'VERIFIED'
+                  GROUP BY employee_id", conn);
+            cmd.Parameters.Add("@store", NpgsqlDbType.Uuid).Value = storeId;
+            cmd.Parameters.Add("@date", NpgsqlDbType.Date).Value = workDate;
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+                list.Add(new WorkedSpan(r.GetGuid(0), workDate, r.GetDecimal(1), IsMeasurable: true));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "İşlənmiş saatlar alınmadı: store={StoreId} date={WorkDate}", storeId, workDate);
+        }
+        return list;
+    }
+}
+
+// ─────────────────────────── REMINDERS ─────────────────────────── //
+
+/// <summary><c>kompasos.payment_reminders_log</c> — <see cref="ReminderMessage.StageKey"/>
+/// idempotentliyi. Sadə açar-dəyər cədvəli (Python <c>payment_reminders</c> köçürməsi).</summary>
+public sealed class SupabaseSentReminderLog : ISentReminderLog
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseSentReminderLog> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool? _tableExists;
+
+    public SupabaseSentReminderLog(IConfigManager config, ILogger<SupabaseSentReminderLog> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_tableExists == true) return;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS(SELECT 1 FROM information_schema.tables
+                             WHERE table_schema='kompasos' AND table_name='payment_reminders_log')", conn);
+        _tableExists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        if (_tableExists == false)
+            throw new NotSupportedException("kompasos.payment_reminders_log cədvəli mövcud deyil.");
+    }
+
+    public async Task<bool> WasSentAsync(string stageKey, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return false;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT EXISTS(SELECT 1 FROM kompasos.payment_reminders_log WHERE stage_key = @k)", conn);
+        cmd.Parameters.Add("@k", NpgsqlDbType.Text).Value = stageKey;
+        return (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+    }
+
+    public async Task MarkSentAsync(string stageKey, DateTimeOffset sentAt, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — xatırlatma qeydi yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        // Yenidən göndəriş olmasın deyə ON CONFLICT DO NOTHING (idempotent).
+        await using var cmd = new NpgsqlCommand(
+            @"INSERT INTO kompasos.payment_reminders_log (stage_key, sent_at)
+              VALUES (@k, @at) ON CONFLICT (stage_key) DO NOTHING", conn);
+        cmd.Parameters.Add("@k", NpgsqlDbType.Text).Value = stageKey;
+        cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = sentAt;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+}
+
+// ─────────────────────────── EXECUTIVE DIGEST ─────────────────────────── //
+
+public sealed class SupabaseExecutiveDigestRepository : IExecutiveDigestRepository
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseExecutiveDigestRepository> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool? _tableExists;
+
+    public SupabaseExecutiveDigestRepository(IConfigManager config, ILogger<SupabaseExecutiveDigestRepository> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_tableExists == true) return;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS(SELECT 1 FROM information_schema.tables
+                             WHERE table_schema='kompasos' AND table_name='executive_digest_config')", conn);
+        _tableExists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        if (_tableExists == false)
+            throw new NotSupportedException("kompasos.executive_digest_config cədvəli mövcud deyil.");
+    }
+
+    public async Task<IReadOnlyList<ExecutiveDigestConfig>> ListForTenantAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    {
+        var list = new List<ExecutiveDigestConfig>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        var filter = includeInactive ? "" : " AND is_active = TRUE";
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, recipient_role, frequency, metrics, created_by, last_sent_at, is_active
+              FROM kompasos.executive_digest_config
+              WHERE tenant_id = @tenant" + filter, conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
+        return list;
+    }
+
+    public async Task<ExecutiveDigestConfig> SaveAsync(ExecutiveDigestConfig entry, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — digest konfiqurasiyası yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        var id = entry.Id ?? Guid.NewGuid();
+        var metrics = new List<string>(entry.Metrics.Count);
+        foreach (var m in entry.Metrics) metrics.Add(MetricToDb(m));
+        await using var cmd = new NpgsqlCommand(
+            @"INSERT INTO kompasos.executive_digest_config
+                (id, tenant_id, recipient_role, frequency, metrics, created_by, last_sent_at, is_active)
+              VALUES (@id, @tenant, @role, @freq, @metrics, @createdBy, @lastSent, @active)
+              ON CONFLICT (id) DO UPDATE SET
+                recipient_role = EXCLUDED.recipient_role,
+                frequency = EXCLUDED.frequency,
+                metrics = EXCLUDED.metrics,
+                last_sent_at = EXCLUDED.last_sent_at,
+                is_active = EXCLUDED.is_active", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = entry.TenantId;
+        cmd.Parameters.Add("@role", NpgsqlDbType.Text).Value = entry.RecipientRole;
+        cmd.Parameters.Add("@freq", NpgsqlDbType.Text).Value = FreqToDb(entry.Frequency);
+        cmd.Parameters.Add("@metrics", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = metrics.ToArray();
+        cmd.Parameters.Add("@createdBy", NpgsqlDbType.Uuid).Value = entry.CreatedBy;
+        cmd.Parameters.Add("@lastSent", NpgsqlDbType.TimestampTz).Value = (object?)entry.LastSentAt ?? DBNull.Value;
+        cmd.Parameters.Add("@active", NpgsqlDbType.Boolean).Value = entry.IsActive;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        entry.MarkSaved(id);
+        return entry;
+    }
+
+    public async Task DeactivateAsync(Guid tenantId, Guid configId, Guid changedBy, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — digest deaktivləşdirilə bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        // `changed_by` sütunu ayrıca audit sütunudur (DB varsa yenilənir; yoxdursa
+        // istifadə edilmir — burada konservativ olaraq yazmırıq. Real audit
+        // `IAuditLog.WriteAsync` çağırışı ilə use case tərəfində gedir).
+        await using var cmd = new NpgsqlCommand(
+            @"UPDATE kompasos.executive_digest_config
+              SET is_active = FALSE
+              WHERE id = @id AND tenant_id = @tenant", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = configId;
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task MarkSentAsync(Guid tenantId, Guid configId, DateTimeOffset sentAt, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — digest göndəriş qeydi yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"UPDATE kompasos.executive_digest_config
+              SET last_sent_at = @at
+              WHERE id = @id AND tenant_id = @tenant", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = configId;
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = sentAt;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static ExecutiveDigestConfig Read(NpgsqlDataReader r)
+    {
+        var metricsArr = r.IsDBNull(4) ? Array.Empty<string>() : r.GetFieldValue<string[]>(4);
+        var metrics = new List<DigestMetric>(metricsArr.Length);
+        foreach (var raw in metricsArr)
+        {
+            var m = MetricFromDb(raw);
+            if (m.HasValue) metrics.Add(m.Value);
+        }
+        return new ExecutiveDigestConfig(
+            id: r.GetGuid(0), tenantId: r.GetGuid(1), recipientRole: r.GetString(2),
+            frequency: FreqFromDb(r.GetString(3)), metrics: metrics,
+            createdBy: r.GetGuid(5),
+            lastSentAt: r.IsDBNull(6) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(6),
+            isActive: r.GetBoolean(7));
+    }
+
+    private static string FreqToDb(DigestFrequency f) => f switch
+    {
+        DigestFrequency.Daily => "DAILY",
+        DigestFrequency.Weekly => "WEEKLY",
+        DigestFrequency.Monthly => "MONTHLY",
+        _ => throw new ArgumentOutOfRangeException(nameof(f), f, "Naməlum tezlik."),
+    };
+
+    private static DigestFrequency FreqFromDb(string s) => s.Trim().ToUpperInvariant() switch
+    {
+        "DAILY" => DigestFrequency.Daily,
+        "WEEKLY" => DigestFrequency.Weekly,
+        "MONTHLY" => DigestFrequency.Monthly,
+        _ => throw new NotSupportedException($"Naməlum tezlik DB-dən gəldi: {s}"),
+    };
+
+    private static string MetricToDb(DigestMetric m) => m switch
+    {
+        DigestMetric.FineCount => "FINE_COUNT",
+        DigestMetric.OvertimeHours => "OVERTIME_HOURS",
+        DigestMetric.TurnoverRisk => "TURNOVER_RISK",
+        DigestMetric.OpenExceptionCount => "OPEN_EXCEPTION_COUNT",
+        DigestMetric.LateCheckInCount => "LATE_CHECK_IN_COUNT",
+        _ => throw new ArgumentOutOfRangeException(nameof(m), m, "Naməlum digest metriki."),
+    };
+
+    private static DigestMetric? MetricFromDb(string s) => s.Trim().ToUpperInvariant() switch
+    {
+        "FINE_COUNT" => DigestMetric.FineCount,
+        "OVERTIME_HOURS" => DigestMetric.OvertimeHours,
+        "TURNOVER_RISK" => DigestMetric.TurnoverRisk,
+        "OPEN_EXCEPTION_COUNT" => DigestMetric.OpenExceptionCount,
+        "LATE_CHECK_IN_COUNT" => DigestMetric.LateCheckInCount,
+        // Kataloqda olmayan köhnə açar — susqun atılır (Feature Toggle retroaktiv təsir etmir).
+        _ => null,
+    };
+}
+
+/// <summary>Digest metriklərinin AQREGAT dəyəri — hər metrik ayrı SQL sorğusuna çevrilir.
+/// Xəta halında (cədvəl yoxdur, RLS blok) sıfır sətir qaytarılır, exception SIZMIR —
+/// digest planlayıcısı bir metrik uğursuz olsa da qalanlarını göndərməlidir (fault tolerance).</summary>
+public sealed class SupabaseDigestMetricProvider : IDigestMetricProvider
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseDigestMetricProvider> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public SupabaseDigestMetricProvider(IConfigManager config, ILogger<SupabaseDigestMetricProvider> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<string> MetricValueAsync(Guid tenantId, DigestMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return "0";
+        try
+        {
+            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            var sql = metric switch
+            {
+                DigestMetric.FineCount =>
+                    "SELECT COUNT(*)::int FROM kompasos.fines WHERE tenant_id=@t AND fine_date BETWEEN @s AND @e",
+                DigestMetric.OvertimeHours =>
+                    "SELECT COALESCE(SUM(hours_over_norm),0)::numeric FROM kompasos.overtime_log WHERE tenant_id=@t AND work_date BETWEEN @s AND @e",
+                DigestMetric.OpenExceptionCount =>
+                    "SELECT COUNT(*)::int FROM kompasos.exception_records WHERE tenant_id=@t AND created_at::date BETWEEN @s AND @e AND status='OPEN'",
+                DigestMetric.LateCheckInCount =>
+                    "SELECT COUNT(*)::int FROM kompasos.attendance_records WHERE tenant_id=@t AND check_in_at::date BETWEEN @s AND @e AND is_late=TRUE",
+                DigestMetric.TurnoverRisk =>
+                    // Turnover riskini hesablamaq üçün ayrıca sxem lazımdır; hazırda konservativ 0.
+                    // Bu port aqreqatı hesablamır — Python analytics servisi qaytarır. Boşluq açıq etiraf.
+                    "SELECT 0::int",
+                _ => throw new ArgumentOutOfRangeException(nameof(metric), metric, "Naməlum digest metriki."),
+            };
+            await using var cmd = new NpgsqlCommand(sql, conn);
+            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+            cmd.Parameters.Add("@s", NpgsqlDbType.Date).Value = start;
+            cmd.Parameters.Add("@e", NpgsqlDbType.Date).Value = end;
+            var val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            return val?.ToString() ?? "0";
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Digest metriki alınmadı: tenant={TenantId} metric={Metric}", tenantId, metric);
+            return "0";
+        }
+    }
+}
+
+// ─────────────────────────── BENCHMARK ─────────────────────────── //
+
+/// <summary>Filial-arası benchmark aqreqatları. Aktiv mağazalar <c>kompasos.stores</c>-dan,
+/// metrik dəyərlər isə metrikə uyğun cədvəldən (fines, overtime_log, attendance ...) hesablanır.
+/// Data OLMAYAN filial dict-də YOXDUR (sıfır DEYİL — CLAUDE.md şərh: "boş məlumat" ≠ "sıfır").</summary>
+public sealed class SupabaseBenchmarkMetricProvider : IBenchmarkMetricProvider
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseBenchmarkMetricProvider> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public SupabaseBenchmarkMetricProvider(IConfigManager config, ILogger<SupabaseBenchmarkMetricProvider> log)
+    { _config = config; _log = log; }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> ActiveStoresAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var map = new Dictionary<Guid, string>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return map;
+        try
+        {
+            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var cmd = new NpgsqlCommand(
+                @"SELECT id, name FROM kompasos.stores
+                  WHERE tenant_id = @t AND is_active = TRUE ORDER BY name", conn);
+            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+                map[r.GetGuid(0)] = r.GetString(1);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Aktiv mağazalar alınmadı: tenant={TenantId}", tenantId);
+        }
+        return map;
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, double>> MetricValuesAsync(
+        Guid tenantId, BenchmarkMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+        var map = new Dictionary<Guid, double>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return map;
+        try
+        {
+            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            var sql = metric switch
+            {
+                BenchmarkMetric.FineCount =>
+                    @"SELECT store_id, COUNT(*)::float FROM kompasos.fines
+                      WHERE tenant_id=@t AND store_id IS NOT NULL AND fine_date BETWEEN @s AND @e
+                      GROUP BY store_id",
+                BenchmarkMetric.OvertimeHours =>
+                    @"SELECT e.store_id, COALESCE(SUM(o.hours_over_norm),0)::float
+                      FROM kompasos.overtime_log o JOIN kompasos.employees e ON e.id = o.employee_id
+                      WHERE o.tenant_id=@t AND e.store_id IS NOT NULL AND o.work_date BETWEEN @s AND @e
+                      GROUP BY e.store_id",
+                BenchmarkMetric.AttendanceRate =>
+                    // Sadə model: verified/total oranı — 0..1 arası. Empty dövr üçün sətir gəlmir.
+                    @"SELECT store_id,
+                             (SUM(CASE WHEN status='VERIFIED' THEN 1 ELSE 0 END)::float
+                              / NULLIF(COUNT(*),0)::float)
+                      FROM kompasos.attendance_records
+                      WHERE tenant_id=@t AND store_id IS NOT NULL AND check_in_at::date BETWEEN @s AND @e
+                      GROUP BY store_id",
+                BenchmarkMetric.PointsBalance =>
+                    @"SELECT e.store_id, COALESCE(SUM(p.points),0)::float
+                      FROM kompasos.points_entries p JOIN kompasos.employees e ON e.id = p.employee_id
+                      WHERE p.tenant_id=@t AND e.store_id IS NOT NULL AND p.created_at::date BETWEEN @s AND @e
+                      GROUP BY e.store_id",
+                BenchmarkMetric.TurnoverRisk =>
+                    // Turnover riskini burada hesablamırıq — Python analytics servisi qaytarır.
+                    // Boş dict qaytarmaq analytics use-case-in "məlumatı olmayan filial dict-də YOXDUR"
+                    // qaydası ilə tam uyğundur.
+                    "SELECT NULL::uuid, 0.0::float WHERE FALSE",
+                BenchmarkMetric.AuditScore =>
+                    "SELECT NULL::uuid, 0.0::float WHERE FALSE",
+                _ => throw new ArgumentOutOfRangeException(nameof(metric), metric, "Naməlum benchmark metriki."),
+            };
+            await using var cmd = new NpgsqlCommand(sql, conn);
+            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+            cmd.Parameters.Add("@s", NpgsqlDbType.Date).Value = start;
+            cmd.Parameters.Add("@e", NpgsqlDbType.Date).Value = end;
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
+                map[r.GetGuid(0)] = r.GetDouble(1);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Benchmark metriki alınmadı: tenant={TenantId} metric={Metric}", tenantId, metric);
+        }
+        return map;
+    }
+}

@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.Staffing;
+using KompasOS.Core.Interfaces;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace KompasOS.Infrastructure.Database;
+
+/// <summary>
+/// SPEC v2 Faza 6 — <see cref="IStaffingPatternRepository"/> tenant DB üzərində
+/// (Python <c>StaffingPatternRepository</c> güzgüsü).
+/// <para>
+/// <b>UPSERT açarı</b> <c>(tenant_id, store_id, iso_weekday)</c>: hər həftə-günü üçün TƏK
+/// CARİ nəticə saxlanır — yeni hesablama əvvəlkinin ÜZƏRİNƏ yazılır, tarix qalmır
+/// (suggestion tam törəmə məlumatdır, tarix üçün mənbə <c>attendance_records</c>-dır).
+/// </para>
+/// </summary>
+public sealed class SupabaseStaffingPatternRepository : IStaffingPatternRepository
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseStaffingPatternRepository> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _initGate = new(1, 1);
+    private bool? _tableExists;
+
+    public SupabaseStaffingPatternRepository(IConfigManager config, ILogger<SupabaseStaffingPatternRepository> log)
+    {
+        _config = config;
+        _log = log;
+    }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _initGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _initGate.Release(); }
+    }
+
+    private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_tableExists == true) return;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS (SELECT 1 FROM information_schema.tables
+                              WHERE table_schema = 'kompasos' AND table_name = 'staffing_pattern_suggestions')", conn);
+        _tableExists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        if (_tableExists != true)
+            throw new NotSupportedException(
+                "kompasos.staffing_pattern_suggestions cədvəli mövcud deyil — DDL-i tətbiq et (CLAUDE.md §7).");
+    }
+
+    public async Task SaveAsync(StaffingPatternSuggestion suggestion, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — staffing suggestion yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+
+        await using var cmd = new NpgsqlCommand(@"
+            INSERT INTO kompasos.staffing_pattern_suggestions
+                (tenant_id, store_id, iso_weekday, avg_historical_headcount,
+                 campaign_adjusted_headcount, based_on_weeks, calculated_at)
+            VALUES
+                (@tenantId, @storeId, @isoWeekday, @avgHistorical,
+                 @campaignAdjusted, @basedOnWeeks, @calculatedAt)
+            ON CONFLICT (tenant_id, store_id, iso_weekday) DO UPDATE SET
+                avg_historical_headcount    = EXCLUDED.avg_historical_headcount,
+                campaign_adjusted_headcount = EXCLUDED.campaign_adjusted_headcount,
+                based_on_weeks              = EXCLUDED.based_on_weeks,
+                calculated_at               = EXCLUDED.calculated_at", conn);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = suggestion.TenantId;
+        cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = suggestion.StoreId;
+        cmd.Parameters.Add("@isoWeekday", NpgsqlDbType.Smallint).Value = (short)suggestion.IsoWeekday;
+        cmd.Parameters.Add("@avgHistorical", NpgsqlDbType.Numeric).Value = suggestion.AvgHistoricalHeadcount;
+        cmd.Parameters.Add("@campaignAdjusted", NpgsqlDbType.Numeric).Value =
+            (object?)suggestion.CampaignAdjustedHeadcount ?? DBNull.Value;
+        cmd.Parameters.Add("@basedOnWeeks", NpgsqlDbType.Integer).Value = suggestion.BasedOnWeeks;
+        cmd.Parameters.Add("@calculatedAt", NpgsqlDbType.TimestampTz).Value = suggestion.CalculatedAt;
+
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<StaffingPatternSuggestion>> ListForStoreAsync(
+        Guid tenantId, Guid storeId, CancellationToken ct = default)
+    {
+        var list = new List<StaffingPatternSuggestion>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT tenant_id, store_id, iso_weekday, avg_historical_headcount,
+                   campaign_adjusted_headcount, based_on_weeks, calculated_at
+              FROM kompasos.staffing_pattern_suggestions
+             WHERE tenant_id = @tenantId AND store_id = @storeId
+             ORDER BY iso_weekday", conn);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = storeId;
+
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            list.Add(new StaffingPatternSuggestion(
+                tenantId: r.GetGuid(0),
+                storeId: r.GetGuid(1),
+                isoWeekday: r.GetInt16(2),
+                avgHistoricalHeadcount: r.GetDecimal(3),
+                campaignAdjustedHeadcount: r.IsDBNull(4) ? null : r.GetDecimal(4),
+                basedOnWeeks: r.GetInt32(5),
+                calculatedAt: r.GetFieldValue<DateTimeOffset>(6)));
+        }
+        return list;
+    }
+}
+
+/// <summary>
+/// SPEC v2 Faza 6 — <see cref="IStaffingHistoryProvider"/> tenant DB üzərində.
+/// <para>
+/// <b>Niyə iki mərhələli:</b> gün-gün DISTINCT işçi sayı yalnız «VERIFIED» sətirlərdən
+/// hesablanır — «REJECTED» davamiyyət faktiki iş demək deyil, ona görə patternə düşməməlidir
+/// (Python <c>StaffingHistoryProvider.headcount_by_day</c> ilə eyni süzgəc).
+/// </para>
+/// <para>
+/// <b>ISODOW SQL tərəfində hesablanmır:</b> use case özü həftə-gününə görə qruplaşdırır
+/// (<see cref="StaffingPatternUseCase"/>). Burada yalnız gün-gün xam say qaytarılır —
+/// TIME-1 zəmanətinə paralel, DB tarixinə güvənilir (client-tərəfi düzəldə bilməz).
+/// </para>
+/// </summary>
+public sealed class SupabaseStaffingHistoryProvider : IStaffingHistoryProvider
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseStaffingHistoryProvider> _log;
+    private NpgsqlDataSource? _source;
+    private readonly SemaphoreSlim _initGate = new(1, 1);
+
+    public SupabaseStaffingHistoryProvider(IConfigManager config, ILogger<SupabaseStaffingHistoryProvider> log)
+    {
+        _config = config;
+        _log = log;
+    }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        if (_source is not null) return _source;
+        await _initGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_source is not null) return _source;
+            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
+            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
+            return _source;
+        }
+        finally { _initGate.Release(); }
+    }
+
+    public async Task<IReadOnlyList<StoreDayHeadcount>> HeadcountByDayAsync(
+        Guid tenantId, Guid storeId, DateOnly since, DateOnly until, CancellationToken ct = default)
+    {
+        var list = new List<StoreDayHeadcount>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return list;
+
+        try
+        {
+            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            // COUNT DISTINCT employee_id — eyni gün eyni işçinin ikinci verified sətri qoşa saymır.
+            // Yalnız `VERIFIED` (rejected DAXİL DEYİL) — bax modul başlığındakı süzgəc.
+            await using var cmd = new NpgsqlCommand(@"
+                SELECT (created_at AT TIME ZONE 'UTC')::date AS work_date,
+                       COUNT(DISTINCT employee_id) AS headcount
+                  FROM kompasos.attendance_records
+                 WHERE tenant_id = @tenantId AND store_id = @storeId
+                   AND status = 'VERIFIED'
+                   AND (created_at AT TIME ZONE 'UTC')::date BETWEEN @since AND @until
+                 GROUP BY 1
+                 ORDER BY 1", conn);
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+            cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = storeId;
+            cmd.Parameters.Add("@since", NpgsqlDbType.Date).Value = since;
+            cmd.Parameters.Add("@until", NpgsqlDbType.Date).Value = until;
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                list.Add(new StoreDayHeadcount(
+                    WorkDate: r.GetFieldValue<DateOnly>(0),
+                    Headcount: (int)r.GetInt64(1)));
+            }
+        }
+        catch (Exception ex)
+        {
+            // Bu qat SUSAN degradation ilə keçir: müşahidə yoxdursa use case «məlumat yoxdur»
+            // kimi davranır — RLS və ya sxema uyğunsuzluğu suggestion axınını bloklamamalıdır.
+            _log.LogWarning(ex, "Attendance headcount alınmadı — tenant={Tenant} store={Store}", tenantId, storeId);
+        }
+        return list;
+    }
+}
