@@ -303,6 +303,38 @@ public partial class App : Application
                 services.AddSingleton<EmployeesListViewModel>();
                 services.AddSingleton<FinesReviewViewModel>();
 
+                // Wave 2b — 15 yeni view + ViewModel (3 cluster: HR/Users, Integration/Config, POS/Ops/Analytics)
+                services.AddSingleton<KompasOS.UI.ViewModels.Users.UserManagementViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Positions.PositionManagementViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Profile.EmployeeProfileViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Documents.EmployeeDocumentsViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Backup.BackupAccessViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Erp.ErpConnectionViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Telegram.TelegramConfigViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Webhooks.WebhookRegistryViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Plugins.PluginManagementViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.DbSwitch.DbSwitchViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Catalog.CatalogManagementViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.SalesReview.SalesReviewQueueViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.SyncConflicts.SyncConflictsViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Fines.FineManagementViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Campaigns.CampaignPeriodsViewModel>();
+                services.AddSingleton<KompasOS.UI.Views.Users.UserManagementView>();
+                services.AddSingleton<KompasOS.UI.Views.Positions.PositionManagementView>();
+                services.AddSingleton<KompasOS.UI.Views.Profile.EmployeeProfileView>();
+                services.AddSingleton<KompasOS.UI.Views.Documents.EmployeeDocumentsView>();
+                services.AddSingleton<KompasOS.UI.Views.Backup.BackupAccessView>();
+                services.AddSingleton<KompasOS.UI.Views.Erp.ErpConnectionView>();
+                services.AddSingleton<KompasOS.UI.Views.Telegram.TelegramConfigView>();
+                services.AddSingleton<KompasOS.UI.Views.Webhooks.WebhookRegistryView>();
+                services.AddSingleton<KompasOS.UI.Views.Plugins.PluginManagementView>();
+                services.AddSingleton<KompasOS.UI.Views.DbSwitch.DbSwitchView>();
+                services.AddSingleton<KompasOS.UI.Views.Catalog.CatalogManagementView>();
+                services.AddSingleton<KompasOS.UI.Views.SalesReview.SalesReviewQueueView>();
+                services.AddSingleton<KompasOS.UI.Views.SyncConflicts.SyncConflictsView>();
+                services.AddSingleton<KompasOS.UI.Views.Fines.FineManagementView>();
+                services.AddSingleton<KompasOS.UI.Views.Campaigns.CampaignPeriodsView>();
+
                 // Views (UI-1..UI-6): hamısı real
                 services.AddSingleton<KompasOS.UI.Views.Login.LoginView>();
                 services.AddSingleton<KompasOS.UI.Views.RootControl.RootControlCenterView>();
@@ -331,6 +363,23 @@ public partial class App : Application
         nav.Register("analytics", typeof(KompasOS.UI.Views.Analytics.AnalyticsView));
         nav.Register("employees", typeof(KompasOS.UI.Views.Employees.EmployeesListView));
         nav.Register("fines-review", typeof(KompasOS.UI.Views.Fines.FinesReviewView));
+
+        // Wave 2b — 15 yeni ekran (HR/Users, Integration/Config, POS/Ops/Analytics)
+        nav.Register("users", typeof(KompasOS.UI.Views.Users.UserManagementView));
+        nav.Register("positions", typeof(KompasOS.UI.Views.Positions.PositionManagementView));
+        nav.Register("profile", typeof(KompasOS.UI.Views.Profile.EmployeeProfileView));
+        nav.Register("documents", typeof(KompasOS.UI.Views.Documents.EmployeeDocumentsView));
+        nav.Register("backup", typeof(KompasOS.UI.Views.Backup.BackupAccessView));
+        nav.Register("erp", typeof(KompasOS.UI.Views.Erp.ErpConnectionView));
+        nav.Register("telegram", typeof(KompasOS.UI.Views.Telegram.TelegramConfigView));
+        nav.Register("webhooks", typeof(KompasOS.UI.Views.Webhooks.WebhookRegistryView));
+        nav.Register("plugins", typeof(KompasOS.UI.Views.Plugins.PluginManagementView));
+        nav.Register("db-switch", typeof(KompasOS.UI.Views.DbSwitch.DbSwitchView));
+        nav.Register("catalog", typeof(KompasOS.UI.Views.Catalog.CatalogManagementView));
+        nav.Register("sales-review", typeof(KompasOS.UI.Views.SalesReview.SalesReviewQueueView));
+        nav.Register("sync-conflicts", typeof(KompasOS.UI.Views.SyncConflicts.SyncConflictsView));
+        nav.Register("fine-management", typeof(KompasOS.UI.Views.Fines.FineManagementView));
+        nav.Register("campaigns", typeof(KompasOS.UI.Views.Campaigns.CampaignPeriodsView));
 
         var main = _host.Services.GetRequiredService<MainWindow>();
         main.DataContext = _host.Services.GetRequiredService<ShellViewModel>();

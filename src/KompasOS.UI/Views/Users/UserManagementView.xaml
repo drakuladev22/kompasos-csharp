@@ -1,0 +1,153 @@
+<UserControl x:Class="KompasOS.UI.Views.Users.UserManagementView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <TextBlock Text="İstifadəçi idarəetməsi" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="Şifrə/PIN sıfırlama, vəzifə dəyişikliyi, deaktivasiya və bərpa. Hər əməliyyat auditə yazılır."
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox Grid.Column="0"
+                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                     materialDesign:HintAssist.Hint="Ad üzrə axtar…"
+                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                     Margin="0,0,12,0" />
+
+            <Button Grid.Column="1"
+                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Command="{Binding RefreshCommand}"
+                    Margin="0,0,8,0"
+                    ToolTip="Siyahını yenilə">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Yenilə" />
+                </StackPanel>
+            </Button>
+
+            <Button Grid.Column="2"
+                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    Command="{Binding CreateEmployeeCommand}"
+                    ToolTip="Yeni işçi əlavə et">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="AccountPlusOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Yeni işçi" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+            <ItemsControl ItemsSource="{Binding Employees}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <materialDesign:Card Padding="{StaticResource Padding.Md}"
+                                             UniformCornerRadius="10"
+                                             Background="{DynamicResource Bg.Card}"
+                                             Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding FullName}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Text.Primary}" />
+                                    <TextBlock Text="{Binding Position}"
+                                               Style="{StaticResource Text.Caption}"
+                                               Foreground="{DynamicResource Text.Secondary}"
+                                               Margin="0,2,0,0" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                            Command="{Binding DataContext.ResetPinCommand,
+                                                RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Margin="0,0,4,0"
+                                            ToolTip="PIN sıfırla">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="DialpadOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock Text="PIN" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                            Command="{Binding DataContext.ResetPasswordCommand,
+                                                RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Margin="0,0,4,0"
+                                            ToolTip="Şifrəni sıfırla">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="LockReset" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock Text="Şifrə" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                            Command="{Binding DataContext.ChangePositionCommand,
+                                                RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Margin="0,0,4,0"
+                                            ToolTip="Vəzifə dəyişdir">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="BriefcaseVariantOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock Text="Rol" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                            Command="{Binding DataContext.ReactivateCommand,
+                                                RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Margin="0,0,4,0"
+                                            ToolTip="Bərpa et">
+                                        <TextBlock Text="Bərpa" />
+                                    </Button>
+                                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                                            Command="{Binding DataContext.DeactivateCommand,
+                                                RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Background="{DynamicResource State.Danger}"
+                                            BorderBrush="{DynamicResource State.Danger}"
+                                            ToolTip="Deaktiv et">
+                                        <TextBlock Text="Deaktiv" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </materialDesign:Card>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <Border Grid.Row="3"
+                Background="{DynamicResource Bg.Surface}"
+                Padding="{StaticResource Padding.Md}"
+                BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource Bg.Content}">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}" />
+        </Border>
+    </Grid>
+</UserControl>

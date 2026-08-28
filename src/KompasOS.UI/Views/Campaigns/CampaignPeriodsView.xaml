@@ -1,0 +1,162 @@
+<UserControl x:Class="KompasOS.UI.Views.Campaigns.CampaignPeriodsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Kampaniya Dövrləri" Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Text="Root/CEO daxil edir. Silmə yoxdur — sona çatdırma keçmiş statistikanı qoruyur."
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,4,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                    VerticalAlignment="Top">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Yenilə" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Yeni kampaniya paneli -->
+        <materialDesign:Card Grid.Row="1"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="10"
+                             Background="{DynamicResource Bg.Card}"
+                             IsEnabled="{Binding CanManage}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="180" />
+                    <ColumnDefinition Width="180" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox Grid.Column="0"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         materialDesign:HintAssist.Hint="Kampaniya adı"
+                         Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}"
+                         Margin="0,0,12,0" />
+                <DatePicker Grid.Column="1"
+                            Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                            materialDesign:HintAssist.Hint="Başlanğıc"
+                            SelectedDate="{Binding NewStartDate}"
+                            Margin="0,0,12,0" />
+                <DatePicker Grid.Column="2"
+                            Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                            materialDesign:HintAssist.Hint="Bitmə"
+                            SelectedDate="{Binding NewEndDate}"
+                            Margin="0,0,12,0" />
+                <Button Grid.Column="3"
+                        Style="{StaticResource MaterialDesignRaisedButton}"
+                        Command="{Binding AddCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="CalendarPlus" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Əlavə et" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </materialDesign:Card>
+
+        <!-- Siyahı -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+            <ItemsControl ItemsSource="{Binding Periods}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <materialDesign:Card Padding="{StaticResource Padding.Md}"
+                                             UniformCornerRadius="10"
+                                             Background="{DynamicResource Bg.Card}"
+                                             Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Text.Primary}" />
+                                    <TextBlock Text="{Binding DateRangeText}"
+                                               Style="{StaticResource Text.Caption}"
+                                               FontFamily="{StaticResource Font.Mono}"
+                                               Foreground="{DynamicResource Text.Secondary}"
+                                               Margin="0,2,0,0" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding DurationDays, StringFormat='{}{0} gün'}"
+                                           FontFamily="{StaticResource Font.Mono}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           VerticalAlignment="Center" Margin="12,0" />
+                                <Border Grid.Column="2"
+                                        Padding="10,4"
+                                        CornerRadius="{StaticResource Radius.Pill}"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,12,0">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                                    <Setter Property="Background" Value="{DynamicResource State.Warning}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding StatusAz}" Foreground="White"
+                                               FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
+                                </Border>
+                                <Button Grid.Column="3"
+                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                        BorderBrush="{DynamicResource State.Danger}"
+                                        Foreground="{DynamicResource State.Danger}"
+                                        IsEnabled="{Binding IsActive}"
+                                        Command="{Binding DataContext.EndCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip="Bu kampaniyanı sona çatdır (deaktiv)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <materialDesign:PackIcon Kind="StopCircleOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="Sona çatdır" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </materialDesign:Card>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <Border Grid.Row="3"
+                Background="{DynamicResource Bg.Surface}"
+                Padding="{StaticResource Padding.Md}"
+                BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource Bg.Content}">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}" />
+        </Border>
+    </Grid>
+</UserControl>

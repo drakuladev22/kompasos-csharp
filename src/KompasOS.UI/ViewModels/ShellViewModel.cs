@@ -47,11 +47,54 @@ public partial class ShellViewModel : ObservableObject
         NavItems.Add(new NavItem("admin", "Admin Panel", "ViewDashboardOutline"));
 
         var defaults = PermissionCatalog.DefaultsByRole[_actor.ActorRole];
-        if (defaults.Contains(Permission.CanManageEmployees))
-            NavItems.Add(new NavItem("employees", "İşçilər", "AccountGroupOutline"));
-        if (defaults.Contains(Permission.CanPublishFines))
-            NavItems.Add(new NavItem("fines-review", "Cərimə İcmalı", "CashMultiple"));
 
+        // Hər kəs öz profilinə çıxış
+        NavItems.Add(new NavItem("profile", "Profil", "AccountBoxOutline"));
+
+        // HR/Users bölməsi
+        if (defaults.Contains(Permission.CanManageEmployees))
+        {
+            NavItems.Add(new NavItem("employees", "İşçilər", "AccountGroupOutline"));
+            NavItems.Add(new NavItem("users", "İstifadəçi İdarəetməsi", "AccountEditOutline"));
+            NavItems.Add(new NavItem("documents", "Sənədlər", "FileDocumentMultipleOutline"));
+        }
+        if (defaults.Contains(Permission.CanManagePositions))
+            NavItems.Add(new NavItem("positions", "Vəzifələr", "Sitemap"));
+
+        // Cərimə axını
+        if (defaults.Contains(Permission.CanPublishFines))
+        {
+            NavItems.Add(new NavItem("fines-review", "Cərimə İcmalı", "CashMultiple"));
+            NavItems.Add(new NavItem("fine-management", "Aylıq İcmal", "CashSync"));
+        }
+
+        // POS/Ops
+        if (defaults.Contains(Permission.CanManageWorkModes)
+            || defaults.Contains(Permission.CanManageFineTypes)
+            || defaults.Contains(Permission.CanManageLeaveTypes))
+            NavItems.Add(new NavItem("catalog", "Kataloqlar", "FormatListBulletedType"));
+        if (defaults.Contains(Permission.CanManageSalesPoints))
+            NavItems.Add(new NavItem("sales-review", "Satış İcmalı", "StoreCheckOutline"));
+        if (defaults.Contains(Permission.CanResolveSyncConflicts))
+            NavItems.Add(new NavItem("sync-conflicts", "Sync Konfliktləri", "SourceMerge"));
+        if (defaults.Contains(Permission.CanManageCampaignPeriods))
+            NavItems.Add(new NavItem("campaigns", "Kampaniyalar", "MegaphoneOutline"));
+
+        // İnteqrasiya / Konfiqurasiya
+        if (defaults.Contains(Permission.CanManageErpServers))
+            NavItems.Add(new NavItem("erp", "1C Serverlər", "ServerNetwork"));
+        if (defaults.Contains(Permission.CanManageTelegramConfig))
+            NavItems.Add(new NavItem("telegram", "Telegram Bot", "SendCircleOutline"));
+        if (defaults.Contains(Permission.CanManageWebhooks))
+            NavItems.Add(new NavItem("webhooks", "Webhook-lar", "Webhook"));
+        if (defaults.Contains(Permission.CanManagePlugins))
+            NavItems.Add(new NavItem("plugins", "Plugin-lər", "PuzzleOutline"));
+        if (defaults.Contains(Permission.CanSwitchDb))
+            NavItems.Add(new NavItem("db-switch", "DB Keçidi", "DatabaseSwitch"));
+        if (defaults.Contains(Permission.CanManageBackups))
+            NavItems.Add(new NavItem("backup", "Backup", "BackupRestore"));
+
+        // Analitika + admin
         NavItems.Add(new NavItem("analytics", "Analitika", "ChartBar"));
         NavItems.Add(new NavItem("root", "Root Control", "Cog"));
         NavItems.Add(new NavItem("recovery", "Bərpa", "Lifebuoy"));
