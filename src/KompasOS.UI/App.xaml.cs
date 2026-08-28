@@ -128,6 +128,9 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.PinAuthUseCase>();
                 services.AddSingleton<IAuthService, AuthServiceStub>();
 
+                // Faza 10.2: SystemLimits portu — DB-dən oxu + DefaultLimits fallback + 60s keş.
+                services.AddSingleton<KompasOS.Core.Domain.Policies.ISystemLimits, KompasOS.Infrastructure.Database.SupabaseSystemLimits>();
+
                 // CSHARP-4: iş axını use-case-ləri (attendance store hələ Supabase-ə bağlanmayıb — CSHARP-5 və ya sonrasında)
                 services.AddSingleton<KompasOS.Core.UseCases.IServerClock, KompasOS.Infrastructure.Database.SystemClock>();
 
@@ -146,6 +149,10 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.IBehaviorStore, KompasOS.Infrastructure.Database.InMemoryBehaviorStore>();
                 services.AddSingleton<KompasOS.Core.UseCases.IAppVersionStore, KompasOS.Infrastructure.Database.InMemoryAppVersionStore>();
 
+                // Faza 10.3: Domain aqreqatı portları (Fine → in-memory; real Supabase impl-i sonrakı iterasiyada).
+                services.AddSingleton<KompasOS.Core.Interfaces.IFineRepository, KompasOS.Infrastructure.Database.InMemoryFineRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IDomainEventDispatcher, KompasOS.Infrastructure.Database.LoggingDomainEventDispatcher>();
+
                 // Use-case-lər
                 services.AddSingleton<KompasOS.Core.UseCases.MorningCheckInUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.AttendanceApprovalUseCase>();
@@ -154,6 +161,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.ReturnConfirmationUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.ShiftUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FineCalculationUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.FineIssuanceUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.AttendanceReportUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.DeviceRegistrationUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FraudDetectionUseCase>();
