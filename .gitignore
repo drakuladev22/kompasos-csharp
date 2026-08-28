@@ -45,6 +45,36 @@ publish/
 # addyosmani/agent-skills — yerli quraşdırılıb (24 skill)
 .agents/
 
+# addyosmani/agent-skills — skills-lock.json ilə auto-install olunan skill-lər
+# (repo-ya girmir, layihəyə xas kompasos-*, senior-code-review, tdd, ui-ux-pro-max isə tracked qalır)
+.claude/skills/api-and-interface-design/
+.claude/skills/browser-testing-with-devtools/
+.claude/skills/ci-cd-and-automation/
+.claude/skills/code-review-and-quality/
+.claude/skills/code-simplification/
+.claude/skills/context-engineering/
+.claude/skills/debugging-and-error-recovery/
+.claude/skills/deprecation-and-migration/
+.claude/skills/documentation-and-adrs/
+.claude/skills/doubt-driven-development/
+.claude/skills/frontend-ui-engineering/
+.claude/skills/git-workflow-and-versioning/
+.claude/skills/idea-refine/
+.claude/skills/incremental-implementation/
+.claude/skills/interview-me/
+.claude/skills/observability-and-instrumentation/
+.claude/skills/performance-optimization/
+.claude/skills/planning-and-task-breakdown/
+.claude/skills/security-and-hardening/
+.claude/skills/shipping-and-launch/
+.claude/skills/source-driven-development/
+.claude/skills/spec-driven-development/
+.claude/skills/test-driven-development/
+.claude/skills/using-agent-skills/
+
+# Yerli permission allowlist (maşına xas)
+.claude/settings.local.json
+
 # Yerli konfiqurasiya / sirlər
 *.env
 *.env.*
