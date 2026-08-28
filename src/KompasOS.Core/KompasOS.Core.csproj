@@ -19,4 +19,15 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!--
+      Repository rehydrate factory-ləri (məs. Fine.Reconstitute) `internal`-dir ki,
+      aqreqatın domain invariant-ı public API vasitəsilə bypass edilməsin.
+      Yalnız Infrastructure qatı (repository impl-ləri) və test qatı görməlidir.
+    -->
+    <InternalsVisibleTo Include="KompasOS.Infrastructure" />
+    <InternalsVisibleTo Include="KompasOS.Core.Tests" />
+    <InternalsVisibleTo Include="KompasOS.Infrastructure.Tests" />
+  </ItemGroup>
+
 </Project>

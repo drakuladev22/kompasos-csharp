@@ -1,0 +1,140 @@
+<UserControl x:Class="KompasOS.UI.Views.Employees.EmployeesListView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <TextBlock Text="İşçilər" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="HR / Admin / CEO / Root üçün işçi kataloqu."
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <!-- Filter paneli -->
+        <Grid Grid.Row="1" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="180" />
+                <ColumnDefinition Width="180" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox Grid.Column="0"
+                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                     materialDesign:HintAssist.Hint="Ad üzrə axtar…"
+                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                     Margin="0,0,12,0" />
+
+            <ComboBox Grid.Column="1"
+                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                      materialDesign:HintAssist.Hint="Vəzifə"
+                      ItemsSource="{Binding PositionFilters}"
+                      SelectedItem="{Binding SelectedPositionFilter}"
+                      Margin="0,0,12,0" />
+
+            <ComboBox Grid.Column="2"
+                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                      materialDesign:HintAssist.Hint="Mağaza"
+                      ItemsSource="{Binding StoreFilters}"
+                      SelectedItem="{Binding SelectedStoreFilter}"
+                      Margin="0,0,12,0" />
+
+            <Button Grid.Column="3"
+                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                    Margin="0,0,8,0"
+                    ToolTip="Siyahını yenilə">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Yenilə" />
+                </StackPanel>
+            </Button>
+
+            <Button Grid.Column="4"
+                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    Command="{Binding CreateEmployeeCommand}"
+                    ToolTip="Yeni işçi əlavə et">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="AccountPlusOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Yeni işçi" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Siyahı -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+            <ItemsControl ItemsSource="{Binding Employees}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <materialDesign:Card Padding="{StaticResource Padding.Md}"
+                                             UniformCornerRadius="10"
+                                             Background="{DynamicResource Bg.Card}"
+                                             Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="140" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding FullName}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Text.Primary}" />
+                                    <TextBlock Text="{Binding DisplayPosition}"
+                                               Style="{StaticResource Text.Caption}"
+                                               Foreground="{DynamicResource Text.Secondary}"
+                                               Margin="0,2,0,0" />
+                                </StackPanel>
+
+                                <!-- Mağaza: kataloq adı yoxdur (bax ViewModel başlığı) — qısa ID göstərilir. -->
+                                <TextBlock Grid.Column="1" Text="{Binding DisplayStore}"
+                                           FontFamily="{StaticResource Font.Mono}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           VerticalAlignment="Center"
+                                           Margin="12,0" />
+
+                                <!-- Status: yalnız "Aktiv" göstərilir, çünki mənbə (IEmployeeDirectory)
+                                     yalnız aktiv işçiləri qaytarır — məzuniyyət/işdən çıxarılıb üçün
+                                     ayrıca sorğu domen tərəfindən hələ təqdim edilməyib. -->
+                                <Border Grid.Column="2"
+                                        Padding="10,4"
+                                        CornerRadius="{StaticResource Radius.Pill}"
+                                        Background="{DynamicResource State.Success}"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="Aktiv" Foreground="White"
+                                               FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
+                                </Border>
+                            </Grid>
+                        </materialDesign:Card>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- Status paneli -->
+        <Border Grid.Row="3"
+                Background="{DynamicResource Bg.Surface}"
+                Padding="{StaticResource Padding.Md}"
+                BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource Bg.Content}">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}" />
+        </Border>
+    </Grid>
+</UserControl>

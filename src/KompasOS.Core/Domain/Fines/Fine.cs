@@ -164,6 +164,67 @@ public sealed class Fine : AggregateRoot
         return fine;
     }
 
+    /// <summary>
+    /// DB sətrindən aqreqatı BƏRPA edir — <see cref="Issue"/>-dan FƏRQLİ: mənbəyə-bağlı
+    /// validasiyalar (foto sübutu, cərimə növü s.) BURADA TƏTBİQ OLUNMUR, çünki sətir artıq
+    /// keçmişdə DB-ə yazılıb və bu, YENİ biznes qərarı DEYİL. Ona görə <c>RecordEvent</c>
+    /// ÇAĞIRILMIR — hadisələr yalnız YENİ baş verən hadisələr üçündür (Save→Dispatch axını
+    /// bərpa yolunda YOXDUR, <c>CollectEvents()</c> bərpa edilmiş obyektdə boş qayıdır).
+    /// </summary>
+    /// <param name="amount">DB-dəki CARİ məbləğ. <see cref="OriginalAmount"/> bu dəyərə
+    /// bərabər olur, çünki <c>fines</c> cədvəlində ayrıca <c>original_amount</c> sütunu
+    /// YOXDUR (Infrastructure qatının sənədləşdirdiyi qərar, bax
+    /// <c>SupabaseFineRepository</c> başlığı) — azaldılmış/ləğv edilmiş cərimənin orijinal
+    /// məbləği bərpa zamanı artıq bərpa OLUNA BİLMİR, yalnız YENİ yaradılan obyektdə mövcuddur.</param>
+    /// <param name="appealWindowClosesAt">Cədvəldə saxlanılan NƏTİCƏ — bərpa edilmiş obyekt
+    /// <see cref="DefaultAppealWindowHours"/> ilə "doğulur", lakin bunun təsiri yoxdur, çünki
+    /// bu sahə bərpadan SONRA birbaşa DB dəyəri ilə əvəz olunur (<c>appeal_window_hours</c>
+    /// sütunu da cədvəldə yoxdur).</param>
+    public static Fine Reconstitute(
+        Guid id,
+        Guid tenantId,
+        Guid employeeId,
+        Guid storeId,
+        FineSource source,
+        Money amount,
+        DateTimeOffset issuedAt,
+        Guid? fineTypeId,
+        Guid? leaveRequestId,
+        Guid? issuedBy,
+        string? photoEvidenceUrl,
+        Guid? idempotencyKey,
+        FineStatus status,
+        DateTimeOffset? publishedAt,
+        Guid? reviewedBy,
+        string? reviewDecisionReason,
+        DateTimeOffset? appealWindowClosesAt,
+        Guid? reversedBy,
+        DateTimeOffset? reversedAt,
+        string? reversalReason,
+        string? exportedPeriod,
+        Guid? reviewBatchId,
+        bool hasOpenAppeal)
+    {
+        var fine = new Fine(
+            id, tenantId, employeeId, storeId, source, amount, issuedAt,
+            DefaultAppealWindowHours, fineTypeId, leaveRequestId, issuedBy,
+            photoEvidenceUrl, idempotencyKey)
+        {
+            Status = status,
+            PublishedAt = publishedAt,
+            ReviewedBy = reviewedBy,
+            ReviewDecisionReason = reviewDecisionReason,
+            AppealWindowClosesAt = appealWindowClosesAt,
+            ReversedBy = reversedBy,
+            ReversedAt = reversedAt,
+            ReversalReason = reversalReason,
+            ExportedPeriod = exportedPeriod,
+            ReviewBatchId = reviewBatchId,
+            HasOpenAppeal = hasOpenAppeal,
+        };
+        return fine;
+    }
+
     /// <summary>İşçi/mağaza meneceri/HR görünüşlərində göstərilə bilərmi.
     /// Kamera operatorunun ÖZ fəaliyyət siyahısı bu qaydadan istisnadır.</summary>
     public bool IsVisibleToEmployee => Status is not FineStatus.PendingReview;

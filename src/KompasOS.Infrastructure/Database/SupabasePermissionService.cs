@@ -181,7 +181,7 @@ public sealed class SupabasePermissionService : IPermissionService
     };
 }
 
-internal static class DsnConverter
+public static class DsnConverter
 {
     public static string ToNpgsql(string dsn)
     {

@@ -162,6 +162,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.ShiftUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FineCalculationUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FineIssuanceUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.FineReviewUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.AttendanceReportUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.DeviceRegistrationUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FraudDetectionUseCase>();
@@ -202,6 +203,9 @@ public partial class App : Application
                 // İşçi kataloqu (Login üçün)
                 services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeDirectory, KompasOS.Infrastructure.Database.SupabaseEmployeeDirectory>();
 
+                // Cari aktor (real admin-tier login qoşulanadək paylaşılan placeholder — bax ICurrentActorContext).
+                services.AddSingleton<KompasOS.UI.Services.ICurrentActorContext, KompasOS.UI.Services.CurrentActorContext>();
+
                 // ViewModels — Transient (hər view yeni ViewModel götürür)
                 services.AddTransient<MainWindowViewModel>();
                 services.AddSingleton<ShellViewModel>();
@@ -211,6 +215,8 @@ public partial class App : Application
                 services.AddSingleton<AdminDashboardViewModel>();
                 services.AddSingleton<RecoveryViewModel>();
                 services.AddSingleton<AnalyticsViewModel>();
+                services.AddSingleton<EmployeesListViewModel>();
+                services.AddSingleton<FinesReviewViewModel>();
 
                 // Views (UI-1..UI-6): hamısı real
                 services.AddSingleton<KompasOS.UI.Views.Login.LoginView>();
@@ -219,6 +225,8 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.Admin.AdminDashboardView>();
                 services.AddSingleton<KompasOS.UI.Views.Recovery.RecoveryView>();
                 services.AddSingleton<KompasOS.UI.Views.Analytics.AnalyticsView>();
+                services.AddSingleton<KompasOS.UI.Views.Employees.EmployeesListView>();
+                services.AddSingleton<KompasOS.UI.Views.Fines.FinesReviewView>();
 
                 // Windows / Views
                 services.AddSingleton<MainWindow>();
@@ -236,6 +244,8 @@ public partial class App : Application
         nav.Register("root", typeof(KompasOS.UI.Views.RootControl.RootControlCenterView));
         nav.Register("recovery", typeof(KompasOS.UI.Views.Recovery.RecoveryView));
         nav.Register("analytics", typeof(KompasOS.UI.Views.Analytics.AnalyticsView));
+        nav.Register("employees", typeof(KompasOS.UI.Views.Employees.EmployeesListView));
+        nav.Register("fines-review", typeof(KompasOS.UI.Views.Fines.FinesReviewView));
 
         var main = _host.Services.GetRequiredService<MainWindow>();
         main.DataContext = _host.Services.GetRequiredService<ShellViewModel>();

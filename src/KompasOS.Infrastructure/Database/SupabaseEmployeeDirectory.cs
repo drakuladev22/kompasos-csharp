@@ -60,8 +60,11 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
                     : columns.Contains("role_code") ? "role_code"
                     : columns.Contains("system_role") ? "system_role"
                     : "'SELLER'::text";
+                // ui-p1 tələbi (EmployeesListView "Mağaza" sütunu, bax IEmployeeDirectory.cs
+                // EmployeeSummary.StoreId şərhi) — sütun yoxdursa NULL, boş siyahı YOX.
+                var storeIdExpr = columns.Contains("store_id") ? "store_id" : "NULL::uuid";
 
-                sql = $"SELECT id, COALESCE({nameExpr}, id::text), {roleExpr}, {positionExpr} " +
+                sql = $"SELECT id, COALESCE({nameExpr}, id::text), {roleExpr}, {positionExpr}, {storeIdExpr} " +
                       $"FROM kompasos.employees {activeFilter} ORDER BY 2 LIMIT 200";
                 _cachedSql = sql;
             }
@@ -74,7 +77,8 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
                 var name = r.IsDBNull(1) ? id.ToString() : r.GetString(1);
                 var role = ParseRole(r.GetString(2));
                 var position = r.IsDBNull(3) ? null : r.GetString(3);
-                list.Add(new EmployeeSummary(id, name, role, position));
+                var storeId = r.IsDBNull(4) ? (Guid?)null : r.GetGuid(4);
+                list.Add(new EmployeeSummary(id, name, role, position, storeId));
             }
         }
         catch (Exception ex)

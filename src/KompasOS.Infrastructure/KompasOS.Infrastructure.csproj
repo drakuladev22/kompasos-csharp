@@ -11,6 +11,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!--
+      Test qatı `internal` helper-ləri (məs. DsnConverter) birbaşa test edə bilsin.
+      DsnConverter public API-ə çıxarılmır, çünki o Infrastructure-un daxili
+      utility-sidir — public etsək başqa qatlar bu detala bağlanardı.
+    -->
+    <InternalsVisibleTo Include="KompasOS.Infrastructure.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Supabase" Version="1.1.1" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
     <PackageReference Include="Isopoh.Cryptography.Argon2" Version="2.0.0" />

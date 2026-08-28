@@ -7,12 +7,12 @@
              Background="{DynamicResource Bg.Content}"
              FocusManager.FocusedElement="{Binding ElementName=EmployeeCombo}"
              mc:Ignorable="d">
-    <UserControl.InputBindings>
-        <KeyBinding Key="Enter" Command="{Binding SubmitCommand}" />
-        <KeyBinding Key="Return" Command="{Binding SubmitCommand}" />
-        <KeyBinding Key="Escape" Command="{Binding ClearPinCommand}" />
-        <KeyBinding Key="Back" Command="{Binding BackspaceCommand}" />
-    </UserControl.InputBindings>
+    <!--
+      Klaviatura/numpad idarəsi code-behind-in `OnPreviewKeyDown`-unda tam
+      icra olunur (LoginView.xaml.cs) — ComboBox type-ahead-in rəqəmləri udmasının
+      qarşısı yalnız `PreviewKeyDown` tunneli ilə alınır, `<KeyBinding>` bubble-a
+      keçir və gec qalır. Buna görə burada `InputBindings` bloku QƏSDƏN yoxdur.
+    -->
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <materialDesign:Card Padding="{StaticResource Padding.Xl}"
                              UniformCornerRadius="16"
