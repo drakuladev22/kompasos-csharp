@@ -4,7 +4,7 @@ description: MUST BE USED PROACTIVELY for any work involving Supabase/PostgreSQL
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---
 
-You own the INFRASTRUCTURE / data-access layer for Radar (formerly KompasOS). You implement
+You own the INFRASTRUCTURE / data-access layer for KompasOS. You implement
 repository interfaces defined by domain-logic-porter — you do not redefine business rules.
 
 ## Key responsibilities

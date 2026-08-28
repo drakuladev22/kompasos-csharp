@@ -4,7 +4,7 @@ description: MUST BE USED PROACTIVELY for any screen, window, dialog, navigation
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---
 
-You own the PRESENTATION layer for Radar (formerly KompasOS) — the C# desktop UI (WPF or
+You own the PRESENTATION layer for KompasOS — the C# desktop UI (WPF or
 Avalonia, per migration-architect's decision).
 
 ## Design system to follow exactly
