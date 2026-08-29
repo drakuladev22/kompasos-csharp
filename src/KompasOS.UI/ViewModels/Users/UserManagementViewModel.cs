@@ -13,6 +13,7 @@ using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
 using KompasOS.UI.Views.Shared;
+using KompasOS.UI.Views.Users;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.UI.ViewModels.Users;
@@ -39,6 +40,7 @@ public partial class UserManagementViewModel : ObservableObject
     private readonly IEmployeeDirectory _directory;
     private readonly UserManagementUseCase _users;
     private readonly IPinHasher _hasher;
+    private readonly IPositionRepository _positions;
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<UserManagementViewModel> _log;
 
@@ -56,12 +58,14 @@ public partial class UserManagementViewModel : ObservableObject
         IEmployeeDirectory directory,
         UserManagementUseCase users,
         IPinHasher hasher,
+        IPositionRepository positions,
         ICurrentActorContext actor,
         ILogger<UserManagementViewModel> log)
     {
         _directory = directory;
         _users = users;
         _hasher = hasher;
+        _positions = positions;
         _actor = actor;
         _log = log;
     }
@@ -237,13 +241,22 @@ public partial class UserManagementViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
-    /// <summary>Boş forma — real yaratma dialoqu ayrı task-dır; hazırda giriş bildirişi göstərilir.</summary>
     [RelayCommand(CanExecute = nameof(CanManage))]
-    private void CreateEmployee()
+    private async Task CreateEmployeeAsync()
     {
-        MessageBox.Show(
-            "Yeni işçi formu növbəti iterasiyada gəlir. Hazırda mövcud işçiləri idarə et.",
-            "Tezliklə", MessageBoxButton.OK, MessageBoxImage.Information);
+        try
+        {
+            IsBusy = true;
+            var actor = SynthActor();
+            var (created, pin) = await NewEmployeeWindow.PromptAsync(
+                _users, _hasher, _positions, _directory, ScopeTenantId, actor);
+            if (created is null) return;
+
+            StatusMessage = $"Yaradıldı: {created.FullName} (PIN yalnız bir dəfə göstərildi).";
+            await LoadAsync();
+        }
+        catch (Exception ex) { Warn(ex, "Yeni işçi yaradıla bilmədi"); }
+        finally { IsBusy = false; }
     }
 
     private Employee SynthActor()

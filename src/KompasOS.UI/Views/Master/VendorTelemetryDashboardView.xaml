@@ -1,0 +1,150 @@
+<UserControl x:Class="KompasOS.UI.Views.Master.VendorTelemetryDashboardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- PII-YOX xəbərdarlığı -->
+        <Border Grid.Row="0" Padding="{StaticResource Padding.Md}"
+                CornerRadius="{StaticResource Radius.Md}"
+                Background="{DynamicResource Bg.Surface}"
+                BorderBrush="{DynamicResource State.Info}"
+                BorderThickness="1"
+                Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal">
+                <materialDesign:PackIcon Kind="ShieldLock" Width="20" Height="20"
+                                         VerticalAlignment="Center"
+                                         Foreground="{DynamicResource State.Info}"
+                                         Margin="0,0,10,0" />
+                <TextBlock Text="İşçi PII bu ekranda MÖVCUD DEYIL — yalnız aqreqat sayğaclar (SPEC bölmə 8 tələbi)."
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Style="{StaticResource Text.Body}"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <!-- Filtrlər -->
+        <materialDesign:Card Grid.Row="1" Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="12"
+                             Background="{DynamicResource Bg.Card}"
+                             Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="200" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox Grid.Column="0" Margin="0,0,12,0"
+                          materialDesign:HintAssist.Hint="Tenant"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          ItemsSource="{Binding TenantChoices}"
+                          SelectedItem="{Binding SelectedTenant}" />
+                <ComboBox Grid.Column="1" Margin="0,0,12,0"
+                          materialDesign:HintAssist.Hint="Pəncərə"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          ItemsSource="{Binding PeriodOptions}"
+                          SelectedItem="{Binding Period}" />
+                <Button Grid.Column="2"
+                        Style="{StaticResource MaterialDesignFlatButton}"
+                        Command="{Binding RefreshCommand}"
+                        ToolTip="Yenilə">
+                    <materialDesign:PackIcon Kind="Refresh" />
+                </Button>
+            </Grid>
+        </materialDesign:Card>
+
+        <!-- Aqreqat sayğaclar -->
+        <UniformGrid Grid.Row="2" Rows="1" Columns="4" Margin="0,0,0,12">
+            <materialDesign:Card Padding="{StaticResource Padding.Md}"
+                                 UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}"
+                                 Margin="0,0,6,0">
+                <StackPanel>
+                    <TextBlock Text="Ümumi DAU" Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock Text="{Binding TotalDau}" FontSize="26" FontWeight="SemiBold"
+                               Foreground="{DynamicResource State.Success}" Margin="0,6,0,0" />
+                </StackPanel>
+            </materialDesign:Card>
+            <materialDesign:Card Padding="{StaticResource Padding.Md}"
+                                 UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}"
+                                 Margin="6,0,6,0">
+                <StackPanel>
+                    <TextBlock Text="Cərimə (cəmi)" Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock Text="{Binding TotalFines}" FontSize="26" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brand.Amber}" Margin="0,6,0,0" />
+                </StackPanel>
+            </materialDesign:Card>
+            <materialDesign:Card Padding="{StaticResource Padding.Md}"
+                                 UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}"
+                                 Margin="6,0,6,0">
+                <StackPanel>
+                    <TextBlock Text="Sync konflikt" Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock Text="{Binding TotalConflicts}" FontSize="26" FontWeight="SemiBold"
+                               Foreground="{DynamicResource State.Info}" Margin="0,6,0,0" />
+                </StackPanel>
+            </materialDesign:Card>
+            <materialDesign:Card Padding="{StaticResource Padding.Md}"
+                                 UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}"
+                                 Margin="6,0,0,0">
+                <StackPanel>
+                    <TextBlock Text="Crash (cəmi)" Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock Text="{Binding TotalCrashes}" FontSize="26" FontWeight="SemiBold"
+                               Foreground="{DynamicResource State.Danger}" Margin="0,6,0,0" />
+                </StackPanel>
+            </materialDesign:Card>
+        </UniformGrid>
+
+        <materialDesign:Card Grid.Row="3" Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="12"
+                             Background="{DynamicResource Bg.Card}">
+            <Grid MinHeight="320">
+                <lvc:CartesianChart Series="{Binding TrendSeries}"
+                                    XAxes="{Binding XAxes}"
+                                    YAxes="{Binding YAxes}"
+                                    LegendPosition="Right"
+                                    AutomationProperties.Name="Vendor telemetriya trend qrafiki" />
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
+                    <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                                 IsIndeterminate="True" Width="40" Height="40" />
+                    <TextBlock Text="Aqreqat oxunur…" Margin="0,12,0,0"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
+                    <materialDesign:PackIcon Kind="ChartLine" Width="48" Height="48"
+                                             Foreground="{DynamicResource Text.Secondary}" Opacity="0.5"
+                                             HorizontalAlignment="Center" />
+                    <TextBlock Text="Bu pəncərədə telemetriya yoxdur"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               HorizontalAlignment="Center" Margin="0,8,0,0" />
+                </StackPanel>
+            </Grid>
+        </materialDesign:Card>
+
+        <TextBlock Grid.Row="4" Text="{Binding StatusMessage}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   Style="{StaticResource Text.Caption}"
+                   Margin="0,12,0,0" />
+    </Grid>
+</UserControl>

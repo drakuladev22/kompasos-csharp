@@ -32,6 +32,8 @@
             <conv:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility" />
             <conv:PinToDotsConverter x:Key="PinToDots" />
             <conv:StringToBoolConverter x:Key="StringToBool" />
+            <conv:IntCompareToVisibilityConverter x:Key="IntCompareToVisibility" />
+            <conv:EqualsConverter x:Key="EqualsConv" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

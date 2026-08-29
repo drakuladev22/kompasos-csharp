@@ -10,6 +10,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -25,8 +26,62 @@
                        Margin="0,4,0,0" />
         </StackPanel>
 
+        <!-- Rol × Limit matrisi (skeleton — real port genişlənmə tələb edir) -->
+        <Expander Grid.Row="1"
+                  Header="Rol × Limit matrisi (skeleton)"
+                  IsExpanded="False"
+                  Margin="0,0,0,12"
+                  Background="{DynamicResource Bg.Card}"
+                  Foreground="{DynamicResource Text.Primary}">
+            <StackPanel Margin="12">
+                <TextBlock TextWrapping="Wrap"
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,0,0,8">
+                    Bu görünüş rol üzrə mövcud POS həddlərini scan edir (in-memory işçi siyahısı üzərində).
+                    «Rol-səviyyəli defolt» port hələ yoxdur — matrisdə redaktə edilmiş dəyər «Rola tətbiq et»
+                    düyməsi ilə həmin roldakı hər aktiv işçiyə fərdi olaraq yazılır.
+                </TextBlock>
+                <DataGrid ItemsSource="{Binding RoleMatrix}"
+                          AutoGenerateColumns="False"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          Background="{DynamicResource Bg.Card}"
+                          Foreground="{DynamicResource Text.Primary}"
+                          RowBackground="Transparent"
+                          AlternatingRowBackground="{DynamicResource Bg.Surface}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Rol" Binding="{Binding RoleName}" IsReadOnly="True" Width="140" />
+                        <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeCount}" IsReadOnly="True" Width="70" />
+                        <DataGridTextColumn Header="Ort. Endirim %" Binding="{Binding AvgDiscount, StringFormat=F1}" IsReadOnly="True" Width="120" />
+                        <DataGridTextColumn Header="Yeni Endirim % (rola)"
+                                            Binding="{Binding NewDiscount, UpdateSourceTrigger=PropertyChanged}"
+                                            Width="140" />
+                        <DataGridCheckBoxColumn Header="VOID (rola)"
+                                                Binding="{Binding NewCanVoid, UpdateSourceTrigger=PropertyChanged}"
+                                                Width="90" />
+                        <DataGridCheckBoxColumn Header="REFUND (rola)"
+                                                Binding="{Binding NewCanRefund, UpdateSourceTrigger=PropertyChanged}"
+                                                Width="100" />
+                        <DataGridTemplateColumn Header="Əməliyyat" Width="140">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Content="Rola tətbiq et"
+                                            Style="{StaticResource MaterialDesignFlatButton}"
+                                            Command="{Binding DataContext.ApplyMatrixRoleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </StackPanel>
+        </Expander>
+
         <!-- Employee selector -->
-        <materialDesign:Card Grid.Row="1"
+        <materialDesign:Card Grid.Row="2"
                              Padding="{StaticResource Padding.Md}"
                              UniformCornerRadius="12"
                              Margin="0,0,0,12"
@@ -52,7 +107,7 @@
         </materialDesign:Card>
 
         <!-- Threshold editor -->
-        <materialDesign:Card Grid.Row="2"
+        <materialDesign:Card Grid.Row="3"
                              Padding="{StaticResource Padding.Md}"
                              UniformCornerRadius="12"
                              Background="{DynamicResource Bg.Card}">
@@ -141,7 +196,7 @@
             </ScrollViewer>
         </materialDesign:Card>
 
-        <Border Grid.Row="3"
+        <Border Grid.Row="4"
                 Margin="0,12,0,0"
                 Padding="{StaticResource Padding.Sm}"
                 Background="{DynamicResource Bg.Surface}"

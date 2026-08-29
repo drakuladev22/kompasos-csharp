@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -33,6 +34,10 @@ public partial class PosThresholdViewModel : ObservableObject
 
     public ObservableCollection<EmployeeChoice> Employees { get; } = new();
 
+    /// <summary>Rol × Limit matrisi — skeleton. `IPosThresholdRepository.ListForTenantAsync`
+    /// portu yaranana qədər in-memory işçi siyahısı üzərində scan edilir.</summary>
+    public ObservableCollection<RoleMatrixRow> RoleMatrix { get; } = new();
+
     [ObservableProperty] private EmployeeChoice? _selectedEmployee;
     [ObservableProperty] private PosPermissionThreshold? _current;
     [ObservableProperty] private decimal _maxDiscountPct;
@@ -65,12 +70,75 @@ public partial class PosThresholdViewModel : ObservableObject
             Employees.Clear();
             foreach (var e in list.OrderBy(e => e.FullName))
                 Employees.Add(new EmployeeChoice(e.Id, e.FullName));
+            await BuildRoleMatrixAsync(list);
             StatusMessage = $"{Employees.Count} aktiv işçi.";
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "İşçi siyahısı alınmadı");
             StatusMessage = $"Xəta: {ex.Message}";
+        }
+        finally { IsBusy = false; }
+    }
+
+    private async Task BuildRoleMatrixAsync(IReadOnlyList<KompasOS.Core.Interfaces.EmployeeSummary> employees)
+    {
+        RoleMatrix.Clear();
+        // Rol üzrə qruplaşdır → hər rol üçün mövcud POS həddləri yığ (aktoru öz-özünə oxumamağı UC-si təmin edir).
+        foreach (var g in employees.GroupBy(e => e.Role).OrderBy(g => (int)g.Key))
+        {
+            var thresholds = new List<KompasOS.Core.Domain.PosThresholds.PosPermissionThreshold>();
+            foreach (var emp in g)
+            {
+                try
+                {
+                    if (emp.Id == _actor.ActorId) continue; // self-escalation guard UC-də — bura girmə
+                    var t = await _useCase.GetThresholdAsync(ScopeTenantId, _actor.ActorId, emp.Id);
+                    if (t is not null) thresholds.Add(t);
+                }
+                catch (UnauthorizedAccessException) { /* aktorun bu işçiyə çıxışı yoxdur — sətir görünmür */ }
+                catch { /* in-memory scope boş ola bilər — sətri buraxma */ }
+            }
+            var avg = thresholds.Count > 0 ? thresholds.Average(t => t.MaxDiscountPct) : 0m;
+            RoleMatrix.Add(new RoleMatrixRow(
+                Role: g.Key,
+                RoleName: g.Key.ToString(),
+                EmployeeIds: g.Select(e => e.Id).ToArray(),
+                EmployeeCount: g.Count(),
+                AvgDiscount: avg,
+                NewDiscount: avg,
+                NewCanVoid: thresholds.Any(t => t.CanVoid),
+                NewCanRefund: thresholds.Any(t => t.CanRefund)));
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApplyMatrixRoleAsync(RoleMatrixRow? row)
+    {
+        if (row is null) return;
+        try
+        {
+            IsBusy = true;
+            int ok = 0, skipped = 0, failed = 0;
+            foreach (var id in row.EmployeeIds)
+            {
+                try
+                {
+                    if (id == _actor.ActorId) { skipped++; continue; }
+                    await _useCase.SetThresholdAsync(
+                        ScopeTenantId, _actor.ActorId, id,
+                        row.NewDiscount, row.NewCanVoid, row.NewCanRefund,
+                        note: $"Rol matrisi: {row.RoleName}");
+                    ok++;
+                }
+                catch (UnauthorizedAccessException) { skipped++; }
+                catch (Exception ex)
+                {
+                    failed++;
+                    _log.LogWarning(ex, "Rol matrisi tətbiqi uğursuz oldu {Id}", id);
+                }
+            }
+            StatusMessage = $"{row.RoleName}: OK {ok}, hiyerarxiya/self skipped {skipped}, uğursuz {failed}.";
         }
         finally { IsBusy = false; }
     }
@@ -191,4 +259,47 @@ public partial class PosThresholdViewModel : ObservableObject
         }
         finally { IsBusy = false; }
     }
+}
+
+/// <summary>Rol × Limit matrisi sətri (skeleton). TODO(port):
+/// <c>IPosThresholdRepository.ListForTenantAsync(tenantId, ct)</c> + rol-səviyyəli defolt anlayışı
+/// əlavə olunanda bu tip da genişlənəcək (`RoleDefault` vs `PerEmployeeOverride` fərqi).</summary>
+public sealed class RoleMatrixRow : System.ComponentModel.INotifyPropertyChanged
+{
+    private decimal _newDiscount;
+    private bool _newCanVoid;
+    private bool _newCanRefund;
+
+    public RoleMatrixRow(
+        KompasOS.Core.Domain.Auth.SystemRole Role,
+        string RoleName,
+        Guid[] EmployeeIds,
+        int EmployeeCount,
+        decimal AvgDiscount,
+        decimal NewDiscount,
+        bool NewCanVoid,
+        bool NewCanRefund)
+    {
+        this.Role = Role;
+        this.RoleName = RoleName;
+        this.EmployeeIds = EmployeeIds;
+        this.EmployeeCount = EmployeeCount;
+        this.AvgDiscount = AvgDiscount;
+        _newDiscount = NewDiscount;
+        _newCanVoid = NewCanVoid;
+        _newCanRefund = NewCanRefund;
+    }
+
+    public KompasOS.Core.Domain.Auth.SystemRole Role { get; }
+    public string RoleName { get; }
+    public Guid[] EmployeeIds { get; }
+    public int EmployeeCount { get; }
+    public decimal AvgDiscount { get; }
+
+    public decimal NewDiscount { get => _newDiscount; set { _newDiscount = value; Notify(nameof(NewDiscount)); } }
+    public bool NewCanVoid { get => _newCanVoid; set { _newCanVoid = value; Notify(nameof(NewCanVoid)); } }
+    public bool NewCanRefund { get => _newCanRefund; set { _newCanRefund = value; Notify(nameof(NewCanRefund)); } }
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    private void Notify(string name) => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
 }

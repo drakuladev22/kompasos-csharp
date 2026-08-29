@@ -1,7 +1,10 @@
 using System;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
@@ -10,6 +13,7 @@ using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
 
 namespace KompasOS.UI.ViewModels.Profile;
 
@@ -42,6 +46,8 @@ public partial class EmployeeProfileViewModel : ObservableObject
     [ObservableProperty] private string? _dateOfBirthText;
     [ObservableProperty] private string? _statusText;
     [ObservableProperty] private string? _photoUrl;
+    [ObservableProperty] private BitmapImage? _photoPreview;
+    [ObservableProperty] private bool _hasPhotoPreview;
     [ObservableProperty] private bool _isSelf;
     [ObservableProperty] private bool _canSeeDateOfBirth;
     [ObservableProperty] private bool _isBusy;
@@ -136,7 +142,79 @@ public partial class EmployeeProfileViewModel : ObservableObject
     {
         FullName = null; RoleNameAz = null; StoreText = null;
         HireDateText = null; DateOfBirthText = null; StatusText = null;
-        PhotoUrl = null; IsSelf = false; CanSeeDateOfBirth = false;
+        PhotoUrl = null; PhotoPreview = null; HasPhotoPreview = false;
+        IsSelf = false; CanSeeDateOfBirth = false;
+    }
+
+    /// <summary>Self-edit foto upload — client-side preview + byte[] hazır.
+    /// <b>Qeyd:</b> <see cref="EmployeeProfileUseCase"/>-də hələ
+    /// <c>UpdateProfilePhotoAsync</c> yoxdur (Employee.ProfilePhotoUrl private setter,
+    /// <see cref="UserManagementUseCase.UpdateProfileAsync"/> URL parametrini alır amma
+    /// hazırda no-op edir — bax həmin metod). Bu commit UI-nı hazırlayır və byte[]-i
+    /// domenə ötürən portun (foto storage + URL yazımı) yaradılmasını gözləyir.</summary>
+    [RelayCommand]
+    private async Task ChangePhotoAsync()
+    {
+        if (!IsSelf)
+        {
+            MessageBox.Show("Foto yalnız öz profilində dəyişdirilə bilər.",
+                "İcazə", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "Profil şəkli seç",
+            Filter = "Şəkillər (*.jpg;*.jpeg;*.png;*.webp)|*.jpg;*.jpeg;*.png;*.webp",
+            CheckFileExists = true,
+            Multiselect = false,
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        var path = dlg.FileName;
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp"))
+        {
+            MessageBox.Show("Yalnız .jpg / .png / .webp qəbul olunur.",
+                "Yanlış format", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var info = new FileInfo(path);
+        const long maxBytes = 5 * 1024 * 1024;
+        if (info.Length > maxBytes)
+        {
+            MessageBox.Show($"Fayl ölçüsü 5 MB-dan çox ola bilməz (indi {info.Length / 1024} KB).",
+                "Çox böyük", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            var bytes = await File.ReadAllBytesAsync(path);
+            using var ms = new MemoryStream(bytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+
+            PhotoPreview = bmp;
+            HasPhotoPreview = true;
+
+            // TODO(port): EmployeeProfileUseCase.UpdateProfilePhotoAsync(subjectId, bytes)
+            // əlavə olunduqda burada çağırılacaq. Hazırda foto sessiya-daxili preview kimi qalır;
+            // team-lead-ə bildir: port genişlənməsi lazımdır (foto storage + Employee.SetProfilePhotoUrl).
+            StatusMessage = $"Ön-baxış hazırdır ({bytes.Length / 1024} KB). Server yazımı port genişləndikdə aktivləşəcək.";
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Foto oxunmadı");
+            StatusMessage = "Xəta: log-a baxın.";
+        }
+        finally { IsBusy = false; }
     }
 
     private Employee SynthActor()

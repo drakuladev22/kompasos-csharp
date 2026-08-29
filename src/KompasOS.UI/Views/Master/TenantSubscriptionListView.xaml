@@ -1,0 +1,159 @@
+<UserControl x:Class="KompasOS.UI.Views.Master.TenantSubscriptionListView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Filtrlər -->
+        <materialDesign:Card Grid.Row="0" Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="12"
+                             Background="{DynamicResource Bg.Card}"
+                             Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox Grid.Column="0" Margin="0,0,12,0"
+                          materialDesign:HintAssist.Hint="Status"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          ItemsSource="{Binding StatusOptions}"
+                          SelectedItem="{Binding StatusFilter}" />
+                <CheckBox Grid.Column="1" VerticalAlignment="Center"
+                          Content="Yalnız 7 gün ərzində bitəcəklər"
+                          Foreground="{DynamicResource Text.Primary}"
+                          IsChecked="{Binding OnlyExpiringSoon}" />
+                <TextBlock Grid.Column="2" />
+                <Button Grid.Column="3"
+                        Style="{StaticResource MaterialDesignFlatButton}"
+                        Command="{Binding RefreshCommand}"
+                        ToolTip="Yenilə">
+                    <materialDesign:PackIcon Kind="Refresh" />
+                </Button>
+            </Grid>
+        </materialDesign:Card>
+
+        <!-- Siyahı + detal -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <materialDesign:Card Grid.Column="0" Padding="0"
+                                 UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}"
+                                 Margin="0,0,12,0">
+                <DataGrid ItemsSource="{Binding Filtered}"
+                          SelectedItem="{Binding Selected}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          RowHeight="40"
+                          BorderThickness="0"
+                          Background="Transparent"
+                          RowBackground="Transparent"
+                          Foreground="{DynamicResource Text.Primary}"
+                          SelectionMode="Single">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Tenant" Binding="{Binding TenantIdShort}" Width="120"
+                                            FontFamily="{StaticResource Font.Mono}" />
+                        <DataGridTemplateColumn Header="Status" Width="140">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Padding="10,3" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                            CornerRadius="{StaticResource Radius.Pill}"
+                                            Background="{DynamicResource Bg.Surface}">
+                                        <TextBlock Text="{Binding StatusLabel}"
+                                                   FontSize="{StaticResource Font.Size.Xs}"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Text.Primary}" />
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Lisenziya bitmə (next check)" Binding="{Binding NextCheckText}" Width="200" />
+                        <DataGridTextColumn Header="Aktivləşmə" Binding="{Binding ActivationText}" Width="120" />
+                        <DataGridTextColumn Header="Lisenziya açarı" Binding="{Binding LicenseKey}" Width="*"
+                                            FontFamily="{StaticResource Font.Mono}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </materialDesign:Card>
+
+            <!-- Sağ detal + əməliyyat -->
+            <materialDesign:Card Grid.Column="1" Padding="{StaticResource Padding.Md}"
+                                 UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}">
+                <StackPanel>
+                    <TextBlock Text="Seçilmiş tenant"
+                               Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding Selected.TenantId, TargetNullValue='—'}"
+                               FontFamily="{StaticResource Font.Mono}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="Cari status:" Margin="0,12,0,4"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock Text="{Binding Selected.StatusLabel, FallbackValue='—'}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <TextBlock Text="Son dəyişiklik:" Margin="0,12,0,4"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock Text="{Binding Selected.LastChangeText, FallbackValue='—'}"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource Text.Primary}" />
+
+                    <Separator Margin="0,16" Background="{DynamicResource Bg.Surface}" />
+
+                    <TextBlock Text="Əməliyyatlar"
+                               Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,0,0,8" />
+                    <Button Content="AKTIVLƏŞDIR"
+                            Style="{StaticResource MaterialDesignRaisedButton}"
+                            Command="{Binding ActivateCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Margin="0,0,0,8"
+                            Height="{StaticResource TouchTarget.Min}" />
+                    <Button Content="GRACE UZAT"
+                            Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Command="{Binding ExtendGraceCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Margin="0,0,0,8"
+                            Height="{StaticResource TouchTarget.Min}" />
+                    <Button Content="DEAKTIVLƏŞDIR / BLOKLA"
+                            Foreground="White"
+                            Background="#B71C1C"
+                            BorderBrush="#B71C1C"
+                            Style="{StaticResource MaterialDesignRaisedButton}"
+                            Command="{Binding DeactivateCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Margin="0,0,0,4"
+                            Height="{StaticResource TouchTarget.Min}" />
+                    <TextBlock Text="Kill-switch üçün ayrı 4-addımlı sihirbaz istifadə edin (bax pəncərənin üstündəki tab)."
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               TextWrapping="Wrap"
+                               Margin="0,8,0,0" />
+                </StackPanel>
+            </materialDesign:Card>
+        </Grid>
+
+        <TextBlock Grid.Row="2" Text="{Binding StatusMessage}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   Style="{StaticResource Text.Caption}"
+                   Margin="0,12,0,0" />
+    </Grid>
+</UserControl>

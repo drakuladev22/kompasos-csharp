@@ -56,17 +56,36 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0"
-                            Width="96" Height="96"
-                            CornerRadius="{StaticResource Radius.Pill}"
-                            Background="{DynamicResource Bg.Surface}"
-                            Margin="0,0,20,0">
-                        <materialDesign:PackIcon Kind="AccountCircleOutline"
-                                                 Width="72" Height="72"
-                                                 HorizontalAlignment="Center"
-                                                 VerticalAlignment="Center"
-                                                 Foreground="{DynamicResource Text.Secondary}" />
-                    </Border>
+                    <StackPanel Grid.Column="0" Margin="0,0,20,0">
+                        <Border Width="96" Height="96"
+                                CornerRadius="{StaticResource Radius.Pill}"
+                                Background="{DynamicResource Bg.Surface}"
+                                ClipToBounds="True">
+                            <Grid>
+                                <materialDesign:PackIcon Kind="AccountCircleOutline"
+                                                         Width="72" Height="72"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         Foreground="{DynamicResource Text.Secondary}"
+                                                         Visibility="{Binding HasPhotoPreview, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                                <Image Source="{Binding PhotoPreview}"
+                                       Stretch="UniformToFill"
+                                       Visibility="{Binding HasPhotoPreview, Converter={StaticResource BoolToVisibility}}" />
+                            </Grid>
+                        </Border>
+                        <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                Margin="0,8,0,0"
+                                HorizontalAlignment="Center"
+                                Command="{Binding ChangePhotoCommand}"
+                                Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="CameraOutline"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,6,0" />
+                                <TextBlock Text="Şəkil dəyişdir" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
 
                     <StackPanel Grid.Column="1">
                         <StackPanel Orientation="Horizontal">

@@ -1,0 +1,57 @@
+
+This file lists modules PyInstaller was not able to find. This does not
+necessarily mean these modules are required for running your program. Both
+Python's standard library and 3rd-party Python packages often conditionally
+import optional modules, some of which may be available only on certain
+platforms.
+
+Types of import:
+* top-level: imported at the top-level - look at these first
+* conditional: imported within an if-statement
+* delayed: imported within a function
+* optional: imported within a try-except-statement
+
+IMPORTANT: Do NOT post this list to the issue-tracker. Use it as a basis for
+            tracking down the missing module yourself. Thanks!
+
+missing module named pwd - imported by posixpath (delayed, conditional, optional), shutil (delayed, optional), tarfile (optional), pathlib (delayed, optional), subprocess (delayed, conditional, optional), webbrowser (delayed), http.server (delayed, optional), netrc (delayed, conditional), getpass (delayed)
+missing module named grp - imported by shutil (delayed, optional), tarfile (optional), pathlib (delayed, optional), subprocess (delayed, conditional, optional)
+missing module named _posixsubprocess - imported by subprocess (conditional), multiprocessing.util (delayed)
+missing module named fcntl - imported by subprocess (optional)
+missing module named _posixshmem - imported by multiprocessing.resource_tracker (conditional), multiprocessing.shared_memory (conditional)
+missing module named _scproxy - imported by urllib.request (conditional)
+missing module named termios - imported by getpass (optional)
+missing module named 'org.python' - imported by copy (optional), xml.sax (delayed, conditional)
+missing module named 'java.lang' - imported by platform (delayed, optional), xml.sax._exceptions (conditional)
+missing module named multiprocessing.BufferTooShort - imported by multiprocessing (top-level), multiprocessing.connection (top-level)
+missing module named multiprocessing.AuthenticationError - imported by multiprocessing (top-level), multiprocessing.connection (top-level)
+missing module named _frozen_importlib_external - imported by importlib._bootstrap (delayed), importlib (optional), importlib.abc (optional), zipimport (top-level)
+excluded module named _frozen_importlib - imported by importlib (optional), importlib.abc (optional), zipimport (top-level)
+missing module named posix - imported by os (conditional, optional), posixpath (optional), shutil (conditional), importlib._bootstrap_external (conditional)
+missing module named resource - imported by posix (top-level)
+missing module named org - imported by pickle (optional)
+missing module named multiprocessing.get_context - imported by multiprocessing (top-level), multiprocessing.pool (top-level), multiprocessing.managers (top-level), multiprocessing.sharedctypes (top-level)
+missing module named multiprocessing.TimeoutError - imported by multiprocessing (top-level), multiprocessing.pool (top-level)
+missing module named multiprocessing.set_start_method - imported by multiprocessing (top-level), multiprocessing.spawn (top-level)
+missing module named multiprocessing.get_start_method - imported by multiprocessing (top-level), multiprocessing.spawn (top-level)
+missing module named pyimod02_importers - imported by C:\Users\Drakula\AppData\Local\Programs\Python\Python311\Lib\site-packages\PyInstaller\hooks\rthooks\pyi_rth_pkgutil.py (delayed)
+missing module named bcrypt - imported by cryptography.hazmat.primitives.serialization.ssh (optional)
+missing module named typing_extensions - imported by cryptography.hazmat.asn1.asn1 (conditional)
+missing module named vms_lib - imported by platform (delayed, optional)
+missing module named java - imported by platform (delayed)
+missing module named _winreg - imported by platform (delayed, optional)
+missing module named httpx - imported by src.infrastructure.updates.catalog (top-level), src.infrastructure.updates.publisher (top-level), src.infrastructure.storage.drive_api (top-level), src.infrastructure.storage.oauth_flow (top-level)
+missing module named psycopg - imported by src.infrastructure.persistence.repositories (conditional), src.infrastructure.persistence.connection (top-level), src.infrastructure.persistence.audit (conditional), src.infrastructure.offline.sync (top-level)
+missing module named 'PySide6.QtGui' - imported by src.developer_panel.ui (top-level), src.presentation.theme.manager (top-level), src.presentation.widgets.icons (top-level), src.presentation.widgets.buttons (top-level), src.presentation.widgets.data_table (top-level), src.presentation.widgets.primitives (top-level), src.presentation.widgets.page_header (top-level), src.presentation.widgets.states (top-level), src.presentation.widgets.title_bar (conditional), src.presentation.shell.kiosk (top-level), src.presentation.shell.window (top-level), src.presentation.app (conditional), src.presentation.widgets.charts (top-level), src.presentation.widgets.forms (top-level), src.presentation.widgets.toggle (top-level), src.presentation.screens.group_b (conditional), src.presentation.screens.group_a_entry (top-level), src.presentation.widgets.logo (top-level), src.presentation.screens.group_e (top-level), src.presentation.screens.group_g (conditional), src.presentation.screens.group_h (conditional), src.presentation.screens.group_a_kiosk (top-level)
+missing module named 'PySide6.QtSvg' - imported by src.presentation.widgets.icons (top-level)
+missing module named 'PySide6.QtCore' - imported by src.presentation.app (top-level), src.presentation.shell.admin_shell (top-level), src.presentation.theme.manager (top-level), src.presentation.widgets.icons (top-level), src.presentation.widgets.buttons (top-level), src.presentation.widgets.data_table (top-level), src.presentation.widgets.primitives (top-level), src.presentation.widgets.page_header (top-level), src.presentation.widgets.sidebar (top-level), src.presentation.widgets.states (top-level), src.presentation.widgets.title_bar (top-level), src.presentation.shell.kiosk (top-level), src.presentation.shell.window (top-level), src.presentation.theme.transition (top-level), src.presentation.screens.base (top-level), src.presentation.screens.group_d (top-level), src.presentation.widgets.charts (top-level), src.presentation.widgets.toggle (top-level), src.presentation.screens.group_b (top-level), src.presentation.screens.group_a_entry (top-level), src.presentation.widgets.logo (top-level), src.presentation.screens.group_e (top-level), src.presentation.controllers.drive_connection (top-level), src.presentation.screens.group_c (top-level), src.presentation.screens.group_f (top-level), src.presentation.screens.group_g (top-level), src.presentation.screens.group_h (top-level), src.presentation.screens.group_i (top-level), src.presentation.screens.group_a_kiosk (top-level)
+missing module named 'PySide6.QtWidgets' - imported by src.developer_panel.ui (top-level), src.presentation.app (top-level), src.presentation.shell.admin_shell (top-level), src.presentation.theme.manager (delayed, conditional), src.presentation.widgets.buttons (top-level), src.presentation.widgets.data_table (top-level), src.presentation.widgets.layout_utils (conditional), src.presentation.widgets.primitives (top-level), src.presentation.widgets.page_header (top-level), src.presentation.widgets.sidebar (top-level), src.presentation.widgets.states (top-level), src.presentation.widgets.title_bar (top-level), src.presentation.shell.kiosk (top-level), src.presentation.shell.window (top-level), src.presentation.theme.transition (top-level), src.presentation.screens.base (top-level), src.presentation.screens.group_d (top-level), src.presentation.widgets.charts (top-level), src.presentation.widgets.forms (top-level), src.presentation.widgets.toggle (top-level), src.presentation.screens.group_b (top-level), src.presentation.controllers.screen_data (conditional), src.presentation.screens.group_a_entry (top-level), src.presentation.widgets.logo (top-level), src.presentation.screens.group_e (top-level), src.presentation.screens.group_c (top-level), src.presentation.screens.group_f (top-level), src.presentation.screens.group_g (top-level), src.presentation.screens.group_h (top-level), src.presentation.screens.group_i (top-level), src.presentation.preview_screens (conditional), src.presentation.screens.group_a_kiosk (top-level)
+missing module named PIL - imported by src.infrastructure.storage.google_drive (delayed, optional)
+missing module named PySide6 - imported by src.developer_panel.ui (top-level)
+missing module named psycopg_pool - imported by src.infrastructure.persistence.connection (top-level)
+missing module named 'psycopg.rows' - imported by src.infrastructure.persistence.connection (top-level)
+missing module named asyncio.DefaultEventLoopPolicy - imported by asyncio (delayed, conditional), asyncio.events (delayed, conditional)
+missing module named win32evtlog - imported by logging.handlers (delayed, optional)
+missing module named win32evtlogutil - imported by logging.handlers (delayed, optional)
+missing module named 'argon2.exceptions' - imported by src.infrastructure.security.hashing (top-level)
+missing module named argon2 - imported by src.infrastructure.security.hashing (top-level)

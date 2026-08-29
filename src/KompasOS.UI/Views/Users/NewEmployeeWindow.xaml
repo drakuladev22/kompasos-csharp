@@ -1,0 +1,119 @@
+<Window x:Class="KompasOS.UI.Views.Users.NewEmployeeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        Width="560" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="{DynamicResource Bg.Content}"
+        Foreground="{DynamicResource Text.Primary}"
+        Title="Yeni işçi">
+    <StackPanel Margin="{StaticResource Padding.Lg}">
+        <TextBlock Text="Yeni işçi qeydiyyatı"
+                   Style="{StaticResource Text.PageTitle}"
+                   Foreground="{DynamicResource Text.Primary}" />
+        <TextBlock Text="Sahələrin hamısı server tərəfində yenidən yoxlanılır (defense-in-depth). PIN avto-generasiya olunur və dialoq bağlananda BİR DƏFƏ göstərilir."
+                   Style="{StaticResource Text.Caption}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   TextWrapping="Wrap"
+                   Margin="0,4,0,16" />
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="12" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="12" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="12" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="12" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBox Grid.Row="0" Grid.Column="0"
+                     x:Name="FirstNameBox"
+                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                     materialDesign:HintAssist.Hint="Ad *"
+                     TextChanged="OnFieldChanged" />
+            <TextBox Grid.Row="0" Grid.Column="2"
+                     x:Name="LastNameBox"
+                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                     materialDesign:HintAssist.Hint="Soyad *"
+                     TextChanged="OnFieldChanged" />
+
+            <TextBox Grid.Row="2" Grid.Column="0"
+                     x:Name="PhoneBox"
+                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                     materialDesign:HintAssist.Hint="Telefon (+994...) *"
+                     TextChanged="OnFieldChanged" />
+            <TextBox Grid.Row="2" Grid.Column="2"
+                     x:Name="EmailBox"
+                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                     materialDesign:HintAssist.Hint="E-poçt (bildirişlər üçün)"
+                     TextChanged="OnFieldChanged" />
+
+            <ComboBox Grid.Row="4" Grid.Column="0"
+                      x:Name="PositionBox"
+                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                      materialDesign:HintAssist.Hint="Vəzifə *"
+                      DisplayMemberPath="NameAz"
+                      SelectionChanged="OnPositionChanged" />
+            <ComboBox Grid.Row="4" Grid.Column="2"
+                      x:Name="StoreBox"
+                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                      materialDesign:HintAssist.Hint="Mağaza (istəyə bağlı)"
+                      IsEditable="True"
+                      IsTextSearchEnabled="True"
+                      DisplayMemberPath="Label"
+                      SelectionChanged="OnFieldChanged" />
+
+            <DatePicker Grid.Row="6" Grid.Column="0"
+                        x:Name="DobPicker"
+                        materialDesign:HintAssist.Hint="Doğum tarixi (istəyə bağlı)"
+                        Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                        SelectedDateChanged="OnFieldChanged" />
+            <DatePicker Grid.Row="6" Grid.Column="2"
+                        x:Name="HirePicker"
+                        materialDesign:HintAssist.Hint="İşə başlama"
+                        Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                        SelectedDateChanged="OnFieldChanged" />
+
+            <TextBox Grid.Row="8" Grid.Column="0"
+                     x:Name="PhotoUrlBox"
+                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                     materialDesign:HintAssist.Hint="Foto URL (opsional — Documents modulu ilə upload olunur)"
+                     Grid.ColumnSpan="3" />
+        </Grid>
+
+        <Border Margin="0,16,0,0"
+                Padding="{StaticResource Padding.Sm}"
+                Background="{DynamicResource Bg.Surface}"
+                CornerRadius="{StaticResource Radius.Sm}">
+            <TextBlock x:Name="ValidationText"
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource State.Danger}"
+                       TextWrapping="Wrap" />
+        </Border>
+
+        <StackPanel Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,16,0,0">
+            <Button Content="Ləğv et"
+                    Style="{StaticResource MaterialDesignFlatButton}"
+                    Margin="0,0,8,0"
+                    Click="Cancel_Click" />
+            <Button x:Name="CreateButton"
+                    Content="Yarat və PIN göstər"
+                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    IsEnabled="False"
+                    Click="Create_Click" />
+        </StackPanel>
+    </StackPanel>
+</Window>

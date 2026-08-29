@@ -11,6 +11,7 @@ using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
+using KompasOS.UI.Views.Positions;
 using KompasOS.UI.Views.Shared;
 using Microsoft.Extensions.Logging;
 
@@ -140,14 +141,23 @@ public partial class PositionManagementViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void EditFlags(RoleRow row)
+    private async Task EditFlagsAsync(RoleRow row)
     {
-        // Discord-style toggle matrisi ayrı task-dır (v-2). Hardlock indikatoru mövcud
-        // PermissionCatalog.HardlockOf üzərindən qurulacaq.
-        MessageBox.Show(
-            "Flag toggle matrisi növbəti iterasiyada. Sistem rollarındakı hardlock indikatoru " +
-            "(RootOnly/RootCeo/Delegable/None) hazırda oxu-yönlüdür.",
-            "Tezliklə", MessageBoxButton.OK, MessageBoxImage.Information);
+        if (row is null) return;
+        try
+        {
+            IsBusy = true;
+            var actor = SynthActor();
+            var target = row.Position;
+            var changed = FlagGridWindow.ShowFor(_positions, ScopeTenantId, target, actor, actor.Position);
+            if (changed)
+            {
+                StatusMessage = $"«{row.NameAz}» üçün flag matrisi yeniləndi.";
+                await LoadAsync();
+            }
+        }
+        catch (Exception ex) { Warn(ex, "Flag matrisi açıla bilmədi"); }
+        finally { IsBusy = false; }
     }
 
     private Employee SynthActor()
@@ -172,6 +182,7 @@ public sealed class RoleRow
 {
     public RoleRow(RoleSummary s)
     {
+        Position = s.Position;
         Id = s.Position.Id;
         Code = s.Position.Code;
         NameAz = s.Position.NameAz;
@@ -181,6 +192,7 @@ public sealed class RoleRow
         FlagCount = s.FlagCount;
         BadgeText = s.Position.IsSystem ? "Sistem" : "Custom";
     }
+    public Position Position { get; }
     public Guid Id { get; }
     public string Code { get; }
     public string NameAz { get; }

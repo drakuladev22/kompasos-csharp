@@ -60,6 +60,52 @@ public sealed class StringToBoolConverter : IValueConverter
         => value is bool b ? (b ? "true" : "false") : "false";
 }
 
+/// <summary>
+/// Sıra üçün <see cref="Visibility"/>: dəyər <c>ConverterParameter</c>-ə uyğun operator ilə uyğun
+/// gəlirsə Visible, yoxsa Collapsed. Parametr formatı: <c>"eq:4"</c>, <c>"gt:0"</c>, <c>"lt:4"</c>,
+/// <c>"gte:1"</c>, <c>"lte:3"</c>. Kill-switch wizard-inin addım-şərtli görünüşü üçün yazılıb.
+/// </summary>
+public sealed class IntCompareToVisibilityConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is not int i || parameter is not string spec) return Visibility.Collapsed;
+        var parts = spec.Split(':', 2);
+        if (parts.Length != 2 || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var target))
+            return Visibility.Collapsed;
+        var match = parts[0].ToLowerInvariant() switch
+        {
+            "eq" => i == target,
+            "gt" => i > target,
+            "lt" => i < target,
+            "gte" => i >= target,
+            "lte" => i <= target,
+            _ => false,
+        };
+        return match ? Visibility.Visible : Visibility.Collapsed;
+    }
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotImplementedException();
+}
+
+/// <summary>
+/// Sadə bərabərlik yoxlaması → bool (məs. <see cref="System.Windows.Controls.Button.IsEnabled"/>
+/// üçün). Parametr int və ya string ola bilər; hər iki tərəf <c>InvariantCulture</c> ilə string-ə
+/// çevrilir və müqayisə olunur — beləliklə <c>ConverterParameter="0"</c> həm string, həm int üçün
+/// işləyir.
+/// </summary>
+public sealed class EqualsConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var left = System.Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+        var right = System.Convert.ToString(parameter, CultureInfo.InvariantCulture) ?? string.Empty;
+        return string.Equals(left, right, StringComparison.Ordinal);
+    }
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotImplementedException();
+}
+
 /// <summary>null/empty → Collapsed, əks halda Visible</summary>
 public sealed class StringNotEmptyToVisibilityConverter : IValueConverter
 {
