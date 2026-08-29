@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Compliance;
 
 namespace KompasOS.Core.UseCases;
@@ -36,7 +37,7 @@ public sealed class LaborComplianceUseCase
         var radius = Math.Max(limits.MaxConsecutiveWorkDays, 1) + WindowMarginDays;
         var start = shiftDate.AddDays(-radius);
         var end = shiftDate.AddDays(radius);
-        var stored = await _shifts.ListRangeAsync(tenantId, employeeId, start, end, ct).ConfigureAwait(false);
+        var stored = await _shifts.ListRangeAsync(TenantScope.Create(tenantId), employeeId, start, end, ct).ConfigureAwait(false);
 
         var window = new List<PlannedShift>();
         foreach (var s in stored)
@@ -51,8 +52,19 @@ public sealed class LaborComplianceUseCase
 /// <summary>Pəncərədəki mövcud təyinatların oxu portu.</summary>
 public interface ILaborShiftReader
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<StoredShift>> ListRangeAsync(
         Guid tenantId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken ct = default);
+
+    /// <summary>Tenant-scope-lu pəncərə oxusu — bağlantı GUC + WHERE NULL-OR-match.</summary>
+    Task<IReadOnlyList<StoredShift>> ListRangeAsync(
+        TenantScope tenantScope, Guid employeeId, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return ListRangeAsync(tid, employeeId, start, end, ct);
+#pragma warning restore CS0618
+    }
 }
 
 public sealed record StoredShift(Guid EmployeeId, DateOnly ShiftDate, bool IsOffDay, ShiftSchedule? Schedule);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Reminders;
 
 namespace KompasOS.Core.UseCases;
@@ -104,10 +105,29 @@ public sealed class ReminderRun
     public int SentCount => Sent.Count;
 }
 
+/// <summary>Göndərilmiş xatırlatma qeydi.
+/// <remarks>Wave 10 B: <c>stage_key</c> lokal olaraq tenant-in adını daşıyır, amma sxema
+/// səviyyəsində UNIQUE per tenant — TenantScope overload lazımdır ki, vendor cross-tenant
+/// (Root) planlayıcısı ilə tenant-scoped test-lər eyni portu bölüşə bilsin.</remarks></summary>
 public interface ISentReminderLog
 {
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<bool> WasSentAsync(string stageKey, CancellationToken ct = default);
+    Task<bool> WasSentAsync(TenantScope tenantScope, string stageKey, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return WasSentAsync(stageKey, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task MarkSentAsync(string stageKey, DateTimeOffset sentAt, CancellationToken ct = default);
+    Task MarkSentAsync(TenantScope tenantScope, string stageKey, DateTimeOffset sentAt, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return MarkSentAsync(stageKey, sentAt, ct);
+#pragma warning restore CS0618
+    }
 }
 
 public interface IReminderSender

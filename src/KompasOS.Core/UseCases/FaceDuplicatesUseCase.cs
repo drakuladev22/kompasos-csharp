@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.FaceControl;
 
 namespace KompasOS.Core.UseCases;
@@ -36,7 +37,7 @@ public sealed class FaceDuplicatesUseCase
     public async Task<IReadOnlyList<FaceDuplicateFinding>> FindAsync(
         Guid tenantId, double tolerance, DateTimeOffset asOf, CancellationToken ct = default)
     {
-        var raw = await _profiles.ListAllProfilesAsync(tenantId, ct).ConfigureAwait(false);
+        var raw = await _profiles.ListAllProfilesAsync(TenantScope.Create(tenantId), ct).ConfigureAwait(false);
         var profiles = new List<FaceProfileSnapshot>();
         foreach (var p in raw)
             if (p.Embedding is { Length: > 0 })
@@ -94,6 +95,17 @@ public sealed class FaceDuplicatesUseCase
 /// </summary>
 public interface IFaceProfileReader
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<FaceProfileSnapshot>> ListAllProfilesAsync(
         Guid tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>Tenant-scope-lu üz profili siyahısı — bağlantı GUC + WHERE NULL-OR-match.</summary>
+    Task<IReadOnlyList<FaceProfileSnapshot>> ListAllProfilesAsync(
+        TenantScope tenantScope, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return ListAllProfilesAsync(tid, cancellationToken);
+#pragma warning restore CS0618
+    }
 }

@@ -56,16 +56,17 @@ public sealed class AttritionRiskUseCase
         var monthlyLeaveLimit = await _limits.GetMonthlyLeaveMinutesLimitAsync(tenantId, ct).ConfigureAwait(false);
         var asOf = DateOnly.FromDateTime(now.UtcDateTime);
 
-        var rawSignals = await _signals.ListSignalsAsync(tenantId, weights.WindowMonths, asOf, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        var rawSignals = await _signals.ListSignalsAsync(scope, weights.WindowMonths, asOf, ct).ConfigureAwait(false);
         int updated = 0, highRisk = 0, notified = 0;
 
         foreach (var signal in rawSignals)
         {
             // DÜNƏNKİ bal YENİ sətir YAZILMAZDAN ƏVVƏL oxunur (bax modul başlığı — bant saxlanılmır).
-            var previous = await _scores.GetLatestForEmployeeAsync(tenantId, signal.EmployeeId, ct).ConfigureAwait(false);
+            var previous = await _scores.GetLatestForEmployeeAsync(scope, signal.EmployeeId, ct).ConfigureAwait(false);
             var result = AttritionRiskCalculator.Calculate(signal, weights, monthlyLeaveLimit, asOf);
 
-            await _scores.SaveAsync(
+            await _scores.SaveAsync(scope,
                 new AttritionRiskScore(tenantId, signal.EmployeeId, result.Score, asOf, now, result.Factors),
                 ct).ConfigureAwait(false);
             updated++;
@@ -108,15 +109,57 @@ public sealed record AttritionRecalculationReport(
 
 public interface IAttritionSignalProvider
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<EmployeeAttritionSignals>> ListSignalsAsync(
         Guid tenantId, int windowMonths, DateOnly asOf, CancellationToken ct = default);
+
+    /// <summary>Tenant-scope-lu attrition xam siqnalları — hər JOIN-də <c>tenant_id</c> filter.</summary>
+    Task<IReadOnlyList<EmployeeAttritionSignals>> ListSignalsAsync(
+        TenantScope tenantScope, int windowMonths, DateOnly asOf, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return ListSignalsAsync(tid, windowMonths, asOf, ct);
+#pragma warning restore CS0618
+    }
 }
 
 public interface IAttritionRiskScoreRepository
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<AttritionRiskScore?> GetLatestForEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default);
+
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveAsync(AttritionRiskScore score, CancellationToken ct = default);
+
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<AttritionRiskScore>> ListLatestForTenantAsync(Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>Tenant-scope-lu ən son bal oxusu.</summary>
+    Task<AttritionRiskScore?> GetLatestForEmployeeAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return GetLatestForEmployeeAsync(tid, employeeId, ct);
+#pragma warning restore CS0618
+    }
+
+    /// <summary>Tenant-scope-lu yazma — <c>AssertTenantMatch</c> cross-tenant fail-closed.</summary>
+    Task SaveAsync(TenantScope tenantScope, AttritionRiskScore score, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(score, ct);
+#pragma warning restore CS0618
+    }
+
+    /// <summary>Tenant-scope-lu list — Root scope halında bütün tenant-lər.</summary>
+    Task<IReadOnlyList<AttritionRiskScore>> ListLatestForTenantAsync(TenantScope tenantScope, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return ListLatestForTenantAsync(tid, ct);
+#pragma warning restore CS0618
+    }
 }
 
 /// <summary>

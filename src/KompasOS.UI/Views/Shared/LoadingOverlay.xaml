@@ -1,0 +1,43 @@
+<UserControl x:Class="KompasOS.UI.Views.Shared.LoadingOverlay"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             Focusable="False"
+             IsHitTestVisible="{Binding IsVisible, RelativeSource={RelativeSource Self}}">
+    <!--
+        Semi-transparent yükləmə overlay-i. İstifadə: hər view-un ən üst
+        elementi kimi (Grid-də sonuncu uşaq) yerləşdirin və `Visibility`-ni
+        ViewModel-in `IsBusy` xüsusiyyətinə bind edin (`BoolToVisibility`
+        konverteri).
+
+        Niyə hit-test IsVisible-ə bağlıdır: overlay collapsed olsa da
+        `IsHitTestVisible=True` qalsaydı, altdakı düymələr kliklənə bilməzdi.
+    -->
+    <Grid Background="{DynamicResource Overlay.Scrim}">
+        <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="{DynamicResource Bg.Card}"
+                CornerRadius="{StaticResource Radius.Panel}"
+                Padding="32,24"
+                MinWidth="240"
+                MaxWidth="360">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="4" Opacity="0.25" />
+            </Border.Effect>
+            <StackPanel HorizontalAlignment="Center">
+                <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                             Width="48" Height="48"
+                             Foreground="{DynamicResource Accent.Primary}"
+                             IsIndeterminate="True" />
+                <TextBlock x:Name="MessageText"
+                           Text="Yüklənir…"
+                           Style="{StaticResource Text.Body}"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Margin="0,16,0,0"
+                           HorizontalAlignment="Center" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

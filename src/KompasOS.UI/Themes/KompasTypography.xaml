@@ -3,19 +3,35 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:system="clr-namespace:System;assembly=mscorlib">
 
-    <!-- KompasOS Typography — SPEC Faza 5-dən -->
+    <!--
+        KompasOS Typography — src/presentation/theme/tokens.py::TYPOGRAPHY.
 
-    <!-- Font ailələri. Inter faylı hələ paketlənməyib; Segoe UI fallback-i əvvəldədir ki, ilk açılışda da düzgün göstərsin. -->
-    <FontFamily x:Key="Font.Sans">Segoe UI, Inter, Arial</FontFamily>
-    <FontFamily x:Key="Font.Mono">Cascadia Mono, Consolas, IBM Plex Mono</FontFamily>
+        Fluent 2 uyğunluğu: "Segoe UI Variable" Windows 11-in native sans şriftidir
+        və işıqlıq/enin dəqiq optik kalibrasiyası ilə gəlir. Windows 10 və daha
+        köhnə sistemlərdə mövcud deyil — bu halda "Segoe UI"-a düşür. Inter
+        Python versiyasında paketlənmişdi; C# port paketləmə bitənə qədər onu
+        SONUNCU fallback saxlayır (biz WPF-də runtime QFontDatabase-ə malik
+        deyilik, ona görə paketlənmə iş görmür — Windows-un öz şrifti daha
+        etibarlıdır).
+    -->
 
-    <!-- Çəkilər -->
+    <!-- =========================== ŞRİFT AİLƏLƏRİ =========================== -->
+    <!-- Segoe UI Variable ailəsində Windows 11 üç optik variant qeyd edir:
+         Small (kiçik mətn ≤11px), Text (əsas mətn), Display (böyük başlıqlar).
+         Windows 10 və köhnə sistemlərdə fallback Segoe UI-a düşür. -->
+    <FontFamily x:Key="Font.Sans">Segoe UI Variable Text, Segoe UI Variable, Segoe UI, Inter, Arial</FontFamily>
+    <FontFamily x:Key="Font.Display">Segoe UI Variable Display, Segoe UI Variable, Segoe UI, Inter, Arial</FontFamily>
+    <FontFamily x:Key="Font.Small">Segoe UI Variable Small, Segoe UI Variable, Segoe UI, Arial</FontFamily>
+    <FontFamily x:Key="Font.Mono">Cascadia Mono, Consolas, IBM Plex Mono, monospace</FontFamily>
+
+    <!-- =========================== ÇƏKİLƏR =========================== -->
     <FontWeight x:Key="Font.Regular">Normal</FontWeight>
     <FontWeight x:Key="Font.Medium">Medium</FontWeight>
     <FontWeight x:Key="Font.SemiBold">SemiBold</FontWeight>
     <FontWeight x:Key="Font.Bold">Bold</FontWeight>
 
-    <!-- Ölçülər (SPEC QSS-dəki tokenlərlə üst-üstə düşür) -->
+    <!-- =========================== ÖLÇÜLƏR =========================== -->
+    <!-- Python `font-size-xs..xl` + `font-size-pin`. -->
     <system:Double x:Key="Font.Size.Xs">11</system:Double>
     <system:Double x:Key="Font.Size.Sm">13</system:Double>
     <system:Double x:Key="Font.Size.Md">15</system:Double>
@@ -23,8 +39,10 @@
     <system:Double x:Key="Font.Size.Xl">26</system:Double>
     <system:Double x:Key="Font.Size.Pin">40</system:Double>
 
-    <!-- Rol-ölçüləri -->
+    <!-- Rol-ölçüləri (Python screens/ referansları) -->
     <system:Double x:Key="Font.Size.KioskTitle">28</system:Double>
+    <!-- Kiosk canlı saatı — otaqdan görünməli, 72px minimum (Fluent Display şkalası). -->
+    <system:Double x:Key="Font.Size.KioskClock">76</system:Double>
     <system:Double x:Key="Font.Size.PageTitle">22</system:Double>
     <system:Double x:Key="Font.Size.StateTitle">20</system:Double>
     <system:Double x:Key="Font.Size.CardTitle">15</system:Double>
@@ -33,12 +51,12 @@
     <system:Double x:Key="Font.Size.SectionLabel">11</system:Double>
     <system:Double x:Key="Font.LetterSpacing.SectionLabel">0.66</system:Double>
 
-    <!-- Sətir hündürlüyü nisbətləri (SPEC-dən 1.4–1.6) -->
+    <!-- Sətir hündürlüyü nisbətləri -->
     <system:Double x:Key="Line.Height.Tight">1.2</system:Double>
     <system:Double x:Key="Line.Height.Normal">1.5</system:Double>
     <system:Double x:Key="Line.Height.Relaxed">1.6</system:Double>
 
-    <!-- Ümumi TextBlock stilləri -->
+    <!-- =========================== ÜMUMİ TEXT STİLLƏRİ =========================== -->
     <Style x:Key="Text.PageTitle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
         <Setter Property="FontSize" Value="{StaticResource Font.Size.PageTitle}" />
@@ -69,6 +87,19 @@
         <Setter Property="FontSize" Value="{StaticResource Font.Size.SectionLabel}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+    </Style>
+
+    <!-- Kiosk üçün böyük mono saat. Rəqəmlər sabit enli olsun deyə mono ailəsi. -->
+    <Style x:Key="Text.KioskClock" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Font.Mono}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Size.KioskClock}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style x:Key="Text.KioskDate" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Size.Md}" />
+        <Setter Property="FontWeight" Value="Medium" />
     </Style>
 
 </ResourceDictionary>

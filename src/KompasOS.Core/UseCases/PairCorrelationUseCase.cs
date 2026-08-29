@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Analytics;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -39,7 +40,7 @@ public sealed class PairCorrelationUseCase
         // Pəncərə DÜNƏNlə bitir, BUGÜNÜ ehtiva etmir — natamam gün statistikanı təhrif etməsin.
         var until = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-1);
         var since = until.AddDays(-Math.Max(0, settings.WindowDays - 1));
-        var observations = await _history.ListCheckInsAsync(tenantId, since, until, ct).ConfigureAwait(false);
+        var observations = await _history.ListCheckInsAsync(TenantScope.Create(tenantId), since, until, ct).ConfigureAwait(false);
         return PairCorrelationAnalyzer.FindPairs(observations,
             settings.MinSharedDays, settings.SyncMinutes, settings.CorrelationThresholdPercent);
     }
@@ -53,8 +54,19 @@ public sealed record PairCorrelationSettings(
 
 public interface IPairCheckInHistoryReader
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<EmployeeDailyCheckIn>> ListCheckInsAsync(
         Guid tenantId, DateOnly since, DateOnly until, CancellationToken ct = default);
+
+    /// <summary>Tenant-scope-lu cüt korrelyasiya xam giriş — bağlantı GUC + WHERE NULL-OR-match.</summary>
+    Task<IReadOnlyList<EmployeeDailyCheckIn>> ListCheckInsAsync(
+        TenantScope tenantScope, DateOnly since, DateOnly until, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return ListCheckInsAsync(tid, since, until, ct);
+#pragma warning restore CS0618
+    }
 }
 
 public interface IPairCorrelationLimits

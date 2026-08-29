@@ -126,13 +126,54 @@ public sealed class SalesReviewQueueUseCase
 /// <summary>Bir sətrin həlli — ekranın göstərdiyi nəticə.</summary>
 public sealed record QueueResolution(SalesReviewItem Item, Guid AssignedTo, bool PointsTransferred);
 
+/// <summary>1C sync növbəsi portu.
+/// <remarks>Wave 10 B: köhnə imzalar [Obsolete] — TenantScope-a keç.</remarks></summary>
 public interface ISalesReviewQueueRepository
 {
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<SalesReviewItem?> GetAsync(Guid transactionId, CancellationToken ct = default);
+    Task<SalesReviewItem?> GetAsync(TenantScope tenantScope, Guid transactionId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetAsync(transactionId, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<SalesReviewItem>> ListQueueAsync(Guid tenantId, Guid? serverId, int limit, CancellationToken ct = default);
+    Task<IReadOnlyList<SalesReviewItem>> ListQueueAsync(TenantScope tenantScope, Guid? serverId, int limit, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ListQueueAsync(tenantScope?.TenantId ?? Guid.Empty, serverId, limit, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<int> QueueSizeAsync(Guid tenantId, CancellationToken ct = default);
+    Task<int> QueueSizeAsync(TenantScope tenantScope, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return QueueSizeAsync(tenantScope?.TenantId ?? Guid.Empty, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task AssignAsync(Guid transactionId, Guid employeeId, Guid? storeId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default);
+    Task AssignAsync(TenantScope tenantScope, Guid transactionId, Guid employeeId, Guid? storeId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return AssignAsync(transactionId, employeeId, storeId, matchedBy, matchedAt, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task ConfirmAsync(Guid transactionId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default);
+    Task ConfirmAsync(TenantScope tenantScope, Guid transactionId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ConfirmAsync(transactionId, matchedBy, matchedAt, ct);
+#pragma warning restore CS0618
+    }
 }
 
 /// <summary>Xal tərəfindəki düzəliş — <see cref="SalesPointsUseCase"/> bunu ödəyir.</summary>

@@ -39,6 +39,13 @@
     <None Include="Assets\kompas.ico" Condition="Exists('Assets\kompas.ico')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!--
+      Assets/*.png — WPF Resource build action ilə DLL-ə bundle olunur (pack://
+      URI ilə əlçatan). Loading screen + logo variantları burada:
+      logo_16/32/64/256, logo_16_flat, logo_dark/light, logo_256_negative,
+      splash_dark/light (loading screen), windows_app.
+    -->
+    <Resource Include="Assets\*.png" />
   </ItemGroup>
 
 </Project>

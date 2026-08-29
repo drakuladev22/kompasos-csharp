@@ -6,6 +6,7 @@
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         mc:Ignorable="d"
         Title="KompasOS"
+        Icon="/Assets/logo_32.png"
         Height="800" Width="1280"
         MinWidth="640"
         MinHeight="480"

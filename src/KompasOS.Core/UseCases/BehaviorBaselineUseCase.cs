@@ -55,7 +55,8 @@ public sealed class BehaviorBaselineUseCase
         var until = today.AddDays(-1);
         var since = until.AddDays(-Math.Max(0, windowDays - 1));
 
-        var observations = await _history.ListCheckInsAsync(tenantId, since, until, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        var observations = await _history.ListCheckInsAsync(scope, since, until, ct).ConfigureAwait(false);
         var grouped = observations.GroupBy(o => o.EmployeeId);
 
         var updated = 0;
@@ -67,7 +68,7 @@ public sealed class BehaviorBaselineUseCase
             var stddev = minutes.Count > 1 ? StandardDeviation(minutes, avg) : 0d;
             var baseline = new BehaviorBaseline(
                 tenantId, group.Key, avg, stddev, minutes.Count, now);
-            await _baselines.SaveAsync(baseline, ct).ConfigureAwait(false);
+            await _baselines.SaveAsync(scope, baseline, ct).ConfigureAwait(false);
             updated++;
         }
 
@@ -92,14 +93,45 @@ public sealed record BaselineRecalculationReport(
 
 public interface IBehaviorBaselineRepository
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveAsync(BehaviorBaseline baseline, CancellationToken ct = default);
+
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<BehaviorBaseline>> ListForTenantAsync(Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>Tenant-scope-lu yazma — <c>AssertTenantMatch</c> ilə cross-tenant fail-closed.</summary>
+    Task SaveAsync(TenantScope tenantScope, BehaviorBaseline baseline, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(baseline, ct);
+#pragma warning restore CS0618
+    }
+
+    /// <summary>Tenant-scope-lu list — Root scope halında bütün tenant-lər.</summary>
+    Task<IReadOnlyList<BehaviorBaseline>> ListForTenantAsync(TenantScope tenantScope, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return ListForTenantAsync(tid, ct);
+#pragma warning restore CS0618
+    }
 }
 
 public interface ICheckInHistoryReader
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<CheckInObservation>> ListCheckInsAsync(
         Guid tenantId, DateOnly since, DateOnly until, CancellationToken ct = default);
+
+    /// <summary>Tenant-scope-lu check-in tarixçəsi — bağlantı GUC + WHERE NULL-OR-match.</summary>
+    Task<IReadOnlyList<CheckInObservation>> ListCheckInsAsync(
+        TenantScope tenantScope, DateOnly since, DateOnly until, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return ListCheckInsAsync(tid, since, until, ct);
+#pragma warning restore CS0618
+    }
 }
 
 public interface IBehaviorBaselineLimits

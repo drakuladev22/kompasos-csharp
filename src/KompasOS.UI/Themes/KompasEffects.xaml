@@ -1,0 +1,49 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        Fluent 2 elevation kölgələri. WPF-də effect obyektləri PAYLAŞILA bilər
+        (Freezable), amma hər istifadə yeri öz nüsxəsini alsa daha yumşaq işləyir —
+        ona görə hər bir kölgə DYNAMIC resource kimi verilir (StaticResource əvəzinə
+        {DynamicResource Shadow.Md} yazın).
+
+        Elevation pilləsi Fluent 2 ilə uyğun: Sm (2dp), Md (4dp), Lg (8dp), Xl (16dp).
+    -->
+
+    <DropShadowEffect x:Key="Shadow.Sm"
+                      Color="Black"
+                      BlurRadius="8"
+                      ShadowDepth="2"
+                      Direction="270"
+                      Opacity="0.08" />
+
+    <DropShadowEffect x:Key="Shadow.Md"
+                      Color="Black"
+                      BlurRadius="16"
+                      ShadowDepth="4"
+                      Direction="270"
+                      Opacity="0.12" />
+
+    <DropShadowEffect x:Key="Shadow.Lg"
+                      Color="Black"
+                      BlurRadius="24"
+                      ShadowDepth="6"
+                      Direction="270"
+                      Opacity="0.16" />
+
+    <DropShadowEffect x:Key="Shadow.Xl"
+                      Color="Black"
+                      BlurRadius="40"
+                      ShadowDepth="12"
+                      Direction="270"
+                      Opacity="0.24" />
+
+    <!-- Amber glow — kiosk əsas hərəkət düyməsinin hover-ində istifadə olunur. -->
+    <DropShadowEffect x:Key="Shadow.Glow.Amber"
+                      Color="#F5A623"
+                      BlurRadius="24"
+                      ShadowDepth="0"
+                      Opacity="0.55" />
+
+</ResourceDictionary>

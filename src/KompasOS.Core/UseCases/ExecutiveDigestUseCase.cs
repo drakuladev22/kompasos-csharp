@@ -172,17 +172,59 @@ public sealed record DigestRunReport(int Evaluated, int Sent)
     public int NotDue => Evaluated - Sent;
 }
 
+/// <summary>Executive digest konfiqurasiyası repository portu.
+/// <remarks>Wave 10 B: köhnə imzalar [Obsolete] — TenantScope-a keç.</remarks></summary>
 public interface IExecutiveDigestRepository
 {
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<ExecutiveDigestConfig>> ListForTenantAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default);
+    Task<IReadOnlyList<ExecutiveDigestConfig>> ListForTenantAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ListForTenantAsync(tenantScope?.TenantId ?? Guid.Empty, includeInactive, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<ExecutiveDigestConfig> SaveAsync(ExecutiveDigestConfig entry, CancellationToken ct = default);
+    Task<ExecutiveDigestConfig> SaveAsync(TenantScope tenantScope, ExecutiveDigestConfig entry, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(entry, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task DeactivateAsync(Guid tenantId, Guid configId, Guid changedBy, CancellationToken ct = default);
+    Task DeactivateAsync(TenantScope tenantScope, Guid configId, Guid changedBy, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return DeactivateAsync(tenantScope?.TenantId ?? Guid.Empty, configId, changedBy, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task MarkSentAsync(Guid tenantId, Guid configId, DateTimeOffset sentAt, CancellationToken ct = default);
+    Task MarkSentAsync(TenantScope tenantScope, Guid configId, DateTimeOffset sentAt, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return MarkSentAsync(tenantScope?.TenantId ?? Guid.Empty, configId, sentAt, ct);
+#pragma warning restore CS0618
+    }
 }
 
+/// <summary>Digest metrik provayderi.
+/// <remarks>Wave 10 B: köhnə imza [Obsolete] — TenantScope-a keç.</remarks></summary>
 public interface IDigestMetricProvider
 {
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<string> MetricValueAsync(Guid tenantId, DigestMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default);
+    Task<string> MetricValueAsync(TenantScope tenantScope, DigestMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return MetricValueAsync(tenantScope?.TenantId ?? Guid.Empty, metric, start, end, ct);
+#pragma warning restore CS0618
+    }
 }
 
 public interface IDigestNotifier

@@ -23,6 +23,8 @@
                 <ResourceDictionary Source="Themes/KompasColors.Dark.xaml" />
                 <ResourceDictionary Source="Themes/KompasTypography.xaml" />
                 <ResourceDictionary Source="Themes/KompasSpacing.xaml" />
+                <ResourceDictionary Source="Themes/KompasEffects.xaml" />
+                <ResourceDictionary Source="Themes/KompasButtons.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Konverter singleton-ları -->

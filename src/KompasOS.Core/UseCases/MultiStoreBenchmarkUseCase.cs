@@ -214,13 +214,30 @@ public sealed class MultiStoreBenchmarkUseCase
     }
 }
 
+/// <summary>Benchmark metrik provayderi.
+/// <remarks>Wave 10 B: köhnə imzalar [Obsolete] — TenantScope-a keç.</remarks></summary>
 public interface IBenchmarkMetricProvider
 {
     /// <summary>Aktiv filiallar — <c>id → ad</c>. Say DATADAN gəlir, HARDCODE deyil.</summary>
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyDictionary<Guid, string>> ActiveStoresAsync(Guid tenantId, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<Guid, string>> ActiveStoresAsync(TenantScope tenantScope, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ActiveStoresAsync(tenantScope?.TenantId ?? Guid.Empty, ct);
+#pragma warning restore CS0618
+    }
 
     /// <summary><c>[start, end)</c> aralığında filial başına aqreqat dəyər.
     /// Məlumatı OLMAYAN filial dict-DƏ YOXDUR (sıfır DEYİL).</summary>
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyDictionary<Guid, double>> MetricValuesAsync(
         Guid tenantId, BenchmarkMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<Guid, double>> MetricValuesAsync(
+        TenantScope tenantScope, BenchmarkMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return MetricValuesAsync(tenantScope?.TenantId ?? Guid.Empty, metric, start, end, ct);
+#pragma warning restore CS0618
+    }
 }

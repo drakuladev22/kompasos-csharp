@@ -154,16 +154,51 @@ public sealed record OvertimeDayReport(
     public decimal TotalOverNorm => Records.Sum(r => r.HoursOverNorm);
 }
 
+/// <summary>Overtime log repository portu.
+/// <remarks>Wave 10 B: köhnə imzalar [Obsolete] — TenantScope-a keç.</remarks></summary>
 public interface IOvertimeLogRepository
 {
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveAsync(OvertimeRecord record, CancellationToken ct = default);
+    Task SaveAsync(TenantScope tenantScope, OvertimeRecord record, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(record, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<OvertimeRecord>> ListForPeriodAsync(Guid tenantId, DateOnly start, DateOnly end, CancellationToken ct = default);
+    Task<IReadOnlyList<OvertimeRecord>> ListForPeriodAsync(TenantScope tenantScope, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ListForPeriodAsync(tenantScope?.TenantId ?? Guid.Empty, start, end, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<OvertimeRecord>> ListForEmployeePeriodAsync(Guid tenantId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken ct = default);
+    Task<IReadOnlyList<OvertimeRecord>> ListForEmployeePeriodAsync(TenantScope tenantScope, Guid employeeId, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ListForEmployeePeriodAsync(tenantScope?.TenantId ?? Guid.Empty, employeeId, start, end, ct);
+#pragma warning restore CS0618
+    }
 }
 
+/// <summary>Ölçülə bilən iş dövrü provayderi.
+/// <remarks>Wave 10 B: köhnə imza [Obsolete] — TenantScope-a keç (bir mağaza müxtəlif
+/// tenant-lərdə eyni id daşımasın deyə, RLS filtri lazımdır).</remarks></summary>
 public interface IWorkedHoursProvider
 {
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<WorkedSpan>> SpansForAsync(Guid storeId, DateOnly workDate, CancellationToken ct = default);
+    Task<IReadOnlyList<WorkedSpan>> SpansForAsync(TenantScope tenantScope, Guid storeId, DateOnly workDate, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SpansForAsync(storeId, workDate, ct);
+#pragma warning restore CS0618
+    }
 }
 
 public interface IOvertimeNotifier

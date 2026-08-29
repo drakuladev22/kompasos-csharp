@@ -3,9 +3,13 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:system="clr-namespace:System;assembly=mscorlib">
 
-    <!-- KompasOS Spacing — SPEC Faza 5-dən 8-pt şəbəkəsi -->
+    <!--
+        KompasOS Spacing/Radius — src/presentation/theme/tokens.py::METRICS-dan
+        birbaşa köçürülüb. 4/8/12/16/24/32 şəbəkəsi + maketin öz radius pilləsi
+        (badge=5, control=10, panel=14, modal=16).
+    -->
 
-    <!-- Skalar dəyərlər (kontrol Padding/Margin dərəcəsi üçün lazım olanda) -->
+    <!-- =========================== SPACING (px) =========================== -->
     <system:Double x:Key="Space.Xs">4</system:Double>
     <system:Double x:Key="Space.Sm">8</system:Double>
     <system:Double x:Key="Space.Ms">12</system:Double>
@@ -13,10 +17,10 @@
     <system:Double x:Key="Space.Lg">24</system:Double>
     <system:Double x:Key="Space.Xl">32</system:Double>
 
-    <!-- Toxunma minimumu (kiosk üçün) -->
+    <!-- Toxunma minimumu (kassa PC toxunma ekranı üçün) — Python `touch-target-min`. -->
     <system:Double x:Key="TouchTarget.Min">44</system:Double>
 
-    <!-- Simmetrik Thickness resurslari -->
+    <!-- =========================== THICKNESSES =========================== -->
     <Thickness x:Key="Padding.Xs">4</Thickness>
     <Thickness x:Key="Padding.Sm">8</Thickness>
     <Thickness x:Key="Padding.Ms">12</Thickness>
@@ -26,33 +30,53 @@
 
     <Thickness x:Key="Margin.Xs">4</Thickness>
     <Thickness x:Key="Margin.Sm">8</Thickness>
+    <Thickness x:Key="Margin.Ms">12</Thickness>
     <Thickness x:Key="Margin.Md">16</Thickness>
     <Thickness x:Key="Margin.Lg">24</Thickness>
     <Thickness x:Key="Margin.Xl">32</Thickness>
 
-    <!-- Layout sabitləri -->
+    <!-- =========================== LAYOUT SABİTLƏRİ =========================== -->
     <system:Double x:Key="Card.Padding">24</system:Double>
     <system:Double x:Key="Card.Spacing">16</system:Double>
     <system:Double x:Key="Header.Height">64</system:Double>
     <system:Double x:Key="Sidebar.Width">244</system:Double>
     <system:Double x:Key="Sidebar.Width.Collapsed">64</system:Double>
+
+    <!-- Python `titlebar-height` / `window-button-width`. -->
     <system:Double x:Key="Titlebar.Height">38</system:Double>
+    <system:Double x:Key="Window.Button.Width">46</system:Double>
 
     <system:Double x:Key="Window.MinWidth">1280</system:Double>
     <system:Double x:Key="Window.MinHeight">800</system:Double>
 
-    <!-- Radiuslar -->
+    <!-- =========================== NAV RİTMİ =========================== -->
+    <!-- Python `nav-item-height`, `nav-item-gap`, `nav-section-height`, `nav-icon-gap`. -->
+    <system:Double x:Key="Nav.Item.Height">44</system:Double>
+    <system:Double x:Key="Nav.Item.Gap">8</system:Double>
+    <system:Double x:Key="Nav.Section.Height">32</system:Double>
+    <system:Double x:Key="Nav.Icon.Gap">12</system:Double>
+    <system:Double x:Key="Sidebar.Toggle.Size">28</system:Double>
+
+    <!-- =========================== RADIUS =========================== -->
     <CornerRadius x:Key="Radius.Sm">4</CornerRadius>
     <CornerRadius x:Key="Radius.Md">8</CornerRadius>
-    <CornerRadius x:Key="Radius.Control">10</CornerRadius>
     <CornerRadius x:Key="Radius.Lg">12</CornerRadius>
+
+    <!-- Maketin öz pilləsi (Python design_reference redizaynı): badge < control < cell < panel < modal. -->
+    <CornerRadius x:Key="Radius.Badge">5</CornerRadius>
+    <CornerRadius x:Key="Radius.Control">10</CornerRadius>
     <CornerRadius x:Key="Radius.Cell">12</CornerRadius>
     <CornerRadius x:Key="Radius.Panel">14</CornerRadius>
     <CornerRadius x:Key="Radius.Modal">16</CornerRadius>
     <CornerRadius x:Key="Radius.Pill">999</CornerRadius>
 
-    <!-- Border/Focus -->
+    <!-- =========================== BORDER / FOKUS =========================== -->
     <system:Double x:Key="Border.Width">1</system:Double>
     <system:Double x:Key="Focus.RingWidth">2</system:Double>
+
+    <!-- Kölgə (Python `shadow-*`): blur 24, offset-y 4, alpha ≈12% (30/255). -->
+    <system:Double x:Key="Shadow.Blur">24</system:Double>
+    <system:Double x:Key="Shadow.OffsetY">4</system:Double>
+    <system:Double x:Key="Shadow.Opacity">0.12</system:Double>
 
 </ResourceDictionary>

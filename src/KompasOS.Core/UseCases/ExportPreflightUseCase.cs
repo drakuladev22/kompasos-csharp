@@ -88,7 +88,7 @@ public sealed class ExportPreflightUseCase
             CorrectedBy: actorId,
             CorrectedAt: now);
 
-        await _corrections.SaveAsync(entry, ct).ConfigureAwait(false);
+        await _corrections.SaveAsync(TenantScope.Create(tenantId), entry, ct).ConfigureAwait(false);
         await _audit.WriteAsync(
             $"EXPORT_CORRECTION_RECORDED:{entry.CorrectionId}:{fieldCode}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new ExportCorrectionResult(ExportCorrectionOutcome.Ok, entry);
@@ -171,7 +171,7 @@ public sealed class ExportPreflightUseCase
         Guid tenantId, DateOnly start, DateOnly end,
         string exportType = "attendance",
         CancellationToken ct = default) =>
-        _corrections.ListForRangeAsync(tenantId, exportType, start, end, ct);
+        _corrections.ListForRangeAsync(TenantScope.Create(tenantId), exportType, start, end, ct);
 }
 
 public enum ExportCorrectionOutcome
@@ -201,8 +201,30 @@ public sealed record ExportCorrection(
 /// <summary>export_manual_corrections repo portu.</summary>
 public interface IExportCorrectionRepository
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveAsync(ExportCorrection entry, CancellationToken cancellationToken = default);
+
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<ExportCorrection>> ListForRangeAsync(
         Guid tenantId, string exportType, DateOnly start, DateOnly end,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Tenant-scope-lu append-only yazma — <c>AssertTenantMatch</c> cross-tenant fail-closed.</summary>
+    Task SaveAsync(TenantScope tenantScope, ExportCorrection entry, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(entry, cancellationToken);
+#pragma warning restore CS0618
+    }
+
+    /// <summary>Tenant-scope-lu range oxu — Root scope halında bütün tenant-lər.</summary>
+    Task<IReadOnlyList<ExportCorrection>> ListForRangeAsync(
+        TenantScope tenantScope, string exportType, DateOnly start, DateOnly end,
+        CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return ListForRangeAsync(tid, exportType, start, end, cancellationToken);
+#pragma warning restore CS0618
+    }
 }

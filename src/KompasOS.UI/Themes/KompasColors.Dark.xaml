@@ -2,40 +2,162 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- KompasOS Dark Theme — SPEC Faza 5-dən dəqiq hex-lər -->
+    <!--
+        KompasOS Dark Theme — src/presentation/theme/tokens.py::DARK_THEME-dan
+        1:1 köçürülüb. Açar dəsti Light ilə İDENTİK olmalıdır (Python
+        _assert_themes_are_parallel qaydası); əks halda tema keçidində boş
+        fırça yaranır.
+    -->
 
+    <!-- =========================== FONLAR =========================== -->
+    <!-- Python appl.md FAZA 1 — Navy fon rolundan çıxarıldı, neytrallaşdı. -->
     <Color x:Key="Bg.PrimaryColor">#FF12151B</Color>
     <Color x:Key="Bg.SurfaceColor">#FF1B1F26</Color>
+    <Color x:Key="Bg.ElevatedColor">#FF22262F</Color>
+    <Color x:Key="Bg.SunkenColor">#FF0C0F14</Color>
     <Color x:Key="Bg.ContentColor">#FF0B0D11</Color>
     <Color x:Key="Bg.CardColor">#FF16191F</Color>
     <Color x:Key="Bg.SidebarColor">#FF16191F</Color>
+    <Color x:Key="Bg.HeaderColor">#FF101319</Color>
     <Color x:Key="Bg.TitlebarColor">#FF101319</Color>
+    <!-- Splash: `loading_screen_dark.png` lockup-un öz fon rəngi #0A2B29 (şəkilə uyğunlaşdırılıb). -->
+    <Color x:Key="Bg.SplashColor">#FF0A2B29</Color>
 
+    <!-- =========================== MƏTN =========================== -->
     <Color x:Key="Text.PrimaryColor">#FFF2F4F8</Color>
     <Color x:Key="Text.SecondaryColor">#FFADB3BE</Color>
+    <Color x:Key="Text.MutedColor">#FF9BA1AC</Color>
+    <Color x:Key="Text.DisabledColor">#FF868D99</Color>
+    <Color x:Key="Text.PlaceholderColor">#FF7C838F</Color>
+    <Color x:Key="Text.OnAccentColor">#FF0B1D3A</Color>
+    <Color x:Key="Text.OnActionColor">#FF0B1D3A</Color>
 
+    <!-- =========================== VURĞU (interaktiv) =========================== -->
+    <!-- Python: tünd temada `color-accent` = BRAND_AMBER (özü). -->
     <Color x:Key="Accent.PrimaryColor">#FFF5A623</Color>
+    <Color x:Key="Accent.HoverColor">#FFFFB944</Color>
+    <Color x:Key="Accent.PressedColor">#FFD98E14</Color>
+    <Color x:Key="Accent.SubtleColor">#FF2A2412</Color>
 
-    <Color x:Key="State.DangerColor">#FFEF5A5A</Color>
+    <!-- =========================== ƏSAS HƏRƏKƏT DÜYMƏSİ =========================== -->
+    <!-- DARK: `color-action-bg` = BRAND_AMBER; on-color = BRAND_NAVY. -->
+    <Color x:Key="Action.BgColor">#FFF5A623</Color>
+    <Color x:Key="Action.HoverColor">#FFFFB944</Color>
+    <Color x:Key="Action.PressedColor">#FFD98E14</Color>
+
+    <!-- =========================== SEMANTİK =========================== -->
     <Color x:Key="State.SuccessColor">#FF3FBF6E</Color>
     <Color x:Key="State.WarningColor">#FFF0B429</Color>
+    <Color x:Key="State.DangerColor">#FFEF5A5A</Color>
     <Color x:Key="State.InfoColor">#FF6BA6E8</Color>
+
+    <Color x:Key="State.SuccessBgColor">#FF123527</Color>
+    <Color x:Key="State.WarningBgColor">#FF3A2E12</Color>
+    <Color x:Key="State.DangerBgColor">#FF3A1D1F</Color>
+    <Color x:Key="State.InfoBgColor">#FF12293F</Color>
+    <Color x:Key="State.NeutralBgColor">#FF23272F</Color>
+
+    <!-- =========================== STRUKTUR =========================== -->
+    <Color x:Key="Border.DefaultColor">#FF787F8C</Color>
+    <Color x:Key="Border.StrongColor">#FF8A919E</Color>
+    <Color x:Key="Border.SubtleColor">#FF2B303B</Color>
+    <Color x:Key="Border.CardColor">#FF1E222B</Color>
+    <Color x:Key="Border.SidebarColor">#FF262A33</Color>
+    <Color x:Key="Border.HeaderColor">#FF262A33</Color>
+    <Color x:Key="Border.DividerColor">#FF202430</Color>
+
+    <Color x:Key="Focus.RingColor">#FFF5A623</Color>
+    <Color x:Key="Focus.RingOnDarkColor">#FFF5A623</Color>
+
+    <Color x:Key="Overlay.ScrimColor">#AA000000</Color>
+
+    <!-- =========================== PIN (AAA kontrast) =========================== -->
+    <Color x:Key="Pin.BgColor">#FF0C0F14</Color>
+    <Color x:Key="Pin.TextColor">#FFF2F4F8</Color>
+
+    <!-- =========================== ÖRTÜK (shell) =========================== -->
+    <Color x:Key="Titlebar.BgColor">#FF101319</Color>
+    <Color x:Key="Titlebar.TextColor">#FFC9CDD6</Color>
+    <Color x:Key="Titlebar.ControlColor">#FF98A0AD</Color>
+    <Color x:Key="Titlebar.ControlHoverColor">#FF262A33</Color>
+
+    <Color x:Key="Nav.ItemTextColor">#FFC9CDD6</Color>
+    <Color x:Key="Nav.ItemIconColor">#FF98A0AD</Color>
+    <Color x:Key="Nav.ActiveTextColor">#FFE8EDF5</Color>
+
+    <!-- =========================== QRAFİK / SKELET =========================== -->
+    <Color x:Key="Chart.BarColor">#FF55719F</Color>
+    <Color x:Key="Skeleton.PrimaryColor">#FF1C2028</Color>
+    <Color x:Key="Skeleton.AltColor">#FF171A21</Color>
+
+    <!-- ==================================================================== -->
+    <!-- SolidColorBrush istinadları                                           -->
+    <!-- ==================================================================== -->
 
     <SolidColorBrush x:Key="Bg.Primary" Color="{StaticResource Bg.PrimaryColor}" />
     <SolidColorBrush x:Key="Bg.Surface" Color="{StaticResource Bg.SurfaceColor}" />
+    <SolidColorBrush x:Key="Bg.Elevated" Color="{StaticResource Bg.ElevatedColor}" />
+    <SolidColorBrush x:Key="Bg.Sunken" Color="{StaticResource Bg.SunkenColor}" />
     <SolidColorBrush x:Key="Bg.Content" Color="{StaticResource Bg.ContentColor}" />
     <SolidColorBrush x:Key="Bg.Card" Color="{StaticResource Bg.CardColor}" />
     <SolidColorBrush x:Key="Bg.Sidebar" Color="{StaticResource Bg.SidebarColor}" />
+    <SolidColorBrush x:Key="Bg.Header" Color="{StaticResource Bg.HeaderColor}" />
     <SolidColorBrush x:Key="Bg.Titlebar" Color="{StaticResource Bg.TitlebarColor}" />
+    <SolidColorBrush x:Key="Bg.Splash" Color="{StaticResource Bg.SplashColor}" />
 
     <SolidColorBrush x:Key="Text.Primary" Color="{StaticResource Text.PrimaryColor}" />
     <SolidColorBrush x:Key="Text.Secondary" Color="{StaticResource Text.SecondaryColor}" />
+    <SolidColorBrush x:Key="Text.Muted" Color="{StaticResource Text.MutedColor}" />
+    <SolidColorBrush x:Key="Text.Disabled" Color="{StaticResource Text.DisabledColor}" />
+    <SolidColorBrush x:Key="Text.Placeholder" Color="{StaticResource Text.PlaceholderColor}" />
+    <SolidColorBrush x:Key="Text.OnAccent" Color="{StaticResource Text.OnAccentColor}" />
+    <SolidColorBrush x:Key="Text.OnAction" Color="{StaticResource Text.OnActionColor}" />
 
     <SolidColorBrush x:Key="Accent.Primary" Color="{StaticResource Accent.PrimaryColor}" />
+    <SolidColorBrush x:Key="Accent.Hover" Color="{StaticResource Accent.HoverColor}" />
+    <SolidColorBrush x:Key="Accent.Pressed" Color="{StaticResource Accent.PressedColor}" />
+    <SolidColorBrush x:Key="Accent.Subtle" Color="{StaticResource Accent.SubtleColor}" />
 
-    <SolidColorBrush x:Key="State.Danger" Color="{StaticResource State.DangerColor}" />
+    <SolidColorBrush x:Key="Action.Bg" Color="{StaticResource Action.BgColor}" />
+    <SolidColorBrush x:Key="Action.Hover" Color="{StaticResource Action.HoverColor}" />
+    <SolidColorBrush x:Key="Action.Pressed" Color="{StaticResource Action.PressedColor}" />
+
     <SolidColorBrush x:Key="State.Success" Color="{StaticResource State.SuccessColor}" />
     <SolidColorBrush x:Key="State.Warning" Color="{StaticResource State.WarningColor}" />
+    <SolidColorBrush x:Key="State.Danger" Color="{StaticResource State.DangerColor}" />
     <SolidColorBrush x:Key="State.Info" Color="{StaticResource State.InfoColor}" />
+    <SolidColorBrush x:Key="State.SuccessBg" Color="{StaticResource State.SuccessBgColor}" />
+    <SolidColorBrush x:Key="State.WarningBg" Color="{StaticResource State.WarningBgColor}" />
+    <SolidColorBrush x:Key="State.DangerBg" Color="{StaticResource State.DangerBgColor}" />
+    <SolidColorBrush x:Key="State.InfoBg" Color="{StaticResource State.InfoBgColor}" />
+    <SolidColorBrush x:Key="State.NeutralBg" Color="{StaticResource State.NeutralBgColor}" />
+
+    <SolidColorBrush x:Key="Border.Default" Color="{StaticResource Border.DefaultColor}" />
+    <SolidColorBrush x:Key="Border.Strong" Color="{StaticResource Border.StrongColor}" />
+    <SolidColorBrush x:Key="Border.Subtle" Color="{StaticResource Border.SubtleColor}" />
+    <SolidColorBrush x:Key="Border.Card" Color="{StaticResource Border.CardColor}" />
+    <SolidColorBrush x:Key="Border.Sidebar" Color="{StaticResource Border.SidebarColor}" />
+    <SolidColorBrush x:Key="Border.Header" Color="{StaticResource Border.HeaderColor}" />
+    <SolidColorBrush x:Key="Border.Divider" Color="{StaticResource Border.DividerColor}" />
+
+    <SolidColorBrush x:Key="Focus.Ring" Color="{StaticResource Focus.RingColor}" />
+    <SolidColorBrush x:Key="Focus.RingOnDark" Color="{StaticResource Focus.RingOnDarkColor}" />
+    <SolidColorBrush x:Key="Overlay.Scrim" Color="{StaticResource Overlay.ScrimColor}" />
+
+    <SolidColorBrush x:Key="Pin.Bg" Color="{StaticResource Pin.BgColor}" />
+    <SolidColorBrush x:Key="Pin.Text" Color="{StaticResource Pin.TextColor}" />
+
+    <SolidColorBrush x:Key="Titlebar.Bg" Color="{StaticResource Titlebar.BgColor}" />
+    <SolidColorBrush x:Key="Titlebar.Text" Color="{StaticResource Titlebar.TextColor}" />
+    <SolidColorBrush x:Key="Titlebar.Control" Color="{StaticResource Titlebar.ControlColor}" />
+    <SolidColorBrush x:Key="Titlebar.ControlHover" Color="{StaticResource Titlebar.ControlHoverColor}" />
+
+    <SolidColorBrush x:Key="Nav.ItemText" Color="{StaticResource Nav.ItemTextColor}" />
+    <SolidColorBrush x:Key="Nav.ItemIcon" Color="{StaticResource Nav.ItemIconColor}" />
+    <SolidColorBrush x:Key="Nav.ActiveText" Color="{StaticResource Nav.ActiveTextColor}" />
+
+    <SolidColorBrush x:Key="Chart.Bar" Color="{StaticResource Chart.BarColor}" />
+    <SolidColorBrush x:Key="Skeleton.Primary" Color="{StaticResource Skeleton.PrimaryColor}" />
+    <SolidColorBrush x:Key="Skeleton.Alt" Color="{StaticResource Skeleton.AltColor}" />
 
 </ResourceDictionary>

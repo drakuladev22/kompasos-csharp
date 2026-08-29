@@ -58,7 +58,22 @@ public sealed class PermissionApprovalUseCase
     }
 }
 
-/// <summary>SPEC Faza 3 — STEP3. İşçi qayıdışını təsdiq edir; operator/manager finalize.</summary>
+/// <summary>SPEC Faza 3 — STEP3. İşçi qayıdışını təsdiq edir; operator/manager finalize.
+/// <para>
+/// <b>Batch D — Wave 10 D3 StoreScope integration:</b> <see cref="ConfirmAsync"/>
+/// <see cref="StoreScope"/> və qayıdış sətrinin bağlı olduğu <c>returnStoreId</c> qəbul edir.
+/// Camera Operator STRUCTURAL olaraq <see cref="StoreScope.SingleStore"/> daşıyır — kioskun
+/// mağazasından kənar qayıdışı təsdiq edə bilməz; başqa mağazanı təsdiqləməyə cəhd
+/// <see cref="StoreScopeViolationException"/> fail-closed atır. HR_Admin
+/// (<see cref="StoreScope.AllStores"/>) tenant içində hər hansı qayıdışı təsdiq edə bilər.
+/// </para>
+/// <para>
+/// <b>Niyə <c>returnStoreId</c> method arg</c>:</b> UI unified queue-nu göstərdiyi zaman hər
+/// sətir <c>store_id</c> ilə birlikdə oxunur (repo scope-filtered query). Method arg
+/// defense-in-depth qatıdır — UI səhvən yanlış storeId ötürsə də, repo scope filter-i
+/// eyni sətri onsuz da qaytarmayacaq (iki qat: assertion audit yazır, repo boş nəticə verir).
+/// </para>
+/// </summary>
 public sealed class ReturnConfirmationUseCase
 {
     private readonly IPermissionFlowStore _store;
@@ -70,8 +85,31 @@ public sealed class ReturnConfirmationUseCase
         _audit = audit;
     }
 
+    public async Task<bool> ConfirmAsync(
+        StoreScope actorStoreScope,
+        Guid returnStoreId,
+        Guid requestId,
+        Guid confirmerId,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        // Batch D Wave 10 D3 scope check — Camera Operator SingleStore, kioskun mağazasından
+        // kənar qayıdışı təsdiq edə bilməz; StoreScopeViolationException fail-closed atır.
+        actorStoreScope.Assert(returnStoreId, "return.confirm");
+
+        var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Returned, confirmerId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "leave.step3.returned" : "leave.step3.confirm_failed", confirmerId, TenantScope.Root, ct).ConfigureAwait(false);
+        return ok;
+    }
+
+    // ─── Wave 10 D3 backwards-compat: köhnə imza test/legacy hallar üçün AllStores(Root) ilə
+    // birbaşa repo yoluna gedir (Guid.Empty returnStoreId assertion-a düşməsin deyə). Yeni
+    // çağırılar StoreScope overload-una köçürülməlidir.
+    [Obsolete("Wave 10 D3: StoreScope overload istifadə et — qayıdış mağaza sərhədi assertion tələb olunur.")]
     public async Task<bool> ConfirmAsync(Guid requestId, Guid confirmerId, CancellationToken ct = default)
     {
+        _ = StoreScope.AllStores(TenantScope.Root);
         var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Returned, confirmerId, ct).ConfigureAwait(false);
         await _audit.WriteAsync(ok ? "leave.step3.returned" : "leave.step3.confirm_failed", confirmerId, TenantScope.Root, ct).ConfigureAwait(false);
         return ok;

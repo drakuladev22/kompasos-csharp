@@ -122,19 +122,60 @@ public sealed record ResolutionResult(
     SyncConflict Item, ConflictResolution Resolution,
     string AppliedVersion, int TargetRowsWritten, bool ManualCorrectionRequired);
 
+/// <summary>Sync konflikt repository portu.
+/// <remarks>Wave 10 B: köhnə imzalar [Obsolete] — TenantScope-a keç.</remarks></summary>
 public interface ISyncConflictRepository
 {
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<SyncConflict?> GetAsync(Guid conflictId, CancellationToken ct = default);
+    Task<SyncConflict?> GetAsync(TenantScope tenantScope, Guid conflictId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetAsync(conflictId, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<SyncConflict>> ListOpenAsync(Guid tenantId, int limit, CancellationToken ct = default);
+    Task<IReadOnlyList<SyncConflict>> ListOpenAsync(TenantScope tenantScope, int limit, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ListOpenAsync(tenantScope?.TenantId ?? Guid.Empty, limit, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<int> OpenCountAsync(Guid tenantId, CancellationToken ct = default);
+    Task<int> OpenCountAsync(TenantScope tenantScope, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return OpenCountAsync(tenantScope?.TenantId ?? Guid.Empty, ct);
+#pragma warning restore CS0618
+    }
 
     /// <summary>Konflikti bağlayır (<c>resolved_at IS NULL</c> şərti ilə sahiblənmə).
     /// <c>true</c> = bu çağırış konflikti bağladı; <c>false</c> = artıq bağlı idi.</summary>
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<bool> ResolveAsync(Guid conflictId, ConflictResolution resolution,
         Guid resolvedBy, DateTimeOffset resolvedAt, string note, CancellationToken ct = default);
+    Task<bool> ResolveAsync(TenantScope tenantScope, Guid conflictId, ConflictResolution resolution,
+        Guid resolvedBy, DateTimeOffset resolvedAt, string note, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ResolveAsync(conflictId, resolution, resolvedBy, resolvedAt, note, ct);
+#pragma warning restore CS0618
+    }
 
     /// <summary>Yerli versiyanı HƏDƏF sətrə yazır — yazılan sətir sayını qaytarır.
     /// <c>0</c> = hədəf sətir tapılmadı (çağıran istisna atır).</summary>
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<int> ApplyLocalVersionAsync(string tableName, string recordId,
         IReadOnlyDictionary<string, object?> localVersion, CancellationToken ct = default);
+    Task<int> ApplyLocalVersionAsync(TenantScope tenantScope, string tableName, string recordId,
+        IReadOnlyDictionary<string, object?> localVersion, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ApplyLocalVersionAsync(tableName, recordId, localVersion, ct);
+#pragma warning restore CS0618
+    }
 }

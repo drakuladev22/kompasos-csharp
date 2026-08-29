@@ -47,7 +47,7 @@ public sealed class DashboardLayoutUseCase
         var available = full.Where(w => IsVisible(actor, w)).ToList();
         var allowed = new HashSet<string>(available.Select(w => w.Key), StringComparer.Ordinal);
 
-        var stored = await _store.LoadAsync(actorId, ct).ConfigureAwait(false);
+        var stored = await _store.LoadAsync(TenantScope.Create(tenantId), actorId, ct).ConfigureAwait(false);
         var isDefault = stored is null;
         var rawEntries = stored is null
             ? available.Select(w => w.Key).ToList()
@@ -102,7 +102,7 @@ public sealed class DashboardLayoutUseCase
         var storedForm = hasGrid
             ? placements.Select(p => p.Encode()).ToList()
             : cleaned.Select(c => c.Key).ToList();
-        await _store.SaveAsync(actorId, storedForm, ct).ConfigureAwait(false);
+        await _store.SaveAsync(TenantScope.Create(tenantId), actorId, storedForm, ct).ConfigureAwait(false);
 
         var visible = cleaned.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
         var order = cleaned.Select(c => c.Key).Concat(view.Order.Where(k => !seen.Contains(k))).ToList();
@@ -120,7 +120,7 @@ public sealed class DashboardLayoutUseCase
         var view = await ViewForAsync(tenantId, actorId, ct).ConfigureAwait(false);
         var defaults = view.Available.Select(w => w.Key).ToList();
         // Defolt = xətti = tək sütun. Kodlaşdırılmadan yazılır (bax modul başlığı).
-        await _store.SaveAsync(actorId, defaults, ct).ConfigureAwait(false);
+        await _store.SaveAsync(TenantScope.Create(tenantId), actorId, defaults, ct).ConfigureAwait(false);
         var placements = DashboardLayoutCatalog.Normalize(
             defaults.Select<string, (string, (int, int, int)?)>(k => (k, null)), view.Columns);
         return new DashboardView(view.Available, defaults, defaults.ToHashSet(StringComparer.Ordinal),
@@ -153,8 +153,27 @@ public sealed class DashboardLayoutUseCase
 public interface IDashboardLayoutStore
 {
     /// <summary><c>null</c> → istifadəçi heç vaxt qurmayıb (defolt). <c>[]</c> → hamısını gizlədib.</summary>
+    [Obsolete("Wave 10: TenantScope overload istifadə et — RLS bağlantıda GUC ilə qurulur")]
     Task<IReadOnlyList<string>?> LoadAsync(Guid employeeId, CancellationToken ct = default);
+
+    [Obsolete("Wave 10: TenantScope overload istifadə et — RLS bağlantıda GUC ilə qurulur")]
     Task SaveAsync(Guid employeeId, IReadOnlyList<string> layout, CancellationToken ct = default);
+
+    /// <summary>Tenant-scope-lu oxu — bağlantı GUC qurulur (RLS).</summary>
+    Task<IReadOnlyList<string>?> LoadAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return LoadAsync(employeeId, ct);
+#pragma warning restore CS0618
+    }
+
+    /// <summary>Tenant-scope-lu yazma.</summary>
+    Task SaveAsync(TenantScope tenantScope, Guid employeeId, IReadOnlyList<string> layout, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(employeeId, layout, ct);
+#pragma warning restore CS0618
+    }
 }
 
 public interface IDashboardCatalogProvider

@@ -93,7 +93,8 @@ public sealed class PerformanceReviewsUseCase
         if (trust == TimeTrustLevel.Untrusted)
             throw new InvalidOperationException("Server vaxtı doğrulanmayıb — qiymətləndirmə yazıla bilməz.");
 
-        var existing = await _reviews.GetAsync(tenantId, employeeId, period, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        var existing = await _reviews.GetAsync(scope, employeeId, period, ct).ConfigureAwait(false);
         PerformanceReview review;
         string action;
         if (existing is not null)
@@ -110,7 +111,7 @@ public sealed class PerformanceReviewsUseCase
             action = "performance_review.submitted";
         }
 
-        await _reviews.SaveAsync(review, ct).ConfigureAwait(false);
+        await _reviews.SaveAsync(scope, review, ct).ConfigureAwait(false);
         // Audit istisna udmur (CLAUDE.md §5).
         await _audit.WriteAsync($"{action}:{review.Id}:{employeeId}:{period}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(review.CollectEvents(), ct).ConfigureAwait(false);
@@ -128,7 +129,7 @@ public sealed class PerformanceReviewsUseCase
     /// </summary>
     public Task<IReadOnlyList<PerformanceReview>> ListOwnAsync(
         Guid tenantId, Guid employeeId, CancellationToken ct = default)
-        => _reviews.ListForEmployeeAsync(tenantId, employeeId, ct);
+        => _reviews.ListForEmployeeAsync(TenantScope.Create(tenantId), employeeId, ct);
 
     /// <summary>Composer ekranının keçmiş dövrlər siyahısı — hiyerarxiya yoxlanır.</summary>
     public async Task<IReadOnlyList<PerformanceReview>> ListForEmployeeAsync(
@@ -144,15 +145,46 @@ public sealed class PerformanceReviewsUseCase
                 throw new UnauthorizedAccessException(
                     "STRICT HIERARCHY GUARD: yalnız aşağı pillənin tarixçəsinə baxıla bilər.");
         }
-        return await _reviews.ListForEmployeeAsync(tenantId, employeeId, ct).ConfigureAwait(false);
+        return await _reviews.ListForEmployeeAsync(TenantScope.Create(tenantId), employeeId, ct).ConfigureAwait(false);
     }
 }
 
 public interface IPerformanceReviewRepository
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<PerformanceReview?> GetAsync(Guid tenantId, Guid employeeId, string period, CancellationToken ct = default);
+
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveAsync(PerformanceReview review, CancellationToken ct = default);
+
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<PerformanceReview>> ListForEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default);
+
+    /// <summary>Tenant-scope-lu oxu — bağlantıda <c>app.tenant_id</c> qurulur, WHERE-də NULL-OR-match.</summary>
+    Task<PerformanceReview?> GetAsync(TenantScope tenantScope, Guid employeeId, string period, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return GetAsync(tid, employeeId, period, ct);
+#pragma warning restore CS0618
+    }
+
+    /// <summary>Tenant-scope-lu yazma — <c>AssertTenantMatch</c> ilə cross-tenant fail-closed.</summary>
+    Task SaveAsync(TenantScope tenantScope, PerformanceReview review, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(review, ct);
+#pragma warning restore CS0618
+    }
+
+    /// <summary>Tenant-scope-lu list — bağlantıda RLS + WHERE NULL-OR-match.</summary>
+    Task<IReadOnlyList<PerformanceReview>> ListForEmployeeAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return ListForEmployeeAsync(tid, employeeId, ct);
+#pragma warning restore CS0618
+    }
 }
 
 /// <summary>KPI kataloqunun bir sətri — Root <c>PERFORMANCE_REVIEW_KPI_CATALOG</c>-dan gəlir.</summary>

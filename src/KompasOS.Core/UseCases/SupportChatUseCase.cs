@@ -74,7 +74,8 @@ public sealed class SupportChatUseCase
         }
 
         // Faza 12.1 — GÖNDƏRMƏDƏN ƏVVƏL sürət qapısı.
-        var lockedUntil = await _throttle.LockoutUntilAsync(tenantId, actorId, ct).ConfigureAwait(false);
+        var throttleScope = TenantScope.Create(tenantId);
+        var lockedUntil = await _throttle.LockoutUntilAsync(throttleScope, actorId, ct).ConfigureAwait(false);
         if (lockedUntil is DateTimeOffset until && until > now)
             return new SupportChatResult(SupportChatOutcome.RateLimited, null, until);
 
@@ -104,7 +105,7 @@ public sealed class SupportChatUseCase
             cleaned, isFromDeveloper: false, fromTelegram: false, now, ct).ConfigureAwait(false);
 
         // Faza 12.1 — sayğac YALNIZ uğurlu mesajdan sonra artır.
-        await _throttle.RegisterMessageAsync(tenantId, actorId, now, ct).ConfigureAwait(false);
+        await _throttle.RegisterMessageAsync(throttleScope, actorId, now, ct).ConfigureAwait(false);
 
         // AVTOMATİK KEÇİD 1 (tg1.md Faza 6): işçi cavab yazdıqda söhbət Open-ə qayıdır.
         // Wave 7: tenant-scope-lu oxu — çağıran işçi öz tenant-ının müraciətinə düşür.
@@ -232,9 +233,39 @@ public interface ISupportTicketRepository
 /// <summary>
 /// Faza 12.1 — mesaj sürət sayğacının iki primitivi. Riyaziyyat DB trigger-indədir
 /// (qəsdən dar port: geniş səth sayğacı tətbiq tərəfdən manipulyasiya edilə bilən edərdi).
+/// <para>
+/// <b>Wave 10:</b> tenant scope məcburidir — köhnə <c>Guid tenantId</c> imzaları RLS
+/// bypass vektoru idi (bax <see cref="ISupportTicketRepository"/> başlığı). Yeni impl-lər
+/// <see cref="TenantScope"/> overload-larını override edir, köhnələr default olaraq
+/// scope-a köçürülür.
+/// </para>
 /// </summary>
 public interface ISupportThrottleRepository
 {
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<DateTimeOffset?> LockoutUntilAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default);
+
+    [Obsolete("Wave 10: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task RegisterMessageAsync(Guid tenantId, Guid employeeId, DateTimeOffset at, CancellationToken ct = default);
+
+    /// <summary>
+    /// Tenant-scope-lu lockout oxusu. Real impl bağlantıda <c>app.tenant_id</c> GUC-unu
+    /// qurur (RLS ikinci qapı); Root scope halında filter atılır.
+    /// </summary>
+    Task<DateTimeOffset?> LockoutUntilAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return LockoutUntilAsync(tid, employeeId, ct);
+#pragma warning restore CS0618
+    }
+
+    /// <summary>Tenant-scope-lu sayğac artımı — real impl DB funksiyasını scope içində çağırır.</summary>
+    Task RegisterMessageAsync(TenantScope tenantScope, Guid employeeId, DateTimeOffset at, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        var tid = tenantScope?.IsRoot == true ? Guid.Empty : tenantScope!.TenantId;
+        return RegisterMessageAsync(tid, employeeId, at, ct);
+#pragma warning restore CS0618
+    }
 }

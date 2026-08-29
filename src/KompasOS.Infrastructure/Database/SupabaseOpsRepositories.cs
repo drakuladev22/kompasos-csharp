@@ -38,12 +38,11 @@ namespace KompasOS.Infrastructure.Database;
 /// <summary><c>kompasos.catalog_items</c> — üç kataloq TƏK cədvəldə <c>kind</c> sütunu
 /// ilə ayrılır (Python <c>catalog_management</c> sxeması). Bu impl <c>kind</c>-i sabit
 /// literal kimi göndərir — Python-un <c>_KIND_WORK_MODE</c>/<c>_KIND_FINE_TYPE</c>/
-/// <c>_KIND_LEAVE_TYPE</c> sabitlərinin əkinidir.</summary>
-// Wave 9 Batch B minimal: TenantScopedRepositoryBase inheritance əlavə olundu —
-// dərin SQL/imza refaktoru növbəti wave-də (interface səviyyəli TenantScope overload lazım
-// olduğu üçün). Bu sinifin OpenConnectionAsync çağırışları tenantId-dən düzəlmiş scope ilə
-// OpenScopedAsync-ə keçəcək; hazırda inheritance sayəsində AssertTenantScope/AssertTenantMatch
-// availability təmin olunur.
+/// <c>_KIND_LEAVE_TYPE</c> sabitlərinin əkinidir.
+/// <para><b>Wave 10 Batch B DEEP:</b> hər DML-də <c>OpenScopedAsync</c> ilə GUC-lar qurulur
+/// (Root aktoru cross-tenant görür). SELECT-də tenant filter — Root scope üçün NULL sentinel;
+/// Save-də <see cref="TenantScopedRepositoryBase.AssertTenantMatch"/> aktorun scope-u ilə
+/// aqreqatın <c>TenantId</c>-sini tutuşdurur (SEC-008 fail-closed).</para></summary>
 public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICatalogRepository
 {
     private readonly IConfigManager _config;
@@ -86,130 +85,222 @@ public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICat
             throw new NotSupportedException("kompasos.catalog_items cədvəli mövcud deyil — DDL Python quraşdırıcısı ilə tətbiq edilməlidir.");
     }
 
-    public async Task<WorkMode?> GetWorkModeAsync(Guid id, CancellationToken ct = default)
+    // ─────────── WORK MODE ─────────── //
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<WorkMode?> GetWorkModeAsync(Guid id, CancellationToken ct = default) =>
+        GetWorkModeAsync(TenantScope.Root, id, ct);
+
+    public async Task<WorkMode?> GetWorkModeAsync(TenantScope tenantScope, Guid id, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        // Root scope üçün tenant filtri atılır — sentinel NULL. Non-root üçün cross-tenant leakage bloklanır.
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, name, COALESCE(schedule_label, ''), is_active
-              FROM kompasos.catalog_items WHERE id = @id AND kind = @kind", conn);
+              FROM kompasos.catalog_items
+              WHERE id = @id AND kind = @kind
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
         cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindWorkMode;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
         return new WorkMode(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetBoolean(4));
     }
 
-    public async Task<IReadOnlyList<WorkMode>> ListWorkModesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<WorkMode>> ListWorkModesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListWorkModesAsync(scope, includeInactive, ct);
+    }
+
+    public async Task<IReadOnlyList<WorkMode>> ListWorkModesAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<WorkMode>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
-        // `WHERE is_active` şərti sabit literalla — parametr olsa index istifadə edilmir.
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        // `is_active` sabit literalla — parametr olsa index istifadə edilmir.
         var activeFilter = includeInactive ? "" : " AND is_active = TRUE";
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, name, COALESCE(schedule_label, ''), is_active
               FROM kompasos.catalog_items
-              WHERE tenant_id = @tenant AND kind = @kind" + activeFilter +
-            " ORDER BY name", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+              WHERE kind = @kind
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)" + activeFilter +
+            " ORDER BY name", session.Connection);
         cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindWorkMode;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
             list.Add(new WorkMode(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetBoolean(4)));
         return list;
     }
 
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveWorkModeAsync(WorkMode entry, CancellationToken ct = default) =>
-        UpsertAsync(entry.Id, entry.TenantId, entry.Name, KindWorkMode, entry.ScheduleLabel, null, null, entry.IsActive, ct);
+        SaveWorkModeAsync(
+            entry.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(entry.TenantId),
+            entry, ct);
 
-    public async Task<FineTypeCatalogItem?> GetFineTypeAsync(Guid id, CancellationToken ct = default)
+    public Task SaveWorkModeAsync(TenantScope tenantScope, WorkMode entry, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, entry.TenantId, "catalog.work_mode.save");
+        return UpsertAsync(tenantScope, entry.Id, entry.TenantId, entry.Name, KindWorkMode, entry.ScheduleLabel, null, null, entry.IsActive, ct);
+    }
+
+    // ─────────── FINE TYPE ─────────── //
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<FineTypeCatalogItem?> GetFineTypeAsync(Guid id, CancellationToken ct = default) =>
+        GetFineTypeAsync(TenantScope.Root, id, ct);
+
+    public async Task<FineTypeCatalogItem?> GetFineTypeAsync(TenantScope tenantScope, Guid id, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, name, standard_amount, is_active
-              FROM kompasos.catalog_items WHERE id = @id AND kind = @kind", conn);
+              FROM kompasos.catalog_items
+              WHERE id = @id AND kind = @kind
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
         cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindFineType;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
         return new FineTypeCatalogItem(r.GetGuid(0), r.GetGuid(1), r.GetString(2), new Money(r.GetDecimal(3)), r.GetBoolean(4));
     }
 
-    public async Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListFineTypesAsync(scope, includeInactive, ct);
+    }
+
+    public async Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<FineTypeCatalogItem>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         var activeFilter = includeInactive ? "" : " AND is_active = TRUE";
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, name, standard_amount, is_active
               FROM kompasos.catalog_items
-              WHERE tenant_id = @tenant AND kind = @kind" + activeFilter +
-            " ORDER BY name", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+              WHERE kind = @kind
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)" + activeFilter +
+            " ORDER BY name", session.Connection);
         cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindFineType;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
             list.Add(new FineTypeCatalogItem(r.GetGuid(0), r.GetGuid(1), r.GetString(2), new Money(r.GetDecimal(3)), r.GetBoolean(4)));
         return list;
     }
 
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveFineTypeAsync(FineTypeCatalogItem entry, CancellationToken ct = default) =>
-        UpsertAsync(entry.Id, entry.TenantId, entry.Name, KindFineType, null, entry.StandardAmount.Amount, null, entry.IsActive, ct);
+        SaveFineTypeAsync(
+            entry.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(entry.TenantId),
+            entry, ct);
 
-    public async Task<LeaveTypeCatalogItem?> GetLeaveTypeAsync(Guid id, CancellationToken ct = default)
+    public Task SaveFineTypeAsync(TenantScope tenantScope, FineTypeCatalogItem entry, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, entry.TenantId, "catalog.fine_type.save");
+        return UpsertAsync(tenantScope, entry.Id, entry.TenantId, entry.Name, KindFineType, null, entry.StandardAmount.Amount, null, entry.IsActive, ct);
+    }
+
+    // ─────────── LEAVE TYPE ─────────── //
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<LeaveTypeCatalogItem?> GetLeaveTypeAsync(Guid id, CancellationToken ct = default) =>
+        GetLeaveTypeAsync(TenantScope.Root, id, ct);
+
+    public async Task<LeaveTypeCatalogItem?> GetLeaveTypeAsync(TenantScope tenantScope, Guid id, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, name, default_duration_minutes, is_active
-              FROM kompasos.catalog_items WHERE id = @id AND kind = @kind", conn);
+              FROM kompasos.catalog_items
+              WHERE id = @id AND kind = @kind
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
         cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindLeaveType;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
         return new LeaveTypeCatalogItem(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetInt32(3), r.GetBoolean(4));
     }
 
-    public async Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListLeaveTypesAsync(scope, includeInactive, ct);
+    }
+
+    public async Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<LeaveTypeCatalogItem>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         var activeFilter = includeInactive ? "" : " AND is_active = TRUE";
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, name, default_duration_minutes, is_active
               FROM kompasos.catalog_items
-              WHERE tenant_id = @tenant AND kind = @kind" + activeFilter +
-            " ORDER BY name", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+              WHERE kind = @kind
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)" + activeFilter +
+            " ORDER BY name", session.Connection);
         cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = KindLeaveType;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
             list.Add(new LeaveTypeCatalogItem(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetInt32(3), r.GetBoolean(4)));
         return list;
     }
 
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveLeaveTypeAsync(LeaveTypeCatalogItem entry, CancellationToken ct = default) =>
-        UpsertAsync(entry.Id, entry.TenantId, entry.Name, KindLeaveType, null, null, entry.DefaultDurationMinutes, entry.IsActive, ct);
+        SaveLeaveTypeAsync(
+            entry.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(entry.TenantId),
+            entry, ct);
+
+    public Task SaveLeaveTypeAsync(TenantScope tenantScope, LeaveTypeCatalogItem entry, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, entry.TenantId, "catalog.leave_type.save");
+        return UpsertAsync(tenantScope, entry.Id, entry.TenantId, entry.Name, KindLeaveType, null, null, entry.DefaultDurationMinutes, entry.IsActive, ct);
+    }
 
     /// <summary>Üç kataloq üçün ortaq UPSERT — sütunlar UNIONdur, boş qollar NULL yazılır.
     /// `created_at`/`updated_at` DB trigger-i (TIME-1) tərəfindən doldurulur.</summary>
     private async Task UpsertAsync(
+        TenantScope tenantScope,
         Guid id, Guid tenantId, string name, string kind,
         string? scheduleLabel, decimal? standardAmount, int? defaultDurationMinutes,
         bool isActive, CancellationToken ct)
@@ -217,8 +308,8 @@ public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICat
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — kataloq yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"INSERT INTO kompasos.catalog_items
                 (id, tenant_id, kind, name, schedule_label, standard_amount, default_duration_minutes, is_active)
@@ -228,7 +319,7 @@ public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICat
                 schedule_label = EXCLUDED.schedule_label,
                 standard_amount = EXCLUDED.standard_amount,
                 default_duration_minutes = EXCLUDED.default_duration_minutes,
-                is_active = EXCLUDED.is_active", conn);
+                is_active = EXCLUDED.is_active", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
         cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@kind", NpgsqlDbType.Text).Value = kind;
@@ -280,52 +371,78 @@ public sealed class SupabaseCampaignPeriodRepository : TenantScopedRepositoryBas
             throw new NotSupportedException("kompasos.campaign_periods cədvəli mövcud deyil.");
     }
 
-    public async Task<CampaignPeriod?> GetAsync(Guid id, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<CampaignPeriod?> GetAsync(Guid id, CancellationToken ct = default) =>
+        GetAsync(TenantScope.Root, id, ct);
+
+    public async Task<CampaignPeriod?> GetAsync(TenantScope tenantScope, Guid id, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, name, start_date, end_date, created_by, created_at, is_active
-              FROM kompasos.campaign_periods WHERE id = @id", conn);
+              FROM kompasos.campaign_periods
+              WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? Read(r) : null;
     }
 
-    public async Task<IReadOnlyList<CampaignPeriod>> ListAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<CampaignPeriod>> ListAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListAsync(scope, includeInactive, ct);
+    }
+
+    public async Task<IReadOnlyList<CampaignPeriod>> ListAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<CampaignPeriod>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         var filter = includeInactive ? "" : " AND is_active = TRUE";
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, name, start_date, end_date, created_by, created_at, is_active
-              FROM kompasos.campaign_periods WHERE tenant_id = @tenant" + filter +
-            " ORDER BY start_date DESC", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+              FROM kompasos.campaign_periods
+              WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId)" + filter +
+            " ORDER BY start_date DESC", session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
         return list;
     }
 
-    public async Task SaveAsync(CampaignPeriod period, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task SaveAsync(CampaignPeriod period, CancellationToken ct = default) =>
+        SaveAsync(
+            period.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(period.TenantId),
+            period, ct);
+
+    public async Task SaveAsync(TenantScope tenantScope, CampaignPeriod period, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, period.TenantId, "campaign_period.save");
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — kampaniya yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         // `created_at` sütunu INSERT-də göndərilmir — TIME-1 trigger-i onu doldurur.
         await using var cmd = new NpgsqlCommand(
             @"INSERT INTO kompasos.campaign_periods
                 (id, tenant_id, name, start_date, end_date, created_by, is_active)
               VALUES (@id, @tenant, @name, @start, @end, @createdBy, @active)
               ON CONFLICT (id) DO UPDATE SET
-                is_active = EXCLUDED.is_active", conn);
+                is_active = EXCLUDED.is_active", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = period.Id;
         cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = period.TenantId;
         cmd.Parameters.Add("@name", NpgsqlDbType.Text).Value = period.Name;
@@ -616,32 +733,51 @@ public sealed class SupabaseSalesReviewQueueRepository : TenantScopedRepositoryB
                COALESCE(suggested_employee_name, ''), store_id
         FROM kompasos.sales_review_queue";
 
-    public async Task<SalesReviewItem?> GetAsync(Guid transactionId, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<SalesReviewItem?> GetAsync(Guid transactionId, CancellationToken ct = default) =>
+        GetAsync(TenantScope.Root, transactionId, ct);
+
+    public async Task<SalesReviewItem?> GetAsync(TenantScope tenantScope, Guid transactionId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand(SelectColumns + " WHERE transaction_id = @id", conn);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + " WHERE transaction_id = @id" +
+            " AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = transactionId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? Read(r) : null;
     }
 
-    public async Task<IReadOnlyList<SalesReviewItem>> ListQueueAsync(Guid tenantId, Guid? serverId, int limit, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<SalesReviewItem>> ListQueueAsync(Guid tenantId, Guid? serverId, int limit, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListQueueAsync(scope, serverId, limit, ct);
+    }
+
+    public async Task<IReadOnlyList<SalesReviewItem>> ListQueueAsync(TenantScope tenantScope, Guid? serverId, int limit, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<SalesReviewItem>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         // Yalnız açıq növbə — matched_at NULL şərti sabit literalla (qismən indekslə uyğunlaşır).
         var serverFilter = serverId.HasValue ? " AND erp_server_id = @server" : "";
         await using var cmd = new NpgsqlCommand(
             SelectColumns +
-            " WHERE tenant_id = @tenant AND matched_at IS NULL" + serverFilter +
-            " ORDER BY transaction_date LIMIT @limit", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+            " WHERE matched_at IS NULL" +
+            " AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)" + serverFilter +
+            " ORDER BY transaction_date LIMIT @limit", session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         if (serverId.HasValue) cmd.Parameters.Add("@server", NpgsqlDbType.Uuid).Value = serverId.Value;
         cmd.Parameters.Add("@limit", NpgsqlDbType.Integer).Value = limit;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -649,53 +785,81 @@ public sealed class SupabaseSalesReviewQueueRepository : TenantScopedRepositoryB
         return list;
     }
 
-    public async Task<int> QueueSizeAsync(Guid tenantId, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<int> QueueSizeAsync(Guid tenantId, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return QueueSizeAsync(scope, ct);
+    }
+
+    public async Task<int> QueueSizeAsync(TenantScope tenantScope, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return 0;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
-            "SELECT COUNT(*)::int FROM kompasos.sales_review_queue WHERE tenant_id = @tenant AND matched_at IS NULL", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+            @"SELECT COUNT(*)::int FROM kompasos.sales_review_queue
+              WHERE matched_at IS NULL
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         var val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return val is int i ? i : Convert.ToInt32(val);
     }
 
-    public async Task AssignAsync(Guid transactionId, Guid employeeId, Guid? storeId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task AssignAsync(Guid transactionId, Guid employeeId, Guid? storeId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default) =>
+        AssignAsync(TenantScope.Root, transactionId, employeeId, storeId, matchedBy, matchedAt, ct);
+
+    public async Task AssignAsync(TenantScope tenantScope, Guid transactionId, Guid employeeId, Guid? storeId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — bağlama yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        // Cross-tenant UPDATE fail-closed: WHERE tenant filtri əlavə edilir. Root scope üçün NULL sentinel filtri atır.
         await using var cmd = new NpgsqlCommand(
             @"UPDATE kompasos.sales_review_queue
               SET suggested_employee_id = @emp, store_id = COALESCE(@store, store_id),
                   confidence = 'MANUAL_MATCH', matched_by = @by, matched_at = @at
-              WHERE transaction_id = @id", conn);
+              WHERE transaction_id = @id
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = employeeId;
         cmd.Parameters.Add("@store", NpgsqlDbType.Uuid).Value = (object?)storeId ?? DBNull.Value;
         cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = matchedBy;
         cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = matchedAt;
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = transactionId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task ConfirmAsync(Guid transactionId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task ConfirmAsync(Guid transactionId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default) =>
+        ConfirmAsync(TenantScope.Root, transactionId, matchedBy, matchedAt, ct);
+
+    public async Task ConfirmAsync(TenantScope tenantScope, Guid transactionId, Guid matchedBy, DateTimeOffset matchedAt, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — təsdiq yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"UPDATE kompasos.sales_review_queue
               SET confidence = 'MANUAL_MATCH', matched_by = @by, matched_at = @at
-              WHERE transaction_id = @id AND suggested_employee_id IS NOT NULL", conn);
+              WHERE transaction_id = @id AND suggested_employee_id IS NOT NULL
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = matchedBy;
         cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = matchedAt;
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = transactionId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -762,76 +926,122 @@ public sealed class SupabaseSyncConflictRepository : TenantScopedRepositoryBase,
             throw new NotSupportedException("kompasos.sync_conflicts cədvəli mövcud deyil.");
     }
 
-    public async Task<SyncConflict?> GetAsync(Guid conflictId, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<SyncConflict?> GetAsync(Guid conflictId, CancellationToken ct = default) =>
+        GetAsync(TenantScope.Root, conflictId, ct);
+
+    public async Task<SyncConflict?> GetAsync(TenantScope tenantScope, Guid conflictId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, table_name, record_id, local_version, remote_version, detected_at
-              FROM kompasos.sync_conflicts WHERE id = @id", conn);
+              FROM kompasos.sync_conflicts
+              WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = conflictId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? Read(r) : null;
     }
 
-    public async Task<IReadOnlyList<SyncConflict>> ListOpenAsync(Guid tenantId, int limit, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<SyncConflict>> ListOpenAsync(Guid tenantId, int limit, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListOpenAsync(scope, limit, ct);
+    }
+
+    public async Task<IReadOnlyList<SyncConflict>> ListOpenAsync(TenantScope tenantScope, int limit, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<SyncConflict>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        // Tenant filtri əvvəlcə (indexi effektiv istifadə etsin, sonra open filtri).
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, table_name, record_id, local_version, remote_version, detected_at
               FROM kompasos.sync_conflicts
-              WHERE tenant_id = @tenant AND resolved_at IS NULL
-              ORDER BY detected_at LIMIT @limit", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+              WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
+                AND resolved_at IS NULL
+              ORDER BY detected_at LIMIT @limit", session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         cmd.Parameters.Add("@limit", NpgsqlDbType.Integer).Value = limit;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
         return list;
     }
 
-    public async Task<int> OpenCountAsync(Guid tenantId, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<int> OpenCountAsync(Guid tenantId, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return OpenCountAsync(scope, ct);
+    }
+
+    public async Task<int> OpenCountAsync(TenantScope tenantScope, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return 0;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
-            "SELECT COUNT(*)::int FROM kompasos.sync_conflicts WHERE tenant_id = @tenant AND resolved_at IS NULL", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+            @"SELECT COUNT(*)::int FROM kompasos.sync_conflicts
+              WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
+                AND resolved_at IS NULL", session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false));
     }
 
-    public async Task<bool> ResolveAsync(Guid conflictId, ConflictResolution resolution,
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<bool> ResolveAsync(Guid conflictId, ConflictResolution resolution,
+        Guid resolvedBy, DateTimeOffset resolvedAt, string note, CancellationToken ct = default) =>
+        ResolveAsync(TenantScope.Root, conflictId, resolution, resolvedBy, resolvedAt, note, ct);
+
+    public async Task<bool> ResolveAsync(TenantScope tenantScope, Guid conflictId, ConflictResolution resolution,
         Guid resolvedBy, DateTimeOffset resolvedAt, string note, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — konflikt bağlana bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
-        // Atomik CAS — yalnız hələ açıqsa bağlanır (yarış çərəzi qorunur).
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        // Atomik CAS + tenant filtri əvvəlcə — cross-tenant konflikti bağlamağa cəhd fail-closed.
         await using var cmd = new NpgsqlCommand(
             @"UPDATE kompasos.sync_conflicts
               SET resolved_at = @at, resolved_by = @by, resolution = @res, resolution_note = @note
-              WHERE id = @id AND resolved_at IS NULL", conn);
+              WHERE id = @id
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
+                AND resolved_at IS NULL", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = conflictId;
         cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = resolvedAt;
         cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = resolvedBy;
         cmd.Parameters.Add("@res", NpgsqlDbType.Text).Value = ResolutionToDb(resolution);
         cmd.Parameters.Add("@note", NpgsqlDbType.Text).Value = note;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         var rows = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         return rows == 1;
     }
 
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<int> ApplyLocalVersionAsync(string tableName, string recordId,
+        IReadOnlyDictionary<string, object?> localVersion, CancellationToken ct = default) =>
+        ApplyLocalVersionAsync(TenantScope.Root, tableName, recordId, localVersion, ct);
+
+    public Task<int> ApplyLocalVersionAsync(TenantScope tenantScope, string tableName, string recordId,
         IReadOnlyDictionary<string, object?> localVersion, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         // KRİTİK: dinamik cədvəl adı ilə UPDATE yazmaq üçün adın validasiyası mütləqdir
         // (identifier injection). Bu port hazırda YALNIZ SyncConflict.AuditCriticalTables
         // siyahısındakı cədvəllərə icazə verir — sabit siyahı, injection yoxdur.
@@ -1004,13 +1214,21 @@ public sealed class SupabaseOvertimeLogRepository : TenantScopedRepositoryBase, 
             throw new NotSupportedException("kompasos.overtime_log cədvəli mövcud deyil.");
     }
 
-    public async Task SaveAsync(OvertimeRecord record, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task SaveAsync(OvertimeRecord record, CancellationToken ct = default) =>
+        SaveAsync(
+            record.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(record.TenantId),
+            record, ct);
+
+    public async Task SaveAsync(TenantScope tenantScope, OvertimeRecord record, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, record.TenantId, "overtime.save");
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — overtime yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         // (tenant, employee, work_date) UNIQUE — audit ikiqat sayı əngəlləyir.
         await using var cmd = new NpgsqlCommand(
             @"INSERT INTO kompasos.overtime_log
@@ -1020,7 +1238,7 @@ public sealed class SupabaseOvertimeLogRepository : TenantScopedRepositoryBase, 
                 norm_hours = EXCLUDED.norm_hours,
                 actual_hours = EXCLUDED.actual_hours,
                 hours_over_norm = EXCLUDED.hours_over_norm,
-                source = EXCLUDED.source", conn);
+                source = EXCLUDED.source", session.Connection);
         cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = record.TenantId;
         cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = record.EmployeeId;
         cmd.Parameters.Add("@date", NpgsqlDbType.Date).Value = record.WorkDate;
@@ -1031,19 +1249,29 @@ public sealed class SupabaseOvertimeLogRepository : TenantScopedRepositoryBase, 
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<OvertimeRecord>> ListForPeriodAsync(Guid tenantId, DateOnly start, DateOnly end, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<OvertimeRecord>> ListForPeriodAsync(Guid tenantId, DateOnly start, DateOnly end, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListForPeriodAsync(scope, start, end, ct);
+    }
+
+    public async Task<IReadOnlyList<OvertimeRecord>> ListForPeriodAsync(TenantScope tenantScope, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<OvertimeRecord>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"SELECT tenant_id, employee_id, work_date, norm_hours, actual_hours, hours_over_norm, source
               FROM kompasos.overtime_log
-              WHERE tenant_id = @tenant AND work_date BETWEEN @start AND @end
-              ORDER BY work_date", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+              WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
+                AND work_date BETWEEN @start AND @end
+              ORDER BY work_date", session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         cmd.Parameters.Add("@start", NpgsqlDbType.Date).Value = start;
         cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = end;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -1051,20 +1279,30 @@ public sealed class SupabaseOvertimeLogRepository : TenantScopedRepositoryBase, 
         return list;
     }
 
-    public async Task<IReadOnlyList<OvertimeRecord>> ListForEmployeePeriodAsync(Guid tenantId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<OvertimeRecord>> ListForEmployeePeriodAsync(Guid tenantId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListForEmployeePeriodAsync(scope, employeeId, start, end, ct);
+    }
+
+    public async Task<IReadOnlyList<OvertimeRecord>> ListForEmployeePeriodAsync(TenantScope tenantScope, Guid employeeId, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<OvertimeRecord>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"SELECT tenant_id, employee_id, work_date, norm_hours, actual_hours, hours_over_norm, source
               FROM kompasos.overtime_log
-              WHERE tenant_id = @tenant AND employee_id = @emp
+              WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
+                AND employee_id = @emp
                 AND work_date BETWEEN @start AND @end
-              ORDER BY work_date", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+              ORDER BY work_date", session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = employeeId;
         cmd.Parameters.Add("@start", NpgsqlDbType.Date).Value = start;
         cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = end;
@@ -1121,25 +1359,34 @@ public sealed class SupabaseWorkedHoursProvider : TenantScopedRepositoryBase, IW
         finally { _gate.Release(); }
     }
 
-    public async Task<IReadOnlyList<WorkedSpan>> SpansForAsync(Guid storeId, DateOnly workDate, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<WorkedSpan>> SpansForAsync(Guid storeId, DateOnly workDate, CancellationToken ct = default) =>
+        SpansForAsync(TenantScope.Root, storeId, workDate, ct);
+
+    public async Task<IReadOnlyList<WorkedSpan>> SpansForAsync(TenantScope tenantScope, Guid storeId, DateOnly workDate, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var list = new List<WorkedSpan>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
         try
         {
-            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
             // Sadə model: hər check-in/check-out cütünü aggregate edir. `is_measurable` = uğurlu
-            // bağlanmış attendance sətri (verified + rejected DEYİL).
+            // bağlanmış attendance sətri (verified + rejected DEYİL). Tenant filtri: eyni store_id
+            // müxtəlif tenant-lərdə fərqli işçilərin cədvəllərini birləşdirməsin deyə.
             await using var cmd = new NpgsqlCommand(
                 @"SELECT employee_id,
                          SUM(EXTRACT(EPOCH FROM (COALESCE(check_out_at, check_in_at) - check_in_at)) / 3600.0)::numeric AS worked_hours
                   FROM kompasos.attendance_records
                   WHERE store_id = @store
+                    AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
                     AND DATE(check_in_at) = @date
                     AND status = 'VERIFIED'
-                  GROUP BY employee_id", conn);
+                  GROUP BY employee_id", session.Connection);
             cmd.Parameters.Add("@store", NpgsqlDbType.Uuid).Value = storeId;
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             cmd.Parameters.Add("@date", NpgsqlDbType.Date).Value = workDate;
             await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await r.ReadAsync(ct).ConfigureAwait(false))
@@ -1194,29 +1441,42 @@ public sealed class SupabaseSentReminderLog : TenantScopedRepositoryBase, ISentR
             throw new NotSupportedException("kompasos.payment_reminders_log cədvəli mövcud deyil.");
     }
 
-    public async Task<bool> WasSentAsync(string stageKey, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<bool> WasSentAsync(string stageKey, CancellationToken ct = default) =>
+        WasSentAsync(TenantScope.Root, stageKey, ct);
+
+    public async Task<bool> WasSentAsync(TenantScope tenantScope, string stageKey, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return false;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        // Reminder planlayıcısı Master (vendor) səviyyəlidir — Root scope ilə qlobal
+        // stage_key sətri oxunur. stage_key özü tenant kontekstini daşıyır (məs.
+        // "billing.tenant-<id>.30d") — cross-tenant leakage stage_key naming ilə qorunur.
         await using var cmd = new NpgsqlCommand(
-            "SELECT EXISTS(SELECT 1 FROM kompasos.payment_reminders_log WHERE stage_key = @k)", conn);
+            "SELECT EXISTS(SELECT 1 FROM kompasos.payment_reminders_log WHERE stage_key = @k)", session.Connection);
         cmd.Parameters.Add("@k", NpgsqlDbType.Text).Value = stageKey;
         return (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
 
-    public async Task MarkSentAsync(string stageKey, DateTimeOffset sentAt, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task MarkSentAsync(string stageKey, DateTimeOffset sentAt, CancellationToken ct = default) =>
+        MarkSentAsync(TenantScope.Root, stageKey, sentAt, ct);
+
+    public async Task MarkSentAsync(TenantScope tenantScope, string stageKey, DateTimeOffset sentAt, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — xatırlatma qeydi yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         // Yenidən göndəriş olmasın deyə ON CONFLICT DO NOTHING (idempotent).
         await using var cmd = new NpgsqlCommand(
             @"INSERT INTO kompasos.payment_reminders_log (stage_key, sent_at)
-              VALUES (@k, @at) ON CONFLICT (stage_key) DO NOTHING", conn);
+              VALUES (@k, @at) ON CONFLICT (stage_key) DO NOTHING", session.Connection);
         cmd.Parameters.Add("@k", NpgsqlDbType.Text).Value = stageKey;
         cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = sentAt;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -1262,31 +1522,48 @@ public sealed class SupabaseExecutiveDigestRepository : TenantScopedRepositoryBa
             throw new NotSupportedException("kompasos.executive_digest_config cədvəli mövcud deyil.");
     }
 
-    public async Task<IReadOnlyList<ExecutiveDigestConfig>> ListForTenantAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<ExecutiveDigestConfig>> ListForTenantAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListForTenantAsync(scope, includeInactive, ct);
+    }
+
+    public async Task<IReadOnlyList<ExecutiveDigestConfig>> ListForTenantAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<ExecutiveDigestConfig>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         var filter = includeInactive ? "" : " AND is_active = TRUE";
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, recipient_role, frequency, metrics, created_by, last_sent_at, is_active
               FROM kompasos.executive_digest_config
-              WHERE tenant_id = @tenant" + filter, conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+              WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId)" + filter, session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
         return list;
     }
 
-    public async Task<ExecutiveDigestConfig> SaveAsync(ExecutiveDigestConfig entry, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<ExecutiveDigestConfig> SaveAsync(ExecutiveDigestConfig entry, CancellationToken ct = default) =>
+        SaveAsync(
+            entry.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(entry.TenantId),
+            entry, ct);
+
+    public async Task<ExecutiveDigestConfig> SaveAsync(TenantScope tenantScope, ExecutiveDigestConfig entry, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, entry.TenantId, "executive_digest.save");
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — digest konfiqurasiyası yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         var id = entry.Id ?? Guid.NewGuid();
         var metrics = new List<string>(entry.Metrics.Count);
         foreach (var m in entry.Metrics) metrics.Add(MetricToDb(m));
@@ -1299,7 +1576,7 @@ public sealed class SupabaseExecutiveDigestRepository : TenantScopedRepositoryBa
                 frequency = EXCLUDED.frequency,
                 metrics = EXCLUDED.metrics,
                 last_sent_at = EXCLUDED.last_sent_at,
-                is_active = EXCLUDED.is_active", conn);
+                is_active = EXCLUDED.is_active", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
         cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = entry.TenantId;
         cmd.Parameters.Add("@role", NpgsqlDbType.Text).Value = entry.RecipientRole;
@@ -1313,38 +1590,56 @@ public sealed class SupabaseExecutiveDigestRepository : TenantScopedRepositoryBa
         return entry;
     }
 
-    public async Task DeactivateAsync(Guid tenantId, Guid configId, Guid changedBy, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task DeactivateAsync(Guid tenantId, Guid configId, Guid changedBy, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return DeactivateAsync(scope, configId, changedBy, ct);
+    }
+
+    public async Task DeactivateAsync(TenantScope tenantScope, Guid configId, Guid changedBy, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — digest deaktivləşdirilə bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         // `changed_by` sütunu ayrıca audit sütunudur (DB varsa yenilənir; yoxdursa
         // istifadə edilmir — burada konservativ olaraq yazmırıq. Real audit
         // `IAuditLog.WriteAsync` çağırışı ilə use case tərəfində gedir).
         await using var cmd = new NpgsqlCommand(
             @"UPDATE kompasos.executive_digest_config
               SET is_active = FALSE
-              WHERE id = @id AND tenant_id = @tenant", conn);
+              WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = configId;
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task MarkSentAsync(Guid tenantId, Guid configId, DateTimeOffset sentAt, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task MarkSentAsync(Guid tenantId, Guid configId, DateTimeOffset sentAt, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return MarkSentAsync(scope, configId, sentAt, ct);
+    }
+
+    public async Task MarkSentAsync(TenantScope tenantScope, Guid configId, DateTimeOffset sentAt, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — digest göndəriş qeydi yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"UPDATE kompasos.executive_digest_config
               SET last_sent_at = @at
-              WHERE id = @id AND tenant_id = @tenant", conn);
+              WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = configId;
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = sentAt;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -1432,31 +1727,48 @@ public sealed class SupabaseDigestMetricProvider : TenantScopedRepositoryBase, I
         finally { _gate.Release(); }
     }
 
-    public async Task<string> MetricValueAsync(Guid tenantId, DigestMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<string> MetricValueAsync(Guid tenantId, DigestMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return MetricValueAsync(scope, metric, start, end, ct);
+    }
+
+    public async Task<string> MetricValueAsync(TenantScope tenantScope, DigestMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return "0";
         try
         {
-            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+            // Hər aqreqat SQL-i tenant filter-ini `(@t::uuid IS NULL OR tenant_id = @t)` ilə
+            // saxlayır — Root aktoru bütün tenantları toplu şəkildə görür (vendor icmalı).
             var sql = metric switch
             {
                 DigestMetric.FineCount =>
-                    "SELECT COUNT(*)::int FROM kompasos.fines WHERE tenant_id=@t AND fine_date BETWEEN @s AND @e",
+                    @"SELECT COUNT(*)::int FROM kompasos.fines
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t) AND fine_date BETWEEN @s AND @e",
                 DigestMetric.OvertimeHours =>
-                    "SELECT COALESCE(SUM(hours_over_norm),0)::numeric FROM kompasos.overtime_log WHERE tenant_id=@t AND work_date BETWEEN @s AND @e",
+                    @"SELECT COALESCE(SUM(hours_over_norm),0)::numeric FROM kompasos.overtime_log
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t) AND work_date BETWEEN @s AND @e",
                 DigestMetric.OpenExceptionCount =>
-                    "SELECT COUNT(*)::int FROM kompasos.exception_records WHERE tenant_id=@t AND created_at::date BETWEEN @s AND @e AND status='OPEN'",
+                    @"SELECT COUNT(*)::int FROM kompasos.exception_records
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t)
+                        AND created_at::date BETWEEN @s AND @e AND status='OPEN'",
                 DigestMetric.LateCheckInCount =>
-                    "SELECT COUNT(*)::int FROM kompasos.attendance_records WHERE tenant_id=@t AND check_in_at::date BETWEEN @s AND @e AND is_late=TRUE",
+                    @"SELECT COUNT(*)::int FROM kompasos.attendance_records
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t)
+                        AND check_in_at::date BETWEEN @s AND @e AND is_late=TRUE",
                 DigestMetric.TurnoverRisk =>
                     // Turnover riskini hesablamaq üçün ayrıca sxem lazımdır; hazırda konservativ 0.
                     // Bu port aqreqatı hesablamır — Python analytics servisi qaytarır. Boşluq açıq etiraf.
                     "SELECT 0::int",
                 _ => throw new ArgumentOutOfRangeException(nameof(metric), metric, "Naməlum digest metriki."),
             };
-            await using var cmd = new NpgsqlCommand(sql, conn);
-            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+            await using var cmd = new NpgsqlCommand(sql, session.Connection);
+            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             cmd.Parameters.Add("@s", NpgsqlDbType.Date).Value = start;
             cmd.Parameters.Add("@e", NpgsqlDbType.Date).Value = end;
             var val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
@@ -1464,7 +1776,8 @@ public sealed class SupabaseDigestMetricProvider : TenantScopedRepositoryBase, I
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Digest metriki alınmadı: tenant={TenantId} metric={Metric}", tenantId, metric);
+            _log.LogWarning(ex, "Digest metriki alınmadı: tenant={Tenant} metric={Metric}",
+                tenantScope.IsRoot ? "root" : tenantScope.TenantId.ToString(), metric);
             return "0";
         }
     }
@@ -1500,48 +1813,72 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
         finally { _gate.Release(); }
     }
 
-    public async Task<IReadOnlyDictionary<Guid, string>> ActiveStoresAsync(Guid tenantId, CancellationToken ct = default)
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyDictionary<Guid, string>> ActiveStoresAsync(Guid tenantId, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ActiveStoresAsync(scope, ct);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> ActiveStoresAsync(TenantScope tenantScope, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var map = new Dictionary<Guid, string>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return map;
         try
         {
-            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
             await using var cmd = new NpgsqlCommand(
                 @"SELECT id, name FROM kompasos.stores
-                  WHERE tenant_id = @t AND is_active = TRUE ORDER BY name", conn);
-            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+                  WHERE (@t::uuid IS NULL OR tenant_id = @t) AND is_active = TRUE
+                  ORDER BY name", session.Connection);
+            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await r.ReadAsync(ct).ConfigureAwait(false))
                 map[r.GetGuid(0)] = r.GetString(1);
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Aktiv mağazalar alınmadı: tenant={TenantId}", tenantId);
+            _log.LogWarning(ex, "Aktiv mağazalar alınmadı: tenant={Tenant}",
+                tenantScope.IsRoot ? "root" : tenantScope.TenantId.ToString());
         }
         return map;
     }
 
-    public async Task<IReadOnlyDictionary<Guid, double>> MetricValuesAsync(
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyDictionary<Guid, double>> MetricValuesAsync(
         Guid tenantId, BenchmarkMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return MetricValuesAsync(scope, metric, start, end, ct);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, double>> MetricValuesAsync(
+        TenantScope tenantScope, BenchmarkMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var map = new Dictionary<Guid, double>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return map;
         try
         {
-            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+            // Hər aqreqat SQL-i tenant filter-ini `(@t::uuid IS NULL OR ... = @t)` ilə saxlayır —
+            // Root aktoru bütün tenant-ların per-store aqreqatlarını görür (vendor analytics).
             var sql = metric switch
             {
                 BenchmarkMetric.FineCount =>
                     @"SELECT store_id, COUNT(*)::float FROM kompasos.fines
-                      WHERE tenant_id=@t AND store_id IS NOT NULL AND fine_date BETWEEN @s AND @e
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t)
+                        AND store_id IS NOT NULL AND fine_date BETWEEN @s AND @e
                       GROUP BY store_id",
                 BenchmarkMetric.OvertimeHours =>
                     @"SELECT e.store_id, COALESCE(SUM(o.hours_over_norm),0)::float
                       FROM kompasos.overtime_log o JOIN kompasos.employees e ON e.id = o.employee_id
-                      WHERE o.tenant_id=@t AND e.store_id IS NOT NULL AND o.work_date BETWEEN @s AND @e
+                      WHERE (@t::uuid IS NULL OR o.tenant_id = @t)
+                        AND e.store_id IS NOT NULL AND o.work_date BETWEEN @s AND @e
                       GROUP BY e.store_id",
                 BenchmarkMetric.AttendanceRate =>
                     // Sadə model: verified/total oranı — 0..1 arası. Empty dövr üçün sətir gəlmir.
@@ -1549,12 +1886,14 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
                              (SUM(CASE WHEN status='VERIFIED' THEN 1 ELSE 0 END)::float
                               / NULLIF(COUNT(*),0)::float)
                       FROM kompasos.attendance_records
-                      WHERE tenant_id=@t AND store_id IS NOT NULL AND check_in_at::date BETWEEN @s AND @e
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t)
+                        AND store_id IS NOT NULL AND check_in_at::date BETWEEN @s AND @e
                       GROUP BY store_id",
                 BenchmarkMetric.PointsBalance =>
                     @"SELECT e.store_id, COALESCE(SUM(p.points),0)::float
                       FROM kompasos.points_entries p JOIN kompasos.employees e ON e.id = p.employee_id
-                      WHERE p.tenant_id=@t AND e.store_id IS NOT NULL AND p.created_at::date BETWEEN @s AND @e
+                      WHERE (@t::uuid IS NULL OR p.tenant_id = @t)
+                        AND e.store_id IS NOT NULL AND p.created_at::date BETWEEN @s AND @e
                       GROUP BY e.store_id",
                 BenchmarkMetric.TurnoverRisk =>
                     // Turnover riskini burada hesablamırıq — Python analytics servisi qaytarır.
@@ -1565,8 +1904,9 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
                     "SELECT NULL::uuid, 0.0::float WHERE FALSE",
                 _ => throw new ArgumentOutOfRangeException(nameof(metric), metric, "Naməlum benchmark metriki."),
             };
-            await using var cmd = new NpgsqlCommand(sql, conn);
-            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+            await using var cmd = new NpgsqlCommand(sql, session.Connection);
+            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             cmd.Parameters.Add("@s", NpgsqlDbType.Date).Value = start;
             cmd.Parameters.Add("@e", NpgsqlDbType.Date).Value = end;
             await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -1578,7 +1918,8 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Benchmark metriki alınmadı: tenant={TenantId} metric={Metric}", tenantId, metric);
+            _log.LogWarning(ex, "Benchmark metriki alınmadı: tenant={Tenant} metric={Metric}",
+                tenantScope.IsRoot ? "root" : tenantScope.TenantId.ToString(), metric);
         }
         return map;
     }

@@ -7,6 +7,7 @@
     <Grid Margin="{StaticResource Padding.Md}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -24,11 +25,47 @@
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="kiosk" />
 
+        <!-- BÖYÜK CANLI SAAT (Python group_a_kiosk.py::_clock ekvivalenti) -->
+        <Border Grid.Row="1"
+                Margin="0,0,0,16"
+                Padding="24,16"
+                CornerRadius="{StaticResource Radius.Panel}"
+                Background="{DynamicResource Bg.Card}"
+                BorderBrush="{DynamicResource Border.Card}"
+                BorderThickness="1"
+                HorizontalAlignment="Stretch">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock x:Name="KioskDateText"
+                               Text="—"
+                               Style="{StaticResource Text.KioskDate}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock Text="{Binding StoreName, FallbackValue='Kiosk terminalı'}"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Muted}"
+                               Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Grid.Column="1"
+                           x:Name="KioskClockText"
+                           Text="00:00:00"
+                           Style="{StaticResource Text.KioskClock}"
+                           Foreground="{DynamicResource Text.Primary}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.Name="Kiosk canlı saatı" />
+            </Grid>
+        </Border>
+
         <!-- Böyük vəziyyət kartı -->
-        <materialDesign:Card Grid.Row="1"
-                             Padding="{StaticResource Padding.Xl}"
-                             UniformCornerRadius="16"
-                             Background="{DynamicResource Bg.Card}">
+        <Border Grid.Row="2"
+                Padding="{StaticResource Padding.Xl}"
+                CornerRadius="{StaticResource Radius.Modal}"
+                Background="{DynamicResource Bg.Card}"
+                BorderBrush="{DynamicResource Border.Card}"
+                BorderThickness="1">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -69,39 +106,32 @@
                         <TextBlock Text="→" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Top" Margin="0,3,0,0" />
                         <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource State.Warning}" /><TextBlock Text="CheckingIn" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
                         <TextBlock Text="→" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Top" Margin="0,3,0,0" />
-                        <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource Brand.Mint}" /><TextBlock Text="OnDuty" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
+                        <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource Brand.Teal.Light}" /><TextBlock Text="OnDuty" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
                         <TextBlock Text="↕" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Top" Margin="0,3,0,0" />
                         <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource State.Info}" /><TextBlock Text="OnLeave" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
                     </ItemsControl.Items>
                 </ItemsControl>
 
-                <!-- Əməliyyat düymələri -->
+                <!-- Əməliyyat düymələri — brend Kiosk stilləri (KompasButtons.xaml) -->
                 <WrapPanel Grid.Row="3" HorizontalAlignment="Center">
-                    <Button Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
+                    <Button Style="{StaticResource Button.Kiosk.Primary}"
                             Content="İŞƏ BAŞLADIM"
-                            FontWeight="SemiBold"
-                            Height="48"
-                            Padding="20,0"
-                            Margin="4"
+                            Margin="6"
                             Command="{Binding StartCheckInCommand}" />
-                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                    <Button Style="{StaticResource Button.Kiosk.Secondary}"
                             Content="Simulyasiya: Kamera Operatoru Təsdiqlədi"
-                            Height="48"
-                            Padding="20,0"
-                            Margin="4"
+                            Margin="6"
                             Command="{Binding SimulateVerifiedCommand}" />
-                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                    <Button Style="{StaticResource Button.Kiosk.Ghost}"
                             Content="Şifti Sonlandır"
-                            Height="48"
-                            Padding="20,0"
-                            Margin="4"
+                            Margin="6"
                             Command="{Binding EndShiftCommand}" />
                 </WrapPanel>
             </Grid>
-        </materialDesign:Card>
+        </Border>
 
         <!-- Alt status -->
-        <Border Grid.Row="2"
+        <Border Grid.Row="3"
                 Margin="0,16,0,0"
                 Background="{DynamicResource Bg.Surface}"
                 Padding="{StaticResource Padding.Md}"

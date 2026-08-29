@@ -71,9 +71,34 @@ public sealed class CampaignPeriodsUseCase
     }
 }
 
+/// <summary>Kampaniya dövrləri repository portu.
+/// <remarks>Wave 10 B: köhnə imza [Obsolete] — TenantScope-a keç.</remarks></summary>
 public interface ICampaignPeriodRepository
 {
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<CampaignPeriod?> GetAsync(Guid id, CancellationToken ct = default);
+    Task<CampaignPeriod?> GetAsync(TenantScope tenantScope, Guid id, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetAsync(id, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<CampaignPeriod>> ListAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default);
+    Task<IReadOnlyList<CampaignPeriod>> ListAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ListAsync(tenantScope?.TenantId ?? Guid.Empty, includeInactive, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveAsync(CampaignPeriod period, CancellationToken ct = default);
+    Task SaveAsync(TenantScope tenantScope, CampaignPeriod period, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(period, ct);
+#pragma warning restore CS0618
+    }
 }

@@ -132,18 +132,93 @@ public sealed class CatalogManagementUseCase
     }
 }
 
-/// <summary>Üç kataloq üçün oxu/yazı portu.</summary>
+/// <summary>Üç kataloq üçün oxu/yazı portu.
+/// <remarks>
+/// <b>Wave 10 Batch B:</b> köhnə <c>Guid tenantId</c> imzaları [Obsolete] — TenantScope
+/// overload-una keç. Get-lərə də scope əlavə olundu ki, eyni id müxtəlif tenant-lərdə
+/// olsa cross-tenant leakage baş verməsin (SEC-008 icrası).
+/// </remarks>
+/// </summary>
 public interface ICatalogRepository
 {
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<WorkMode?> GetWorkModeAsync(Guid id, CancellationToken ct = default);
+    Task<WorkMode?> GetWorkModeAsync(TenantScope tenantScope, Guid id, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetWorkModeAsync(id, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<WorkMode>> ListWorkModesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default);
+    Task<IReadOnlyList<WorkMode>> ListWorkModesAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ListWorkModesAsync(tenantScope?.TenantId ?? Guid.Empty, includeInactive, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveWorkModeAsync(WorkMode entry, CancellationToken ct = default);
+    Task SaveWorkModeAsync(TenantScope tenantScope, WorkMode entry, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveWorkModeAsync(entry, ct);
+#pragma warning restore CS0618
+    }
 
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<FineTypeCatalogItem?> GetFineTypeAsync(Guid id, CancellationToken ct = default);
-    Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default);
-    Task SaveFineTypeAsync(FineTypeCatalogItem entry, CancellationToken ct = default);
+    Task<FineTypeCatalogItem?> GetFineTypeAsync(TenantScope tenantScope, Guid id, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetFineTypeAsync(id, ct);
+#pragma warning restore CS0618
+    }
 
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default);
+    Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ListFineTypesAsync(tenantScope?.TenantId ?? Guid.Empty, includeInactive, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    Task SaveFineTypeAsync(FineTypeCatalogItem entry, CancellationToken ct = default);
+    Task SaveFineTypeAsync(TenantScope tenantScope, FineTypeCatalogItem entry, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveFineTypeAsync(entry, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<LeaveTypeCatalogItem?> GetLeaveTypeAsync(Guid id, CancellationToken ct = default);
+    Task<LeaveTypeCatalogItem?> GetLeaveTypeAsync(TenantScope tenantScope, Guid id, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetLeaveTypeAsync(id, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default);
+    Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesAsync(TenantScope tenantScope, bool includeInactive, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return ListLeaveTypesAsync(tenantScope?.TenantId ?? Guid.Empty, includeInactive, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveLeaveTypeAsync(LeaveTypeCatalogItem entry, CancellationToken ct = default);
+    Task SaveLeaveTypeAsync(TenantScope tenantScope, LeaveTypeCatalogItem entry, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveLeaveTypeAsync(entry, ct);
+#pragma warning restore CS0618
+    }
 }

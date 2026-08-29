@@ -502,8 +502,36 @@ public partial class App : Application
         nav.Register("benchmark", typeof(KompasOS.UI.Views.Benchmarks.MultiStoreBenchmarkView));
         nav.Register("plugin-wizard", typeof(KompasOS.UI.Views.Plugins.PluginInstallWizard));
 
+        // Splash: MainWindow render olana qədər brend loqosu göstərilir.
+        // Capture rejimində splash lazım deyil (avtomat skrinşotlar).
+        KompasOS.UI.Views.Shared.SplashWindow? splash = null;
+        if (_captureMode is null)
+        {
+            try
+            {
+                splash = new KompasOS.UI.Views.Shared.SplashWindow();
+                splash.ShowAndFadeIn();
+                splash.UpdateStatus("Xidmətlər hazırlanır…");
+            }
+            catch (Exception ex)
+            {
+                // Splash sırf estetikdir — çökdürməməlidir.
+                _logger.LogWarning(ex, "Splash göstərilə bilmədi (davam edilir).");
+                splash = null;
+            }
+        }
+
         var main = _host.Services.GetRequiredService<MainWindow>();
         main.DataContext = _host.Services.GetRequiredService<ShellViewModel>();
+        // MainWindow ilk dəfə paint olunanda splash-ı fade-out et.
+        if (splash is not null)
+        {
+            main.ContentRendered += (_, _) =>
+            {
+                try { splash.FadeOutAndClose(); }
+                catch (Exception ex) { _logger!.LogWarning(ex, "Splash bağlana bilmədi."); }
+            };
+        }
         main.Show();
 
         nav.NavigateTo("login");
