@@ -36,38 +36,42 @@ public sealed class CatalogManagementUseCase
 
     public async Task<WorkMode> SaveWorkModeAsync(Guid actorId, WorkMode entry, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, Permission.CanManageWorkModes, "catalog.work_mode.save", ct).ConfigureAwait(false);
-        await _repo.SaveWorkModeAsync(entry, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(entry.TenantId);
+        await RequireAsync(scope, actorId, Permission.CanManageWorkModes, "catalog.work_mode.save", ct).ConfigureAwait(false);
+        await _repo.SaveWorkModeAsync(scope, entry, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"catalog.work_mode.saved:{entry.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return entry;
     }
 
     public async Task DeactivateWorkModeAsync(Guid actorId, Guid workModeId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, Permission.CanManageWorkModes, "catalog.work_mode.deactivate", ct).ConfigureAwait(false);
-        var entry = await _repo.GetWorkModeAsync(workModeId, ct).ConfigureAwait(false)
+        var entry = await _repo.GetWorkModeAsync(TenantScope.Root, workModeId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"İş rejimi tapılmadı: {workModeId}");
+        var scope = TenantScope.Create(entry.TenantId);
+        await RequireAsync(scope, actorId, Permission.CanManageWorkModes, "catalog.work_mode.deactivate", ct).ConfigureAwait(false);
         entry.Deactivate();
-        await _repo.SaveWorkModeAsync(entry, ct).ConfigureAwait(false);
+        await _repo.SaveWorkModeAsync(scope, entry, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"catalog.work_mode.deactivated:{workModeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     /// <summary>Növbə matrisi üçün — yalnız aktivlər, səlahiyyət tələb olunmur (seçir, dəyişmir).</summary>
     public Task<IReadOnlyList<WorkMode>> ListWorkModesForSelectionAsync(Guid tenantId, CancellationToken ct = default) =>
-        _repo.ListWorkModesAsync(tenantId, includeInactive: false, ct);
+        _repo.ListWorkModesAsync(TenantScope.Create(tenantId), includeInactive: false, ct);
 
     public async Task<IReadOnlyList<WorkMode>> ListWorkModesForManagementAsync(Guid actorId, Guid tenantId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, Permission.CanManageWorkModes, "catalog.work_mode.list", ct).ConfigureAwait(false);
-        return await _repo.ListWorkModesAsync(tenantId, includeInactive: true, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, Permission.CanManageWorkModes, "catalog.work_mode.list", ct).ConfigureAwait(false);
+        return await _repo.ListWorkModesAsync(scope, includeInactive: true, ct).ConfigureAwait(false);
     }
 
     // ─────────────────────────── FINE TYPE ─────────────────────────── //
 
     public async Task<FineTypeCatalogItem> SaveFineTypeAsync(Guid actorId, FineTypeCatalogItem entry, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, Permission.CanManageFineTypes, "catalog.fine_type.save", ct).ConfigureAwait(false);
-        await _repo.SaveFineTypeAsync(entry, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(entry.TenantId);
+        await RequireAsync(scope, actorId, Permission.CanManageFineTypes, "catalog.fine_type.save", ct).ConfigureAwait(false);
+        await _repo.SaveFineTypeAsync(scope, entry, ct).ConfigureAwait(false);
         // Qiymət dəyişikliyi keçmiş cərimələri ETKİLƏMİR, LAKİN GƏLƏCƏK cərimələrin məbləğini
         // təyin edir — auditdə kim/nə vaxt/nəyə qaldırdığı görünməlidir (anti-fraud).
         await _audit.WriteAsync($"catalog.fine_type.saved:{entry.Id}:{entry.StandardAmount.ToDbString()}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
@@ -76,57 +80,62 @@ public sealed class CatalogManagementUseCase
 
     public async Task DeactivateFineTypeAsync(Guid actorId, Guid fineTypeId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, Permission.CanManageFineTypes, "catalog.fine_type.deactivate", ct).ConfigureAwait(false);
-        var entry = await _repo.GetFineTypeAsync(fineTypeId, ct).ConfigureAwait(false)
+        var entry = await _repo.GetFineTypeAsync(TenantScope.Root, fineTypeId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Cərimə növü tapılmadı: {fineTypeId}");
+        var scope = TenantScope.Create(entry.TenantId);
+        await RequireAsync(scope, actorId, Permission.CanManageFineTypes, "catalog.fine_type.deactivate", ct).ConfigureAwait(false);
         entry.Deactivate();
-        await _repo.SaveFineTypeAsync(entry, ct).ConfigureAwait(false);
+        await _repo.SaveFineTypeAsync(scope, entry, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"catalog.fine_type.deactivated:{fineTypeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     /// <summary>Kamera Operatorunun cərimə ekranındakı açılan siyahı — səlahiyyət yoxlanmır
     /// (operator qiyməti təyin edən deyil, seçəndir; yoxlama olsaydı ekran boş qalardı).</summary>
     public Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesForSelectionAsync(Guid tenantId, CancellationToken ct = default) =>
-        _repo.ListFineTypesAsync(tenantId, includeInactive: false, ct);
+        _repo.ListFineTypesAsync(TenantScope.Create(tenantId), includeInactive: false, ct);
 
     public async Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesForManagementAsync(Guid actorId, Guid tenantId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, Permission.CanManageFineTypes, "catalog.fine_type.list", ct).ConfigureAwait(false);
-        return await _repo.ListFineTypesAsync(tenantId, includeInactive: true, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, Permission.CanManageFineTypes, "catalog.fine_type.list", ct).ConfigureAwait(false);
+        return await _repo.ListFineTypesAsync(scope, includeInactive: true, ct).ConfigureAwait(false);
     }
 
     // ─────────────────────────── LEAVE TYPE ─────────────────────────── //
 
     public async Task<LeaveTypeCatalogItem> SaveLeaveTypeAsync(Guid actorId, LeaveTypeCatalogItem entry, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, Permission.CanManageLeaveTypes, "catalog.leave_type.save", ct).ConfigureAwait(false);
-        await _repo.SaveLeaveTypeAsync(entry, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(entry.TenantId);
+        await RequireAsync(scope, actorId, Permission.CanManageLeaveTypes, "catalog.leave_type.save", ct).ConfigureAwait(false);
+        await _repo.SaveLeaveTypeAsync(scope, entry, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"catalog.leave_type.saved:{entry.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return entry;
     }
 
     public async Task DeactivateLeaveTypeAsync(Guid actorId, Guid leaveTypeId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, Permission.CanManageLeaveTypes, "catalog.leave_type.deactivate", ct).ConfigureAwait(false);
-        var entry = await _repo.GetLeaveTypeAsync(leaveTypeId, ct).ConfigureAwait(false)
+        var entry = await _repo.GetLeaveTypeAsync(TenantScope.Root, leaveTypeId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"İcazə növü tapılmadı: {leaveTypeId}");
+        var scope = TenantScope.Create(entry.TenantId);
+        await RequireAsync(scope, actorId, Permission.CanManageLeaveTypes, "catalog.leave_type.deactivate", ct).ConfigureAwait(false);
         entry.Deactivate();
-        await _repo.SaveLeaveTypeAsync(entry, ct).ConfigureAwait(false);
+        await _repo.SaveLeaveTypeAsync(scope, entry, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"catalog.leave_type.deactivated:{leaveTypeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     public Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesForSelectionAsync(Guid tenantId, CancellationToken ct = default) =>
-        _repo.ListLeaveTypesAsync(tenantId, includeInactive: false, ct);
+        _repo.ListLeaveTypesAsync(TenantScope.Create(tenantId), includeInactive: false, ct);
 
     public async Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesForManagementAsync(Guid actorId, Guid tenantId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, Permission.CanManageLeaveTypes, "catalog.leave_type.list", ct).ConfigureAwait(false);
-        return await _repo.ListLeaveTypesAsync(tenantId, includeInactive: true, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, Permission.CanManageLeaveTypes, "catalog.leave_type.list", ct).ConfigureAwait(false);
+        return await _repo.ListLeaveTypesAsync(scope, includeInactive: true, ct).ConfigureAwait(false);
     }
 
-    private async Task RequireAsync(Guid actorId, Permission perm, string auditKey, CancellationToken ct)
+    private async Task RequireAsync(TenantScope scope, Guid actorId, Permission perm, string auditKey, CancellationToken ct)
     {
-        if (await _permissions.HasPermissionAsync(actorId, perm, ct).ConfigureAwait(false)) return;
+        if (await _permissions.HasPermissionAsync(scope, actorId, perm, ct).ConfigureAwait(false)) return;
         await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException($"«{perm}» səlahiyyəti yoxdur.");
     }

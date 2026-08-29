@@ -40,18 +40,43 @@ public sealed class MultiStoreBenchmarkUseCase
         _clock = clock; _audit = audit;
     }
 
-    /// <summary>Bütün filialları metrikə görə ƏN YAXŞIDAN ƏN PİSƏ sıralayır.</summary>
+    /// <summary>Bütün filialları metrikə görə ƏN YAXŞIDAN ƏN PİSƏ sıralayır.
+    /// <para>
+    /// <b>Batch D — Wave 12 D7 StoreScope integration (XÜSUSİ):</b> Benchmark ADI ÜSTÜNDƏ
+    /// çoxmağazalıdır — <see cref="StoreScope"/> mütləq <see cref="StoreScopeCategory.AllStores"/>
+    /// olmalıdır. Store Manager (ForStores) və ya Camera Operator (SingleStore) benchmark
+    /// hesabatına girə bilməz; başqa cür qism-görünüş rəqəm-mənasız olardı (bir mağaza
+    /// «şəbəkə ortalamasının kənarında» hesab-ı verə bilməz — özü ilə müqayisə olur).
+    /// Method arg — <c>can_export_reports</c> flag Store Manager-a defolt verilmir, amma
+    /// scope yoxlaması bunu STRUKTURAL edir (SEC-004 kompensasiyası).
+    /// </para></summary>
     public async Task<IReadOnlyList<RankingRow>> RankingAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId, BenchmarkMetric metric,
         DateTimeOffset? now = null, CancellationToken ct = default)
+    {
+        RequireAllStores(actorStoreScope, "benchmark.ranking");
+        return await RankingInternalAsync(tenantId, actorId, metric, now, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D7: StoreScope overload istifadə et — benchmark AllStores mütləq tələbdir.")]
+    public Task<IReadOnlyList<RankingRow>> RankingAsync(
+        Guid tenantId, Guid actorId, BenchmarkMetric metric,
+        DateTimeOffset? now = null, CancellationToken ct = default) =>
+        RankingInternalAsync(tenantId, actorId, metric, now, ct);
+
+    private async Task<IReadOnlyList<RankingRow>> RankingInternalAsync(
+        Guid tenantId, Guid actorId, BenchmarkMetric metric,
+        DateTimeOffset? now, CancellationToken ct)
     {
         var moment = await RequireAsync(actorId, now, ct).ConfigureAwait(false);
         var (currentStart, currentEnd) = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime));
         var (prevStart, prevEnd) = MonthBounds(ShiftMonths(currentStart, -1));
 
-        var stores = await _provider.ActiveStoresAsync(tenantId, ct).ConfigureAwait(false);
-        var current = await _provider.MetricValuesAsync(tenantId, metric, currentStart, currentEnd, ct).ConfigureAwait(false);
-        var previous = await _provider.MetricValuesAsync(tenantId, metric, prevStart, prevEnd, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        var stores = await _provider.ActiveStoresAsync(scope, ct).ConfigureAwait(false);
+        var current = await _provider.MetricValuesAsync(scope, metric, currentStart, currentEnd, ct).ConfigureAwait(false);
+        var previous = await _provider.MetricValuesAsync(scope, metric, prevStart, prevEnd, ct).ConfigureAwait(false);
 
         var entries = current
             .Where(kv => stores.ContainsKey(kv.Key))
@@ -77,13 +102,29 @@ public sealed class MultiStoreBenchmarkUseCase
     }
 
     public async Task<StoreVsNetworkView> StoreVsNetworkAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId, BenchmarkMetric metric, Guid storeId,
         DateTimeOffset? now = null, CancellationToken ct = default)
     {
+        RequireAllStores(actorStoreScope, "benchmark.store_vs_network");
+        return await StoreVsNetworkInternalAsync(tenantId, actorId, metric, storeId, now, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D7: StoreScope overload istifadə et — benchmark AllStores mütləq tələbdir.")]
+    public Task<StoreVsNetworkView> StoreVsNetworkAsync(
+        Guid tenantId, Guid actorId, BenchmarkMetric metric, Guid storeId,
+        DateTimeOffset? now = null, CancellationToken ct = default) =>
+        StoreVsNetworkInternalAsync(tenantId, actorId, metric, storeId, now, ct);
+
+    private async Task<StoreVsNetworkView> StoreVsNetworkInternalAsync(
+        Guid tenantId, Guid actorId, BenchmarkMetric metric, Guid storeId,
+        DateTimeOffset? now, CancellationToken ct)
+    {
         var moment = await RequireAsync(actorId, now, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
         var (start, end) = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime));
-        var stores = await _provider.ActiveStoresAsync(tenantId, ct).ConfigureAwait(false);
-        var values = await _provider.MetricValuesAsync(tenantId, metric, start, end, ct).ConfigureAwait(false);
+        var stores = await _provider.ActiveStoresAsync(scope, ct).ConfigureAwait(false);
+        var values = await _provider.MetricValuesAsync(scope, metric, start, end, ct).ConfigureAwait(false);
         var network = values.Values.ToList();
 
         return new StoreVsNetworkView(
@@ -96,12 +137,30 @@ public sealed class MultiStoreBenchmarkUseCase
     }
 
     public async Task<IReadOnlyList<TrendPoint>> TrendAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId, BenchmarkMetric metric,
         Guid? storeId = null, int months = DefaultTrendMonths,
         DateTimeOffset? now = null, CancellationToken ct = default)
     {
+        RequireAllStores(actorStoreScope, "benchmark.trend");
+        return await TrendInternalAsync(tenantId, actorId, metric, storeId, months, now, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D7: StoreScope overload istifadə et — benchmark AllStores mütləq tələbdir.")]
+    public Task<IReadOnlyList<TrendPoint>> TrendAsync(
+        Guid tenantId, Guid actorId, BenchmarkMetric metric,
+        Guid? storeId = null, int months = DefaultTrendMonths,
+        DateTimeOffset? now = null, CancellationToken ct = default) =>
+        TrendInternalAsync(tenantId, actorId, metric, storeId, months, now, ct);
+
+    private async Task<IReadOnlyList<TrendPoint>> TrendInternalAsync(
+        Guid tenantId, Guid actorId, BenchmarkMetric metric,
+        Guid? storeId, int months,
+        DateTimeOffset? now, CancellationToken ct)
+    {
         var moment = await RequireAsync(actorId, now, ct).ConfigureAwait(false);
         if (months < 1) months = 1;
+        var scope = TenantScope.Create(tenantId);
 
         var anchor = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime)).Start;
         var points = new List<TrendPoint>();
@@ -109,7 +168,7 @@ public sealed class MultiStoreBenchmarkUseCase
         {
             var monthStart = ShiftMonths(anchor, -offset);
             var monthEnd = ShiftMonths(monthStart, 1);
-            var values = await _provider.MetricValuesAsync(tenantId, metric, monthStart, monthEnd, ct).ConfigureAwait(false);
+            var values = await _provider.MetricValuesAsync(scope, metric, monthStart, monthEnd, ct).ConfigureAwait(false);
             double? value = storeId is Guid s
                 ? (values.TryGetValue(s, out var sv) ? (double?)sv : null)
                 : NetworkValue(values, metric);
@@ -120,14 +179,46 @@ public sealed class MultiStoreBenchmarkUseCase
 
     /// <summary>Şəbəkə ortalamasından σ-hədddən kənar mağazalar. TƏK/SIFIR mağazada boş nəticə.</summary>
     public async Task<OutlierReport> OutliersAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId, BenchmarkMetric metric,
         double sigmaMultiplier = DefaultOutlierSigmaMultiplier,
         DateTimeOffset? now = null, CancellationToken ct = default)
     {
+        RequireAllStores(actorStoreScope, "benchmark.outliers");
+        return await OutliersInternalAsync(tenantId, actorId, metric, sigmaMultiplier, now, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D7: StoreScope overload istifadə et — benchmark AllStores mütləq tələbdir.")]
+    public Task<OutlierReport> OutliersAsync(
+        Guid tenantId, Guid actorId, BenchmarkMetric metric,
+        double sigmaMultiplier = DefaultOutlierSigmaMultiplier,
+        DateTimeOffset? now = null, CancellationToken ct = default) =>
+        OutliersInternalAsync(tenantId, actorId, metric, sigmaMultiplier, now, ct);
+
+    /// <summary>D7 XÜSUSİ scope qaydası — benchmark ADI ÜSTÜNDƏ çoxmağazalıdır, tək-mağaza
+    /// scope-u ilə çağırılmamalıdır. <see cref="StoreScopeViolationException"/> atır ki, audit
+    /// pipeline eyni struktur-critical channel-ə düşsün.</summary>
+    private static void RequireAllStores(StoreScope actorStoreScope, string operation)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        if (actorStoreScope.Category == StoreScopeCategory.AllStores) return;
+        // Benchmark üçün "attempted" store konkret bir ID deyil — scope-un öz elementindən
+        // birini nümunə olaraq götürürük ki, exception message anlamlı olsun (audit-də
+        // Category=ForStores/SingleStore + yaranan ID-nin son 4 hex-i görünür).
+        var attempted = System.Linq.Enumerable.First(actorStoreScope.StoreIds);
+        throw new StoreScopeViolationException(actorStoreScope, attempted, operation);
+    }
+
+    private async Task<OutlierReport> OutliersInternalAsync(
+        Guid tenantId, Guid actorId, BenchmarkMetric metric,
+        double sigmaMultiplier,
+        DateTimeOffset? now, CancellationToken ct)
+    {
         var moment = await RequireAsync(actorId, now, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
         var (start, end) = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime));
-        var stores = await _provider.ActiveStoresAsync(tenantId, ct).ConfigureAwait(false);
-        var values = await _provider.MetricValuesAsync(tenantId, metric, start, end, ct).ConfigureAwait(false);
+        var stores = await _provider.ActiveStoresAsync(scope, ct).ConfigureAwait(false);
+        var values = await _provider.MetricValuesAsync(scope, metric, start, end, ct).ConfigureAwait(false);
 
         var entries = values
             .Where(kv => stores.ContainsKey(kv.Key))
@@ -205,7 +296,7 @@ public sealed class MultiStoreBenchmarkUseCase
     private async Task<DateTimeOffset> RequireAsync(Guid actorId, DateTimeOffset? now, CancellationToken ct)
     {
         var moment = now ?? (await _clock.NowAsync(ct).ConfigureAwait(false)).ServerTime;
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanExportReports, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Root, actorId, Permission.CanExportReports, ct).ConfigureAwait(false))
         {
             await _audit.WriteAsync("benchmark.view.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("«can_export_reports» səlahiyyəti yoxdur.");

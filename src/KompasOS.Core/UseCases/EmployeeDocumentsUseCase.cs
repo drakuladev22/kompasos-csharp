@@ -62,7 +62,7 @@ public sealed class EmployeeDocumentsUseCase
             createdAt: now,
             updatedAt: now);
 
-        await _repo.SaveAsync(doc, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(TenantScope.Create(tenantId), doc, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(doc.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync("employee_document.added", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return doc;
@@ -76,11 +76,12 @@ public sealed class EmployeeDocumentsUseCase
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         Require(actor, now);
 
-        var doc = await _repo.GetByIdAsync(tenantId, documentId, ct).ConfigureAwait(false)
+        var scope = TenantScope.Create(tenantId);
+        var doc = await _repo.GetByIdAsync(scope, documentId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Sənəd tapılmadı.");
 
         doc.Update(docNumber, expiryDate, isBlocking, now);
-        await _repo.SaveAsync(doc, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, doc, ct).ConfigureAwait(false);
         await _audit.WriteAsync("employee_document.updated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return doc;
     }
@@ -92,11 +93,12 @@ public sealed class EmployeeDocumentsUseCase
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         Require(actor, now);
 
-        var doc = await _repo.GetByIdAsync(tenantId, documentId, ct).ConfigureAwait(false)
+        var scope = TenantScope.Create(tenantId);
+        var doc = await _repo.GetByIdAsync(scope, documentId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Sənəd tapılmadı.");
 
         doc.AttachFile(fileRef, now);
-        await _repo.SaveAsync(doc, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, doc, ct).ConfigureAwait(false);
         await _audit.WriteAsync("employee_document.file_attached", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return doc;
     }
@@ -108,11 +110,12 @@ public sealed class EmployeeDocumentsUseCase
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         Require(actor, now);
 
-        var doc = await _repo.GetByIdAsync(tenantId, documentId, ct).ConfigureAwait(false)
+        var scope = TenantScope.Create(tenantId);
+        var doc = await _repo.GetByIdAsync(scope, documentId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Sənəd tapılmadı.");
 
         doc.Deactivate(reason, actor.Id, now);
-        await _repo.SaveAsync(doc, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, doc, ct).ConfigureAwait(false);
         await _audit.WriteAsync("employee_document.deactivated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
@@ -128,7 +131,7 @@ public sealed class EmployeeDocumentsUseCase
             return System.Array.Empty<EmployeeDocument>();
 
         var asOf = DateOnly.FromDateTime(now.UtcDateTime);
-        return await _repo.ListExpiringAsync(tenantId, asOf, warningDays, ct).ConfigureAwait(false);
+        return await _repo.ListExpiringAsync(TenantScope.Create(tenantId), asOf, warningDays, ct).ConfigureAwait(false);
     }
 
     private static void Require(Employee actor, DateTimeOffset now)

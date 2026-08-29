@@ -58,7 +58,7 @@ public sealed class FirstRunSetupUseCase
 
     /// <summary>Sihirbaz göstərilməlidirmi — tenant boşdur (admin sayı = 0).</summary>
     public async Task<bool> IsRequiredAsync(Guid tenantId, CancellationToken ct = default)
-        => await _employees.CountActiveExecutivesAsync(tenantId, ct).ConfigureAwait(false) == 0;
+        => await _employees.CountActiveExecutivesAsync(TenantScope.Create(tenantId), tenantId, ct).ConfigureAwait(false) == 0;
 
     public async Task<SetupResult> CompleteAsync(
         Guid tenantId, ExecutiveAccountDraft executive, IReadOnlyList<StoreDraft> stores,
@@ -71,7 +71,8 @@ public sealed class FirstRunSetupUseCase
             return new SetupResult(SetupOutcome.NoStores, null);
 
         // İkinci nüsxə — sihirbaz digər cihazda tamamlanmış ola bilər.
-        var existingAdmins = await _employees.CountActiveExecutivesAsync(tenantId, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        var existingAdmins = await _employees.CountActiveExecutivesAsync(scope, tenantId, ct).ConfigureAwait(false);
         if (existingAdmins > 0)
         {
             await _audit.WriteAsync("setup.repeat_blocked", null, TenantScope.Root, ct).ConfigureAwait(false);
@@ -91,11 +92,11 @@ public sealed class FirstRunSetupUseCase
             if (string.IsNullOrWhiteSpace(executive.RecoveryEmail))
                 return new SetupResult(SetupOutcome.RecoveryEmailRequired, null);
             var name = ResolveTenantName(stores);
-            await _provisioning.EnsureSelfHostedTenantAsync(tenantId, name, executive.RecoveryEmail!, ct).ConfigureAwait(false);
+            await _provisioning.EnsureSelfHostedTenantAsync(scope, tenantId, name, executive.RecoveryEmail!, ct).ConfigureAwait(false);
         }
 
         // SİHİRBAZ `CEO` YARADIR (SEC-024): Root təchizatçının pilləsidir. Sənədin başlığına bax.
-        var ceoPositionId = await _positions.GetPositionIdByRoleCodeAsync(tenantId, "CEO", ct).ConfigureAwait(false);
+        var ceoPositionId = await _positions.GetPositionIdByRoleCodeAsync(scope, tenantId, "CEO", ct).ConfigureAwait(false);
         if (ceoPositionId is null)
             return new SetupResult(SetupOutcome.PositionSeedMissing, null);
 
@@ -105,6 +106,7 @@ public sealed class FirstRunSetupUseCase
         {
             var storeId = Guid.NewGuid();
             await _stores.CreateAsync(
+                scope,
                 storeId, tenantId,
                 RequireText(draft.Code, "Mağaza kodu"),
                 RequireText(draft.Name, "Mağaza adı"),
@@ -116,6 +118,7 @@ public sealed class FirstRunSetupUseCase
         // 2. Müştərinin ən yüksək hesabı — `CEO`.
         var executiveId = Guid.NewGuid();
         await _employees.CreateAsync(
+            scope,
             executiveId, tenantId, ceoPositionId.Value,
             RequireText(executive.FirstName, "Ad"),
             RequireText(executive.LastName, "Soyad"),
@@ -130,11 +133,12 @@ public sealed class FirstRunSetupUseCase
         var invitedIds = new List<Guid>();
         foreach (var invite in invites ?? Array.Empty<InviteDraft>())
         {
-            var positionId = await _positions.GetPositionIdByRoleCodeAsync(tenantId, invite.RoleCode, ct).ConfigureAwait(false);
+            var positionId = await _positions.GetPositionIdByRoleCodeAsync(scope, tenantId, invite.RoleCode, ct).ConfigureAwait(false);
             if (positionId is null)
                 return new SetupResult(SetupOutcome.PositionSeedMissing, null);
             var invitedId = Guid.NewGuid();
             await _employees.CreateAsync(
+                scope,
                 invitedId, tenantId, positionId.Value,
                 RequireText(invite.FirstName, "Ad"),
                 RequireText(invite.LastName, "Soyad"),

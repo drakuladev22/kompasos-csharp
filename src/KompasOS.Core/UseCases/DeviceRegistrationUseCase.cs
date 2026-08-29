@@ -4,6 +4,10 @@ using System.Threading.Tasks;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.Domain.Auth;
 
+// Batch D — Wave 12 D6: cihaz təsdiqi mağaza sərhədini pozmamalıdır (Store Manager
+// öz mağazasından kənar kioskun təsdiqinə vaxt/koordinat açmasın). Register-in özündə
+// storeId hələ olmadığından scope check Approve-a düşür — orada admin mağazanı bağlayır.
+
 namespace KompasOS.Core.UseCases;
 
 /// <summary>
@@ -40,7 +44,27 @@ public sealed class DeviceRegistrationUseCase
         return new DeviceRegistrationResult(DeviceRegistrationOutcome.PendingApproval, id);
     }
 
-    public async Task<bool> ApproveAsync(Guid deviceId, Guid adminId, Guid storeId, CancellationToken ct = default)
+    /// <summary>Pending cihazı təsdiqlədib müəyyən mağazaya bağlayır.
+    /// <para>
+    /// <b>Batch D — Wave 12 D6 StoreScope integration:</b> admin scope-u və hədəf
+    /// <paramref name="storeId"/> yoxlanır. Store Manager öz mağazasından kənar kioskun
+    /// təsdiqinə keçə bilməz (fail-closed). HR_Admin/CEO AllStores keçir.
+    /// </para></summary>
+    public async Task<bool> ApproveAsync(
+        StoreScope actorStoreScope,
+        Guid deviceId, Guid adminId, Guid storeId,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(storeId, "device.approve");
+        return await ApproveInternalAsync(deviceId, adminId, storeId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D6: StoreScope overload istifadə et — cihaz təsdiqi mağaza sərhədi assertion tələb olunur.")]
+    public Task<bool> ApproveAsync(Guid deviceId, Guid adminId, Guid storeId, CancellationToken ct = default) =>
+        ApproveInternalAsync(deviceId, adminId, storeId, ct);
+
+    private async Task<bool> ApproveInternalAsync(Guid deviceId, Guid adminId, Guid storeId, CancellationToken ct)
     {
         var ok = await _devices.ApproveAsync(deviceId, storeId, ct).ConfigureAwait(false);
         await _audit.WriteAsync(ok ? "device.approved" : "device.approve_failed", adminId, TenantScope.Root, ct).ConfigureAwait(false);

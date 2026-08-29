@@ -60,7 +60,7 @@ public sealed class PositionManagementUseCase
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         RequirePermission(actor, now);
 
-        var all = await _positions.ListForTenantAsync(tenantId, ct).ConfigureAwait(false);
+        var all = await _positions.ListForTenantAsync(TenantScope.Create(tenantId), ct).ConfigureAwait(false);
         var visible = new List<RoleSummary>();
         foreach (var p in all)
         {
@@ -97,7 +97,7 @@ public sealed class PositionManagementUseCase
             throw new InvalidOperationException(
                 "Kamera-tipli custom rol satıcı pilləsində yaradıla bilməz — dolayı cərimə hüququ verərdi.");
 
-        var existing = await _positions.GetByCodeAsync(tenantId, code, ct).ConfigureAwait(false);
+        var existing = await _positions.GetByCodeAsync(TenantScope.Create(tenantId), code, ct).ConfigureAwait(false);
         if (existing is not null)
             throw new InvalidOperationException($"«{code}» kodu ilə rol artıq mövcuddur.");
 
@@ -112,7 +112,7 @@ public sealed class PositionManagementUseCase
             isStoreTier: draft.IsStoreTier,
             isActive: true);
 
-        await _positions.SaveAsync(position, ct).ConfigureAwait(false);
+        await _positions.SaveAsync(TenantScope.Create(tenantId), position, ct).ConfigureAwait(false);
         await _audit.WriteAsync("position.created", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return position;
     }
@@ -123,14 +123,15 @@ public sealed class PositionManagementUseCase
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         RequirePermission(actor, now);
 
-        var position = await _positions.GetByIdAsync(tenantId, positionId, ct).ConfigureAwait(false)
+        var scope = TenantScope.Create(tenantId);
+        var position = await _positions.GetByIdAsync(scope, positionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Rol tapılmadı.");
 
         // Position.Deactivate sistem rolunu bloklayır və Position.AssertMayBeEditedBy hierarchy-i yoxlayır.
         position.AssertMayBeEditedBy(actor.Position);
         position.Deactivate();
 
-        await _positions.SaveAsync(position, ct).ConfigureAwait(false);
+        await _positions.SaveAsync(scope, position, ct).ConfigureAwait(false);
         await _audit.WriteAsync("position.deactivated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
@@ -141,12 +142,13 @@ public sealed class PositionManagementUseCase
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         RequirePermission(actor, now);
 
-        var position = await _positions.GetByIdAsync(tenantId, positionId, ct).ConfigureAwait(false)
+        var scope = TenantScope.Create(tenantId);
+        var position = await _positions.GetByIdAsync(scope, positionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Rol tapılmadı.");
 
         // Position.Grant PermissionGuard-a delegasiya edir (hardlock, hierarchy, camera-only qatları).
         position.Grant(actor.Position, actor.Id, subjectId, permission);
-        await _positions.SaveAsync(position, ct).ConfigureAwait(false);
+        await _positions.SaveAsync(scope, position, ct).ConfigureAwait(false);
         await _audit.WriteAsync("position.flag_granted", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
@@ -156,11 +158,12 @@ public sealed class PositionManagementUseCase
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         RequirePermission(actor, now);
 
-        var position = await _positions.GetByIdAsync(tenantId, positionId, ct).ConfigureAwait(false)
+        var scope = TenantScope.Create(tenantId);
+        var position = await _positions.GetByIdAsync(scope, positionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Rol tapılmadı.");
 
         position.Revoke(actor.Position, permission);
-        await _positions.SaveAsync(position, ct).ConfigureAwait(false);
+        await _positions.SaveAsync(scope, position, ct).ConfigureAwait(false);
         await _audit.WriteAsync("position.flag_revoked", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 

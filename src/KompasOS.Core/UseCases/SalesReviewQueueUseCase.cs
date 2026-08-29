@@ -58,11 +58,38 @@ public sealed class SalesReviewQueueUseCase
         return await _repo.QueueSizeAsync(tenantId, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Sətri BAŞQA işçiyə bağlayır və (mümkünsə) xalı köçürür.</summary>
+    /// <summary>Sətri BAŞQA işçiyə bağlayır və (mümkünsə) xalı köçürür.
+    /// <para>
+    /// <b>Batch D — Wave 12 D5 StoreScope integration:</b> UI-dan gələn <see cref="StoreScope"/>
+    /// və <paramref name="saleStoreId"/> yoxlanır ki, Store Manager başqa mağazanın satış
+    /// növbəsində yenidən-təyinat aparmasın. Defense-in-depth: <c>can_manage_sales_points</c>
+    /// onsuz da yuxarıda tələb olunur, amma satış xalı bir mağazadan digərinə köçürmə üçün
+    /// scope filter-i AYRICA lazımdır — anti-fraud paylanmasında bunu yalnız hardlock yox,
+    /// scope da qadağan etməlidir.
+    /// </para></summary>
     public async Task<QueueResolution> ReassignAsync(
+        StoreScope actorStoreScope,
+        Guid saleStoreId,
         Guid tenantId, Guid actorId, Guid transactionId,
         Guid newEmployeeId, string newEmployeeName, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(saleStoreId, "sales_queue.reassign");
+        return await ReassignInternalAsync(tenantId, actorId, transactionId, newEmployeeId, newEmployeeName, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D5: StoreScope overload istifadə et — satış növbəsi mağaza sərhədi assertion tələb olunur.")]
+    public Task<QueueResolution> ReassignAsync(
+        Guid tenantId, Guid actorId, Guid transactionId,
+        Guid newEmployeeId, string newEmployeeName, string reason,
+        CancellationToken ct = default) =>
+        ReassignInternalAsync(tenantId, actorId, transactionId, newEmployeeId, newEmployeeName, reason, ct);
+
+    private async Task<QueueResolution> ReassignInternalAsync(
+        Guid tenantId, Guid actorId, Guid transactionId,
+        Guid newEmployeeId, string newEmployeeName, string reason,
+        CancellationToken ct)
     {
         await RequireAsync(actorId, "sales_queue.reassign", ct).ConfigureAwait(false);
         var cleaned = CleanReason(reason);
@@ -88,10 +115,29 @@ public sealed class SalesReviewQueueUseCase
         return new QueueResolution(updated, newEmployeeId, transferred);
     }
 
-    /// <summary>Sistemin təxminini təsdiqləyir — xal toxunulmur, sətir növbədən çıxır.</summary>
+    /// <summary>Sistemin təxminini təsdiqləyir — xal toxunulmur, sətir növbədən çıxır.
+    /// <para>Batch D Wave 12 D5: <see cref="StoreScope"/> assertion — reassign ilə eyni səbəb.</para>
+    /// </summary>
     public async Task<QueueResolution> ConfirmAsync(
+        StoreScope actorStoreScope,
+        Guid saleStoreId,
         Guid tenantId, Guid actorId, Guid transactionId,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(saleStoreId, "sales_queue.confirm");
+        return await ConfirmInternalAsync(tenantId, actorId, transactionId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D5: StoreScope overload istifadə et — satış növbəsi mağaza sərhədi assertion tələb olunur.")]
+    public Task<QueueResolution> ConfirmAsync(
+        Guid tenantId, Guid actorId, Guid transactionId,
+        CancellationToken ct = default) =>
+        ConfirmInternalAsync(tenantId, actorId, transactionId, ct);
+
+    private async Task<QueueResolution> ConfirmInternalAsync(
+        Guid tenantId, Guid actorId, Guid transactionId,
+        CancellationToken ct)
     {
         await RequireAsync(actorId, "sales_queue.confirm", ct).ConfigureAwait(false);
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);

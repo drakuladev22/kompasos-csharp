@@ -54,12 +54,13 @@ public sealed class DbSwitchUseCase
     public async Task<IReadOnlyList<string>> PreflightAsync(
         Guid tenantId, Guid actorId, MigrationPlan plan, CancellationToken ct = default)
     {
-        await RequireRootPermissionAsync(actorId, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireRootPermissionAsync(scope, actorId, ct).ConfigureAwait(false);
         var warnings = new List<string>();
-        var pending = await _buffer.PendingCountAsync(tenantId, ct).ConfigureAwait(false);
+        var pending = await _buffer.PendingCountAsync(scope, ct).ConfigureAwait(false);
         if (pending > 0)
             warnings.Add($"{pending} sinxronlaşmamış offline yazı var — keçiddən əvvəl göndəriləcək (maks. {plan.DrainTimeoutSeconds}s).");
-        if (await _readOnly.IsReadOnlyAsync(tenantId, ct).ConfigureAwait(false))
+        if (await _readOnly.IsReadOnlyAsync(scope, ct).ConfigureAwait(false))
             warnings.Add("Sistem ARTIQ yalnız-oxu rejimindədir — başqa fasilə davam edə bilər.");
         return warnings;
     }
@@ -67,7 +68,8 @@ public sealed class DbSwitchUseCase
     public async Task<MigrationReport> ExecuteAsync(
         Guid tenantId, Guid actorId, MigrationPlan plan, CancellationToken ct = default)
     {
-        await RequireRootPermissionAsync(actorId, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireRootPermissionAsync(scope, actorId, ct).ConfigureAwait(false);
 
         var (start, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -79,42 +81,42 @@ public sealed class DbSwitchUseCase
 
         var report = new MigrationReport(plan);
         var window = new MaintenanceWindow(start, plan.WindowMinutes);
-        report.EventId = await _eventLog.StartAsync(tenantId, actorId, plan.Source, plan.Destination, start, ct).ConfigureAwait(false);
+        report.EventId = await _eventLog.StartAsync(scope, actorId, plan.Source, plan.Destination, start, ct).ConfigureAwait(false);
         await _audit.WriteAsync("db_switch.started", actorId, TenantScope.Root, ct).ConfigureAwait(false);
 
         try
         {
-            await RunPhasesAsync(tenantId, plan, window, report, ct).ConfigureAwait(false);
+            await RunPhasesAsync(scope, plan, window, report, ct).ConfigureAwait(false);
             report.Status = MigrationStatus.Completed;
         }
         catch (Exception ex)
         {
             // Hər istisna rollback deməkdir — dar `catch` yazsaq bir gün naməlum tip yarımçıq keçid qoyardı.
             report.RollbackReason = ex.Message;
-            await RollbackAsync(tenantId, plan, report, ct).ConfigureAwait(false);
+            await RollbackAsync(scope, plan, report, ct).ConfigureAwait(false);
         }
         finally
         {
             // Read-only HƏR HALDA açılır — bir səhv bütün mağazaları bloklamamalıdır.
-            await LeaveReadOnlySafeAsync(tenantId, ct).ConfigureAwait(false);
-            await FinishAsync(tenantId, actorId, report, window, ct).ConfigureAwait(false);
+            await LeaveReadOnlySafeAsync(scope, ct).ConfigureAwait(false);
+            await FinishAsync(scope, actorId, report, window, ct).ConfigureAwait(false);
         }
         return report;
     }
 
     private async Task RunPhasesAsync(
-        Guid tenantId, MigrationPlan plan, MaintenanceWindow window,
+        TenantScope scope, MigrationPlan plan, MaintenanceWindow window,
         MigrationReport report, CancellationToken ct)
     {
         // 1. Texniki fasilə açılır.
         report.FailedPhase = MigrationPhase.OpenWindow;
-        await _readOnly.EnterReadOnlyAsync(tenantId,
+        await _readOnly.EnterReadOnlyAsync(scope,
             $"Baza keçidi: {plan.Source.Kind} → {plan.Destination.Kind}", ct).ConfigureAwait(false);
         await DoneAsync(report, MigrationPhase.OpenWindow, window, ct).ConfigureAwait(false);
 
         // 2. Bufer boşaldılır — TAM sinxronizasiya tələb olunur.
         report.FailedPhase = MigrationPhase.DrainBuffer;
-        var remaining = await _buffer.FlushAsync(tenantId, ct).ConfigureAwait(false);
+        var remaining = await _buffer.FlushAsync(scope, ct).ConfigureAwait(false);
         if (remaining > 0)
             throw new InvalidOperationException($"{remaining} offline yazı sinxronlaşdırıla bilmədi — keçid başlamır.");
         report.BufferFlushed = true;
@@ -122,18 +124,18 @@ public sealed class DbSwitchUseCase
 
         // 3. Mənbə checksum — bufer boşaldıqdan SONRA.
         report.FailedPhase = MigrationPhase.PreflightChecksum;
-        var preflight = await _migrator.ChecksumAsync(plan.Source, ct).ConfigureAwait(false);
+        var preflight = await _migrator.ChecksumAsync(scope, plan.Source, ct).ConfigureAwait(false);
         report.Checksums = new ChecksumPair(preflight);
         await DoneAsync(report, MigrationPhase.PreflightChecksum, window, ct).ConfigureAwait(false);
 
         // 4. Köçürmə.
         report.FailedPhase = MigrationPhase.CopyData;
-        await _migrator.CopyAsync(plan.Source, plan.Destination, ct).ConfigureAwait(false);
+        await _migrator.CopyAsync(scope, plan.Source, plan.Destination, ct).ConfigureAwait(false);
         await DoneAsync(report, MigrationPhase.CopyData, window, ct).ConfigureAwait(false);
 
         // 5. Hədəf checksum və müqayisə.
         report.FailedPhase = MigrationPhase.PostflightChecksum;
-        var postflight = await _migrator.ChecksumAsync(plan.Destination, ct).ConfigureAwait(false);
+        var postflight = await _migrator.ChecksumAsync(scope, plan.Destination, ct).ConfigureAwait(false);
         report.Checksums = new ChecksumPair(preflight, postflight);
         if (!report.Checksums.Matched)
             throw new InvalidOperationException("Pre-flight və post-flight barmaq izləri fərqlənir — məlumat tam köçürülməyib.");
@@ -141,7 +143,7 @@ public sealed class DbSwitchUseCase
 
         // 6. Bağlantının yönləndirilməsi — YALNIZ checksum uğurlu olduqdan sonra.
         report.FailedPhase = MigrationPhase.SwitchConnection;
-        await _migrator.SwitchActiveAsync(plan.Destination, ct).ConfigureAwait(false);
+        await _migrator.SwitchActiveAsync(scope, plan.Destination, ct).ConfigureAwait(false);
         await DoneAsync(report, MigrationPhase.SwitchConnection, window, ct).ConfigureAwait(false);
 
         // 7. Fasilə bağlanır — pəncərə yoxlaması aparılmır (sonuncu addım).
@@ -161,12 +163,12 @@ public sealed class DbSwitchUseCase
     }
 
     private async Task RollbackAsync(
-        Guid tenantId, MigrationPlan plan, MigrationReport report, CancellationToken ct)
+        TenantScope scope, MigrationPlan plan, MigrationReport report, CancellationToken ct)
     {
         var reason = report.RollbackReason ?? "Naməlum xəta";
         try
         {
-            await _migrator.RollbackAsync(plan.Source, reason, ct).ConfigureAwait(false);
+            await _migrator.RollbackAsync(scope, plan.Source, reason, ct).ConfigureAwait(false);
             report.Status = MigrationStatus.RolledBack;
         }
         catch (Exception ex)
@@ -177,9 +179,9 @@ public sealed class DbSwitchUseCase
         }
     }
 
-    private async Task LeaveReadOnlySafeAsync(Guid tenantId, CancellationToken ct)
+    private async Task LeaveReadOnlySafeAsync(TenantScope scope, CancellationToken ct)
     {
-        try { await _readOnly.LeaveReadOnlyAsync(tenantId, ct).ConfigureAwait(false); }
+        try { await _readOnly.LeaveReadOnlyAsync(scope, ct).ConfigureAwait(false); }
         catch
         {
             // Sistem read-only qalır — audit-ə kritik yazılır, istisna buradan aşağı buraxılmır
@@ -189,13 +191,13 @@ public sealed class DbSwitchUseCase
     }
 
     private async Task FinishAsync(
-        Guid tenantId, Guid actorId, MigrationReport report, MaintenanceWindow window, CancellationToken ct)
+        TenantScope scope, Guid actorId, MigrationReport report, MaintenanceWindow window, CancellationToken ct)
     {
         var (endTime, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (report.EventId is Guid eventId)
         {
             await _eventLog.FinishAsync(
-                eventId, report.Status, report.Checksums, report.BufferFlushed,
+                scope, eventId, report.Status, report.Checksums, report.BufferFlushed,
                 rolledBack: report.Status == MigrationStatus.RolledBack,
                 rollbackReason: report.RollbackReason, windowEndUtc: endTime, ct).ConfigureAwait(false);
         }
@@ -205,9 +207,9 @@ public sealed class DbSwitchUseCase
             : "db_switch.failed", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
-    private async Task RequireRootPermissionAsync(Guid actorId, CancellationToken ct)
+    private async Task RequireRootPermissionAsync(TenantScope scope, Guid actorId, CancellationToken ct)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanSwitchDb, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(scope, actorId, Permission.CanSwitchDb, ct).ConfigureAwait(false))
             throw new UnauthorizedAccessException("«can_switch_db» səlahiyyəti yoxdur — bu əməliyyat yalnız Root-dur.");
     }
 }

@@ -24,7 +24,29 @@ public sealed class PayslipUseCase
         _audit = audit;
     }
 
-    public async Task<byte[]> RenderMonthlyAsync(Guid employeeId, int year, int month, CancellationToken ct = default)
+    /// <summary>Aylıq payslip PDF-ini qaytarır.
+    /// <para>
+    /// <b>Batch D — Wave 12 D6 StoreScope integration:</b> HR aktoru <see cref="StoreScope"/>
+    /// və işçinin bağlı olduğu <paramref name="employeeStoreId"/> ötürür. Store Manager öz
+    /// mağazasından kənar işçinin payslip-ini generasiya edə bilməz — kadr məlumatının
+    /// mağaza sərhədini keçməsinin qarşısı alınır.
+    /// </para></summary>
+    public async Task<byte[]> RenderMonthlyAsync(
+        StoreScope actorStoreScope,
+        Guid employeeStoreId,
+        Guid employeeId, int year, int month,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(employeeStoreId, "payslip.render");
+        return await RenderMonthlyInternalAsync(employeeId, year, month, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D6: StoreScope overload istifadə et — payslip mağaza sərhədi assertion tələb olunur.")]
+    public Task<byte[]> RenderMonthlyAsync(Guid employeeId, int year, int month, CancellationToken ct = default) =>
+        RenderMonthlyInternalAsync(employeeId, year, month, ct);
+
+    private async Task<byte[]> RenderMonthlyInternalAsync(Guid employeeId, int year, int month, CancellationToken ct)
     {
         var data = await _data.GetMonthlyAsync(employeeId, year, month, ct).ConfigureAwait(false);
         var pdf = await _renderer.RenderAsync(data, ct).ConfigureAwait(false);

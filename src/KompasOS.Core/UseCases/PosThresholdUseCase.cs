@@ -41,21 +41,48 @@ public sealed class PosThresholdUseCase
     public async Task<PosPermissionThreshold?> GetThresholdAsync(
         Guid tenantId, Guid actorId, Guid subjectId, CancellationToken ct = default)
     {
-        await RequireManageAsync(actorId, ct).ConfigureAwait(false);
-        return await _repo.GetForEmployeeAsync(tenantId, subjectId, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireManageAsync(scope, actorId, ct).ConfigureAwait(false);
+        return await _repo.GetForEmployeeAsync(scope, subjectId, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Həddi təyin edir/yeniləyir. Audit MƏCBURİDİR.</summary>
+    /// <summary>Həddi təyin edir/yeniləyir. Audit MƏCBURİDİR.
+    /// <para>
+    /// <b>Batch D — Wave 12 D5 StoreScope integration:</b> UI aktorun scope-unu və subject işçinin
+    /// bağlı olduğu mağazanı (<paramref name="thresholdStoreId"/>) ötürür. Store Manager öz
+    /// mağazasından kənar işçiyə POS həddi təyin edə bilməz — self-escalation/strict hierarchy
+    /// guard-ının ÜÇÜNCÜ qatı: eyni pilləli başqa Store Manager-in işçisinə də toxunmamalıdır.
+    /// </para></summary>
     public async Task<PosPermissionThreshold> SetThresholdAsync(
+        StoreScope actorStoreScope,
+        Guid thresholdStoreId,
         Guid tenantId, Guid actorId, Guid subjectId,
         decimal maxDiscountPct, bool canVoid, bool canRefund, string? note,
         decimal? ceilingPct = null, CancellationToken ct = default)
     {
-        await RequireManageAsync(actorId, ct).ConfigureAwait(false);
-        await RequireHierarchyAsync(actorId, subjectId, ct).ConfigureAwait(false);
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(thresholdStoreId, "pos.threshold.set");
+        return await SetThresholdInternalAsync(tenantId, actorId, subjectId, maxDiscountPct, canVoid, canRefund, note, ceilingPct, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D5: StoreScope overload istifadə et — POS həddi mağaza sərhədi assertion tələb olunur.")]
+    public Task<PosPermissionThreshold> SetThresholdAsync(
+        Guid tenantId, Guid actorId, Guid subjectId,
+        decimal maxDiscountPct, bool canVoid, bool canRefund, string? note,
+        decimal? ceilingPct = null, CancellationToken ct = default) =>
+        SetThresholdInternalAsync(tenantId, actorId, subjectId, maxDiscountPct, canVoid, canRefund, note, ceilingPct, ct);
+
+    private async Task<PosPermissionThreshold> SetThresholdInternalAsync(
+        Guid tenantId, Guid actorId, Guid subjectId,
+        decimal maxDiscountPct, bool canVoid, bool canRefund, string? note,
+        decimal? ceilingPct, CancellationToken ct)
+    {
+        var scope = TenantScope.Create(tenantId);
+        await RequireManageAsync(scope, actorId, ct).ConfigureAwait(false);
+        await RequireHierarchyAsync(scope, actorId, subjectId, ct).ConfigureAwait(false);
 
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
-        var existing = await _repo.GetForEmployeeAsync(tenantId, subjectId, ct).ConfigureAwait(false);
+        var existing = await _repo.GetForEmployeeAsync(scope, subjectId, ct).ConfigureAwait(false);
         var threshold = existing ?? new PosPermissionThreshold(
             thresholdId: Guid.NewGuid(),
             tenantId: tenantId,
@@ -72,37 +99,55 @@ public sealed class PosThresholdUseCase
             note: note, updatedBy: actorId, now: now,
             ceilingPct: ceilingPct ?? PosPermissionThreshold.DefaultDiscountCeiling);
 
-        await _repo.SaveAsync(threshold, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, threshold, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"pos.threshold.set:{subjectId}:{maxDiscountPct}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return threshold;
     }
 
-    /// <summary>Səlahiyyəti geri alır — soft delete (sətir SİLİNMİR).</summary>
+    /// <summary>Səlahiyyəti geri alır — soft delete (sətir SİLİNMİR).
+    /// <para>Batch D Wave 12 D5: <see cref="StoreScope"/> assertion — set ilə eyni səbəb.</para>
+    /// </summary>
     public async Task<PosPermissionThreshold> RevokeThresholdAsync(
+        StoreScope actorStoreScope,
+        Guid thresholdStoreId,
         Guid tenantId, Guid actorId, Guid subjectId, CancellationToken ct = default)
     {
-        await RequireManageAsync(actorId, ct).ConfigureAwait(false);
-        await RequireHierarchyAsync(actorId, subjectId, ct).ConfigureAwait(false);
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(thresholdStoreId, "pos.threshold.revoke");
+        return await RevokeThresholdInternalAsync(tenantId, actorId, subjectId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D5: StoreScope overload istifadə et — POS həddi mağaza sərhədi assertion tələb olunur.")]
+    public Task<PosPermissionThreshold> RevokeThresholdAsync(
+        Guid tenantId, Guid actorId, Guid subjectId, CancellationToken ct = default) =>
+        RevokeThresholdInternalAsync(tenantId, actorId, subjectId, ct);
+
+    private async Task<PosPermissionThreshold> RevokeThresholdInternalAsync(
+        Guid tenantId, Guid actorId, Guid subjectId, CancellationToken ct)
+    {
+        var scope = TenantScope.Create(tenantId);
+        await RequireManageAsync(scope, actorId, ct).ConfigureAwait(false);
+        await RequireHierarchyAsync(scope, actorId, subjectId, ct).ConfigureAwait(false);
 
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
-        var threshold = await _repo.GetForEmployeeAsync(tenantId, subjectId, ct).ConfigureAwait(false)
+        var threshold = await _repo.GetForEmployeeAsync(scope, subjectId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Geri alınacaq POS həddi tapılmadı: {subjectId}");
 
         threshold.Revoke(deactivatedBy: actorId, now: now);
-        await _repo.SaveAsync(threshold, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, threshold, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"pos.threshold.revoked:{subjectId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return threshold;
     }
 
-    private async Task RequireManageAsync(Guid actorId, CancellationToken ct)
+    private async Task RequireManageAsync(TenantScope scope, Guid actorId, CancellationToken ct)
     {
-        if (await _permissions.HasPermissionAsync(actorId, Permission.CanManagePosThresholds, ct).ConfigureAwait(false))
+        if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanManagePosThresholds, ct).ConfigureAwait(false))
             return;
         await _audit.WriteAsync("pos.threshold.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_manage_pos_thresholds» səlahiyyəti yoxdur.");
     }
 
-    private async Task RequireHierarchyAsync(Guid actorId, Guid subjectId, CancellationToken ct)
+    private async Task RequireHierarchyAsync(TenantScope scope, Guid actorId, Guid subjectId, CancellationToken ct)
     {
         // SELF-ESCALATION GUARD — aktor öz-özünə hədd təyin edə bilməz.
         if (actorId == subjectId)
@@ -112,8 +157,8 @@ public sealed class PosThresholdUseCase
         }
 
         // STRICT HIERARCHY GUARD — aktor yalnız CİDDİ ŞƏKİLDƏ aşağı pilləyə hədd təyin edə bilər.
-        var actorRole = await _roles.GetRoleAsync(actorId, ct).ConfigureAwait(false);
-        var subjectRole = await _roles.GetRoleAsync(subjectId, ct).ConfigureAwait(false);
+        var actorRole = await _roles.GetRoleAsync(scope, actorId, ct).ConfigureAwait(false);
+        var subjectRole = await _roles.GetRoleAsync(scope, subjectId, ct).ConfigureAwait(false);
         if (actorRole is null || subjectRole is null || !RoleGuard.CanActOn(actorRole.Value, subjectRole.Value))
         {
             await _audit.WriteAsync("pos.threshold.hierarchy_denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);

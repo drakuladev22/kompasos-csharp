@@ -58,11 +58,39 @@ public sealed class SyncConflictsUseCase
         return await _repo.OpenCountAsync(tenantId, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Konflikti bağlayır VƏ (KeptLocal halında) seçilmiş versiyanı hədəf sətrə TƏTBİQ EDİR.</summary>
+    /// <summary>Konflikti bağlayır VƏ (KeptLocal halında) seçilmiş versiyanı hədəf sətrə TƏTBİQ EDİR.
+    /// <para>
+    /// <b>Batch D — Wave 12 D6 StoreScope integration:</b> <c>can_resolve_sync_conflicts</c>
+    /// artıq CameraOnly-dir (Store Manager DAŞIYAMMIR — <see cref="PermissionCatalog"/>),
+    /// amma scope check defense-in-depth ÜÇÜNCÜ qatdır: SEC-018 bir daha yoxlanır və
+    /// gələcək çoxmağazalı sync konfliktləri üçün metod imzası hazırlanır. Konfliktin
+    /// mağaza konteksti olmasa (<paramref name="conflictStoreId"/> null), yalnız tenant
+    /// yoxlanır — audit əməliyyat siyahısındakı yer və dbTable ilə mağazanı təxmin edir.
+    /// </para></summary>
     public async Task<ResolutionResult> ResolveAsync(
+        StoreScope actorStoreScope,
+        Guid? conflictStoreId,
         Guid tenantId, Guid actorId, Guid conflictId,
         ConflictResolution resolution, string note,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        if (conflictStoreId is Guid sid)
+            actorStoreScope.Assert(sid, "sync_conflict.resolve");
+        return await ResolveInternalAsync(tenantId, actorId, conflictId, resolution, note, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 12 D6: StoreScope overload istifadə et — konflikt həlli mağaza sərhədi assertion tələb olunur.")]
+    public Task<ResolutionResult> ResolveAsync(
+        Guid tenantId, Guid actorId, Guid conflictId,
+        ConflictResolution resolution, string note,
+        CancellationToken ct = default) =>
+        ResolveInternalAsync(tenantId, actorId, conflictId, resolution, note, ct);
+
+    private async Task<ResolutionResult> ResolveInternalAsync(
+        Guid tenantId, Guid actorId, Guid conflictId,
+        ConflictResolution resolution, string note,
+        CancellationToken ct)
     {
         await RequireAsync(actorId, "sync_conflict.resolve", ct).ConfigureAwait(false);
         var cleaned = (note ?? string.Empty).Trim();
