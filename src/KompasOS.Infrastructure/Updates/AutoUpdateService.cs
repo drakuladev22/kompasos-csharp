@@ -81,6 +81,14 @@ public sealed class AutoUpdateService : IAutoUpdateService
             return new UpdateCheckResult(false, current, manifest?.Version, manifest?.DownloadUrl, manifest?.Sha256, "up_to_date");
         }
 
+        // PENTEST FIX G-3: downgrade attack qorunması — kompromis olunmuş manifest köhnə
+        // (imzalı) versiyanı təklif edə bilər. Yalnız STRICT GREATER version qəbul edilir.
+        if (!IsStrictUpgrade(current, manifest.Version))
+        {
+            _log.LogWarning("auto_update.downgrade_rejected current={Current} available={Available}", current, manifest.Version);
+            return new UpdateCheckResult(false, current, manifest.Version, manifest.DownloadUrl, manifest.Sha256, "downgrade_rejected");
+        }
+
         _log.LogInformation("auto_update.check_available current={Current} available={Available}", current, manifest.Version);
         return new UpdateCheckResult(true, current, manifest.Version, manifest.DownloadUrl, manifest.Sha256, null);
     }
@@ -89,6 +97,16 @@ public sealed class AutoUpdateService : IAutoUpdateService
     {
         if (!update.IsUpdateAvailable || update.DownloadUrl is null || string.IsNullOrEmpty(update.ExpectedSha256))
             throw new InvalidOperationException("Endirmə üçün UpdateCheckResult natamamdır.");
+
+        // PENTEST FIX G-2: HTTPS scheme məcburi — kompromis olunmuş manifest http:// ünvanı
+        // qaytarsa MITM yeni exe-ni əvəz edə bilərdi. Authenticode ikinci qapı olsa da
+        // channel-i encrypt saxlamaq defense-in-depth-in birinci qatıdır.
+        if (!update.DownloadUrl.IsAbsoluteUri ||
+            !string.Equals(update.DownloadUrl.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            _log.LogError("auto_update.insecure_url_rejected url={Url}", update.DownloadUrl);
+            throw new InvalidOperationException("Yalnız HTTPS download URL qəbul edilir.");
+        }
 
         var stagingDir = Path.Combine(GetProgramDataRoot(), "Staging");
         Directory.CreateDirectory(stagingDir);
@@ -191,6 +209,19 @@ public sealed class AutoUpdateService : IAutoUpdateService
         catch { return "0.0.0.0"; }
     }
 
+    /// <summary>
+    /// PENTEST FIX G-3: Yalnız STRICT GREATER version qəbul edilir. Parse edilə bilməyən
+    /// versiya (məs. semver-ilə "1.2.3-rc1") fail-closed rədd edilir — kompromis olunmuş
+    /// manifest arbitrar sətir göndərməklə strict comparison-ı yan keçə bilməsin.
+    /// </summary>
+    internal static bool IsStrictUpgrade(string current, string? available)
+    {
+        if (string.IsNullOrWhiteSpace(available)) return false;
+        if (!Version.TryParse(current, out var cur)) return false;
+        if (!Version.TryParse(available, out var next)) return false;
+        return next > cur;
+    }
+
     private static async Task<string> ComputeSha256Async(string path, CancellationToken ct)
     {
         await using var fs = File.OpenRead(path);
@@ -225,19 +256,26 @@ public sealed class AutoUpdateService : IAutoUpdateService
         try
         {
             Marshal.StructureToPtr(fileInfo, fileInfoPtr, false);
+            // PENTEST FIX G-1: sertifikat revocation yoxlaması AKTİV.
+            // Əvvəlki impl WTD_REVOKE_NONE + WTD_REVOCATION_CHECK_NONE ilə revoked signing
+            // sertifikatları qəbul edirdi — signing key sızıntısı olsa (vendor kompromisi)
+            // CRL/OCSP revocation-a baxmayaraq imza etibarlı sayılırdı. İndi WTD_REVOKE_WHOLECHAIN
+            // + WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT (leaf + intermediate; root-un öz revocation-u
+            // OS trust store-un işidir) tələb edilir. Offline halda WinVerifyTrust
+            // CRYPT_E_REVOCATION_OFFLINE qaytarır — biz `false` sayırıq (fail-closed).
             var trustData = new WINTRUST_DATA
             {
                 cbStruct = (uint)Marshal.SizeOf<WINTRUST_DATA>(),
                 pPolicyCallbackData = IntPtr.Zero,
                 pSIPClientData = IntPtr.Zero,
                 dwUIChoice = 2,           // WTD_UI_NONE
-                fdwRevocationChecks = 0,  // WTD_REVOKE_NONE
+                fdwRevocationChecks = 1,  // WTD_REVOKE_WHOLECHAIN
                 dwUnionChoice = 1,        // WTD_CHOICE_FILE
                 pUnion = fileInfoPtr,
                 dwStateAction = 0,        // WTD_STATEACTION_IGNORE
                 hWVTStateData = IntPtr.Zero,
                 pwszURLReference = null,
-                dwProvFlags = 0x00000040, // WTD_REVOCATION_CHECK_NONE
+                dwProvFlags = 0x00000100, // WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
                 dwUIContext = 0,
             };
             var policyGuid = WINTRUST_ACTION_GENERIC_VERIFY_V2;

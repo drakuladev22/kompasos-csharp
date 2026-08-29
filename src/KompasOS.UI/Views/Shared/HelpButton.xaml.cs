@@ -61,8 +61,11 @@ public partial class HelpButton : UserControl
         }
         catch (Exception ex)
         {
-            // Yardım axını əsas iş axınını dayandırmamalıdır — sükutla sürüşürük.
-            MessageBox.Show($"Yardım açıla bilmədi: {ex.Message}", "Yardım",
+            // PENTEST FIX F-1: ex.Message birbaşa dialoq-a atmaqla stack/DB izləri sızıntısı
+            // riski. Yardım axını əsas iş axınını dayandırmamalıdır — sükutla sürüşürük;
+            // texniki detal Trace-ə düşür.
+            System.Diagnostics.Trace.WriteLine($"[HelpButton] {ex}");
+            MessageBox.Show("Yardım açıla bilmədi.", "Yardım",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

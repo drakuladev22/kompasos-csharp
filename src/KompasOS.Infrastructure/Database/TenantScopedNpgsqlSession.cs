@@ -12,13 +12,22 @@ namespace KompasOS.Infrastructure.Database;
 /// Wrapper Wave 7 Batch C-nin giriş nöqtəsidir; Batch B mini-wave-ləri Supabase adapter-lərini
 /// <see cref="OpenAsync(NpgsqlDataSource, TenantScope, CancellationToken)"/>-a keçirəcək.
 /// <para>
-/// <b>Niyə <c>set_config(..., true)</c> (SET LOCAL DEYİL):</b> <c>SET LOCAL</c> yalnız
+/// <b>Niyə <c>set_config(..., false)</c> (SET LOCAL DEYİL):</b> <c>SET LOCAL</c> yalnız
 /// AÇIQ tranzaksiya daxilində işləyir və parametr-bind qəbul etmir — tenant UUID-si
 /// <c>ToString()</c>-lə interpolate olunardı ki, bu da 100% parametrized SQL qaydasını (§4)
 /// pozar. <c>set_config('app.tenant_id', @tenantId, ...)</c> forması parametr yerinə tam
 /// dəstəkləyir və dəyəri qorumadan escape edir. Python versiyası (SEC-008 müqaviləsi,
 /// <c>src/infrastructure/persistence/connection.py:654-680</c>) də eyni funksiyanı çağırır —
 /// C# port müqaviləni bir-bir təkrarlayır.
+/// </para>
+/// <para>
+/// <b>PENTEST FIX B-1 (2026-08-29):</b> əvvəlki impl <c>is_local=true</c> istifadə edirdi.
+/// AÇIQ tranzaksiya olmadan, hər Postgres statement öz implicit tranzaksiyasında icra
+/// olunur, ona görə <c>set_config(..., true)</c> yalnız SELECT-in özü üçün effektiv idi:
+/// növbəti <c>ExecuteReaderAsync</c> çağırışı GUC-u ARTIQ görmürdü — RLS policy-si effektiv
+/// söndürülmüş olurdu. Fix: <c>is_local=false</c> (session-scoped). Pool-a qayıdanda Npgsql
+/// default <c>DISCARD ALL</c> göndərir və GUC növbəti icarəyə leak etmir (aşağıdakı Dispose
+/// açıqlamasına bax).
 /// </para>
 /// <para>
 /// <b>Niyə <c>app.is_master</c> AYRICA sentinel (tenant_id NULL yerinə):</b> Root scope
@@ -71,8 +80,10 @@ public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
                 // NULL qəbul edir və nəticədə current_setting-də boş sətir görünür (helper
                 // current_tenant_id() bunu NULLIF ilə həqiqi NULL-a çevirir).
                 await using var cmd = new NpgsqlCommand(
-                    "SELECT set_config('app.tenant_id', @tenantId, true), " +
-                    "       set_config('app.is_master', 'true', true)",
+                    // PENTEST FIX B-1: is_local=false → GUC session-scoped (subsequent queries görür).
+                    // Pool-a return-də Npgsql DISCARD ALL göndərir, GUC növbəti icarəyə leak etmir.
+                    "SELECT set_config('app.tenant_id', @tenantId, false), " +
+                    "       set_config('app.is_master', 'true', false)",
                     conn);
                 cmd.Parameters.AddWithValue("@tenantId", DBNull.Value);
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -80,8 +91,9 @@ public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
             else
             {
                 await using var cmd = new NpgsqlCommand(
-                    "SELECT set_config('app.tenant_id', @tenantId, true), " +
-                    "       set_config('app.is_master', 'false', true)",
+                    // PENTEST FIX B-1: is_local=false → GUC session-scoped (subsequent queries görür).
+                    "SELECT set_config('app.tenant_id', @tenantId, false), " +
+                    "       set_config('app.is_master', 'false', false)",
                     conn);
                 cmd.Parameters.AddWithValue("@tenantId", scope.TenantId.ToString());
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

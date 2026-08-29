@@ -255,19 +255,38 @@ public static class DsnConverter
 {
     public static string ToNpgsql(string dsn)
     {
-        if (!dsn.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
-            !dsn.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase)) return dsn;
-        var uri = new Uri(dsn);
-        var b = new NpgsqlConnectionStringBuilder
+        if (dsn.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) ||
+            dsn.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
         {
-            Host = uri.Host,
-            Port = uri.Port > 0 ? uri.Port : 5432,
-            Database = uri.AbsolutePath.TrimStart('/'),
-            SslMode = SslMode.Require
-        };
-        var parts = uri.UserInfo.Split(':', 2);
-        b.Username = Uri.UnescapeDataString(parts[0]);
-        if (parts.Length == 2) b.Password = Uri.UnescapeDataString(parts[1]);
-        return b.ConnectionString;
+            var uri = new Uri(dsn);
+            var b = new NpgsqlConnectionStringBuilder
+            {
+                Host = uri.Host,
+                Port = uri.Port > 0 ? uri.Port : 5432,
+                Database = uri.AbsolutePath.TrimStart('/'),
+                SslMode = SslMode.Require
+            };
+            var parts = uri.UserInfo.Split(':', 2);
+            b.Username = Uri.UnescapeDataString(parts[0]);
+            if (parts.Length == 2) b.Password = Uri.UnescapeDataString(parts[1]);
+            return b.ConnectionString;
+        }
+
+        // PENTEST FIX H-1: key/value formasında verilən DSN-ə də SSL mode Require
+        // məcburi edirik. Əvvəlki impl DSN-i olduğu kimi qaytarırdı — operator SslMode=Disable
+        // yazsa, TLS-siz açıq trafik keçərdi (kompromis olunmuş şəbəkədə credential leak).
+        // Explicit SslMode Prefer/Require/VerifyCA/VerifyFull qalır, əks halda Require zorlanır.
+        try
+        {
+            var b = new NpgsqlConnectionStringBuilder(dsn);
+            if (b.SslMode is SslMode.Disable or SslMode.Allow)
+                b.SslMode = SslMode.Require;
+            return b.ConnectionString;
+        }
+        catch
+        {
+            // Parse edilə bilməyən DSN-i toxunmayaq — caller-ə error qayıtsın.
+            return dsn;
+        }
     }
 }

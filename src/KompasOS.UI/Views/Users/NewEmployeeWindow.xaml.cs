@@ -133,8 +133,13 @@ public partial class NewEmployeeWindow : Window
         }
         catch (Exception ex)
         {
-            ValidationText.Text = ex.Message;
-            MessageBox.Show(ex.Message, "Yaratma uğursuz oldu",
+            // PENTEST FIX F-1: exception mətni birbaşa MessageBox-a atılırdı — SQL/stack izləri
+            // aşağı-icazəli operator ekranında görünürdü. İndi ümumi mesaj göstərilir; texniki
+            // detal Serilog-a düşür (log fayla operator əli çatmır).
+            System.Diagnostics.Trace.WriteLine($"[NewEmployeeWindow.Create] {ex}");
+            ValidationText.Text = "Yaratma uğursuz oldu. Ətraflı üçün texniki loga bax.";
+            MessageBox.Show("Yaratma uğursuz oldu. Sistem administratoru ilə əlaqə saxla.",
+                "Yaratma uğursuz oldu",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally

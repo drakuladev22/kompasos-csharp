@@ -183,8 +183,12 @@ public partial class FlagGridWindow : Window
                     }
                     catch (Exception ex)
                     {
+                        // PENTEST FIX F-1: ex.Message dialog-a birbaşa yazılırdı — permission
+                        // yazan operator DB/stack izini görməməlidir. İndi yalnız flag adı və
+                        // ümumi "uğursuz" göstərilir; texniki detal Trace-də.
+                        System.Diagnostics.Trace.WriteLine($"[FlagGridWindow.Save {row.DbKey}] {ex}");
                         failed++;
-                        errors.Add($"{row.DbKey}: {ex.Message}");
+                        errors.Add($"{row.DbKey}: dəyişiklik tətbiq olunmadı");
                         row.IsGranted = wasGranted;
                     }
                 }
