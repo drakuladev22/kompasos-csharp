@@ -1,0 +1,106 @@
+name: Integration tests (Postgres RLS)
+
+# Aim: activate the currently-skipped Infrastructure integration tests that require
+# a real Postgres. Tests self-skip when KOMPASOS_TEST_PG_DSN is unset (bax
+# `tests/KompasOS.Infrastructure.Tests/_RlsTestFixture.cs`), ona görə CI-də DSN-i təmin
+# edirik və bütün RLS + repository suit-i işə düşür.
+#
+# NIYƏ Testcontainers əvəzinə `services: postgres:` seçdik:
+# 1. GitHub-hosted windows-latest runner-lərdə Docker daemon default deploy olunmur;
+#    Docker Desktop installation əlavə minutes tələb edir.
+# 2. `services:` bloku native GitHub feature-udur, ubuntu-latest-də sıfır konfiqurasiya
+#    ilə işləyir. Bizim test kodu OS-neutral-dır (Npgsql konnektor + xam SQL).
+# 3. DSN Postgres-standart format-dadır — CI-də `postgres://...` verib .NET tərəfdə
+#    `DsnConverter.ToNpgsql` onu Npgsql format-una çevirir.
+
+on:
+  pull_request:
+    branches: [main, staging]
+    paths:
+      - 'src/KompasOS.Infrastructure/**'
+      - 'src/KompasOS.Core/Domain/Auth/**'
+      - 'tests/KompasOS.Infrastructure.Tests/**'
+      - '.github/workflows/testcontainers-postgres.yml'
+  push:
+    branches: [main, staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+
+jobs:
+  postgres-integration:
+    name: RLS + repository integration
+    runs-on: ubuntu-latest   # services: sadəcə Linux runner-də — bax notes yuxarı
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kompasos_test
+          POSTGRES_PASSWORD: kompasos_test_pw
+          POSTGRES_DB: kompasos_test
+        ports:
+          - 5432:5432
+        # Health check — konnektor test-lərini işə salmadan əvvəl DB hazır olsun.
+        options: >-
+          --health-cmd "pg_isready -U kompasos_test -d kompasos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Wait for Postgres (belt-and-suspenders)
+        run: |
+          for i in {1..30}; do
+            if pg_isready -h localhost -p 5432 -U kompasos_test; then
+              echo "Postgres ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Postgres did not become ready in time" >&2
+          exit 1
+
+      - name: Restore
+        run: dotnet restore KompasOS.sln
+
+      - name: Build Infrastructure tests only
+        run: >-
+          dotnet build tests/KompasOS.Infrastructure.Tests/KompasOS.Infrastructure.Tests.csproj
+          --no-restore --configuration Release /warnaserror
+
+      - name: Run integration tests (RLS + repositories)
+        env:
+          # Test-lər bu env-var yoxdursa erkən `return` edir (self-skip pattern).
+          # Format Postgres-standart URI — DsnConverter.ToNpgsql onu adapt edir.
+          KOMPASOS_TEST_PG_DSN: postgres://kompasos_test:kompasos_test_pw@localhost:5432/kompasos_test
+        run: >-
+          dotnet test tests/KompasOS.Infrastructure.Tests/KompasOS.Infrastructure.Tests.csproj
+          --no-build --configuration Release
+          --logger "console;verbosity=detailed"
+          --logger "trx;LogFileName=integration-results.trx"
+          --results-directory TestResults
+
+      - name: Upload integration test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-results-${{ github.run_id }}
+          path: TestResults/
+          retention-days: 30
+          if-no-files-found: warn

@@ -1,0 +1,76 @@
+version: 2
+
+# CLAUDE.md §2: dependency vuln paritet + `dotnet list package --vulnerable`.
+# .NET 8 constraint aktivdir — major updates (=.NET 9+) qrupa alınır, avtomatik
+# birləşmir; team üzvü review edir. Minor/patch birləşdirilir ki, PR küyü azalsın.
+
+updates:
+  # NuGet — bütün .csproj-lar (src/ + tests/)
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Asia/Baku"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "nuget"
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"
+    groups:
+      # Minor/patch — az riskli, tək PR-də birləşsin.
+      nuget-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - "minor"
+          - "patch"
+      # Security updates — dərhal ayrıca PR.
+      nuget-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      # Major bump-lar ayrıca — .NET 9 / breaking release-lər manual review.
+      nuget-major:
+        applies-to: version-updates
+        update-types:
+          - "major"
+    ignore:
+      # .NET 8 LTS-də qalırıq — 8.x-in ötən patch-lərini al, amma 9.x-ə keçmə.
+      - dependency-name: "Microsoft.NET.Sdk*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      # Npgsql 8.x — sxema tərəfində uyğunluq test-lərimiz 8-ə bağlıdır.
+      - dependency-name: "Npgsql"
+        update-types: ["version-update:semver-major"]
+
+  # GitHub Actions — workflow-larda pinlədiyimiz action-lar
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Asia/Baku"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "chore(ci)"
+      include: "scope"
+    groups:
+      actions-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - "minor"
+          - "patch"
+      actions-major:
+        applies-to: version-updates
+        update-types:
+          - "major"

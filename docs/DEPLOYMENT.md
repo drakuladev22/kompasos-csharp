@@ -144,10 +144,35 @@ Rollback **kod dəyişikliyi TƏLƏB ETMİR** — sadəcə vendor DB-də toggle.
 - [ ] SHA-256 checksum release notes-a əlavə olunub
 - [ ] Rollback proseduru sənədləşdirilib və vendor operator tanış edilib
 
-## 7. Əlaqəli fayllar
+## 7. Pre-commit hook (developer setup)
+
+Repository-də `.githooks/pre-commit` bash hook-u var: secret pattern, `.env`, `src/*/bin`
+/ `src/*/obj` staging və `dotnet format` yoxlaması. Aktivləşdirmək üçün (bir dəfə clone-dan
+sonra):
+
+```powershell
+pwsh .githooks/install.ps1
+```
+
+Bu skript `git config core.hooksPath .githooks` təyin edir (yalnız bu repo üçün, user global
+config-ə toxunmur). Uninstall: `pwsh .githooks/install.ps1 -Uninstall`.
+
+Emergency-də bypass: `git commit --no-verify`. Diqqət — CI eyni check-ləri işlədir, ona görə
+bypass PR-da yenidən red flag doğurur.
+
+## 8. Əlaqəli fayllar
 
 - `.github/workflows/ci.yml` — dev/staging/production pipeline
 - `.github/workflows/security.yml` — həftəlik vuln scan
+- `.github/workflows/vuln-scan.yml` — daily + PR-də `dotnet list package --vulnerable`
+- `.github/workflows/testcontainers-postgres.yml` — RLS integration test-lərini CI-də aktivləşdirir
+- `.github/workflows/codeql.yml` — CodeQL C# SAST
+- `.github/dependabot.yml` — NuGet + GH Actions weekly updates
+- `.github/CODEOWNERS` — security-sensitive path-lar üçün review qaydası
+- `.githooks/pre-commit`, `.githooks/install.ps1` — commit-time secret / format scan
 - `installer/KompasOS.iss` — Inno Setup + SignTool hook
 - `src/KompasOS.Infrastructure/Updates/AutoUpdateService.cs` — klient auto-update
 - `src/KompasOS.Core/Interfaces/IAutoUpdateService.cs`, `IUpdateManifestStore.cs` — portlar
+- `docs/RELEASE_PROCESS.md` — step-by-step release axını
+- `docs/THREAT_MODEL.md` — STRIDE assets və mitigation matrix
+- `SECURITY.md` — disclosure siyasəti

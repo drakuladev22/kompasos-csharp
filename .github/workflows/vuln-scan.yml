@@ -1,0 +1,87 @@
+name: Vulnerability scan (daily + PR)
+
+# CLAUDE.md §5: `dotnet list package --vulnerable` Python-un pip-audit-i ilə paritet.
+# Bu workflow HƏR GÜN 04:00 UTC və hər PR-də full scan edir. `ci.yml`-in dev job-undakı
+# eyni scan sürətli qapıçıdır; bu ayrıca workflow — daha ətraflı çıxış, artefakt uploads,
+# planlanmış cadence.
+
+on:
+  schedule:
+    - cron: '0 4 * * *'   # hər gün 04:00 UTC — Bakı 08:00
+  pull_request:
+    branches: [main, staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+
+jobs:
+  vulnerable-packages:
+    name: NuGet vulnerable + outdated
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore KompasOS.sln
+
+      - name: Scan for vulnerable packages (transitive included)
+        id: vuln
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $out = dotnet list KompasOS.sln package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Host $out
+          $out | Out-File 'vuln-report.txt' -Encoding utf8
+
+          $highOrCritical = $out -match '>\s*(High|Critical)\b'
+          $moderateOrLow  = $out -match '>\s*(Moderate|Low)\b'
+
+          "has-high-or-critical=$highOrCritical" | Out-File $env:GITHUB_OUTPUT -Append
+          "has-moderate-or-low=$moderateOrLow"   | Out-File $env:GITHUB_OUTPUT -Append
+
+          if ($highOrCritical) {
+            Write-Host "::error::High/Critical vulnerability aşkarlandı — vuln-report.txt-ə bax."
+          } elseif ($moderateOrLow) {
+            Write-Host "::warning::Moderate/Low vulnerability aşkarlandı — CI keçir, amma yenilə."
+          } else {
+            Write-Host "OK — vulnerable paket yoxdur."
+          }
+
+      - name: Scan for outdated packages (informativ)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $out = dotnet list KompasOS.sln package --outdated 2>&1 | Out-String
+          Write-Host $out
+          $out | Out-File 'outdated-report.txt' -Encoding utf8
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vuln-scan-${{ github.run_id }}
+          path: |
+            vuln-report.txt
+            outdated-report.txt
+          retention-days: 90
+          if-no-files-found: warn
+
+      - name: Fail if High/Critical
+        if: steps.vuln.outputs.has-high-or-critical == 'True'
+        shell: pwsh
+        run: |
+          Write-Error "High/Critical vulnerability tapıldı — release-i bloklayır. Detal üçün vuln-report.txt-ə bax."
+          exit 1

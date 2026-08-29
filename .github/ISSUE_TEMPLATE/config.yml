@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Təhlükəsizlik açıqlaması
+    url: https://github.com/drakuladev22/kompasos/security/policy
+    about: Security issue-nu public açma — SECURITY.md-dəki private kanaldan bildir.

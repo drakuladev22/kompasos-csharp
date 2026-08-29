@@ -1,0 +1,72 @@
+# KompasOS — normalize line endings + tarball hygiene.
+#
+# Windows-only dev, amma bash hook + CI Linux runner-də işlədikcə mixed CRLF/LF şəkli
+# alan diff-ləri qarşısını al. `text=auto` default-dur; hər file-type-ı ekpisit təyin
+# edirik ki, gələcək dev-lər üçün gözləntilər aşkar olsun.
+#
+# QEYD: Git .gitattributes-də inline `#` şərh dəstəkləmir — hər şərh öz sətrində olmalıdır.
+
+* text=auto eol=lf
+
+# ── Source / config / docs — həmişə LF ────────────────────────────────
+*.cs             text eol=lf diff=csharp
+*.csproj         text eol=lf
+# Visual Studio .sln fayllarını CRLF-də saxlamağı üstün tutur; qarışıq redaktorlarda diff təmiz qalsın.
+*.sln            text eol=crlf
+*.xaml           text eol=lf
+*.xml            text eol=lf
+*.yml            text eol=lf
+*.yaml           text eol=lf
+*.md             text eol=lf
+*.json           text eol=lf
+*.sh             text eol=lf
+*.py             text eol=lf
+*.sql            text eol=lf
+.editorconfig    text eol=lf
+.gitignore       text eol=lf
+.gitattributes   text eol=lf
+
+# ── Windows-native scripts — CRLF ─────────────────────────────────────
+*.ps1            text eol=crlf
+*.cmd            text eol=crlf
+*.bat            text eol=crlf
+
+# ── Binary — heç zaman diff etmə, heç zaman normalize etmə ────────────
+*.png            binary
+*.jpg            binary
+*.jpeg           binary
+*.gif            binary
+*.ico            binary
+*.pfx            binary
+*.p12            binary
+*.onnx           binary
+*.dll            binary
+*.exe            binary
+*.pdb            binary
+*.zip            binary
+*.7z             binary
+*.msix           binary
+*.wav            binary
+*.mp3            binary
+*.woff           binary
+*.woff2          binary
+*.ttf            binary
+*.otf            binary
+*.pdf            binary
+
+# ── GitHub tarball hygiene — release archive-də test/CI/docs OLMASIN ──
+# `git archive` üçün — GitHub tarball-ında dev-only faylları at.
+tests/             export-ignore
+.github/           export-ignore
+.githooks/         export-ignore
+.claude/           export-ignore
+.agents/           export-ignore
+.vs/               export-ignore
+docs/              export-ignore
+prompt/            export-ignore
+design_reference/  export-ignore
+scripts/           export-ignore
+CLAUDE.md          export-ignore
+CLAUD11E.md        export-ignore
+skills-lock.json   export-ignore
+requirements*.txt  export-ignore

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# KompasOS pre-commit hook — install with `.githooks/install.ps1` (or manually
+# `git config core.hooksPath .githooks`).
+#
+# Fails commit on:
+#   1. Common secret patterns (AWS/GCP keys, private-key headers, password/token literals,
+#      .env staging).
+#   2. Any file under src/*/bin/ or src/*/obj/ getting staged.
+#   3. `dotnet format --verify-no-changes` violations on staged .cs files (fail fast).
+#
+# Bypass in emergencies: `git commit --no-verify` — CI still runs the same checks so a
+# bypass is caught downstream.
+
+set -euo pipefail
+
+# ANSI colors — no-op if stdout isn't a TTY (Git GUIs often aren't).
+if [ -t 1 ]; then
+  RED=$'\033[31m'; YEL=$'\033[33m'; GRN=$'\033[32m'; NC=$'\033[0m'
+else
+  RED=""; YEL=""; GRN=""; NC=""
+fi
+
+fail() { echo "${RED}pre-commit: $*${NC}" >&2; exit 1; }
+warn() { echo "${YEL}pre-commit: $*${NC}" >&2; }
+ok()   { echo "${GRN}pre-commit: $*${NC}"; }
+
+STAGED=$(git diff --cached --name-only --diff-filter=ACM || true)
+if [ -z "$STAGED" ]; then
+  ok "nothing staged, skipping"
+  exit 0
+fi
+
+# ── 1. Block build artifacts under src/*/bin | obj ─────────────────────────
+BAD_ARTIFACT=$(echo "$STAGED" | grep -E '^src/[^/]+/(bin|obj)/' || true)
+if [ -n "$BAD_ARTIFACT" ]; then
+  fail $'build artefactları staged olub — commit bloklandı:\n'"$BAD_ARTIFACT"
+fi
+
+# ── 2. Block .env additions ───────────────────────────────────────────────
+BAD_ENV=$(echo "$STAGED" | grep -E '(^|/)\.env(\.|$)' || true)
+if [ -n "$BAD_ENV" ]; then
+  fail $'.env faylı commit oluna bilməz:\n'"$BAD_ENV"
+fi
+
+# ── 3. Secret-pattern scan on staged file *content* (only text files) ─────
+# Patterns are intentionally broad; false-positive rate is acceptable at commit time.
+SECRET_PATTERNS='(-----BEGIN (RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED) PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|aws_secret_access_key\s*=|AIza[0-9A-Za-z_\-]{35}|xox[baprs]-[0-9A-Za-z-]+|ghp_[0-9A-Za-z]{30,}|gho_[0-9A-Za-z]{30,}|sk_live_[0-9A-Za-z]{20,}|(password|passwd|pwd|token|api[_-]?key|secret)\s*[:=]\s*[\x27\x22][^\x27\x22\s]{6,}[\x27\x22])'
+
+VIOL=""
+while IFS= read -r f; do
+  # Skip binary files, deleted files, and this hook itself (it contains the patterns).
+  [ -z "$f" ] && continue
+  [ ! -f "$f" ] && continue
+  case "$f" in
+    .githooks/pre-commit|SECURITY.md|docs/THREAT_MODEL.md|docs/RELEASE_PROCESS.md) continue ;;
+    *.png|*.jpg|*.jpeg|*.ico|*.pfx|*.p12|*.onnx|*.dll|*.exe|*.pdb) continue ;;
+  esac
+  if git diff --cached -- "$f" | grep -EIq "$SECRET_PATTERNS"; then
+    VIOL="${VIOL}${f}\n"
+  fi
+done <<< "$STAGED"
+
+if [ -n "$VIOL" ]; then
+  printf "${RED}pre-commit: mümkün secret aşkarlandı:${NC}\n%b" "$VIOL" >&2
+  echo "${YEL}əgər həqiqətən false-positivedirsə: git commit --no-verify${NC}" >&2
+  exit 1
+fi
+
+# ── 4. `dotnet format --verify-no-changes` on staged .cs files ────────────
+CS_FILES=$(echo "$STAGED" | grep -E '\.cs$' || true)
+if [ -n "$CS_FILES" ]; then
+  if ! command -v dotnet >/dev/null 2>&1; then
+    warn "dotnet CLI tapılmadı — format check skipped."
+  else
+    # `dotnet format` verify mode: --include ilə staged .cs siyahısını ötür.
+    # Sxem: newline-separated → space-separated.
+    INCLUDE_ARGS=$(echo "$CS_FILES" | tr '\n' ' ')
+    ok "dotnet format --verify-no-changes (staged .cs)"
+    if ! dotnet format KompasOS.sln --verify-no-changes --include $INCLUDE_ARGS --verbosity minimal; then
+      fail "dotnet format uğursuz — 'dotnet format KompasOS.sln' işlət və yenidən stage et."
+    fi
+  fi
+fi
+
+ok "all checks passed"
+exit 0

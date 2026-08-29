@@ -1,0 +1,44 @@
+# KompasOS CODEOWNERS
+# Reference: https://docs.github.com/en/repositories/managing-your-repositories-settings-and-security/customizing-your-repository/about-code-owners
+#
+# NİYƏ: security / vendor / RLS / CI-CD yolları — istənilən dəyişiklik vendor səviyyəli
+# review tələb edir (SPEC §5, CLAUDE.md §5). Kritik path-lər üçün review məcburi;
+# qalan hər şey üçün eyni owner fallback kimi qalır.
+
+# ─── Fallback: bütün repo ───────────────────────────────────────
+*                                                       @drakuladev22
+
+# ─── Security-sensitive kod (kripto, PIN, TOTP, cipher) ─────────
+/src/KompasOS.Infrastructure/Security/**                @drakuladev22
+/src/KompasOS.Core/Domain/Auth/**                       @drakuladev22
+/src/KompasOS.Core/Domain/BreakGlass/**                 @drakuladev22
+
+# ─── Vendor / Master Panel (mTLS, licensing, telemetry) ─────────
+/src/KompasOS.Infrastructure/Vendor/**                  @drakuladev22
+/src/KompasOS.Core/Domain/Vendor/**                     @drakuladev22
+
+# ─── Auto-update path (SmartScreen / signing surface) ───────────
+/src/KompasOS.Infrastructure/Updates/**                 @drakuladev22
+/src/KompasOS.Core/Interfaces/IAutoUpdateService.cs     @drakuladev22
+/src/KompasOS.Core/Interfaces/IUpdateManifestStore.cs   @drakuladev22
+
+# ─── CI / CD / packaging / release infrastructure ───────────────
+/.github/workflows/**                                   @drakuladev22
+/.github/dependabot.yml                                 @drakuladev22
+/.github/CODEOWNERS                                     @drakuladev22
+/.githooks/**                                           @drakuladev22
+/installer/**                                           @drakuladev22
+
+# ─── RLS / tenant izolyasiyası (data breach riski) ──────────────
+/docs/DATABASE_RLS_SETUP.md                             @drakuladev22
+/docs/TENANT_ISOLATION_ANALYSIS.md                      @drakuladev22
+/docs/THREAT_MODEL.md                                   @drakuladev22
+/tests/KompasOS.Infrastructure.Tests/rls_setup.sql      @drakuladev22
+/tests/KompasOS.Infrastructure.Tests/RlsIntegrationTests.cs             @drakuladev22
+/tests/KompasOS.Infrastructure.Tests/_RlsTestFixture.cs                 @drakuladev22
+/tests/KompasOS.Infrastructure.Tests/TenantScopedNpgsqlSessionTests.cs  @drakuladev22
+/tests/KompasOS.Infrastructure.Tests/SupabaseAuditLogTenantIdTests.cs   @drakuladev22
+
+# ─── Threat model / security policy sənədləri ───────────────────
+/SECURITY.md                                            @drakuladev22
+/docs/RELEASE_PROCESS.md                                @drakuladev22
