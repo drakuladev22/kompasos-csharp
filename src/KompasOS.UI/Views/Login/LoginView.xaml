@@ -131,13 +131,13 @@
                     <Button Content="8" Command="{Binding AppendDigitCommand}" CommandParameter="8" />
                     <Button Content="9" Command="{Binding AppendDigitCommand}" CommandParameter="9" />
                     <Button Command="{Binding ClearPinCommand}"
-                            Style="{StaticResource MaterialDesignFlatButton}"
+                            Style="{StaticResource Button.Ghost}"
                             ToolTip="Təmizlə" Margin="4">
                         <materialDesign:PackIcon Kind="TrashCanOutline" />
                     </Button>
                     <Button Content="0" Command="{Binding AppendDigitCommand}" CommandParameter="0" />
                     <Button Command="{Binding BackspaceCommand}"
-                            Style="{StaticResource MaterialDesignFlatButton}"
+                            Style="{StaticResource Button.Ghost}"
                             ToolTip="Silmək" Margin="4">
                         <materialDesign:PackIcon Kind="BackspaceOutline" />
                     </Button>
@@ -146,7 +146,7 @@
                 <!-- Submit + loading indicator -->
                 <Grid Grid.Row="4" Margin="0,0,0,12">
                     <Button Content="DAXİL OL"
-                            Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
+                            Style="{StaticResource Button.Primary}"
                             Height="48"
                             FontWeight="SemiBold"
                             TabIndex="1"

@@ -32,7 +32,7 @@
                     <TextBlock Text="Yenilə" />
                 </StackPanel>
             </Button>
-            <Button Style="{StaticResource MaterialDesignRaisedButton}" Margin="0,0,8,0"
+            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
                     Command="{Binding SaveCommand}"
                     IsEnabled="{Binding CanEdit}">
                 <StackPanel Orientation="Horizontal">
@@ -95,21 +95,21 @@
                                                        Margin="0,4,0,0" />
                                         </StackPanel>
                                         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                                            <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                            <Button Style="{StaticResource Button.Ghost}"
                                                     ToolTip="Yuxarı"
                                                     Command="{Binding DataContext.MoveUpCommand,
                                                              RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding}">
                                                 <materialDesign:PackIcon Kind="ArrowUp" />
                                             </Button>
-                                            <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                            <Button Style="{StaticResource Button.Ghost}"
                                                     ToolTip="Aşağı"
                                                     Command="{Binding DataContext.MoveDownCommand,
                                                              RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding}">
                                                 <materialDesign:PackIcon Kind="ArrowDown" />
                                             </Button>
-                                            <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                            <Button Style="{StaticResource Button.Ghost}"
                                                     ToolTip="Gizlət"
                                                     Command="{Binding DataContext.HideCommand,
                                                              RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -158,7 +158,7 @@
                                                            TextWrapping="Wrap" />
                                             </StackPanel>
                                             <Button Grid.Column="1"
-                                                    Style="{StaticResource MaterialDesignFlatButton}"
+                                                    Style="{StaticResource Button.Ghost}"
                                                     ToolTip="Panelə əlavə et"
                                                     Command="{Binding DataContext.ShowCommand,
                                                              RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -186,5 +186,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

@@ -116,7 +116,7 @@
                                 </Border>
 
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                                    <Button Style="{StaticResource Button.Primary}"
                                             Command="{Binding DataContext.ApproveCommand,
                                                      RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
@@ -136,7 +136,7 @@
                                             ToolTip="Deaktiv et">
                                         <materialDesign:PackIcon Kind="Power" />
                                     </Button>
-                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                    <Button Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.RemoveCommand,
                                                      RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
@@ -161,5 +161,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

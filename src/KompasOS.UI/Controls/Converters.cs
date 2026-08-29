@@ -106,6 +106,48 @@ public sealed class EqualsConverter : IValueConverter
         => throw new NotImplementedException();
 }
 
+/// <summary>
+/// İki string dəyəri müqayisə edir; bərabərdirlərsə <c>Visibility.Visible</c>, əks halda
+/// <c>Visibility.Collapsed</c>. Sidebar-da aktiv item-in accent bar və subtle fon-un dinamik
+/// göstərilməsi üçün: <c>values[0]=NavItem.Route</c>, <c>values[1]=Shell.CurrentRoute</c>.
+/// </summary>
+public sealed class RouteEqualsToVisibilityConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values is null || values.Length < 2) return Visibility.Collapsed;
+        var a = values[0] as string;
+        var b = values[1] as string;
+        return string.Equals(a, b, StringComparison.Ordinal)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+        => throw new NotImplementedException();
+}
+
+/// <summary>
+/// Aktiv routes üçün Foreground fırçası: aktivdirsə <c>Nav.ActiveText</c>, deyilsə
+/// <c>Text.Primary</c>. Palet açarları FrameworkElement resurs zəncirindən oxunur ki, tema
+/// keçidi anında yenilənsin.
+/// </summary>
+public sealed class RouteEqualsToForegroundConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values is null || values.Length < 3) return DependencyProperty.UnsetValue;
+        var routeSelf = values[0] as string;
+        var routeCurrent = values[1] as string;
+        var host = values[2] as FrameworkElement;
+        var key = string.Equals(routeSelf, routeCurrent, StringComparison.Ordinal)
+            ? "Nav.ActiveText"
+            : "Text.Primary";
+        return host?.TryFindResource(key) ?? DependencyProperty.UnsetValue;
+    }
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+        => throw new NotImplementedException();
+}
+
 /// <summary>null/empty → Collapsed, əks halda Visible</summary>
 public sealed class StringNotEmptyToVisibilityConverter : IValueConverter
 {

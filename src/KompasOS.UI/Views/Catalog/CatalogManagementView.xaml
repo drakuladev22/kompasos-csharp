@@ -80,7 +80,7 @@
                                      Text="{Binding NewWorkModeSchedule, UpdateSourceTrigger=PropertyChanged}"
                                      Margin="0,0,12,0" />
                             <Button Grid.Column="2"
-                                    Style="{StaticResource MaterialDesignRaisedButton}"
+                                    Style="{StaticResource Button.Primary}"
                                     Command="{Binding AddWorkModeCommand}"
                                     ToolTip="Yeni iş rejimi əlavə et">
                                 <StackPanel Orientation="Horizontal">
@@ -185,7 +185,7 @@
                                      Text="{Binding NewFineTypeAmount, UpdateSourceTrigger=PropertyChanged}"
                                      Margin="0,0,12,0" />
                             <Button Grid.Column="2"
-                                    Style="{StaticResource MaterialDesignRaisedButton}"
+                                    Style="{StaticResource Button.Primary}"
                                     Command="{Binding AddFineTypeCommand}">
                                 <StackPanel Orientation="Horizontal">
                                     <materialDesign:PackIcon Kind="Plus" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -288,7 +288,7 @@
                                      Text="{Binding NewLeaveTypeDurationMin, UpdateSourceTrigger=PropertyChanged}"
                                      Margin="0,0,12,0" />
                             <Button Grid.Column="2"
-                                    Style="{StaticResource MaterialDesignRaisedButton}"
+                                    Style="{StaticResource Button.Primary}"
                                     Command="{Binding AddLeaveTypeCommand}">
                                 <StackPanel Orientation="Horizontal">
                                     <materialDesign:PackIcon Kind="Plus" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -371,5 +371,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

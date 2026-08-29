@@ -285,6 +285,12 @@ public partial class App : Application
                 // UI xidmətləri
                 services.AddSingleton<INavigationService, NavigationService>();
 
+                // Wave 11 — snackbar bildirişi. Queue tək instans olur ki, MainWindow-un
+                // Snackbar-ı və NotificationService eyni növbəni bölüşsün.
+                services.AddSingleton<MaterialDesignThemes.Wpf.SnackbarMessageQueue>(_ =>
+                    new MaterialDesignThemes.Wpf.SnackbarMessageQueue(TimeSpan.FromSeconds(3)));
+                services.AddSingleton<INotificationService, MaterialDesignSnackbarNotificationService>();
+
                 // İşçi kataloqu (Login üçün)
                 services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeDirectory, KompasOS.Infrastructure.Database.SupabaseEmployeeDirectory>();
 

@@ -61,7 +61,7 @@
                     <TextBlock Text="Yenilə" />
                 </StackPanel>
             </Button>
-            <Button Style="{StaticResource MaterialDesignRaisedButton}"
+            <Button Style="{StaticResource Button.Primary}"
                     Command="{Binding CreateNowCommand}">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="DatabaseArrowUpOutline"
@@ -121,7 +121,7 @@
                                            Margin="0,0,12,0" />
 
                                 <Button Grid.Column="4"
-                                        Style="{StaticResource MaterialDesignRaisedButton}"
+                                        Style="{StaticResource Button.Primary}"
                                         Command="{Binding DataContext.RestoreCommand,
                                             RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}"
@@ -150,5 +150,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

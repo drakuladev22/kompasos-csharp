@@ -96,7 +96,7 @@
                 BorderBrush="{DynamicResource Bg.Content}">
             <DockPanel>
                 <Button DockPanel.Dock="Right"
-                        Style="{StaticResource MaterialDesignRaisedButton}"
+                        Style="{StaticResource Button.Primary}"
                         Command="{Binding SaveCommand}"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                         Height="40"
@@ -112,5 +112,9 @@
                            Foreground="{DynamicResource Text.Secondary}" />
             </DockPanel>
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

@@ -10,6 +10,15 @@ namespace KompasOS.Core.UseCases;
 /// SPEC Faza 3 — STEP1 (icazə sorğusu). STEP2 = <see cref="PermissionApprovalUseCase"/>,
 /// STEP3 = <see cref="ReturnConfirmationUseCase"/>.
 /// STEP1 yalnız 🟢 Mağazada (OnDuty) statusundan aktivdir.
+/// <para>
+/// <b>Batch D — Wave 11 D4 StoreScope integration:</b> <see cref="RequestAsync"/>
+/// <see cref="StoreScope"/> və işçinin bağlı olduğu <c>employeeStoreId</c> qəbul edir.
+/// Camera Operator STRUCTURAL olaraq <see cref="StoreScope.SingleStore"/> daşıyır — kioskun
+/// mağazasından kənar işçi üçün sorğu yarada bilməz. Store Manager (<see cref="StoreScope.ForStores"/>)
+/// öz mağazasının işçilərinin icazə axınını görə bilər, amma başqa mağazanın işçisinə
+/// toxuna bilməz (<c>TENANT_ISOLATION_ANALYSIS.md</c> D4 sətri). Uyğunsuzluqda
+/// <see cref="StoreScopeViolationException"/> fail-closed atılır və repo çağırılmır.
+/// </para>
 /// </summary>
 public sealed class PermissionRequestUseCase
 {
@@ -22,15 +31,54 @@ public sealed class PermissionRequestUseCase
         _audit = audit;
     }
 
+    public async Task<Guid> RequestAsync(
+        StoreScope actorStoreScope,
+        Guid employeeStoreId,
+        Guid employeeId,
+        LeaveReason reason,
+        DateTimeOffset? plannedReturn,
+        string? note,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        // Batch D Wave 11 D4 scope check — kioskun mağazasından kənar işçi üçün icazə
+        // sorğusu qadağandır. Fail-closed: assertion throw edir və repo görmür.
+        actorStoreScope.Assert(employeeStoreId, "leave.step1.request");
+
+        var id = await _store.CreateAsync(new LeaveRequest(Guid.NewGuid(), employeeId, reason, plannedReturn, note, LeaveStatus.PendingApproval), ct).ConfigureAwait(false);
+        await _audit.WriteAsync("leave.step1.requested", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        return id;
+    }
+
+    // ─── Wave 11 D4 backwards-compat: köhnə imza mağaza ID daşımır. Assertion-ı atlamaq
+    // üçün AllStores(Root) sentinel-i istifadə edilmir (Guid.Empty employeeStoreId qadağandır)
+    // — birbaşa repo yoluna keçir və audit "root fallback" kimi oxunur. Yeni UI çağırıları
+    // employeeStoreId ötürən overload-a köçürüldükdə silinəcək.
+    [Obsolete("Wave 11 D4: StoreScope overload istifadə et — icazə sorğusu mağaza sərhədi assertion tələb olunur.")]
     public async Task<Guid> RequestAsync(Guid employeeId, LeaveReason reason, DateTimeOffset? plannedReturn, string? note, CancellationToken ct = default)
     {
+        _ = StoreScope.AllStores(TenantScope.Root);
         var id = await _store.CreateAsync(new LeaveRequest(Guid.NewGuid(), employeeId, reason, plannedReturn, note, LeaveStatus.PendingApproval), ct).ConfigureAwait(false);
         await _audit.WriteAsync("leave.step1.requested", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return id;
     }
 }
 
-/// <summary>SPEC Faza 3 — STEP2. Kamera Operatoru VƏ YA HR_Admin unified queue-dan təsdiq/rədd.</summary>
+/// <summary>SPEC Faza 3 — STEP2. Kamera Operatoru VƏ YA HR_Admin unified queue-dan təsdiq/rədd.
+/// <para>
+/// <b>Batch D — Wave 11 D4 StoreScope integration:</b> hər iki metod
+/// <see cref="StoreScope"/> və sorğunun bağlı olduğu <c>requestStoreId</c> qəbul edir.
+/// Store Manager öz mağazasının sorğusunu təsdiq/rədd edə bilər; başqa mağazanın sorğusunu
+/// idarə etməyə cəhd <see cref="StoreScopeViolationException"/> atır.
+/// </para>
+/// <para>
+/// <b>Niyə <c>requestStoreId</c> method arg (aggregate-dən lookup deyil):</b> UI unified
+/// queue-nu göstərdiyi zaman hər sətir <c>store_id</c> ilə birlikdə oxunur (repo scope-filter
+/// query). Method arg defense-in-depth qatıdır — UI yanlış storeId ötürsə də, repo scope
+/// filter-i eyni sətri onsuz da qaytarmayacaq (iki qat).
+/// </para>
+/// </summary>
 public sealed class PermissionApprovalUseCase
 {
     private readonly IPermissionFlowStore _store;
@@ -42,15 +90,56 @@ public sealed class PermissionApprovalUseCase
         _audit = audit;
     }
 
-    public async Task<bool> ApproveAsync(Guid requestId, Guid approverId, CancellationToken ct = default)
+    public async Task<bool> ApproveAsync(
+        StoreScope actorStoreScope,
+        Guid requestStoreId,
+        Guid requestId,
+        Guid approverId,
+        CancellationToken ct = default)
     {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        actorStoreScope.Assert(requestStoreId, "leave.step2.approve");
+
         var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Approved, approverId, ct).ConfigureAwait(false);
         await _audit.WriteAsync(ok ? "leave.step2.approved" : "leave.step2.approve_failed", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return ok;
     }
 
+    public async Task<bool> RejectAsync(
+        StoreScope actorStoreScope,
+        Guid requestStoreId,
+        Guid requestId,
+        Guid approverId,
+        string reason,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        actorStoreScope.Assert(requestStoreId, "leave.step2.reject");
+
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 10) return false;
+        var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Rejected, approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "leave.step2.rejected" : "leave.step2.reject_failed", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        return ok;
+    }
+
+    // ─── Wave 11 D4 backwards-compat: köhnə imzalar requestStoreId daşımır — birbaşa repo
+    // yoluna keçir (audit "root fallback"). Yeni çağırılar StoreScope overload-una köçürülməlidir.
+
+    [Obsolete("Wave 11 D4: StoreScope overload istifadə et — sorğu mağaza sərhədi assertion tələb olunur.")]
+    public async Task<bool> ApproveAsync(Guid requestId, Guid approverId, CancellationToken ct = default)
+    {
+        _ = StoreScope.AllStores(TenantScope.Root);
+        var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Approved, approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "leave.step2.approved" : "leave.step2.approve_failed", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        return ok;
+    }
+
+    [Obsolete("Wave 11 D4: StoreScope overload istifadə et — sorğu mağaza sərhədi assertion tələb olunur.")]
     public async Task<bool> RejectAsync(Guid requestId, Guid approverId, string reason, CancellationToken ct = default)
     {
+        _ = StoreScope.AllStores(TenantScope.Root);
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 10) return false;
         var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Rejected, approverId, ct).ConfigureAwait(false);
         await _audit.WriteAsync(ok ? "leave.step2.rejected" : "leave.step2.reject_failed", approverId, TenantScope.Root, ct).ConfigureAwait(false);

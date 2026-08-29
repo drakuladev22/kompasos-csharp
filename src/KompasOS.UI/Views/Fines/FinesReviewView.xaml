@@ -97,7 +97,7 @@
 
                                 <!-- Əməliyyatlar -->
                                 <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                                    <Button Style="{StaticResource Button.Primary}"
                                             Background="{DynamicResource State.Success}"
                                             BorderBrush="{DynamicResource State.Success}"
                                             Command="{Binding DataContext.ApproveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -138,5 +138,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

@@ -1,9 +1,11 @@
+using System;
 using System.Collections.ObjectModel;
 using System.Windows.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.UI.Services;
+using MaterialDesignThemes.Wpf;
 
 namespace KompasOS.UI.ViewModels;
 
@@ -21,10 +23,18 @@ public partial class ShellViewModel : ObservableObject
 
     public ObservableCollection<NavItem> NavItems { get; } = new();
 
-    public ShellViewModel(INavigationService nav, ICurrentActorContext actor)
+    /// <summary>
+    /// Shell-də tək dənə saxlanan snackbar queue-su. MainWindow.xaml-də alt hissədəki
+    /// <c>materialDesign:Snackbar</c> buna bind olunur; <see cref="INotificationService"/>
+    /// impl-i eyni instansı DI vasitəsilə alır.
+    /// </summary>
+    public SnackbarMessageQueue NotificationQueue { get; }
+
+    public ShellViewModel(INavigationService nav, ICurrentActorContext actor, SnackbarMessageQueue notificationQueue)
     {
         _nav = nav;
         _actor = actor;
+        NotificationQueue = notificationQueue;
         _nav.Navigated += (_, _) =>
         {
             CurrentView = _nav.CurrentView;

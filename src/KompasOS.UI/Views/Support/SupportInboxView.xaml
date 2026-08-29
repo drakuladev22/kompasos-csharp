@@ -181,7 +181,7 @@
                                 <TextBlock Text="Bağla" />
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                        <Button Style="{StaticResource Button.Primary}"
                                 Command="{Binding ReplyCommand}">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ReplyOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -204,5 +204,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

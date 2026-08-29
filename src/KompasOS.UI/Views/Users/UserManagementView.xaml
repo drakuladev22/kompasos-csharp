@@ -51,7 +51,7 @@
             </Button>
 
             <Button Grid.Column="2"
-                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    Style="{StaticResource Button.Primary}"
                     Command="{Binding CreateEmployeeCommand}"
                     ToolTip="Yeni işçi əlavə et">
                 <StackPanel Orientation="Horizontal">
@@ -85,7 +85,7 @@
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                    <Button Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.ResetPinCommand,
                                                 RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
@@ -96,7 +96,7 @@
                                             <TextBlock Text="PIN" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                    <Button Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.ResetPasswordCommand,
                                                 RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
@@ -107,7 +107,7 @@
                                             <TextBlock Text="Şifrə" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                    <Button Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.ChangePositionCommand,
                                                 RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
@@ -126,12 +126,10 @@
                                             ToolTip="Bərpa et">
                                         <TextBlock Text="Bərpa" />
                                     </Button>
-                                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                                    <Button Style="{StaticResource Button.Danger}"
                                             Command="{Binding DataContext.DeactivateCommand,
                                                 RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
-                                            Background="{DynamicResource State.Danger}"
-                                            BorderBrush="{DynamicResource State.Danger}"
                                             ToolTip="Deaktiv et">
                                         <TextBlock Text="Deaktiv" />
                                     </Button>
@@ -152,5 +150,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

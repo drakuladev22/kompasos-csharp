@@ -85,7 +85,7 @@
                 <TextBox Text="{Binding NotifyThresholdHours, UpdateSourceTrigger=PropertyChanged}"
                          Width="60" Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Margin="0,0,16,0" />
-                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                <Button Style="{StaticResource Button.Primary}"
                         Command="{Binding RecalculateDayCommand}"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
                     <StackPanel Orientation="Horizontal">
@@ -181,5 +181,9 @@
                        Foreground="{DynamicResource Text.Secondary}"
                        TextWrapping="Wrap" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

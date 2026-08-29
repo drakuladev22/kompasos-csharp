@@ -91,7 +91,7 @@
                                    Foreground="{DynamicResource Text.Secondary}"
                                    Margin="0,0,0,20"
                                    Text="Bu əmr tenant-ı deaktivləşdirir və geri qaytarılmır. 4 addımlı təsdiq axını ayrı modal pəncərədə açılır — kim, niyə, hansı export URL-i, nə vaxt." />
-                        <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                        <Button Style="{StaticResource Button.Primary}"
                                 Background="#B71C1C" BorderBrush="#B71C1C" Foreground="White"
                                 Click="OpenKillSwitchWizard_Click"
                                 HorizontalAlignment="Center"

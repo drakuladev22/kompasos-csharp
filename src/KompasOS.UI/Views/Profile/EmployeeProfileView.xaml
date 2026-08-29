@@ -76,7 +76,7 @@
                                        Visibility="{Binding HasPhotoPreview, Converter={StaticResource BoolToVisibility}}" />
                             </Grid>
                         </Border>
-                        <Button Style="{StaticResource MaterialDesignFlatButton}"
+                        <Button Style="{StaticResource Button.Ghost}"
                                 Margin="0,8,0,0"
                                 HorizontalAlignment="Center"
                                 Command="{Binding ChangePhotoCommand}"
@@ -158,5 +158,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

@@ -85,6 +85,8 @@
     <Color x:Key="Nav.ItemTextColor">#FF33405C</Color>
     <Color x:Key="Nav.ItemIconColor">#FF7B8AA3</Color>
     <Color x:Key="Nav.ActiveTextColor">#FFFFFFFF</Color>
+    <!-- Hover fon: sidebar-in ağ fonunda çox az fərqli qalın çalar (2E3440 alfa 10%-ə uyğun). -->
+    <Color x:Key="Nav.HoverBgColor">#14000000</Color>
 
     <!-- =========================== QRAFİK / SKELET =========================== -->
     <Color x:Key="Chart.BarColor">#FF0B1D3A</Color>
@@ -156,6 +158,7 @@
     <SolidColorBrush x:Key="Nav.ItemText" Color="{StaticResource Nav.ItemTextColor}" />
     <SolidColorBrush x:Key="Nav.ItemIcon" Color="{StaticResource Nav.ItemIconColor}" />
     <SolidColorBrush x:Key="Nav.ActiveText" Color="{StaticResource Nav.ActiveTextColor}" />
+    <SolidColorBrush x:Key="Nav.HoverBg" Color="{StaticResource Nav.HoverBgColor}" />
 
     <SolidColorBrush x:Key="Chart.Bar" Color="{StaticResource Chart.BarColor}" />
     <SolidColorBrush x:Key="Skeleton.Primary" Color="{StaticResource Skeleton.PrimaryColor}" />

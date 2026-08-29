@@ -72,7 +72,7 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <Button Content="Rola tətbiq et"
-                                            Style="{StaticResource MaterialDesignFlatButton}"
+                                            Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.ApplyMatrixRoleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}" />
                                 </DataTemplate>
@@ -184,7 +184,7 @@
                                 <TextBlock Text="Geri al (soft)" />
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                        <Button Style="{StaticResource Button.Primary}"
                                 Command="{Binding SaveCommand}"
                                 IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
                             <StackPanel Orientation="Horizontal">
@@ -209,5 +209,9 @@
                        Foreground="{DynamicResource Text.Secondary}"
                        TextWrapping="Wrap" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

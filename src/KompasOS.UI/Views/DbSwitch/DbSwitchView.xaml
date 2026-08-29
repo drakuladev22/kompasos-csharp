@@ -151,12 +151,9 @@
                     </StackPanel>
                 </Button>
                 <Button Grid.Column="5"
-                        Style="{StaticResource MaterialDesignRaisedButton}"
+                        Style="{StaticResource Button.Danger}"
                         Command="{Binding ExecuteSwitchCommand}"
-                        IsEnabled="{Binding CanExecuteSwitch}"
-                        Background="{DynamicResource State.Danger}"
-                        BorderBrush="{DynamicResource State.Danger}"
-                        Foreground="White">
+                        IsEnabled="{Binding CanExecuteSwitch}">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="DatabaseSync" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <TextBlock Text="Keçid Etmə" FontWeight="SemiBold" />
@@ -183,5 +180,9 @@
                            Visibility="{Binding LastReport, Converter={StaticResource StringNotEmptyToVisibility}}" />
             </StackPanel>
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

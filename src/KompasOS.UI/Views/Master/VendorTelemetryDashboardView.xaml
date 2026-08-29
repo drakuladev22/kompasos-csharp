@@ -55,7 +55,7 @@
                           ItemsSource="{Binding PeriodOptions}"
                           SelectedItem="{Binding Period}" />
                 <Button Grid.Column="2"
-                        Style="{StaticResource MaterialDesignFlatButton}"
+                        Style="{StaticResource Button.Ghost}"
                         Command="{Binding RefreshCommand}"
                         ToolTip="Yenilə">
                     <materialDesign:PackIcon Kind="Refresh" />

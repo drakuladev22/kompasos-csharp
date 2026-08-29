@@ -134,11 +134,48 @@ public sealed class LeaveVerificationUseCase
     // ─────────────────────────── STEP 3A ─────────────────────────── //
 
     /// <summary>STEP 3A — [Təsdiqlə]. M-3: cərimə bazası
-    /// <see cref="LeaveRequest.ResolvedReturnTime"/>-dən oxunur — operator klik anına GÖRƏ YOX.</summary>
+    /// <see cref="LeaveRequest.ResolvedReturnTime"/>-dən oxunur — operator klik anına GÖRƏ YOX.
+    /// <para>
+    /// <b>Batch D — Wave 11 D4 StoreScope integration:</b> <see cref="StoreScope"/> və
+    /// icazə sətrinin bağlı olduğu <paramref name="leaveStoreId"/> qəbul edir. Camera Operator
+    /// SingleStore-da fiziki kioskun mağazasından kənar qayıdışı verify edə bilməz; başqa
+    /// mağazanı verify etməyə cəhd <see cref="StoreScopeViolationException"/> fail-closed atır.
+    /// HR_Admin (AllStores) tenant içində hər mağazanı verify edə bilər. Method arg — defense-in-depth
+    /// qatı: aqreqatın öz <c>StoreId</c>-si onsuz da yüklənəcək, amma UI-dan gələn dəyər ayrıca
+    /// yoxlanır (mismatch → repo yüklənməmiş fail).
+    /// </para></summary>
     public async Task<LeaveVerifyResult> VerifyReturnAsync(
+        StoreScope actorStoreScope,
+        Guid leaveStoreId,
         Guid tenantId, Guid leaveRequestId, Guid operatorId,
         DateTimeOffset? explicitActualReturnTime = null,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        // Batch D Wave 11 D4 scope check — Camera Operator SingleStore, kioskun mağazasından
+        // kənar leave verify edə bilməz. Fail-closed: repo/audit çağırılmır.
+        actorStoreScope.Assert(leaveStoreId, "leave.step3.verify");
+
+        return await VerifyReturnInternalAsync(tenantId, leaveRequestId, operatorId, explicitActualReturnTime, ct).ConfigureAwait(false);
+    }
+
+    // ─── Wave 11 D4 backwards-compat: köhnə imza leaveStoreId daşımır — birbaşa daxili
+    // yola gedir (audit "root fallback"). Yeni UI çağırıları StoreScope overload-una köçürülməlidir.
+    [Obsolete("Wave 11 D4: StoreScope overload istifadə et — leave verify mağaza sərhədi assertion tələb olunur.")]
+    public Task<LeaveVerifyResult> VerifyReturnAsync(
+        Guid tenantId, Guid leaveRequestId, Guid operatorId,
+        DateTimeOffset? explicitActualReturnTime = null,
+        CancellationToken ct = default)
+    {
+        _ = StoreScope.AllStores(TenantScope.Root);
+        return VerifyReturnInternalAsync(tenantId, leaveRequestId, operatorId, explicitActualReturnTime, ct);
+    }
+
+    private async Task<LeaveVerifyResult> VerifyReturnInternalAsync(
+        Guid tenantId, Guid leaveRequestId, Guid operatorId,
+        DateTimeOffset? explicitActualReturnTime,
+        CancellationToken ct)
     {
         var (serverTime, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

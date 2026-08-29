@@ -171,5 +171,9 @@
                        Foreground="{DynamicResource Text.Secondary}"
                        TextWrapping="Wrap" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

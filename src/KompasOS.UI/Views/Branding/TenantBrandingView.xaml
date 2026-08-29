@@ -7,6 +7,7 @@
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
+    <Grid>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <Grid Margin="{StaticResource Padding.Md}">
             <Grid.RowDefinitions>
@@ -91,7 +92,7 @@
                                     BorderBrush="{DynamicResource Text.Secondary}"
                                     Background="{Binding AccentPreview}" />
                             <Button Grid.Column="2"
-                                    Style="{StaticResource MaterialDesignFlatButton}"
+                                    Style="{StaticResource Button.Ghost}"
                                     Command="{Binding ClearAccentCommand}"
                                     Margin="8,0,0,0"
                                     Content="Təmizlə" />
@@ -112,7 +113,7 @@
                                     <TextBlock Text="Fayl seç" />
                                 </StackPanel>
                             </Button>
-                            <Button Style="{StaticResource MaterialDesignFlatButton}"
+                            <Button Style="{StaticResource Button.Ghost}"
                                     Command="{Binding ClearLogoCommand}"
                                     Content="Loqonu təmizlə" />
                         </StackPanel>
@@ -170,7 +171,7 @@
                                VerticalAlignment="Center"
                                TextWrapping="Wrap" />
                     <Button Grid.Column="1"
-                            Style="{StaticResource MaterialDesignRaisedButton}"
+                            Style="{StaticResource Button.Primary}"
                             Command="{Binding SaveCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
                         <StackPanel Orientation="Horizontal">
@@ -182,4 +183,8 @@
             </Border>
         </Grid>
     </ScrollViewer>
+
+        <shared:LoadingOverlay Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+    </Grid>
 </UserControl>

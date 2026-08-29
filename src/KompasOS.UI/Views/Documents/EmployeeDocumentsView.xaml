@@ -53,7 +53,7 @@
                 </StackPanel>
             </Button>
             <Button Grid.Column="2"
-                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    Style="{StaticResource Button.Primary}"
                     Command="{Binding AddDocumentCommand}"
                     Margin="8,0,0,0">
                 <StackPanel Orientation="Horizontal">
@@ -113,7 +113,7 @@
                                                FontWeight="SemiBold" />
                                 </Border>
                                 <StackPanel Grid.Column="3" Orientation="Horizontal">
-                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                    <Button Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.ToggleBlockingCommand,
                                                 RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
@@ -186,5 +186,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

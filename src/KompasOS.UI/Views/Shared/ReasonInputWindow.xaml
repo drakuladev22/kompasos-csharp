@@ -20,9 +20,9 @@
                  Height="80"
                  TextChanged="ReasonBox_TextChanged" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Content="Ləğv et" Style="{StaticResource MaterialDesignFlatButton}"
+            <Button Content="Ləğv et" Style="{StaticResource Button.Ghost}"
                     Margin="0,0,8,0" Click="Cancel_Click" />
-            <Button x:Name="OkButton" Content="Təsdiqlə" Style="{StaticResource MaterialDesignRaisedButton}"
+            <Button x:Name="OkButton" Content="Təsdiqlə" Style="{StaticResource Button.Primary}"
                     IsEnabled="False" Click="Ok_Click" />
         </StackPanel>
     </StackPanel>

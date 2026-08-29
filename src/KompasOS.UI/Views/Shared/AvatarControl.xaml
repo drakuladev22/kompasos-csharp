@@ -1,0 +1,37 @@
+<UserControl x:Class="KompasOS.UI.Views.Shared.AvatarControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             Focusable="False"
+             UseLayoutRounding="True">
+    <!--
+        İşçi avatarı: `ImageSource` təyin olunsa şəkil (dairə kəsimi), yoxsa initials
+        (2 hərf) rəngli fon üzərində göstərilir. Fon rəngi initials-in stabil hash-indən
+        seçilir ki, eyni ad hər yerdə eyni rəngdə çıxsın. 1px subtle border hər iki
+        halda tətbiq olunur.
+    -->
+    <Grid Width="{Binding Size, RelativeSource={RelativeSource AncestorType=UserControl}}"
+          Height="{Binding Size, RelativeSource={RelativeSource AncestorType=UserControl}}">
+        <!-- Initials fon (şəkil olmayanda göstərilir) -->
+        <Ellipse x:Name="InitialsBackground"
+                 Fill="{DynamicResource Brand.Amber}" />
+        <TextBlock x:Name="InitialsText"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Foreground="White"
+                   FontFamily="{StaticResource Font.Sans}"
+                   FontWeight="SemiBold"
+                   Text="?" />
+
+        <!-- Şəkil (varsa üstə çıxır və ellipse ilə clip olunur) -->
+        <Ellipse x:Name="PhotoEllipse"
+                 Visibility="Collapsed" />
+
+        <!-- Subtle border (hər iki halda) -->
+        <Ellipse Stroke="{DynamicResource Border.Subtle}"
+                 StrokeThickness="1"
+                 IsHitTestVisible="False" />
+    </Grid>
+</UserControl>

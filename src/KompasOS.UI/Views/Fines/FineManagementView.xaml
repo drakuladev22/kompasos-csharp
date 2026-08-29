@@ -67,7 +67,7 @@
                 </StackPanel>
             </Button>
             <Button Grid.Column="2"
-                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    Style="{StaticResource Button.Primary}"
                     Command="{Binding PublishBatchCommand}"
                     ToolTip="Hamısını eyni batch ilə nəşr et">
                 <StackPanel Orientation="Horizontal">
@@ -151,5 +151,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

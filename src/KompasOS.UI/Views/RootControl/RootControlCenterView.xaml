@@ -122,7 +122,7 @@
                 BorderBrush="{DynamicResource Bg.Content}">
             <DockPanel>
                 <Button DockPanel.Dock="Right"
-                        Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
+                        Style="{StaticResource Button.Primary}"
                         Command="{Binding SaveAllCommand}"
                         Height="40"
                         Padding="20,0"

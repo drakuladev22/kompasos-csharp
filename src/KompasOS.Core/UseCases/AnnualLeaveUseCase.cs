@@ -23,6 +23,23 @@ namespace KompasOS.Core.Application.AnnualLeave;
 /// Balans azaltması aqreqat mutasiyasından ƏVVƏLdir: yaddaşdakı obyekt «təsdiqlənmiş»,
 /// bazadakı balans isə «azaldılmayıb» qalmasın deyə (Python-dakı ensure_decidable şərhi).
 /// </para>
+/// <para>
+/// <b>Batch D — Wave 11 D4 StoreScope integration:</b> hər 5 mutating metod
+/// <see cref="StoreScope"/> və işçinin bağlı olduğu <c>employeeStoreId</c> qəbul edir.
+/// <see cref="AnnualLeaveRequest"/> aqreqatı <c>StoreId</c> daşımır (annual leave HR-mərkəzli,
+/// tenant-səviyyəli record-dur) — buna görə employeeStoreId method arg kimi ötürülür və
+/// employee directory-dən oxunur. Store Manager (<see cref="StoreScope.ForStores"/>) öz
+/// mağazasının işçilərinin illik məzuniyyətini idarə edə bilər (bax
+/// <c>TENANT_ISOLATION_ANALYSIS.md</c> D4); HR_Admin (<see cref="StoreScope.AllStores"/>)
+/// tenant içində hər hansı işçinin. Uyğunsuzluqda <see cref="StoreScopeViolationException"/>
+/// fail-closed atılır və nə balans azaldılır, nə aqreqat yaradılır.
+/// </para>
+/// <para>
+/// <b>Niyə <c>employeeStoreId</c> aqreqata əlavə edilmir:</b> annual leave record-u illik
+/// dövr üçün açılır — işçi mağazasını il ərzində dəyişə bilər (transfer). Aqreqata dondurulmuş
+/// storeId indi doğru olar, 6 ay sonra transfer-dən sonra isə həqiqətdən qopar. Method arg
+/// isə cari authorization qərarını cari mağaza ilə əlaqələndirir (temporal ayrılıq).
+/// </para>
 /// </summary>
 public sealed class AnnualLeaveUseCase
 {
@@ -44,8 +61,36 @@ public sealed class AnnualLeaveUseCase
     // ─────────────────────────── SORĞU YARADILIŞI ─────────────────────────── //
 
     public async Task<AnnualLeaveResult> SubmitAsync(
+        StoreScope actorStoreScope, Guid employeeStoreId,
         Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        // Batch D Wave 11 D4 scope check — Store Manager öz mağazasının işçisi üçün sorğu
+        // yarada bilər (self-service kioska da öz mağazasına bağlıdır); başqa mağazanın
+        // işçisi üçün sorğu qadağandır. Fail-closed: assertion throw edir və heç bir
+        // overlap sorğusu, aqreqat və ya balans əməliyyatı görməzdən əvvəl.
+        actorStoreScope.Assert(employeeStoreId, "annual.submit");
+
+        return await SubmitInternalAsync(tenantId, employeeId, startDate, endDate, ct).ConfigureAwait(false);
+    }
+
+    // ─── Wave 11 D4 backwards-compat: köhnə imza mağaza ID daşımır — birbaşa daxili
+    // yola gedir (audit trail "root fallback" kimi oxunur). Yeni çağırılar StoreScope
+    // overload-una köçürülməlidir.
+    [Obsolete("Wave 11 D4: StoreScope overload istifadə et — annual leave mağaza sərhədi assertion tələb olunur.")]
+    public Task<AnnualLeaveResult> SubmitAsync(
+        Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate,
+        CancellationToken ct = default)
+    {
+        _ = StoreScope.AllStores(TenantScope.Root);
+        return SubmitInternalAsync(tenantId, employeeId, startDate, endDate, ct);
+    }
+
+    private async Task<AnnualLeaveResult> SubmitInternalAsync(
+        Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -87,8 +132,32 @@ public sealed class AnnualLeaveUseCase
     /// <summary>Təsdiqləyir və balansdan gün çıxarır. Sıra kritikdir — balansa toxunmadan öncə
     /// <see cref="AnnualLeaveRequest.EnsureDecidable"/> keçir; balans azaldıqdan SONRA aqreqat mutasiya edilir.</summary>
     public async Task<AnnualLeaveResult> ApproveAsync(
+        StoreScope actorStoreScope, Guid employeeStoreId,
         Guid tenantId, Guid requestId, Guid approverId, decimal deductedDays,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        // Balans şərti UPDATE-dan ƏVVƏL scope check — HR_Admin AllStores keçir, Store Manager
+        // yalnız öz mağazasının işçisini təsdiq edə bilər. Fail-closed: balans azalması ya
+        // aqreqat mutasiyası baş vermir.
+        actorStoreScope.Assert(employeeStoreId, "annual.approve");
+
+        return await ApproveInternalAsync(tenantId, requestId, approverId, deductedDays, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 11 D4: StoreScope overload istifadə et — annual leave mağaza sərhədi assertion tələb olunur.")]
+    public Task<AnnualLeaveResult> ApproveAsync(
+        Guid tenantId, Guid requestId, Guid approverId, decimal deductedDays,
+        CancellationToken ct = default)
+    {
+        _ = StoreScope.AllStores(TenantScope.Root);
+        return ApproveInternalAsync(tenantId, requestId, approverId, deductedDays, ct);
+    }
+
+    private async Task<AnnualLeaveResult> ApproveInternalAsync(
+        Guid tenantId, Guid requestId, Guid approverId, decimal deductedDays,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -142,8 +211,27 @@ public sealed class AnnualLeaveUseCase
 
     /// <summary>HR-5: xəstəlik icazəsi — balansdan gün ÇIXMIR, sənəd istinadı məcburidir.</summary>
     public async Task<AnnualLeaveResult> ApproveAsSickLeaveAsync(
+        StoreScope actorStoreScope, Guid employeeStoreId,
         Guid tenantId, Guid requestId, Guid approverId, string documentReference,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(employeeStoreId, "annual.sick");
+        return await ApproveAsSickLeaveInternalAsync(tenantId, requestId, approverId, documentReference, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 11 D4: StoreScope overload istifadə et — annual leave mağaza sərhədi assertion tələb olunur.")]
+    public Task<AnnualLeaveResult> ApproveAsSickLeaveAsync(
+        Guid tenantId, Guid requestId, Guid approverId, string documentReference,
+        CancellationToken ct = default)
+    {
+        _ = StoreScope.AllStores(TenantScope.Root);
+        return ApproveAsSickLeaveInternalAsync(tenantId, requestId, approverId, documentReference, ct);
+    }
+
+    private async Task<AnnualLeaveResult> ApproveAsSickLeaveInternalAsync(
+        Guid tenantId, Guid requestId, Guid approverId, string documentReference,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -172,8 +260,27 @@ public sealed class AnnualLeaveUseCase
     // ─────────────────────────── REJECT ─────────────────────────── //
 
     public async Task<AnnualLeaveResult> RejectAsync(
+        StoreScope actorStoreScope, Guid employeeStoreId,
         Guid tenantId, Guid requestId, Guid approverId, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(employeeStoreId, "annual.reject");
+        return await RejectInternalAsync(tenantId, requestId, approverId, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 11 D4: StoreScope overload istifadə et — annual leave mağaza sərhədi assertion tələb olunur.")]
+    public Task<AnnualLeaveResult> RejectAsync(
+        Guid tenantId, Guid requestId, Guid approverId, string reason,
+        CancellationToken ct = default)
+    {
+        _ = StoreScope.AllStores(TenantScope.Root);
+        return RejectInternalAsync(tenantId, requestId, approverId, reason, ct);
+    }
+
+    private async Task<AnnualLeaveResult> RejectInternalAsync(
+        Guid tenantId, Guid requestId, Guid approverId, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -199,8 +306,27 @@ public sealed class AnnualLeaveUseCase
     // ─────────────────────────── CANCEL (BAŞLAMAMIŞ) ─────────────────────────── //
 
     public async Task<AnnualLeaveResult> CancelApprovedAsync(
+        StoreScope actorStoreScope, Guid employeeStoreId,
         Guid tenantId, Guid requestId, Guid cancelledBy, string reason, DateOnly today,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(employeeStoreId, "annual.cancel");
+        return await CancelApprovedInternalAsync(tenantId, requestId, cancelledBy, reason, today, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 11 D4: StoreScope overload istifadə et — annual leave mağaza sərhədi assertion tələb olunur.")]
+    public Task<AnnualLeaveResult> CancelApprovedAsync(
+        Guid tenantId, Guid requestId, Guid cancelledBy, string reason, DateOnly today,
+        CancellationToken ct = default)
+    {
+        _ = StoreScope.AllStores(TenantScope.Root);
+        return CancelApprovedInternalAsync(tenantId, requestId, cancelledBy, reason, today, ct);
+    }
+
+    private async Task<AnnualLeaveResult> CancelApprovedInternalAsync(
+        Guid tenantId, Guid requestId, Guid cancelledBy, string reason, DateOnly today,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

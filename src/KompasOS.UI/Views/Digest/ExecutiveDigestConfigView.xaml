@@ -64,7 +64,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                    <Button Style="{StaticResource Button.Primary}"
                             Command="{Binding SaveCommand}"
                             IsEnabled="{Binding CanSave}"
                             Margin="0,16,0,0">
@@ -119,7 +119,7 @@
                         <DataGridTemplateColumn Header="" Width="60">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                                    <Button Style="{StaticResource Button.Ghost}"
                                             ToolTip="Deaktiv et"
                                             Command="{Binding DataContext.DeactivateCommand,
                                                      RelativeSource={RelativeSource AncestorType=UserControl}}"

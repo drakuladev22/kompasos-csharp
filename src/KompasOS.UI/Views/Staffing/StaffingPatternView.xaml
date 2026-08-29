@@ -63,7 +63,7 @@
                     </StackPanel>
                 </Button>
                 <Button Grid.Column="4"
-                        Style="{StaticResource MaterialDesignRaisedButton}"
+                        Style="{StaticResource Button.Primary}"
                         Command="{Binding RecalculateCommand}"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
                     <StackPanel Orientation="Horizontal">
@@ -150,5 +150,9 @@
                            Visibility="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyToVisibility}}" />
             </StackPanel>
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

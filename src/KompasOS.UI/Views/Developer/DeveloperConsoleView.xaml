@@ -151,10 +151,7 @@
                              Style="{StaticResource MaterialDesignOutlinedTextBox}"
                              Text="{Binding CommandArguments, UpdateSourceTrigger=PropertyChanged}" />
                     <Button Grid.Column="4"
-                            Style="{StaticResource MaterialDesignRaisedButton}"
-                            Background="{DynamicResource State.Danger}"
-                            BorderBrush="{DynamicResource State.Danger}"
-                            Foreground="White"
+                            Style="{StaticResource Button.Danger}"
                             Command="{Binding RunCommandCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
                         <StackPanel Orientation="Horizontal">

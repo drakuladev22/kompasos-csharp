@@ -314,7 +314,7 @@
                        Foreground="{DynamicResource Text.Secondary}" />
 
             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <Button Style="{StaticResource MaterialDesignFlatButton}"
+                <Button Style="{StaticResource Button.Ghost}"
                         Command="{Binding GoBackCommand}"
                         Visibility="{Binding IsStep0, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"
                         Margin="0,0,8,0">
@@ -323,7 +323,7 @@
                         <TextBlock Text="Geri" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                <Button Style="{StaticResource Button.Primary}"
                         Command="{Binding GoToManifestCommand}"
                         Visibility="{Binding IsStep0, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
@@ -331,7 +331,7 @@
                         <materialDesign:PackIcon Kind="ChevronRight" VerticalAlignment="Center" Margin="6,0,0,0" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                <Button Style="{StaticResource Button.Primary}"
                         Command="{Binding GoToSignatureCommand}"
                         Visibility="{Binding IsStep1, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
@@ -339,10 +339,7 @@
                         <materialDesign:PackIcon Kind="ChevronRight" VerticalAlignment="Center" Margin="6,0,0,0" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource MaterialDesignRaisedButton}"
-                        Background="{DynamicResource State.Danger}"
-                        BorderBrush="{DynamicResource State.Danger}"
-                        Foreground="White"
+                <Button Style="{StaticResource Button.Danger}"
                         Command="{Binding InstallCommand}"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                         Visibility="{Binding IsStep2, Converter={StaticResource BoolToVisibility}}">
@@ -351,7 +348,7 @@
                         <TextBlock Text="QURAŞDIR" FontWeight="Bold" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                <Button Style="{StaticResource Button.Primary}"
                         Command="{Binding ResetCommand}"
                         Visibility="{Binding IsStep3, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">

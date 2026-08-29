@@ -243,7 +243,7 @@
                             <TextBlock Text="Server qaldı" FontWeight="SemiBold" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                    <Button Style="{StaticResource Button.Primary}"
                             Command="{Binding MergeCommand}"
                             CommandParameter="{Binding SelectedConflict}"
                             ToolTip="Birləşdirmə əl ilə aparıldı (audit sətrində manual_correction işarələnir)">
@@ -265,5 +265,9 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

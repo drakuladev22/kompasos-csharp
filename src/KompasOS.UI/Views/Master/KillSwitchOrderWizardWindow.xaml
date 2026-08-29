@@ -155,17 +155,16 @@
                 BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Bg.Content}">
             <DockPanel LastChildFill="False">
                 <Button DockPanel.Dock="Left"
-                        Style="{StaticResource MaterialDesignFlatButton}"
+                        Style="{StaticResource Button.Ghost}"
                         Command="{Binding BackCommand}"
                         Visibility="{Binding StepIndex, Converter={StaticResource IntCompareToVisibility}, ConverterParameter=gt:0}"
                         Content="Geri" />
                 <Button DockPanel.Dock="Right"
-                        Style="{StaticResource MaterialDesignFlatButton}"
+                        Style="{StaticResource Button.Ghost}"
                         Click="Close_Click"
                         Content="Bağla" />
                 <Button DockPanel.Dock="Right" Margin="0,0,8,0"
-                        Foreground="White" Background="#B71C1C" BorderBrush="#B71C1C"
-                        Style="{StaticResource MaterialDesignRaisedButton}"
+                        Style="{StaticResource Button.Danger}"
                         Command="{Binding SubmitCommand}"
                         Height="{StaticResource TouchTarget.Min}"
                         Padding="20,0">
@@ -178,7 +177,7 @@
                     </Button.Visibility>
                 </Button>
                 <Button DockPanel.Dock="Right" Margin="0,0,8,0"
-                        Style="{StaticResource MaterialDesignRaisedButton}"
+                        Style="{StaticResource Button.Primary}"
                         Command="{Binding NextCommand}"
                         Height="{StaticResource TouchTarget.Min}"
                         Padding="20,0"

@@ -69,7 +69,7 @@
                              materialDesign:HintAssist.Hint="Vaxt (HH:mm)"
                              Text="{Binding ForceRestartTime, UpdateSourceTrigger=PropertyChanged}" />
                     <Button Grid.Column="2"
-                            Style="{StaticResource MaterialDesignRaisedSecondaryButton}"
+                            Style="{StaticResource Button.Primary}"
                             Command="{Binding IssueCommand}"
                             Height="{StaticResource TouchTarget.Min}"
                             Padding="20,0">

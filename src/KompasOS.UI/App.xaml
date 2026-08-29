@@ -36,6 +36,8 @@
             <conv:StringToBoolConverter x:Key="StringToBool" />
             <conv:IntCompareToVisibilityConverter x:Key="IntCompareToVisibility" />
             <conv:EqualsConverter x:Key="EqualsConv" />
+            <conv:RouteEqualsToVisibilityConverter x:Key="RouteEqualsToVisibility" />
+            <conv:RouteEqualsToForegroundConverter x:Key="RouteEqualsToForeground" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>
