@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -15,7 +16,6 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Başlıq -->
         <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
             <TextBlock Text="İşçilər" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
             <TextBlock Text="HR / Admin / CEO / Root üçün işçi kataloqu."
@@ -26,7 +26,6 @@
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="employees" />
 
-        <!-- Filter paneli -->
         <Grid Grid.Row="1" Margin="{StaticResource Padding.Md}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -79,66 +78,44 @@
             </Button>
         </Grid>
 
-        <!-- Siyahı -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}"
+        <Grid Grid.Row="2" Margin="{StaticResource Padding.Md}">
+            <DataGrid ItemsSource="{Binding Employees}"
+                      IsReadOnly="True"
+                      SelectionMode="Single"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
                       Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
-            <ItemsControl ItemsSource="{Binding Employees}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
-                                             Background="{DynamicResource Bg.Card}"
-                                             Margin="0,0,0,8">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="140" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Ad Soyad" Binding="{Binding FullName}" Width="2*" />
+                    <DataGridTextColumn Header="Vəzifə" Binding="{Binding DisplayPosition}" Width="*" />
+                    <DataGridTextColumn Header="Mağaza" Binding="{Binding DisplayStore}" Width="140">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTemplateColumn Header="Status" Width="120">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <haulix:StatusBadge Kind="Aktiv" Label="Aktiv" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
 
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding FullName}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Text.Primary}" />
-                                    <TextBlock Text="{Binding DisplayPosition}"
-                                               Style="{StaticResource Text.Caption}"
-                                               Foreground="{DynamicResource Text.Secondary}"
-                                               Margin="0,2,0,0" />
-                                </StackPanel>
+            <shared:EmptyState IconKind="AccountGroup"
+                               Title="Heç bir işçi tapılmadı"
+                               Message="Filterinizə uyğun işçi yoxdur. Yeni işçi əlavə edin və ya filtri sıfırlayın."
+                               ActionText="Yeni işçi əlavə et"
+                               ActionCommand="{Binding CreateEmployeeCommand}"
+                               Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}}" />
+        </Grid>
 
-                                <!-- Mağaza: kataloq adı yoxdur (bax ViewModel başlığı) — qısa ID göstərilir. -->
-                                <TextBlock Grid.Column="1" Text="{Binding DisplayStore}"
-                                           FontFamily="{StaticResource Font.Mono}"
-                                           Foreground="{DynamicResource Text.Secondary}"
-                                           VerticalAlignment="Center"
-                                           Margin="12,0" />
-
-                                <!-- Status: yalnız "Aktiv" göstərilir, çünki mənbə (IEmployeeDirectory)
-                                     yalnız aktiv işçiləri qaytarır — məzuniyyət/işdən çıxarılıb üçün
-                                     ayrıca sorğu domen tərəfindən hələ təqdim edilməyib. -->
-                                <Border Grid.Column="2"
-                                        Padding="10,4"
-                                        CornerRadius="{StaticResource Radius.Pill}"
-                                        Background="{DynamicResource State.Success}"
-                                        VerticalAlignment="Center">
-                                    <TextBlock Text="Aktiv" Foreground="White"
-                                               FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                </Border>
-                            </Grid>
-                        </materialDesign:Card>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
-
-        <shared:EmptyState Grid.Row="2"
-                           IconKind="AccountGroup"
-                           Title="Heç bir işçi tapılmadı"
-                           Message="Filterinizə uyğun işçi yoxdur. Yeni işçi əlavə edin və ya filtri sıfırlayın."
-                           ActionText="Yeni işçi əlavə et"
-                           ActionCommand="{Binding CreateEmployeeCommand}"
-                           Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}}" />
-
-        <!-- Status paneli -->
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"
                 Padding="{StaticResource Padding.Md}"

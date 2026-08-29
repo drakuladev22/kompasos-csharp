@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -14,7 +15,6 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Başlıq -->
         <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -41,63 +41,46 @@
             </StackPanel>
         </Grid>
 
-        <!-- Siyahı -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}"
+        <Grid Grid.Row="1" Margin="{StaticResource Padding.Md}">
+            <DataGrid ItemsSource="{Binding PendingFines}"
+                      IsReadOnly="True"
+                      SelectionMode="Single"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
                       Visibility="{Binding PendingFines.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
-            <ItemsControl ItemsSource="{Binding PendingFines}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
-                                             Background="{DynamicResource Bg.Card}"
-                                             Margin="0,0,0,8">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <!-- İşçi + mənbə -->
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding EmployeeName}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Text.Primary}" />
-                                    <TextBlock Text="{Binding SourceDescription}"
-                                               Style="{StaticResource Text.Caption}"
-                                               Foreground="{DynamicResource Text.Secondary}"
-                                               Margin="0,2,0,0" />
-                                </StackPanel>
-
-                                <!-- Məbləğ -->
-                                <TextBlock Grid.Column="1" Text="{Binding Amount}"
-                                           FontFamily="{StaticResource Font.Mono}"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Text.Primary}"
-                                           VerticalAlignment="Center"
-                                           Margin="12,0" />
-
-                                <!-- Tarix -->
-                                <TextBlock Grid.Column="2" Text="{Binding IssuedAt, StringFormat='dd.MM.yyyy HH:mm'}"
-                                           FontFamily="{StaticResource Font.Mono}"
-                                           Foreground="{DynamicResource Text.Secondary}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,12,0" />
-
-                                <!-- Status pilli -->
-                                <Border Grid.Column="3"
-                                        Padding="10,4"
-                                        CornerRadius="{StaticResource Radius.Pill}"
-                                        Background="{DynamicResource State.Warning}"
-                                        VerticalAlignment="Center"
-                                        Margin="0,0,12,0">
-                                    <TextBlock Text="{Binding Status}" Foreground="White"
-                                               FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                </Border>
-
-                                <!-- Əməliyyatlar -->
-                                <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="2*" />
+                    <DataGridTextColumn Header="Mənbə" Binding="{Binding SourceDescription}" Width="*" />
+                    <DataGridTextColumn Header="Məbləğ" Binding="{Binding Amount}" Width="110">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Tarix" Binding="{Binding IssuedAt, StringFormat='dd.MM.yyyy HH:mm'}" Width="140">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTemplateColumn Header="Status" Width="150">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <haulix:StatusBadge Kind="Gözləmə" Label="{Binding Status}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Əməliyyatlar" Width="Auto">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource Button.Primary}"
                                             Background="{DynamicResource State.Success}"
                                             BorderBrush="{DynamicResource State.Success}"
@@ -122,20 +105,18 @@
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
-                            </Grid>
-                        </materialDesign:Card>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
 
-        <shared:EmptyState Grid.Row="1"
-                           IconKind="CashMultiple"
-                           Title="Gözləyən cərimə yoxdur"
-                           Message="Aylıq icmalda təsdiq gözləyən cərimə yoxdur — hər şey qaydasındadır."
-                           Visibility="{Binding PendingFines.Count, Converter={StaticResource ZeroToVisibility}}" />
+            <shared:EmptyState IconKind="CashMultiple"
+                               Title="Gözləyən cərimə yoxdur"
+                               Message="Aylıq icmalda təsdiq gözləyən cərimə yoxdur — hər şey qaydasındadır."
+                               Visibility="{Binding PendingFines.Count, Converter={StaticResource ZeroToVisibility}}" />
+        </Grid>
 
-        <!-- Status paneli -->
         <Border Grid.Row="2"
                 Background="{DynamicResource Bg.Surface}"
                 Padding="{StaticResource Padding.Md}"

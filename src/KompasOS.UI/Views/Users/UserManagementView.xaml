@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -61,31 +62,29 @@
             </Button>
         </Grid>
 
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}"
+        <Grid Grid.Row="2" Margin="{StaticResource Padding.Md}">
+            <DataGrid ItemsSource="{Binding Employees}"
+                      IsReadOnly="True"
+                      SelectionMode="Single"
+                      SelectedItem="{Binding SelectedEmployee}"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
                       Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
-            <ItemsControl ItemsSource="{Binding Employees}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
-                                             Background="{DynamicResource Bg.Card}"
-                                             Margin="0,0,0,8">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding FullName}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Text.Primary}" />
-                                    <TextBlock Text="{Binding Position}"
-                                               Style="{StaticResource Text.Caption}"
-                                               Foreground="{DynamicResource Text.Secondary}"
-                                               Margin="0,2,0,0" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Ad Soyad" Binding="{Binding FullName}" Width="2*" />
+                    <DataGridTextColumn Header="Vəzifə" Binding="{Binding Position}" Width="*" />
+                    <DataGridTemplateColumn Header="Rol" Width="140">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <haulix:StatusBadge Kind="Məlumat" Label="{Binding RoleName}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Əməliyyatlar" Width="Auto">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.ResetPinCommand,
                                                 RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -135,18 +134,17 @@
                                         <TextBlock Text="Deaktiv" />
                                     </Button>
                                 </StackPanel>
-                            </Grid>
-                        </materialDesign:Card>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
 
-        <shared:EmptyState Grid.Row="2"
-                           IconKind="AccountEditOutline"
-                           Title="İstifadəçi tapılmadı"
-                           Message="Filterinizə uyğun istifadəçi yoxdur. Filtri sıfırlayın və ya yeni işçi əlavə edin."
-                           Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}}" />
+            <shared:EmptyState IconKind="AccountEditOutline"
+                               Title="İstifadəçi tapılmadı"
+                               Message="Filterinizə uyğun istifadəçi yoxdur. Filtri sıfırlayın və ya yeni işçi əlavə edin."
+                               Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}}" />
+        </Grid>
 
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"

@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
@@ -158,6 +159,9 @@
                 <DataGrid ItemsSource="{Binding Rows}"
                           IsReadOnly="True"
                           Background="Transparent"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True"
                           Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Tarix" Binding="{Binding WorkDateText}" Width="110" />
@@ -166,6 +170,26 @@
                         <DataGridTextColumn Header="Fakt" Binding="{Binding ActualText}" Width="80" />
                         <DataGridTextColumn Header="Norma üstü" Binding="{Binding OverText}" Width="120" />
                         <DataGridTextColumn Header="Mənbə" Binding="{Binding SourceText}" Width="100" />
+                        <DataGridTemplateColumn Header="Status" Width="130">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <haulix:StatusBadge>
+                                        <haulix:StatusBadge.Style>
+                                            <Style TargetType="haulix:StatusBadge">
+                                                <Setter Property="Kind" Value="Aktiv" />
+                                                <Setter Property="Label" Value="Norma daxili" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasOvertime}" Value="True">
+                                                        <Setter Property="Kind" Value="Diqqət" />
+                                                        <Setter Property="Label" Value="Norma üstü" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </haulix:StatusBadge.Style>
+                                    </haulix:StatusBadge>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                     </DataGrid.Columns>
                 </DataGrid>
                 <shared:EmptyState IconKind="ClockAlertOutline"

@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -66,7 +67,14 @@
         <ScrollViewer Grid.Row="2" Grid.Column="0" VerticalScrollBarVisibility="Auto"
                       Padding="{StaticResource Padding.Md}"
                       Visibility="{Binding Documents.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
-            <ItemsControl ItemsSource="{Binding Documents}">
+            <ItemsControl ItemsSource="{Binding Documents}"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <materialDesign:Card Padding="{StaticResource Padding.Md}"
@@ -93,26 +101,24 @@
                                                    Foreground="{DynamicResource Text.Secondary}" />
                                     </StackPanel>
                                 </StackPanel>
-                                <Border Grid.Column="1"
-                                        Padding="8,3"
-                                        CornerRadius="{StaticResource Radius.Pill}"
-                                        Background="{DynamicResource State.Warning}"
-                                        Margin="0,0,8,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding BlockingText}"
-                                               Foreground="White"
-                                               FontSize="{StaticResource Font.Size.Xs}"
-                                               FontWeight="SemiBold" />
-                                </Border>
-                                <Border Grid.Column="2"
-                                        Padding="8,3"
-                                        CornerRadius="{StaticResource Radius.Pill}"
-                                        Background="{DynamicResource State.Success}"
-                                        Margin="0,0,8,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding StatusText}"
-                                               Foreground="White"
-                                               FontSize="{StaticResource Font.Size.Xs}"
-                                               FontWeight="SemiBold" />
-                                </Border>
+                                <haulix:StatusBadge Grid.Column="1"
+                                                    Kind="Diqqət"
+                                                    Label="{Binding BlockingText}"
+                                                    Margin="0,0,8,0" />
+                                <haulix:StatusBadge Grid.Column="2"
+                                                    Label="{Binding StatusText}"
+                                                    Margin="0,0,8,0">
+                                    <haulix:StatusBadge.Style>
+                                        <Style TargetType="haulix:StatusBadge">
+                                            <Setter Property="Kind" Value="Aktiv" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                                    <Setter Property="Kind" Value="Problem" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </haulix:StatusBadge.Style>
+                                </haulix:StatusBadge>
                                 <StackPanel Grid.Column="3" Orientation="Horizontal">
                                     <Button Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.ToggleBlockingCommand,

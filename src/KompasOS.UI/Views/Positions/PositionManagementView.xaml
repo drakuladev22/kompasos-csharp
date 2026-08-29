@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -46,58 +47,38 @@
             </Button>
         </StackPanel>
 
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}"
+        <Grid Grid.Row="2" Margin="{StaticResource Padding.Md}">
+            <DataGrid ItemsSource="{Binding Roles}"
+                      IsReadOnly="True"
+                      SelectionMode="Single"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
                       Visibility="{Binding Roles.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
-            <ItemsControl ItemsSource="{Binding Roles}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
-                                             Background="{DynamicResource Bg.Card}"
-                                             Margin="0,0,0,8">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding NameAz}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Text.Primary}" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                        <TextBlock Text="{Binding Code}"
-                                                   FontFamily="{StaticResource Font.Mono}"
-                                                   Style="{StaticResource Text.Caption}"
-                                                   Foreground="{DynamicResource Text.Secondary}"
-                                                   Margin="0,0,12,0" />
-                                        <TextBlock Text="{Binding Effective, StringFormat='Pillə: {0}'}"
-                                                   Style="{StaticResource Text.Caption}"
-                                                   Foreground="{DynamicResource Text.Secondary}" />
-                                    </StackPanel>
-                                </StackPanel>
-
-                                <Border Grid.Column="1"
-                                        Padding="8,3"
-                                        CornerRadius="{StaticResource Radius.Pill}"
-                                        Background="{DynamicResource State.Info}"
-                                        VerticalAlignment="Center"
-                                        Margin="0,0,8,0">
-                                    <TextBlock Text="{Binding BadgeText}"
-                                               Foreground="White"
-                                               FontSize="{StaticResource Font.Size.Xs}"
-                                               FontWeight="SemiBold" />
-                                </Border>
-
-                                <TextBlock Grid.Column="2"
-                                           Text="{Binding FlagCount, StringFormat='{}{0} flag'}"
-                                           Style="{StaticResource Text.Caption}"
-                                           Foreground="{DynamicResource Text.Secondary}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,12,0" />
-
-                                <StackPanel Grid.Column="3" Orientation="Horizontal">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Rol adı" Binding="{Binding NameAz}" Width="2*" />
+                    <DataGridTextColumn Header="Kod" Binding="{Binding Code}" Width="140">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Pillə" Binding="{Binding Effective}" Width="80" />
+                    <DataGridTextColumn Header="Flag sayı" Binding="{Binding FlagCount}" Width="90" />
+                    <DataGridTemplateColumn Header="Tip" Width="130">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <haulix:StatusBadge Kind="Məlumat" Label="{Binding BadgeText}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Əməliyyatlar" Width="Auto">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.EditFlagsCommand,
                                                 RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -117,18 +98,17 @@
                                         <TextBlock Text="Deaktiv" />
                                     </Button>
                                 </StackPanel>
-                            </Grid>
-                        </materialDesign:Card>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
 
-        <shared:EmptyState Grid.Row="2"
-                           IconKind="Sitemap"
-                           Title="Rol tapılmadı"
-                           Message="Sistem rolları avtomatik yüklənir. Yeni rol yaratmaq üçün yuxarıdakı «Yeni rol» düyməsini istifadə edin."
-                           Visibility="{Binding Roles.Count, Converter={StaticResource ZeroToVisibility}}" />
+            <shared:EmptyState IconKind="Sitemap"
+                               Title="Rol tapılmadı"
+                               Message="Sistem rolları avtomatik yüklənir. Yeni rol yaratmaq üçün yuxarıdakı «Yeni rol» düyməsini istifadə edin."
+                               Visibility="{Binding Roles.Count, Converter={StaticResource ZeroToVisibility}}" />
+        </Grid>
 
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"

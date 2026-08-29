@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -15,7 +16,6 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Başlıq -->
         <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -42,7 +42,6 @@
             </StackPanel>
         </Grid>
 
-        <!-- Filter + toplu əməliyyat çubuğu -->
         <Grid Grid.Row="1" Margin="{StaticResource Padding.Md}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -77,55 +76,59 @@
             </Button>
         </Grid>
 
-        <!-- Siyahı -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}"
+        <Grid Grid.Row="2" Margin="{StaticResource Padding.Md}">
+            <DataGrid ItemsSource="{Binding Rows}"
+                      IsReadOnly="True"
+                      SelectionMode="Single"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
                       Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
-            <ItemsControl ItemsSource="{Binding Rows}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
-                                             Background="{DynamicResource Bg.Card}"
-                                             Margin="0,0,0,8">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding EmployeeName}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Text.Primary}" />
-                                    <TextBlock Text="{Binding SourceAz}"
-                                               Style="{StaticResource Text.Caption}"
-                                               Foreground="{DynamicResource Text.Secondary}"
-                                               Margin="0,2,0,0" />
-                                </StackPanel>
-
-                                <TextBlock Grid.Column="1" Text="{Binding AmountText}"
-                                           FontFamily="{StaticResource Font.Mono}" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Text.Primary}"
-                                           VerticalAlignment="Center" Margin="12,0" />
-
-                                <TextBlock Grid.Column="2" Text="{Binding IssuedAt, StringFormat='dd.MM.yyyy HH:mm'}"
-                                           FontFamily="{StaticResource Font.Mono}"
-                                           Foreground="{DynamicResource Text.Secondary}"
-                                           VerticalAlignment="Center" Margin="0,0,12,0" />
-
-                                <materialDesign:PackIcon Grid.Column="3"
-                                                         Kind="Camera"
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="2*" />
+                    <DataGridTextColumn Header="Mənbə" Binding="{Binding SourceAz}" Width="*" />
+                    <DataGridTextColumn Header="Məbləğ" Binding="{Binding AmountText}" Width="110">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Tarix" Binding="{Binding IssuedAt, StringFormat='dd.MM.yyyy HH:mm'}" Width="140">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTemplateColumn Header="Status" Width="130">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <haulix:StatusBadge Kind="Gözləmə" Label="İcmal" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Foto" Width="60">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <materialDesign:PackIcon Kind="Camera"
                                                          Width="18" Height="18"
                                                          Foreground="{DynamicResource State.Success}"
                                                          VerticalAlignment="Center"
-                                                         Margin="0,0,12,0"
+                                                         HorizontalAlignment="Center"
                                                          ToolTip="Foto sübutu var"
                                                          Visibility="{Binding HasPhoto, Converter={StaticResource BoolToVisibility}}" />
-
-                                <Button Grid.Column="4"
-                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Əməliyyat" Width="Auto">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
                                         BorderBrush="{DynamicResource State.Danger}"
                                         Foreground="{DynamicResource State.Danger}"
                                         Command="{Binding DataContext.DiscardSingleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -136,18 +139,17 @@
                                         <TextBlock Text="Sil" FontWeight="SemiBold" />
                                     </StackPanel>
                                 </Button>
-                            </Grid>
-                        </materialDesign:Card>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
 
-        <shared:EmptyState Grid.Row="2"
-                           IconKind="CashSync"
-                           Title="Aylıq icmalda cərimə yoxdur"
-                           Message="Bu mağaza üçün nəşr gözləyən cərimə yoxdur. Yeni cərimə daxil olduqda burada görünəcək."
-                           Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
+            <shared:EmptyState IconKind="CashSync"
+                               Title="Aylıq icmalda cərimə yoxdur"
+                               Message="Bu mağaza üçün nəşr gözləyən cərimə yoxdur. Yeni cərimə daxil olduqda burada görünəcək."
+                               Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
+        </Grid>
 
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"

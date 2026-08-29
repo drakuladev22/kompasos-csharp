@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
@@ -119,6 +120,9 @@
                           IsReadOnly="True"
                           Background="Transparent"
                           MaxHeight="220"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True"
                           Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Gün" Binding="{Binding WeekdayName}" Width="90" />
@@ -126,6 +130,16 @@
                         <DataGridTextColumn Header="Kampaniya düzəlişi" Binding="{Binding CampaignText}" Width="160" />
                         <DataGridTextColumn Header="Əsas (həftə)" Binding="{Binding BasedOnWeeks}" Width="120" />
                         <DataGridTextColumn Header="Son hesablama" Binding="{Binding CalculatedText}" Width="*" />
+                        <DataGridTemplateColumn Header="Status" Width="120">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <!-- Domen tərəfindən gap-detektoru hələ verilməyib
+                                         (bax StaffingRow — boolean “gap” xanası yoxdur);
+                                         hazırda uyğunlanmış hesablama günü üçün Aktiv göstərilir. -->
+                                    <haulix:StatusBadge Kind="Aktiv" Label="Hesablanıb" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                     </DataGrid.Columns>
                 </DataGrid>
                 <shared:EmptyState IconKind="AccountMultipleCheckOutline"

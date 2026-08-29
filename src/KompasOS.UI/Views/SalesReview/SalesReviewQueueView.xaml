@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -50,7 +51,14 @@
             <!-- SOL: növbə -->
             <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,12,0"
                           Visibility="{Binding Queue.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
-                <ItemsControl ItemsSource="{Binding Queue}">
+                <ItemsControl ItemsSource="{Binding Queue}"
+                              VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <materialDesign:Card Padding="{StaticResource Padding.Md}"
@@ -84,23 +92,20 @@
                                                    FontFamily="{StaticResource Font.Mono}" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource Text.Primary}"
                                                    VerticalAlignment="Center" Margin="12,0" />
-                                        <Border Grid.Column="2"
-                                                Padding="10,4"
-                                                CornerRadius="{StaticResource Radius.Pill}"
-                                                VerticalAlignment="Center">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Setter Property="Background" Value="{DynamicResource State.Warning}" />
+                                        <haulix:StatusBadge Grid.Column="2"
+                                                            Label="{Binding BadgeAz}"
+                                                            VerticalAlignment="Center">
+                                            <haulix:StatusBadge.Style>
+                                                <Style TargetType="haulix:StatusBadge">
+                                                    <Setter Property="Kind" Value="Diqqət" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsUnassigned}" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource State.Danger}" />
+                                                            <Setter Property="Kind" Value="Problem" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
-                                            </Border.Style>
-                                            <TextBlock Text="{Binding BadgeAz}" Foreground="White"
-                                                       FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                        </Border>
+                                            </haulix:StatusBadge.Style>
+                                        </haulix:StatusBadge>
                                     </Grid>
 
                                     <!-- Meta -->
