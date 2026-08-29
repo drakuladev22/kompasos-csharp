@@ -169,4 +169,13 @@
     <SolidColorBrush x:Key="Skeleton.Primary" Color="{StaticResource Skeleton.PrimaryColor}" />
     <SolidColorBrush x:Key="Skeleton.Alt" Color="{StaticResource Skeleton.AltColor}" />
 
+    <!-- =========================== BRAND LOGO (tema-adaptiv) =========================== -->
+    <!-- Açıq fon üçün tünd loqo. Dark cütü `logo_dark.png` işə salır. -->
+    <BitmapImage x:Key="Brand.Logo.Source"
+                 UriSource="pack://application:,,,/Assets/logo_light.png" />
+    <BitmapImage x:Key="Brand.Logo.Source.Large"
+                 UriSource="pack://application:,,,/Assets/logo_256.png" />
+    <BitmapImage x:Key="Brand.Logo.Source.Small"
+                 UriSource="pack://application:,,,/Assets/logo_32.png" />
+
 </ResourceDictionary>

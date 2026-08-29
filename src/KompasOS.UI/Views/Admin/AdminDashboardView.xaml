@@ -8,6 +8,14 @@
         <StackPanel>
             <DockPanel Margin="0,0,0,16">
                 <shared:HelpButton DockPanel.Dock="Right" TopicKey="admin" VerticalAlignment="Top" />
+                <Image DockPanel.Dock="Left"
+                       Source="{DynamicResource Brand.Logo.Source.Small}"
+                       Width="40" Height="40"
+                       Margin="0,0,16,0"
+                       VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality"
+                       Stretch="Uniform"
+                       Opacity="0.9" />
                 <StackPanel>
                     <TextBlock Text="Admin Panel" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
                     <TextBlock Text="Sistemin cari vəziyyəti və sürətli əməliyyatlar."

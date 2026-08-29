@@ -16,15 +16,23 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,8">
-            <TextBlock Text="İlk quraşdırma sihirbazı"
-                       Style="{StaticResource Text.PageTitle}"
-                       Foreground="{DynamicResource Text.Primary}" />
-            <TextBlock Text="Bu tenant hələ boşdur — 4 addımı tamamlayaraq mağazaları, ilk CEO hesabını və dəvətləri hazırlayın."
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}"
-                       TextWrapping="Wrap"
-                       Margin="0,4,0,0" />
+        <StackPanel Grid.Row="0" Margin="0,0,0,8" Orientation="Horizontal">
+            <Image Source="{DynamicResource Brand.Logo.Source.Large}"
+                   Width="56" Height="56"
+                   Margin="0,0,16,0"
+                   VerticalAlignment="Center"
+                   RenderOptions.BitmapScalingMode="HighQuality"
+                   Stretch="Uniform" />
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="İlk quraşdırma sihirbazı"
+                           Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Text="Bu tenant hələ boşdur — 4 addımı tamamlayaraq mağazaları, ilk CEO hesabını və dəvətləri hazırlayın."
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0" />
+            </StackPanel>
         </StackPanel>
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="onboarding" />

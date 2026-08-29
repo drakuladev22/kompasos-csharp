@@ -123,9 +123,11 @@
         </Setter>
     </Style>
 
+    <!-- Ghost: bordersuz, flat. Fg = Text.Primary (Ghost tez-tez ikon-yalnız
+         düymələri saxlayır; Secondary çox açıq qalırsa ikon tünd fonda itir). -->
     <Style x:Key="Button.Ghost" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
         <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
     </Style>
 
     <Style x:Key="Button.Danger" TargetType="Button" BasedOn="{StaticResource Button.Primary}">

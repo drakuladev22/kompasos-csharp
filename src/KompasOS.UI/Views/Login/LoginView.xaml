@@ -36,16 +36,17 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Başlıq -->
+                <!-- Başlıq: brend loqosu + Xoş gəldiniz -->
                 <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,24">
-                    <materialDesign:PackIcon Kind="Login"
-                                             Width="48" Height="48"
-                                             HorizontalAlignment="Center"
-                                             Foreground="{DynamicResource Brand.Amber}" />
-                    <TextBlock Text="Giriş"
+                    <Image Source="{DynamicResource Brand.Logo.Source.Large}"
+                           Width="80" Height="80"
+                           HorizontalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Stretch="Uniform" />
+                    <TextBlock Text="Xoş gəldiniz"
                                Style="{StaticResource Text.PageTitle}"
                                HorizontalAlignment="Center"
-                               Margin="0,12,0,4"
+                               Margin="0,16,0,4"
                                Foreground="{DynamicResource Text.Primary}" />
                     <TextBlock Text="İşçini seçin və PIN daxil edin"
                                Style="{StaticResource Text.Caption}"
@@ -110,12 +111,15 @@
                                Padding="0,0,0,4" />
                 </Border>
 
-                <!-- Nömrə paneli 3x4 -->
+                <!-- Nömrə paneli 3x4 — Kompas Button.Secondary əsaslı ki, MDIX
+                     OutlinedButton-un amber (SecondaryColor) rəngi zəif kontrast
+                     yaratmasın (öncəki `göt günündə` görünüş). -->
                 <UniformGrid Grid.Row="3" Rows="4" Columns="3" Margin="0,0,0,16">
                     <UniformGrid.Resources>
-                        <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignOutlinedButton}">
+                        <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
                             <Setter Property="Height" Value="56" />
                             <Setter Property="FontSize" Value="{StaticResource Font.Size.Lg}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
                             <Setter Property="Margin" Value="4" />
                             <Setter Property="AutomationProperties.HelpText" Value="PIN rəqəmi" />
                             <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue" />

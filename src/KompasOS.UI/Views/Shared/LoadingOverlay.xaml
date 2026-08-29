@@ -27,6 +27,13 @@
                 <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="4" Opacity="0.25" />
             </Border.Effect>
             <StackPanel HorizontalAlignment="Center">
+                <Image Source="{DynamicResource Brand.Logo.Source.Large}"
+                       Width="56" Height="56"
+                       HorizontalAlignment="Center"
+                       Margin="0,0,0,12"
+                       RenderOptions.BitmapScalingMode="HighQuality"
+                       Stretch="Uniform"
+                       Opacity="0.9" />
                 <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
                              Width="48" Height="48"
                              Foreground="{DynamicResource Accent.Primary}"
