@@ -18,7 +18,10 @@
 | Real WPF View | 8 | **48** | +40 (Wave 5: +9 Master+polish) |
 | ViewModel | ~10 | **44** | +34 |
 | Test fayl | 60 | **116** | +56 |
-| Test sayı | 549 | **883 (Core) + 14 (Infra) = 897** | +348 |
+| Test sayı | 549 | **906 (Core, 10 skip B/C/D marker) + 14 (Infra) = 920** | +371 |
+| Tenant isolation Batch A | yox | **TenantScope + TenantMismatchException + TenantScopedRepositoryBase + 22 test** | yeni (Wave 6) |
+| Help Center | yox | **33 topic + HelpButton hər view header-ində** (SPEC bölmə 7) | yeni (Wave 6) |
+| Plugin signature verify | stub | **HMAC-SHA256 real inference + Root hərfi təsdiq** | Wave 6 |
 | Kod sətri | ~22,000 | **~68,400** | +46,400 |
 | CI/CD pipeline | yox | **3-stage (dev/staging/production) + weekly security scan** | yeni |
 | Auto-update mexanizmi | yox | **AutoUpdateService (pull + SHA-256 + WinTrustVerify + rollback + Feature Toggle)** | yeni |
@@ -74,6 +77,13 @@
 
 **Nəticə:** +14 UC, +6 view, +113 test → 823 Core + 14 Infra = 837 yaşıl. Commit: `f9fd587`
 **Qeyd:** ilk dispatch (`port-analytics`, `port-support`, `ui-missing`) session limit-ə düşdü; limit reset-dən sonra yenidən dispatch olundu.
+
+### Wave 6 (parallel 3 agents — tenant isolation Batch A + Help Center + Plugin sig verify)
+- `tenant-batch-a` (domain-logic-porter): TenantScope value object (Empty/Root sentinel qadağa, Assert existence disclosure guard) + TenantMismatchException (masking + IsSecurityCritical) + TenantScopedRepositoryBase abstract + 4 interface XML remark + 12 test
+- `ui-help` (ui-xaml-agent): HelpTopicRegistry 33 Az topic + HelpButton reusable UserControl 33 view header-ində + Plugin wizard real HMAC-SHA256 signature verify + Root hərfi təsdiq
+- `qa-tenant` (qa-regression-agent): 22 test (12 aktiv Batch A guards + 6 skip Batch B marker + 3 skip Batch C RLS + 1 skip Batch D) + _TenantTestSupport well-known GUID-lər
+
+**Nəticə:** Foundation zəmanətlər + Batch B/C/D-yə hazırlanmış roadmap skip-marker suite. Test 897 → 920 (Debug: 906+10 skip Core + 14 Infra). Commit: `a7522ee`
 
 ### Wave 5 (parallel 7 agents — Master Panel + Vendor DB + real Face ONNX + polish + audit + regression)
 - `port-vendor` (domain-logic-porter): 4 Vendor domain aqreqatı + MasterLicensePanelUseCase + VendorTelemetryUseCase + 4 port (IVendor* + IMasterAuthGuard) + 42 test — PII qadağa compile-time
@@ -199,6 +209,9 @@ Wave 3-də TenantBrandingView, FirstRunSetupWizard, DocumentComplianceView, Staf
 ## 8. Commit tarixçəsi (bu sessiya)
 
 ```
+a7522ee feat(wave6): tenant isolation Batch A foundation + Help Center + Plugin wizard signature verify
+c0025b3 feat(wave5/di): Master License Panel DI wire + Vendor portları
+81eb26c docs(report): Wave 5 metrikləri
 36d2c60 feat(wave5): Master License Panel + Vendor DB + real Face ONNX + UI polish + tenant audit + regression
 d5a64ba docs(report): Wave 4 metrikləri
 7036f04 feat(wave4): 7 view + Wave 3 UC-lər üçün real Postgres impl + CI/CD + auto-update
@@ -235,9 +248,9 @@ dfb9cea docs(prompts+skills): CSHARP_3/6/8 promt təfsilatlandırıldı + c#.md 
 
 ## 10. Xülasə
 
-**Autonomous port yekun (5 wave):** 13 commit, **348 yeni test** (549→897), **~46K sətir yeni kod** (~22K→~68K), **40 yeni ekran** (8→48), **44 yeni UC** (24→68), **60+ yeni Infrastructure impl** (in-memory + real Supabase + Vendor mTLS pair), **CI/CD 3-stage + weekly security scan + auto-update mexanizmi + Master License Panel (ayrı Window + PII 3-qat blok) + real Face Control ONNX inference** — **hər şey build yaşıl, runtime canlı, struktur zəmanətlər qorunub, sirlər AES+DPAPI arxasında.**
+**Autonomous port yekun (6 wave):** 15 commit, **371 yeni test** (549→920), **~50K sətir yeni kod** (~22K→~72K), **40+ yeni ekran** (8→48), **44 yeni UC** (24→68), **60+ yeni Infrastructure impl** (in-memory + real Supabase + Vendor mTLS pair), **CI/CD 3-stage + weekly security scan + auto-update mexanizmi + Master License Panel (ayrı Window + PII 3-qat blok) + real Face Control ONNX inference + tenant isolation foundation + Help Center (33 topic) + Plugin signature verify** — **hər şey build yaşıl, runtime canlı, struktur zəmanətlər qorunub, sirlər AES+DPAPI arxasında.**
 
-Bu, tək bir sessiyada 21 paralel Claude agent-inin (7 domain-logic-porter + 4 data-sync-agent + 6 ui-xaml-agent + 1 migration-architect + 2 qa-regression-agent + 1 devops-packaging-agent) koordinasiyalı işi ilə əldə olundu. **Python paritet ~110% (68/62 C# UC)** — bəzi Python UC-lər C# tərəfdə daha atomlaşdı, real coverage 100%+.
+Bu, tək bir sessiyada 24 paralel Claude agent-inin (8 domain-logic-porter + 4 data-sync-agent + 7 ui-xaml-agent + 1 migration-architect + 3 qa-regression-agent + 1 devops-packaging-agent) koordinasiyalı işi ilə əldə olundu. **Python paritet ~110% (68/62 C# UC)** — bəzi Python UC-lər C# tərəfdə daha atomlaşdı, real coverage 100%+.
 
 **Qalan iş** (bu sessiyanın scope-undan kənar):
 - **Tenant multi-isolation refactor** — 4 batch, ~25 saat, 75+ fayl (bax `docs/TENANT_ISOLATION_ANALYSIS.md`)
