@@ -84,7 +84,13 @@
                       Background="Transparent"
                       RowBackground="Transparent"
                       Foreground="{DynamicResource Text.Primary}"
-                      SelectionMode="Single">
+                      SelectionMode="Single"
+                      EnableRowVirtualization="True"
+                      EnableColumnVirtualization="True"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      VirtualizingPanel.ScrollUnit="Pixel"
+                      ScrollViewer.CanContentScroll="True">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Fingerprint" Binding="{Binding Group.Fingerprint}"
                                         FontFamily="{StaticResource Font.Mono}" Width="140" />

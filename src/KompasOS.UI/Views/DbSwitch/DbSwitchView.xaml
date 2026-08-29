@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -100,12 +101,8 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Keçid planı -->
-        <Border Grid.Row="3"
-                Background="{DynamicResource Bg.Surface}"
-                BorderBrush="{DynamicResource Bg.Content}"
-                BorderThickness="0,1,0,0"
-                Padding="{StaticResource Padding.Md}">
+        <!-- Keçid planı — dual-control confirmation area, glass-panel wrapped. -->
+        <glass:GlassPanel Grid.Row="3" Padding="{StaticResource Padding.Md}" Margin="{StaticResource Padding.Md}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -160,7 +157,7 @@
                     </StackPanel>
                 </Button>
             </Grid>
-        </Border>
+        </glass:GlassPanel>
 
         <Border Grid.Row="4"
                 Background="{DynamicResource Bg.Surface}"

@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -164,12 +165,12 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0"
-                               Text="{Binding StatusMessage}"
-                               Style="{StaticResource Text.Caption}"
-                               Foreground="{DynamicResource Text.Secondary}"
-                               VerticalAlignment="Center"
-                               TextWrapping="Wrap" />
+                    <haulix:StatusBadge Grid.Column="0"
+                                        Kind="Aktiv"
+                                        Label="{Binding StatusMessage}"
+                                        VerticalAlignment="Center"
+                                        HorizontalAlignment="Left"
+                                        Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}" />
                     <Button Grid.Column="1"
                             Style="{StaticResource Button.Primary}"
                             Command="{Binding SaveCommand}"

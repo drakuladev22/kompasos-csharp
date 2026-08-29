@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -106,10 +107,11 @@
                         <TextBlock Text="YADDA SAXLA" FontWeight="SemiBold" />
                     </StackPanel>
                 </Button>
-                <TextBlock Text="{Binding StatusMessage}"
-                           VerticalAlignment="Center"
-                           Style="{StaticResource Text.Caption}"
-                           Foreground="{DynamicResource Text.Secondary}" />
+                <haulix:StatusBadge Kind="Aktiv"
+                                    Label="{Binding StatusMessage}"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Left"
+                                    Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}" />
             </DockPanel>
         </Border>
 
