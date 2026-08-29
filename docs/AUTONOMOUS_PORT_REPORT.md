@@ -18,8 +18,11 @@
 | Real WPF View | 8 | **48** | +40 (Wave 5: +9 Master+polish) |
 | ViewModel | ~10 | **44** | +34 |
 | Test fayl | 60 | **116** | +56 |
-| Test sayı | 549 | **906 (Core, 10 skip B/C/D marker) + 14 (Infra) = 920** | +371 |
-| Tenant isolation Batch A | yox | **TenantScope + TenantMismatchException + TenantScopedRepositoryBase + 22 test** | yeni (Wave 6) |
+| Test sayı | 549 | **936 (Core Release, 9 skip B/C/D marker) + 18 (Infra) = 954** | +405 |
+| Tenant isolation Batch A | yox | **TenantScope + TenantMismatchException + TenantScopedRepositoryBase** | yeni (Wave 6) |
+| Tenant isolation Batch B | yox | **12 adapter refactored + 302→46 warning + AuditLog tenant_id populate** | Wave 7+8 |
+| Tenant isolation Batch C wrapper | yox | **TenantScopedNpgsqlSession + RLS setup doc** | Wave 7 |
+| Tenant isolation Batch D | yox | **StoreScope + StoreScopeViolation + AttendanceApproval pattern** | Wave 8 |
 | Help Center | yox | **33 topic + HelpButton hər view header-ində** (SPEC bölmə 7) | yeni (Wave 6) |
 | Plugin signature verify | stub | **HMAC-SHA256 real inference + Root hərfi təsdiq** | Wave 6 |
 | Kod sətri | ~22,000 | **~68,400** | +46,400 |
@@ -77,6 +80,20 @@
 
 **Nəticə:** +14 UC, +6 view, +113 test → 823 Core + 14 Infra = 837 yaşıl. Commit: `f9fd587`
 **Qeyd:** ilk dispatch (`port-analytics`, `port-support`, `ui-missing`) session limit-ə düşdü; limit reset-dən sonra yenidən dispatch olundu.
+
+### Wave 8 (parallel 3 agents — Batch B call-sites + B3 adapters + Batch D foundation)
+- `tenant-b2-callsites` (domain-logic-porter): 70 fayl (15 UI VM + 7 infra + 56 UC audit call) — 302 → 46 warning (85% azalma)
+- `tenant-b3-adapters` (data-sync-agent): 6 adapter (FineRepository qalan 3 metod + EmployeeCredentialsStore + PermissionService + PosThresholdRepository + PosThresholdRoleLookup + FineBatchQueries)
+- `store-scoping` (domain-logic-porter): Batch D foundation — StoreScope + StoreScopeViolationException + ICurrentActorContext.CurrentStoreScope + AttendanceApproval pattern + 29 test
+
+**Nəticə:** Warning 302→46 (85% azalma), 12 adapter tenant-scoped, StoreScope Batch D foundation, D2-D9 roadmap. Test 925→954 (+29). Commit: (Wave 8 commit)
+
+### Wave 7 (parallel 3 agents — tenant Batch B audit-critical + Batch C wrapper + interface annotasiya)
+- `tenant-audit-fix` + `tenant-audit-fix2` (data-sync-agent, split session): 6 adapter tenant filter (IAuditLog+SupabaseAuditLog tenant_id populate, IFineRepository.GetByIdAsync, IRootControlService, ISupportTicket, IEmployeeDirectory, ISystemLimits + skip test aktivləşdirmə)
+- `tenant-npgsql-session` (data-sync-agent): TenantScopedNpgsqlSession wrapper + NpgsqlDataSourceExtensions.OpenScopedAsync + docs/DATABASE_RLS_SETUP.md + 3 opt-in Infrastructure test
+- `tenant-b1-annotate` (domain-logic-porter): 34 qalan repo interfeys Batch B XML remark aldı
+
+**Nəticə:** Batch B/C foundation, 6 kritik adapter, 34 interface prep. Test 920→923. Commit: `3bed695`, `9974478`
 
 ### Wave 6 (parallel 3 agents — tenant isolation Batch A + Help Center + Plugin sig verify)
 - `tenant-batch-a` (domain-logic-porter): TenantScope value object (Empty/Root sentinel qadağa, Assert existence disclosure guard) + TenantMismatchException (masking + IsSecurityCritical) + TenantScopedRepositoryBase abstract + 4 interface XML remark + 12 test
