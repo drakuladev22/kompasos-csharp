@@ -1,8 +1,8 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Markup;
 using System.Windows.Media.Animation;
 
 namespace KompasOS.UI.Controls.LiquidGlass;
@@ -11,12 +11,18 @@ namespace KompasOS.UI.Controls.LiquidGlass;
 /// Faza 8 — glass modal. Full-screen scrim + mərkəzləşmiş glass panel + başlıq.
 /// Grid overlay-də host olunur, açılış: fade+scale 200ms. Scrim kliki və ya
 /// <see cref="CloseCommand"/> Visibility=Collapsed edir + <see cref="Closing"/> fire edir.
+/// NameScope pozulmasın deyə <c>ContentControl</c> + <c>ControlTemplate</c> ilə qurulub —
+/// istehlakçı XAML-də <c>x:Name</c> təyin olunmuş uşaqlar (məsələn PasswordBox) FindName-lə
+/// tapıla bilər.
 /// </summary>
-[ContentProperty(nameof(Body))]
-public partial class GlassModal : UserControl
+public class GlassModal : ContentControl
 {
-    public static readonly DependencyProperty BodyProperty = DependencyProperty.Register(
-        nameof(Body), typeof(object), typeof(GlassModal), new PropertyMetadata(null));
+    static GlassModal()
+    {
+        DefaultStyleKeyProperty.OverrideMetadata(
+            typeof(GlassModal),
+            new FrameworkPropertyMetadata(typeof(GlassModal)));
+    }
 
     public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(
         nameof(Title), typeof(string), typeof(GlassModal),
@@ -33,19 +39,14 @@ public partial class GlassModal : UserControl
         nameof(IsForcedSolid), typeof(bool), typeof(GlassModal), new PropertyMetadata(false));
 
     private EventHandler<double>? _fpsHandler;
+    private FrameworkElement? _scrim;
+    private FrameworkElement? _rootLayer;
 
     public GlassModal()
     {
-        InitializeComponent();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += OnIsVisibleChanged;
-    }
-
-    public object? Body
-    {
-        get => GetValue(BodyProperty);
-        set => SetValue(BodyProperty, value);
     }
 
     public string Title
@@ -72,8 +73,21 @@ public partial class GlassModal : UserControl
         set => SetValue(IsForcedSolidProperty, value);
     }
 
-    /// <summary>Scrim klik və ya explicit Close çağırışında fire olur (host handler-i icra edir).</summary>
+    /// <summary>Scrim klik və ya explicit Close çağırışında fire olur.</summary>
     public event EventHandler? Closing;
+
+    public override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        // Əvvəlki template-in listener-ini təmizlə (theme swap-da yenidən çağırıla bilər).
+        if (_scrim is not null) _scrim.MouseDown -= OnScrimMouseDown;
+
+        _scrim = GetTemplateChild("PART_Scrim") as FrameworkElement;
+        if (_scrim is not null) _scrim.MouseDown += OnScrimMouseDown;
+
+        _rootLayer = GetTemplateChild("PART_RootLayer") as FrameworkElement;
+    }
 
     private static void OnTitleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -93,13 +107,7 @@ public partial class GlassModal : UserControl
             monitor.FpsChanged += _fpsHandler;
         }
 
-        // Açılış animasiyası — 200ms fade + soft scale. Anim.ModalOpen bento-controls
-        // agenti fayla yazdıqda oradan istifadə olunur; yoxdursa local olaraq işə salırıq.
-        var fade = new DoubleAnimation(0.0, 1.0, new Duration(TimeSpan.FromMilliseconds(200)))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        RootGrid.BeginAnimation(OpacityProperty, fade);
+        AnimateFadeIn();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -112,15 +120,20 @@ public partial class GlassModal : UserControl
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if ((bool)e.NewValue)
-        {
-            RootGrid.Opacity = 0;
-            RootGrid.BeginAnimation(OpacityProperty,
-                new DoubleAnimation(0.0, 1.0, new Duration(TimeSpan.FromMilliseconds(200))));
-        }
+        if ((bool)e.NewValue) AnimateFadeIn();
     }
 
-    private void Scrim_MouseDown(object sender, MouseButtonEventArgs e)
+    private void AnimateFadeIn()
+    {
+        var target = _rootLayer ?? (FrameworkElement)this;
+        var fade = new DoubleAnimation(0.0, 1.0, new Duration(TimeSpan.FromMilliseconds(200)))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        target.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void OnScrimMouseDown(object sender, MouseButtonEventArgs e)
     {
         Close();
     }

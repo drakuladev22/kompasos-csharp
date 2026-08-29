@@ -1,23 +1,25 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 
 namespace KompasOS.UI.Controls.LiquidGlass;
 
 /// <summary>
 /// Faza 8 — yarı-şəffaf glass panel. FPS &lt; 45 olduqda solid <c>Bg.Card</c>-a keçir
-/// (avtomatik fallback). <see cref="Body"/> DP xarici XAML uşaqları burada göstərir —
-/// mətn glass blur-un ÜSTÜNDƏ ContentPresenter-lə render olur, ona görə soft görünmür.
+/// (avtomatik fallback). <see cref="ContentControl.Content"/> DP xarici XAML uşaqları
+/// göstərir; NameScope pozulmasın deyə <c>ContentControl</c> + <c>ControlTemplate</c> ilə
+/// qurulub (Themes/LiquidGlass.xaml-də style). Beləliklə istehlakçı XAML-ində
+/// <c>x:Name</c> təyin olunmuş uşaqlar (məsələn PIN pad, PasswordBox) FindName ilə
+/// tapıla bilər — code-behind qırılmır.
 /// </summary>
-[ContentProperty(nameof(Body))]
-public partial class GlassPanel : UserControl
+public class GlassPanel : ContentControl
 {
-    public static readonly DependencyProperty BodyProperty = DependencyProperty.Register(
-        nameof(Body), typeof(object), typeof(GlassPanel), new PropertyMetadata(null));
-
-    public static readonly DependencyProperty BodyPaddingProperty = DependencyProperty.Register(
-        nameof(BodyPadding), typeof(Thickness), typeof(GlassPanel), new PropertyMetadata(new Thickness(16)));
+    static GlassPanel()
+    {
+        DefaultStyleKeyProperty.OverrideMetadata(
+            typeof(GlassPanel),
+            new FrameworkPropertyMetadata(typeof(GlassPanel)));
+    }
 
     public static readonly DependencyProperty IsForcedSolidProperty = DependencyProperty.Register(
         nameof(IsForcedSolid), typeof(bool), typeof(GlassPanel), new PropertyMetadata(false));
@@ -26,24 +28,13 @@ public partial class GlassPanel : UserControl
 
     public GlassPanel()
     {
-        InitializeComponent();
-        // Eager subscription — ctor həm real, həm test host-larda fpsChanged callback-ini
+        Padding = new Thickness(16);
+        Focusable = false;
+        // Eager subscription — həm real, həm test host-larda fpsChanged callback-ini
         // qeyd edir. Loaded xüsusi olaraq lazım deyil (RaiseEvent testdə etibarsızdır).
         SubscribeToMonitor();
         Loaded += (_, _) => SubscribeToMonitor();
         Unloaded += OnUnloaded;
-    }
-
-    public object? Body
-    {
-        get => GetValue(BodyProperty);
-        set => SetValue(BodyProperty, value);
-    }
-
-    public Thickness BodyPadding
-    {
-        get => (Thickness)GetValue(BodyPaddingProperty);
-        set => SetValue(BodyPaddingProperty, value);
     }
 
     public bool IsForcedSolid
@@ -73,7 +64,6 @@ public partial class GlassPanel : UserControl
 
     private void RefreshForcedSolid(bool reduce)
     {
-        // FpsChanged UI-thread-dən fire olsa da, təhlükəsizlik üçün Dispatcher.CheckAccess.
         if (!Dispatcher.CheckAccess())
         {
             Dispatcher.BeginInvoke(new Action(() => IsForcedSolid = reduce));
