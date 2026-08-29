@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Devices;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -34,6 +35,34 @@ public sealed class CameraManager : IAsyncDisposable
         _log = log;
         _cameraIndex = cameraIndex;
         _worker = Task.Run(() => RunAsync(_shutdownCts.Token));
+    }
+
+    /// <summary>
+    /// SPEC — istifadəçi kamera picker-də seçim yadda saxlayıbsa həmin indeksi götürür;
+    /// yoxdursa <c>0</c> (default webcam). Selection store xətası kritik deyil — <c>0</c>-a düşür,
+    /// çünki daxili webcam demək olar ki, həmişə <c>0</c> indeksdədir.
+    /// </summary>
+    /// <remarks>
+    /// Konstruktor sinxrondur; store-un <c>Task</c>-i <c>.GetAwaiter().GetResult()</c> ilə gözlənilir —
+    /// disk oxusu millisekundlarla ölçülür, deadlock riski yoxdur (WPF sync context DI provider-də
+    /// aktiv deyil, host çağırışı background thread-də olur).
+    /// </remarks>
+    public CameraManager(ILogger<CameraManager> log, ICameraSelectionStore selectionStore)
+        : this(log, ReadIndex(log, selectionStore))
+    {
+    }
+
+    private static int ReadIndex(ILogger<CameraManager> log, ICameraSelectionStore store)
+    {
+        try
+        {
+            return store.GetSelectedIndexAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Kamera seçimi oxunmadı, default 0-a düşür.");
+            return 0;
+        }
     }
 
     /// <summary>Bir kadr istəyi göndər — dedicated thread tərəfindən icra olunur.</summary>

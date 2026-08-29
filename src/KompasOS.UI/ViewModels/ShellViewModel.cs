@@ -106,7 +106,10 @@ public partial class ShellViewModel : ObservableObject
 
         // Wave 3 — brendinq, onboarding, HR məsləhət
         if (defaults.Contains(Permission.CanManageSystemLimits))
+        {
             NavItems.Add(new NavItem("branding", "Brend", "PaletteOutline"));
+            NavItems.Add(new NavItem("camera-picker", "Kamera Seçimi", "CameraSwitchOutline"));
+        }
         if (defaults.Contains(Permission.CanManageEmployeeDocuments))
             NavItems.Add(new NavItem("compliance", "Sənəd Uyğunluğu", "FileCheckOutline"));
         if (defaults.Contains(Permission.CanManageShifts))

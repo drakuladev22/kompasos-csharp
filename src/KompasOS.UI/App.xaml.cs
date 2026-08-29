@@ -106,9 +106,16 @@ public partial class App : Application
 
                 // CSHARP-3 (yenilənmiş prompt): ONNX Face Control
                 var modelsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "models");
+                // Kamera cihazı sadalayıcı + seçim yaddaşı — CameraPickerView burdan oxuyur,
+                // CameraManager isə açılışda saxlanmış indeksi bu store-dan götürür.
+                services.AddSingleton<KompasOS.Core.Domain.Devices.ICameraDeviceEnumerator,
+                    KompasOS.Infrastructure.Camera.WindowsCameraDeviceEnumerator>();
+                services.AddSingleton<KompasOS.Core.Domain.Devices.ICameraSelectionStore,
+                    KompasOS.Infrastructure.Camera.FileCameraSelectionStore>();
                 services.AddSingleton<KompasOS.Infrastructure.FaceControl.CameraManager>(sp =>
                     new KompasOS.Infrastructure.FaceControl.CameraManager(
-                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.FaceControl.CameraManager>>()));
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.FaceControl.CameraManager>>(),
+                        sp.GetRequiredService<KompasOS.Core.Domain.Devices.ICameraSelectionStore>()));
                 services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceEncoder>(sp =>
                     new KompasOS.Infrastructure.FaceControl.FaceEncoder(
                         sp.GetRequiredService<ILogger<KompasOS.Infrastructure.FaceControl.FaceEncoder>>(), modelsDir));
@@ -119,6 +126,11 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceVerificationService>();
                 services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceEnrollmentService>();
                 services.AddSingleton<IFaceControlService, KompasOS.Infrastructure.FaceControl.OnnxFaceControlService>();
+
+                // Camera picker — DI ilə hər dəfə yeni instans (preview üçün öz CameraManager-ini
+                // qurur, view Unloaded-də dispose etsin — singleton edilsə handle sızması olar).
+                services.AddTransient<KompasOS.UI.ViewModels.Camera.CameraPickerViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Camera.CameraPickerView>();
 
                 // CSHARP-3: PIN + 2FA + audit real impl-ləri
                 services.AddSingleton<IPinHasher, KompasOS.Infrastructure.Security.Argon2PinHasher>();
@@ -507,6 +519,9 @@ public partial class App : Application
         nav.Register("digest-config", typeof(KompasOS.UI.Views.Digest.ExecutiveDigestConfigView));
         nav.Register("benchmark", typeof(KompasOS.UI.Views.Benchmarks.MultiStoreBenchmarkView));
         nav.Register("plugin-wizard", typeof(KompasOS.UI.Views.Plugins.PluginInstallWizard));
+
+        // Kamera picker — sistem tənzimləmə səviyyəsi (bax ShellViewModel gating).
+        nav.Register("camera-picker", typeof(KompasOS.UI.Views.Camera.CameraPickerView));
 
         // Splash: MainWindow render olana qədər brend loqosu göstərilir.
         // Capture rejimində splash lazım deyil (avtomat skrinşotlar).
