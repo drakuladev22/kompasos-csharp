@@ -126,7 +126,7 @@ public sealed class SupabaseRootControlService : IRootControlService
         cmd.Parameters.AddWithValue("@k", key);
         cmd.Parameters.AddWithValue("@v", rawValue);
         var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        await _audit.WriteAsync($"root_control.set:{key}:{previous}→{rawValue}", actorId, cancellationToken).ConfigureAwait(false);
+        await _audit.WriteAsync($"root_control.set:{key}:{previous}→{rawValue}", actorId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
         return affected > 0;
     }
 

@@ -2,9 +2,11 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace KompasOS.Infrastructure.Database;
 
@@ -15,8 +17,15 @@ namespace KompasOS.Infrastructure.Database;
 /// <item>Vermə/geri alma <see cref="PermissionGuard"/> ilə local yoxlanılır, sonra DB-yə yazılır;
 ///   DB tərəfindəki <c>enforce_permission_hardlock()</c> trigger-i əlavə müdafiə xəttidir.</item>
 /// </list>
+/// <para>
+/// <b>Wave 8 B3 tenant izolyasiyası:</b> yeni TenantScope overload-ları
+/// <see cref="TenantScopedNpgsqlSession"/> ilə <c>app.tenant_id</c> GUC-ını qurur,
+/// SQL WHERE isə <c>(@tenantId::uuid IS NULL OR user_id IN (...tenant üzvləri...))</c> ilə
+/// ikinci qat filter tətbiq edir. <c>v_effective_permissions</c> tenant sütununu ehtiva
+/// etmirsə, biz <c>employees</c>-dən EXISTS ilə tenant tərkib yoxlaması edirik — sxema-adaptiv.
+/// </para>
 /// </summary>
-public sealed class SupabasePermissionService : IPermissionService
+public sealed class SupabasePermissionService : TenantScopedRepositoryBase, IPermissionService
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabasePermissionService> _log;
@@ -48,23 +57,47 @@ public sealed class SupabasePermissionService : IPermissionService
         finally { _initGate.Release(); }
     }
 
-    public async Task<bool> HasPermissionAsync(Guid userId, string permissionKey, CancellationToken cancellationToken = default)
+    // ─────────────────────────── HasPermission ─────────────────────────── //
+
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<bool> HasPermissionAsync(Guid userId, string permissionKey, CancellationToken cancellationToken = default) =>
+        HasPermissionAsync(TenantScope.Root, userId, permissionKey, cancellationToken);
+
+    public async Task<bool> HasPermissionAsync(TenantScope tenantScope, Guid userId, string permissionKey, CancellationToken cancellationToken = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return false;
-        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        // v_effective_permissions view-u user_id qaytarır; tenant filter EMPLOYEES üzərindən EXISTS ilə —
+        // sxema-adaptiv (view-də tenant_id sütunu ola bilər/olmaya bilər). Root scope halında
+        // (@tenantId::uuid IS NULL) EXISTS şərti həmişə TRUE olur — vendor cross-tenant sorğusu.
         await using var cmd = new NpgsqlCommand(
-            "SELECT EXISTS (SELECT 1 FROM kompasos.v_effective_permissions WHERE user_id = @u AND flag_key = @k AND granted = TRUE)",
-            conn);
-        cmd.Parameters.AddWithValue("@u", userId);
-        cmd.Parameters.AddWithValue("@k", permissionKey);
+            @"SELECT EXISTS (
+                SELECT 1 FROM kompasos.v_effective_permissions p
+                WHERE p.user_id = @u AND p.flag_key = @k AND p.granted = TRUE
+                  AND (@tenantId::uuid IS NULL OR EXISTS (
+                        SELECT 1 FROM kompasos.employees e
+                        WHERE e.id = p.user_id AND e.tenant_id = @tenantId))
+              )", session.Connection);
+        cmd.Parameters.Add("@u", NpgsqlDbType.Uuid).Value = userId;
+        cmd.Parameters.Add("@k", NpgsqlDbType.Text).Value = permissionKey;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         var r = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         return r is bool b && b;
     }
 
-    public async Task<bool> CanGrantAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default)
+    // ─────────────────────────── CanGrant ─────────────────────────── //
+
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<bool> CanGrantAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default) =>
+        CanGrantAsync(TenantScope.Root, actorId, targetId, permissionKey, cancellationToken);
+
+    public async Task<bool> CanGrantAsync(TenantScope tenantScope, Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default)
     {
-        var (actor, target) = await GetRolesAsync(actorId, targetId, cancellationToken).ConfigureAwait(false);
+        AssertTenantScope(tenantScope);
+        var (actor, target) = await GetRolesAsync(tenantScope, actorId, targetId, cancellationToken).ConfigureAwait(false);
         if (actor is null || target is null) return false;
 
         if (!PermissionCatalog.ByDbKey.TryGetValue(permissionKey, out var permission))
@@ -80,15 +113,22 @@ public sealed class SupabasePermissionService : IPermissionService
         return decision.IsAllowed;
     }
 
-    public async Task GrantPermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default)
+    // ─────────────────────────── Grant ─────────────────────────── //
+
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task GrantPermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default) =>
+        GrantPermissionAsync(TenantScope.Root, actorId, targetId, permissionKey, cancellationToken);
+
+    public async Task GrantPermissionAsync(TenantScope tenantScope, Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default)
     {
-        // PERF: əvvəllər CanGrantAsync ayrıca bağlantı açır, sonra INSERT üçün başqa bağlantı açılırdı.
-        // İndi tək bağlantı üzərində rol oxu + INSERT edilir — DB round-trip yarıya endi.
+        AssertTenantScope(tenantScope);
+
+        // PERF: tək bağlantı üzərində rol oxu + INSERT edilir — DB round-trip yarıya endi.
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Config yoxdur — grant edilə bilməz.");
-        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
 
-        var (actor, target) = await ReadRolesAsync(conn, actorId, targetId, cancellationToken).ConfigureAwait(false);
+        var (actor, target) = await ReadRolesAsync(session.Connection, tenantScope, actorId, targetId, cancellationToken).ConfigureAwait(false);
         if (actor is null || target is null)
             throw new InvalidOperationException("Rollar oxunmadı — grant rədd edildi.");
 
@@ -104,26 +144,43 @@ public sealed class SupabasePermissionService : IPermissionService
             throw new InvalidOperationException("Grant rədd edildi (PermissionGuard).");
         }
 
+        // Insert-in özündə tenant filter tətbiq etmək üçün yalnız hədəf employees-də tenant-a
+        // aid olduqda INSERT edilir (WHERE EXISTS). Root scope halında (@tenantId NULL) hər
+        // hansı tenant üzvünə override yazıla bilər — vendor administrasiyası üçün.
         await using var cmd = new NpgsqlCommand(
             @"INSERT INTO kompasos.user_permission_overrides (user_id, flag_key, granted, granted_by, granted_at)
-              VALUES (@u, @k, TRUE, @by, NOW())
+              SELECT @u, @k, TRUE, @by, NOW()
+              WHERE @tenantId::uuid IS NULL
+                 OR EXISTS (SELECT 1 FROM kompasos.employees e
+                            WHERE e.id = @u AND e.tenant_id = @tenantId)
               ON CONFLICT (user_id, flag_key) DO UPDATE SET granted = TRUE, granted_by = @by, granted_at = NOW()",
-            conn);
-        cmd.Parameters.AddWithValue("@u", targetId);
-        cmd.Parameters.AddWithValue("@k", permissionKey);
-        cmd.Parameters.AddWithValue("@by", actorId);
-        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        _log.LogInformation("Permission {Key} → user {User} verildi (by {Actor})", permissionKey, targetId, actorId);
+            session.Connection);
+        cmd.Parameters.Add("@u", NpgsqlDbType.Uuid).Value = targetId;
+        cmd.Parameters.Add("@k", NpgsqlDbType.Text).Value = permissionKey;
+        cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = actorId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+        var rows = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (rows == 0)
+            throw new InvalidOperationException("Hədəf istifadəçi çağıran scope-un tenant-ına aid deyil — grant rədd edildi (SEC-008 fail-closed).");
+        _log.LogInformation("Permission {Key} → user {User} verildi (by {Actor}, tenant={Tenant})",
+            permissionKey, targetId, actorId, tenantScope.IsRoot ? "root" : tenantScope.TenantId.ToString());
     }
 
-    public async Task RevokePermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default)
+    // ─────────────────────────── Revoke ─────────────────────────── //
+
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task RevokePermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default) =>
+        RevokePermissionAsync(TenantScope.Root, actorId, targetId, permissionKey, cancellationToken);
+
+    public async Task RevokePermissionAsync(TenantScope tenantScope, Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default)
     {
-        // PERF: tək bağlantı — rol oxu + UPDATE (əvvəllər 2 conn open).
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return;
-        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
 
-        var (actor, target) = await ReadRolesAsync(conn, actorId, targetId, cancellationToken).ConfigureAwait(false);
+        var (actor, target) = await ReadRolesAsync(session.Connection, tenantScope, actorId, targetId, cancellationToken).ConfigureAwait(false);
         if (actor is null || target is null) return;
         if (!RoleGuard.CanActOn(actor.Value, target.Value))
         {
@@ -132,29 +189,42 @@ public sealed class SupabasePermissionService : IPermissionService
         }
 
         await using var cmd = new NpgsqlCommand(
-            @"UPDATE kompasos.user_permission_overrides SET granted = FALSE, granted_by = @by, granted_at = NOW()
-              WHERE user_id = @u AND flag_key = @k",
-            conn);
-        cmd.Parameters.AddWithValue("@u", targetId);
-        cmd.Parameters.AddWithValue("@k", permissionKey);
-        cmd.Parameters.AddWithValue("@by", actorId);
+            @"UPDATE kompasos.user_permission_overrides upo
+              SET granted = FALSE, granted_by = @by, granted_at = NOW()
+              WHERE upo.user_id = @u AND upo.flag_key = @k
+                AND (@tenantId::uuid IS NULL
+                     OR EXISTS (SELECT 1 FROM kompasos.employees e
+                                WHERE e.id = upo.user_id AND e.tenant_id = @tenantId))",
+            session.Connection);
+        cmd.Parameters.Add("@u", NpgsqlDbType.Uuid).Value = targetId;
+        cmd.Parameters.Add("@k", NpgsqlDbType.Text).Value = permissionKey;
+        cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = actorId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        _log.LogInformation("Permission {Key} → user {User} geri alındı (by {Actor})", permissionKey, targetId, actorId);
+        _log.LogInformation("Permission {Key} → user {User} geri alındı (by {Actor}, tenant={Tenant})",
+            permissionKey, targetId, actorId, tenantScope.IsRoot ? "root" : tenantScope.TenantId.ToString());
     }
 
-    private async Task<(SystemRole? actor, SystemRole? target)> GetRolesAsync(Guid actorId, Guid targetId, CancellationToken cancellationToken)
+    // ─────────────────────────── Role reads ─────────────────────────── //
+
+    private async Task<(SystemRole? actor, SystemRole? target)> GetRolesAsync(TenantScope tenantScope, Guid actorId, Guid targetId, CancellationToken cancellationToken)
     {
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return (null, null);
-        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return await ReadRolesAsync(conn, actorId, targetId, cancellationToken).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        return await ReadRolesAsync(session.Connection, tenantScope, actorId, targetId, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<(SystemRole? actor, SystemRole? target)> ReadRolesAsync(NpgsqlConnection conn, Guid actorId, Guid targetId, CancellationToken cancellationToken)
+    private static async Task<(SystemRole? actor, SystemRole? target)> ReadRolesAsync(NpgsqlConnection conn, TenantScope tenantScope, Guid actorId, Guid targetId, CancellationToken cancellationToken)
     {
         await using var cmd = new NpgsqlCommand(
-            "SELECT id, role FROM kompasos.employees WHERE id = ANY(@ids)", conn);
-        cmd.Parameters.AddWithValue("@ids", new[] { actorId, targetId });
+            @"SELECT id, role FROM kompasos.employees
+              WHERE id = ANY(@ids)
+                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", conn);
+        cmd.Parameters.Add("@ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid).Value = new[] { actorId, targetId };
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         SystemRole? actor = null, target = null;
         while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))

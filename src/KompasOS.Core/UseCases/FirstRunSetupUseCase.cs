@@ -74,7 +74,7 @@ public sealed class FirstRunSetupUseCase
         var existingAdmins = await _employees.CountActiveExecutivesAsync(tenantId, ct).ConfigureAwait(false);
         if (existingAdmins > 0)
         {
-            await _audit.WriteAsync("setup.repeat_blocked", null, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("setup.repeat_blocked", null, TenantScope.Root, ct).ConfigureAwait(false);
             return new SetupResult(SetupOutcome.AlreadyCompleted, null);
         }
 
@@ -160,7 +160,7 @@ public sealed class FirstRunSetupUseCase
         }
 
         await _events.DispatchAllAsync(checklist.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("setup.completed", executiveId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("setup.completed", executiveId, TenantScope.Root, ct).ConfigureAwait(false);
         return new SetupResult(SetupOutcome.Ok, checklist);
     }
 

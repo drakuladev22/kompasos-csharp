@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Vendor;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
@@ -54,7 +55,7 @@ public sealed class VendorTelemetryUseCase
         var (_, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _localAudit.WriteAsync("vendor.telemetry.untrusted_clock", null, ct).ConfigureAwait(false);
+            await _localAudit.WriteAsync("vendor.telemetry.untrusted_clock", null, TenantScope.Root, ct).ConfigureAwait(false);
             return new VendorTelemetryResult(VendorTelemetryOutcome.UntrustedClock, null);
         }
 
@@ -72,7 +73,7 @@ public sealed class VendorTelemetryUseCase
 
         await _localRepo.WriteAsync(telemetry, ct).ConfigureAwait(false);
         await _client.ReportTelemetryAsync(telemetry, ct).ConfigureAwait(false);
-        await _localAudit.WriteAsync($"vendor.telemetry.sent:{tenantId}:{periodEnd:O}", null, ct)
+        await _localAudit.WriteAsync($"vendor.telemetry.sent:{tenantId}:{periodEnd:O}", null, TenantScope.Root, ct)
             .ConfigureAwait(false);
         return new VendorTelemetryResult(VendorTelemetryOutcome.Ok, telemetry);
     }

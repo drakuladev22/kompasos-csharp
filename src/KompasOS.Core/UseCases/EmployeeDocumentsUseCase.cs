@@ -64,7 +64,7 @@ public sealed class EmployeeDocumentsUseCase
 
         await _repo.SaveAsync(doc, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(doc.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee_document.added", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee_document.added", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return doc;
     }
 
@@ -81,7 +81,7 @@ public sealed class EmployeeDocumentsUseCase
 
         doc.Update(docNumber, expiryDate, isBlocking, now);
         await _repo.SaveAsync(doc, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee_document.updated", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee_document.updated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return doc;
     }
 
@@ -97,7 +97,7 @@ public sealed class EmployeeDocumentsUseCase
 
         doc.AttachFile(fileRef, now);
         await _repo.SaveAsync(doc, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee_document.file_attached", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee_document.file_attached", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return doc;
     }
 
@@ -113,7 +113,7 @@ public sealed class EmployeeDocumentsUseCase
 
         doc.Deactivate(reason, actor.Id, now);
         await _repo.SaveAsync(doc, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee_document.deactivated", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee_document.deactivated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -54,7 +54,7 @@ public sealed class FineReviewUseCase
 
         await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"fine.review.approved:{fine.Id}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.review.approved:{fine.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;
     }
 
@@ -71,7 +71,7 @@ public sealed class FineReviewUseCase
 
         await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"fine.review.rejected:{fine.Id}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.review.rejected:{fine.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;
     }
 
@@ -79,7 +79,7 @@ public sealed class FineReviewUseCase
     {
         if (await _permissions.HasPermissionAsync(actorId, Permission.CanPublishFines, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync($"fine.review.{action}.denied", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.review.{action}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_publish_fines» icazəsi yoxdur.");
     }
 
@@ -88,7 +88,7 @@ public sealed class FineReviewUseCase
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync($"fine.review.{action}.untrusted_clock", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"fine.review.{action}.untrusted_clock", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             throw new InvalidOperationException("Server vaxtı doğrulanmayıb — icmal qərarı dayandırıldı.");
         }
         return now;

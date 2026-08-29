@@ -52,14 +52,14 @@ public sealed class TelegramConfigUseCase
     {
         if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageTelegramConfig, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("telegram.replace.denied", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("telegram.replace.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TelegramConfigResult(TelegramConfigOutcome.NotAuthorized, null);
         }
 
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("telegram.replace.untrusted_clock", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("telegram.replace.untrusted_clock", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TelegramConfigResult(TelegramConfigOutcome.UntrustedClock, null);
         }
 
@@ -71,7 +71,7 @@ public sealed class TelegramConfigUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("telegram.replace.invalid_input", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("telegram.replace.invalid_input", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TelegramConfigResult(TelegramConfigOutcome.InvalidInput, cfg);
         }
 
@@ -79,8 +79,7 @@ public sealed class TelegramConfigUseCase
         await _events.DispatchAllAsync(cfg.CollectEvents(), ct).ConfigureAwait(false);
         // AUDİT MƏTNİ TOKEN DAŞIMIR — yalnız «dəyişdirildi» faktı.
         await _audit.WriteAsync(
-            intent.ReplacedExisting ? "telegram.config.replaced" : "telegram.config.created",
-            actorId, ct).ConfigureAwait(false);
+            intent.ReplacedExisting ? "telegram.config.replaced" : "telegram.config.created", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TelegramConfigResult(TelegramConfigOutcome.Ok, cfg);
     }
 
@@ -103,8 +102,7 @@ public sealed class TelegramConfigUseCase
         await _repo.SetActiveAsync(tenantId, isActive, actorId, now, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(cfg.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync(
-            isActive ? "telegram.config.activated" : "telegram.config.deactivated",
-            actorId, ct).ConfigureAwait(false);
+            isActive ? "telegram.config.activated" : "telegram.config.deactivated", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TelegramConfigResult(TelegramConfigOutcome.Ok, cfg);
     }
 }

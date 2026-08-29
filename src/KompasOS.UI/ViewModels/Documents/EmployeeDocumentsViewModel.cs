@@ -70,7 +70,7 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = "İşçilər və müddəti bitən sənədlər yüklənir…";
 
-            var list = await _directory.ListActiveAsync();
+            var list = await _directory.ListActiveAsync(_actor.CurrentScope);
             Employees.Clear();
             foreach (var s in list.OrderBy(s => s.FullName))
                 Employees.Add(new EmployeeChoice(s.Id, s.FullName));

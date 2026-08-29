@@ -15,6 +15,7 @@ public partial class LoginViewModel : ObservableObject
     private readonly IEmployeeDirectory _directory;
     private readonly IAuthService _auth;
     private readonly INavigationService _nav;
+    private readonly ICurrentActorContext _actor;
     private readonly ILogger<LoginViewModel> _log;
 
     public ObservableCollection<EmployeeSummary> Employees { get; } = new();
@@ -26,11 +27,12 @@ public partial class LoginViewModel : ObservableObject
     [ObservableProperty] private bool _isPinInvalid;
     [ObservableProperty] private TimeSpan? _lockoutRemaining;
 
-    public LoginViewModel(IEmployeeDirectory directory, IAuthService auth, INavigationService nav, ILogger<LoginViewModel> log)
+    public LoginViewModel(IEmployeeDirectory directory, IAuthService auth, INavigationService nav, ICurrentActorContext actor, ILogger<LoginViewModel> log)
     {
         _directory = directory;
         _auth = auth;
         _nav = nav;
+        _actor = actor;
         _log = log;
     }
 
@@ -43,7 +45,7 @@ public partial class LoginViewModel : ObservableObject
             StatusMessage = "İşçilər yüklənir…";
             Employees.Clear();
             // ConfigureAwait(true) — davamı UI thread-də qalır (ObservableCollection UI-only).
-            var list = await _directory.ListActiveAsync(cancellationToken);
+            var list = await _directory.ListActiveAsync(_actor.CurrentScope, cancellationToken);
             foreach (var e in list) Employees.Add(e);
             StatusMessage = list.Count > 0 ? $"{list.Count} işçi tapıldı." : "İşçi siyahısı boşdur (RLS və ya boş DB).";
         }

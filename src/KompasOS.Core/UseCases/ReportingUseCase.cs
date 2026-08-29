@@ -134,7 +134,7 @@ public sealed class ReportingUseCase
             fine.MarkExported(periodKey, now);
             marked++;
         }
-        await _audit.WriteAsync($"reporting.marked_exported:{periodKey}:{marked}", subjectId: null, ct)
+        await _audit.WriteAsync($"reporting.marked_exported:{periodKey}:{marked}", subjectId: null, TenantScope.Root, ct)
             .ConfigureAwait(false);
         return marked;
     }

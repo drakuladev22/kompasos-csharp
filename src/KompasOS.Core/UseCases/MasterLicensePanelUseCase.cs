@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain;
 using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Vendor;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
@@ -173,7 +174,7 @@ public sealed class MasterLicensePanelUseCase
         await _repo.SaveKillSwitchOrderAsync(order, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(order.CollectEvents(), ct).ConfigureAwait(false);
         await _localAudit.WriteAsync(
-            $"master.kill_switch.issued:{tenantId}:{effectiveAt:O}", masterActorId, ct)
+            $"master.kill_switch.issued:{tenantId}:{effectiveAt:O}", masterActorId, TenantScope.Root, ct)
             .ConfigureAwait(false);
         return new KillSwitchIssueResult(MasterOperationOutcome.Ok, order);
     }
@@ -228,7 +229,7 @@ public sealed class MasterLicensePanelUseCase
     {
         // Sıra: əvvəl uzaq — nasazlıq halında yerli sətir yazılmasın (izləmə uçurumu yaranmasın).
         await _vendorAudit.WriteImmutableAsync(action, actorId, ct).ConfigureAwait(false);
-        await _localAudit.WriteAsync(action, actorId, ct).ConfigureAwait(false);
+        await _localAudit.WriteAsync(action, actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 }
 

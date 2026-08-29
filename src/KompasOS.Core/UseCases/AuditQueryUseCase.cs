@@ -51,14 +51,14 @@ public sealed class AuditQueryUseCase
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("audit.view.untrusted_clock", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("audit.view.untrusted_clock", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new AuditQueryResult(AuditQueryOutcome.UntrustedClock, null);
         }
 
         if (!await _permissions.HasPermissionAsync(actorId, PermissionCatalog.DbKey(Permission.CanViewAuditLogs), ct)
                 .ConfigureAwait(false))
         {
-            await _audit.WriteAsync("audit.view.denied", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("audit.view.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new AuditQueryResult(AuditQueryOutcome.Denied, null);
         }
 
@@ -71,8 +71,7 @@ public sealed class AuditQueryUseCase
 
         var (entries, total) = await _reader.QueryPageAsync(applied, ct).ConfigureAwait(false);
 
-        await _audit.WriteAsync($"AUDIT_LOG_VIEWED:{applied.ToAuditStateJson(entries.Count)}",
-            actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"AUDIT_LOG_VIEWED:{applied.ToAuditStateJson(entries.Count)}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
 
         return new AuditQueryResult(
             AuditQueryOutcome.Ok,

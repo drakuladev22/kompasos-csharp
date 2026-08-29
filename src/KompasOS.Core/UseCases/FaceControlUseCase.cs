@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Interfaces;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -54,7 +55,7 @@ public sealed class FaceControlUseCase
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync($"face.verify.untrusted_clock:{point}", userId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.verify.untrusted_clock:{point}", userId, TenantScope.Root, ct).ConfigureAwait(false);
             return new FaceGateDecision(FaceGateOutcome.ManualApprovalRequired, 0.0, point,
                 "Server saatı doğrulanmayıb — manual təsdiq axını.", now);
         }
@@ -62,7 +63,7 @@ public sealed class FaceControlUseCase
         if (!_face.IsAvailable)
         {
             // Bənd 5 — kamera nasazlığında SESSIZ PIN-only YOX, eskalasiya.
-            await _audit.WriteAsync($"face.verify.camera_unavailable:{point}", userId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.verify.camera_unavailable:{point}", userId, TenantScope.Root, ct).ConfigureAwait(false);
             return new FaceGateDecision(FaceGateOutcome.ManualApprovalRequired, 0.0, point,
                 "Kamera əlçatmazdır — manual təsdiq axını.", now);
         }
@@ -76,8 +77,7 @@ public sealed class FaceControlUseCase
             normalizedOutcome = FaceGateOutcome.AllowedLowConfidence;
 
         await _audit.WriteAsync(
-            $"face.verify.{normalizedOutcome}:{point}:{result.Score:F3}",
-            userId, ct).ConfigureAwait(false);
+            $"face.verify.{normalizedOutcome}:{point}:{result.Score:F3}", userId, TenantScope.Root, ct).ConfigureAwait(false);
 
         return new FaceGateDecision(normalizedOutcome, result.Score, point, result.Reason, now);
     }

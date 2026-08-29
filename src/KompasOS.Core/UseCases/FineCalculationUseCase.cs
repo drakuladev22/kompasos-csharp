@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -42,7 +43,7 @@ public sealed class FineCalculationUseCase
         var monthlySalary = await _salaries.GetMonthlyAsync(employeeId, ct).ConfigureAwait(false);
         var amount = monthlySalary * (rule.PercentOfSalary / 100m);
 
-        await _audit.WriteAsync($"fine.calculated:{fineTypeCode}", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.calculated:{fineTypeCode}", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new FineCalculationResult(amount, rule.DeductFromBonus);
     }
 }

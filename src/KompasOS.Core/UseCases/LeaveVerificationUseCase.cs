@@ -6,6 +6,7 @@ using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Leaves;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;   // IServerClock, IAuditLog, TimeTrustLevel
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.Leaves;
 
@@ -59,7 +60,7 @@ public sealed class LeaveVerificationUseCase
         var (serverTime, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("leave.step1.untrusted_clock", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("leave.step1.untrusted_clock", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new LeaveOpenResult(LeaveVerificationOutcome.UntrustedClock, null);
         }
 
@@ -67,7 +68,7 @@ public sealed class LeaveVerificationUseCase
         var existing = await _repo.GetOpenForEmployeeAsync(tenantId, employeeId, ct).ConfigureAwait(false);
         if (existing is not null)
         {
-            await _audit.WriteAsync("leave.step1.already_open", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("leave.step1.already_open", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new LeaveOpenResult(LeaveVerificationOutcome.AlreadyOpen, existing);
         }
 
@@ -84,13 +85,13 @@ public sealed class LeaveVerificationUseCase
         catch (InvalidOperationException)
         {
             // Aqreqat qadağası (məs. Mağazada deyil) — sükutla susdurulmur.
-            await _audit.WriteAsync("leave.step1.not_in_store", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("leave.step1.not_in_store", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new LeaveOpenResult(LeaveVerificationOutcome.NotInStore, null);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("leave.step1.opened", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("leave.step1.opened", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new LeaveOpenResult(LeaveVerificationOutcome.Ok, request);
     }
 
@@ -103,14 +104,14 @@ public sealed class LeaveVerificationUseCase
         var (serverTime, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("leave.step2.untrusted_clock", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("leave.step2.untrusted_clock", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new LeaveOpenResult(LeaveVerificationOutcome.UntrustedClock, null);
         }
 
         var request = await _repo.GetOpenForEmployeeForUpdateAsync(tenantId, employeeId, ct).ConfigureAwait(false);
         if (request is null)
         {
-            await _audit.WriteAsync("leave.step2.no_open", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("leave.step2.no_open", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new LeaveOpenResult(LeaveVerificationOutcome.NotFound, null);
         }
         try
@@ -120,13 +121,13 @@ public sealed class LeaveVerificationUseCase
         catch (InvalidOperationException)
         {
             // Status Outside deyilsə və ya vaxt sorğudan əvvəldirsə.
-            await _audit.WriteAsync("leave.step2.invalid_state", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("leave.step2.invalid_state", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new LeaveOpenResult(LeaveVerificationOutcome.InvalidState, request);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("leave.step2.claimed", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("leave.step2.claimed", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new LeaveOpenResult(LeaveVerificationOutcome.Ok, request);
     }
 
@@ -142,14 +143,14 @@ public sealed class LeaveVerificationUseCase
         var (serverTime, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("leave.step3.untrusted_clock", operatorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("leave.step3.untrusted_clock", operatorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new LeaveVerifyResult(LeaveVerificationOutcome.UntrustedClock, null);
         }
 
         var request = await _repo.GetByIdAsync(tenantId, leaveRequestId, ct).ConfigureAwait(false);
         if (request is null)
         {
-            await _audit.WriteAsync("leave.step3.not_found", operatorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("leave.step3.not_found", operatorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new LeaveVerifyResult(LeaveVerificationOutcome.NotFound, null);
         }
 
@@ -160,15 +161,14 @@ public sealed class LeaveVerificationUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("leave.step3.invalid_state", operatorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("leave.step3.invalid_state", operatorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new LeaveVerifyResult(LeaveVerificationOutcome.InvalidState, null);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync(
-            penalty.IsLate ? "leave.step3.verified_late" : "leave.step3.verified_ontime",
-            operatorId, ct).ConfigureAwait(false);
+            penalty.IsLate ? "leave.step3.verified_late" : "leave.step3.verified_ontime", operatorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new LeaveVerifyResult(LeaveVerificationOutcome.Ok, penalty);
     }
 }

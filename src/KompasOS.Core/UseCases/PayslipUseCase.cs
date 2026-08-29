@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -27,7 +28,7 @@ public sealed class PayslipUseCase
     {
         var data = await _data.GetMonthlyAsync(employeeId, year, month, ct).ConfigureAwait(false);
         var pdf = await _renderer.RenderAsync(data, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"payslip.rendered:{year}-{month:D2}", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"payslip.rendered:{year}-{month:D2}", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return pdf;
     }
 }

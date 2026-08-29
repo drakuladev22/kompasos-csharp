@@ -65,7 +65,7 @@ public sealed class ExecutiveDigestUseCase
             id: null, tenantId: tenantId, recipientRole: recipientRole,
             frequency: frequency, metrics: metrics, createdBy: actorId);
         var saved = await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"digest.configured:{saved.Id}:{frequency}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"digest.configured:{saved.Id}:{frequency}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return saved;
     }
 
@@ -73,7 +73,7 @@ public sealed class ExecutiveDigestUseCase
     {
         await RequireAsync(actorId, "digest.deactivate", ct).ConfigureAwait(false);
         await _repo.DeactivateAsync(tenantId, configId, actorId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"digest.deactivated:{configId}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"digest.deactivated:{configId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     // ─────────────────────────── PLANLAYICI ─────────────────────────── //
@@ -162,7 +162,7 @@ public sealed class ExecutiveDigestUseCase
     {
         if (await _permissions.HasPermissionAsync(actorId, Permission.CanConfigureExecutiveDigest, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync($"{auditKey}.denied", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_configure_executive_digest» səlahiyyəti yoxdur.");
     }
 }

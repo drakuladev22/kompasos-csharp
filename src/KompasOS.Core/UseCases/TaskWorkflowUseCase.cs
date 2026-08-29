@@ -8,6 +8,7 @@ using KompasOS.Core.Domain.Tasks;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using TaskEntity = KompasOS.Core.Domain.Tasks.TaskItem;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.Tasks;
 
@@ -66,13 +67,13 @@ public sealed class TaskWorkflowUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("task.assign.invalid", assignedBy, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("task.assign.invalid", assignedBy, TenantScope.Root, ct).ConfigureAwait(false);
             return new TaskWorkflowResult(TaskWorkflowOutcome.InvalidInput, null);
         }
 
         await _repo.SaveAsync(task, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(task.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("task.assign.created", assignedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("task.assign.created", assignedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new TaskWorkflowResult(TaskWorkflowOutcome.Ok, task);
     }
 
@@ -103,7 +104,7 @@ public sealed class TaskWorkflowUseCase
 
         await _repo.SaveAsync(task, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(task.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("task.self_correction.created", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("task.self_correction.created", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TaskWorkflowResult(TaskWorkflowOutcome.Ok, task);
     }
 
@@ -122,20 +123,20 @@ public sealed class TaskWorkflowUseCase
         if (task is null) return new TaskWorkflowResult(TaskWorkflowOutcome.NotFound, null);
         if (task.AssigneeId != assigneeId)
         {
-            await _audit.WriteAsync("task.submit.wrong_assignee", assigneeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("task.submit.wrong_assignee", assigneeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TaskWorkflowResult(TaskWorkflowOutcome.Unauthorized, task);
         }
 
         try { task.SubmitEvidence(evidenceUrls, now); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("task.submit.invalid_state", assigneeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("task.submit.invalid_state", assigneeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TaskWorkflowResult(TaskWorkflowOutcome.InvalidState, task);
         }
 
         await _repo.SaveAsync(task, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(task.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("task.submit.recorded", assigneeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("task.submit.recorded", assigneeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TaskWorkflowResult(TaskWorkflowOutcome.Ok, task);
     }
 
@@ -156,13 +157,13 @@ public sealed class TaskWorkflowUseCase
         catch (InvalidOperationException)
         {
             // Self-review qadağası VƏ ya EvidenceSubmitted deyilsə.
-            await _audit.WriteAsync("task.approve.invalid_or_self", reviewerId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("task.approve.invalid_or_self", reviewerId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TaskWorkflowResult(TaskWorkflowOutcome.InvalidState, task);
         }
 
         await _repo.SaveAsync(task, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(task.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("task.approve.granted", reviewerId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("task.approve.granted", reviewerId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TaskWorkflowResult(TaskWorkflowOutcome.Ok, task);
     }
 
@@ -180,13 +181,13 @@ public sealed class TaskWorkflowUseCase
         try { task.Reject(reviewerId, now, reason); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("task.reject.invalid_or_self", reviewerId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("task.reject.invalid_or_self", reviewerId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TaskWorkflowResult(TaskWorkflowOutcome.InvalidState, task);
         }
 
         await _repo.SaveAsync(task, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(task.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("task.reject.recorded", reviewerId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("task.reject.recorded", reviewerId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TaskWorkflowResult(TaskWorkflowOutcome.Ok, task);
     }
 

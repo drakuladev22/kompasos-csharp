@@ -46,7 +46,7 @@ public sealed class TenantBrandingUseCase
     {
         if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageSystemLimits, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("branding.update.denied", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("branding.update.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new BrandingUpdateResult(BrandingOutcome.NotAuthorized, null, string.Empty);
         }
 
@@ -64,7 +64,7 @@ public sealed class TenantBrandingUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("branding.update.invalid", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("branding.update.invalid", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new BrandingUpdateResult(BrandingOutcome.InvalidInput, branding, string.Empty);
         }
 
@@ -72,8 +72,7 @@ public sealed class TenantBrandingUseCase
         await _events.DispatchAllAsync(branding.CollectEvents(), ct).ConfigureAwait(false);
         // Xəbərdarlıq audit səbəbi kimi qalır — «niyə ekran oxunmur?» sualı sonra izahsız qalmasın.
         await _audit.WriteAsync(
-            warning.Length > 0 ? "branding.updated.with_warning" : "branding.updated",
-            actorId, ct).ConfigureAwait(false);
+            warning.Length > 0 ? "branding.updated.with_warning" : "branding.updated", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new BrandingUpdateResult(BrandingOutcome.Ok, branding, warning);
     }
 }

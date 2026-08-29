@@ -77,7 +77,7 @@ public sealed class BackupAccessUseCase
         Require(actor, now);
 
         var record = await _operations.CreateAsync(tenantId, BackupType.Manual, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("backup.created_manually", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("backup.created_manually", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return record;
     }
 
@@ -98,9 +98,9 @@ public sealed class BackupAccessUseCase
             throw new InvalidOperationException("Untrusted clock — restore icra edilə bilməz.");
         Require(actor, now);
 
-        await _audit.WriteAsync("backup.restore_requested", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("backup.restore_requested", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         await _operations.RestoreAsync(record, targetDsn, confirmation, actor.Id, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("backup.restore_completed", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("backup.restore_completed", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     private static void Require(Employee actor, DateTimeOffset now)

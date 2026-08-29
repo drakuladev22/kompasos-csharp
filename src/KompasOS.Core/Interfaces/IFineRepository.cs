@@ -51,15 +51,61 @@ public interface IFineRepository
     /// GUI forma açılışında bir açar yaradılır; hər klikdə <see cref="SaveAsync"/> əvəzinə
     /// use case əvvəlcə bunu çağıraraq təkrar-yaradılışı ayıra bilər.
     /// </summary>
-    /// <remarks>Batch B refactor: <c>Guid tenantId</c> → <c>TenantScope scope</c>.</remarks>
+    /// <remarks>
+    /// <b>Wave 8 B3:</b> köhnə <c>Guid tenantId</c> imzası [Obsolete] — yeni çağırılar
+    /// <see cref="FindByIdempotencyKeyAsync(TenantScope, Guid, CancellationToken)"/>-a köçürülməlidir.
+    /// </remarks>
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<Fine?> FindByIdempotencyKeyAsync(Guid tenantId, Guid idempotencyKey, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Tenant-scope-lu idempotentlik axtarışı. Root scope halında bütün tenant-lərdə axtarılır
+    /// (vendor cross-tenant reconciliation) — istifadəsi audit izində Master aktoru ilə birgə görünür.
+    /// </summary>
+    Task<Fine?> FindByIdempotencyKeyAsync(TenantScope tenantScope, Guid idempotencyKey, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return FindByIdempotencyKeyAsync(tenantScope?.TenantId ?? Guid.Empty, idempotencyKey, cancellationToken);
+#pragma warning restore CS0618
+    }
+
     /// <summary>Aylıq İcmalda gözləyən cərimələr (PENDING_REVIEW).</summary>
-    /// <remarks>Batch B refactor: <c>Guid tenantId</c> → <c>TenantScope scope</c>.</remarks>
+    /// <remarks>
+    /// <b>Wave 8 B3:</b> köhnə <c>Guid tenantId</c> imzası [Obsolete] — yeni çağırılar TenantScope overload-una keç.
+    /// </remarks>
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<Fine>> ListPendingReviewAsync(Guid tenantId, Guid storeId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tenant-scope-lu gözləyən cərimələr siyahısı. Root scope halında tenant süzgəci atılır
+    /// (vendor cross-tenant icmal) — mağaza filter yenə qüvvədə qalır.
+    /// </summary>
+    Task<IReadOnlyList<Fine>> ListPendingReviewAsync(TenantScope tenantScope, Guid storeId, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return ListPendingReviewAsync(tenantScope?.TenantId ?? Guid.Empty, storeId, cancellationToken);
+#pragma warning restore CS0618
+    }
 
     /// <summary>Cəriməni yaz və ya yenilə. Use case bu çağırışdan SONRA
     /// <see cref="Fine.CollectEvents"/>-i dispatcher-ə göndərməlidir (CLAUDE.md §3).</summary>
-    /// <remarks>Batch B refactor: metod TenantScope parametrini məcburi qəbul edəcək — aqreqatın <c>TenantId</c>-si ilə tutuşdurma repository-də.</remarks>
+    /// <remarks>
+    /// <b>Wave 8 B3:</b> köhnə imza [Obsolete] — yeni çağırılar
+    /// <see cref="SaveAsync(TenantScope, Fine, CancellationToken)"/>-a keçir; scope aqreqatın
+    /// <see cref="Fine.TenantId"/>-si ilə <see cref="KompasOS.Core.Infrastructure.TenantScopedRepositoryBase.AssertTenantMatch"/>
+    /// ilə tutuşdurulur (cross-tenant yazma cəhdi fail-closed).
+    /// </remarks>
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveAsync(Fine fine, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tenant-scope-lu yazı: repository <c>scope.Assert(fine.TenantId, "fine.save")</c> çağıraraq
+    /// aqreqat tenant-ı ilə çağıran scope-un uyğunluğunu yoxlayır (Root scope halında yoxlama atılır).
+    /// </summary>
+    Task SaveAsync(TenantScope tenantScope, Fine fine, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(fine, cancellationToken);
+#pragma warning restore CS0618
+    }
 }

@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Compliance;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.Documents;
 using Microsoft.Extensions.Logging;
 
@@ -21,6 +22,7 @@ public partial class DocumentComplianceViewModel : ObservableObject
 {
     private readonly IEmployeeDirectory _directory;
     private readonly DocumentComplianceUseCase _useCase;
+    private readonly ICurrentActorContext _actor;
     private readonly ILogger<DocumentComplianceViewModel> _log;
 
     public Guid ScopeTenantId { get; set; } = Guid.Empty;
@@ -38,10 +40,12 @@ public partial class DocumentComplianceViewModel : ObservableObject
     public DocumentComplianceViewModel(
         IEmployeeDirectory directory,
         DocumentComplianceUseCase useCase,
+        ICurrentActorContext actor,
         ILogger<DocumentComplianceViewModel> log)
     {
         _directory = directory;
         _useCase = useCase;
+        _actor = actor;
         _log = log;
     }
 
@@ -51,7 +55,7 @@ public partial class DocumentComplianceViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "İşçilər yüklənir…";
-            var list = await _directory.ListActiveAsync();
+            var list = await _directory.ListActiveAsync(_actor.CurrentScope);
             Employees.Clear();
             foreach (var e in list.OrderBy(e => e.FullName))
                 Employees.Add(new EmployeeChoice(e.Id, e.FullName));

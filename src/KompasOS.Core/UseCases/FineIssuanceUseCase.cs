@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using KompasOS.Core.Domain.Fines;
 using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -81,7 +82,7 @@ public sealed class FineIssuanceUseCase
         await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
         // Audit istisna udmur (CLAUDE.md §5) — hardcoded sətir sabit kodlanmır, dbKey deyil.
-        await _audit.WriteAsync($"fine.issued.auto_delay:{fine.Id}", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.issued.auto_delay:{fine.Id}", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;
     }
 
@@ -122,7 +123,7 @@ public sealed class FineIssuanceUseCase
 
         await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"fine.issued.manual:{fine.Id}", operatorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.issued.manual:{fine.Id}", operatorId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;
     }
 }

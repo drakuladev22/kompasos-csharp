@@ -66,7 +66,7 @@ public partial class PosThresholdViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            var list = await _directory.ListActiveAsync();
+            var list = await _directory.ListActiveAsync(_actor.CurrentScope);
             Employees.Clear();
             foreach (var e in list.OrderBy(e => e.FullName))
                 Employees.Add(new EmployeeChoice(e.Id, e.FullName));

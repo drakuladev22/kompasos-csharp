@@ -207,7 +207,7 @@ public sealed class MultiStoreBenchmarkUseCase
         var moment = now ?? (await _clock.NowAsync(ct).ConfigureAwait(false)).ServerTime;
         if (!await _permissions.HasPermissionAsync(actorId, Permission.CanExportReports, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("benchmark.view.denied", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("benchmark.view.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("«can_export_reports» səlahiyyəti yoxdur.");
         }
         return moment;

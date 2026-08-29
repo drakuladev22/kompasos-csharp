@@ -76,7 +76,7 @@ public partial class UserManagementViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "İşçilər yüklənir…";
-            var list = await _directory.ListActiveAsync();
+            var list = await _directory.ListActiveAsync(_actor.CurrentScope);
 
             Employees.Clear();
             var search = SearchText?.Trim();

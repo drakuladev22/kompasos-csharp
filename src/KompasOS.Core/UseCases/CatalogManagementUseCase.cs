@@ -38,7 +38,7 @@ public sealed class CatalogManagementUseCase
     {
         await RequireAsync(actorId, Permission.CanManageWorkModes, "catalog.work_mode.save", ct).ConfigureAwait(false);
         await _repo.SaveWorkModeAsync(entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.work_mode.saved:{entry.Id}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.work_mode.saved:{entry.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return entry;
     }
 
@@ -49,7 +49,7 @@ public sealed class CatalogManagementUseCase
             ?? throw new InvalidOperationException($"İş rejimi tapılmadı: {workModeId}");
         entry.Deactivate();
         await _repo.SaveWorkModeAsync(entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.work_mode.deactivated:{workModeId}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.work_mode.deactivated:{workModeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     /// <summary>Növbə matrisi üçün — yalnız aktivlər, səlahiyyət tələb olunmur (seçir, dəyişmir).</summary>
@@ -70,7 +70,7 @@ public sealed class CatalogManagementUseCase
         await _repo.SaveFineTypeAsync(entry, ct).ConfigureAwait(false);
         // Qiymət dəyişikliyi keçmiş cərimələri ETKİLƏMİR, LAKİN GƏLƏCƏK cərimələrin məbləğini
         // təyin edir — auditdə kim/nə vaxt/nəyə qaldırdığı görünməlidir (anti-fraud).
-        await _audit.WriteAsync($"catalog.fine_type.saved:{entry.Id}:{entry.StandardAmount.ToDbString()}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.fine_type.saved:{entry.Id}:{entry.StandardAmount.ToDbString()}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return entry;
     }
 
@@ -81,7 +81,7 @@ public sealed class CatalogManagementUseCase
             ?? throw new InvalidOperationException($"Cərimə növü tapılmadı: {fineTypeId}");
         entry.Deactivate();
         await _repo.SaveFineTypeAsync(entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.fine_type.deactivated:{fineTypeId}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.fine_type.deactivated:{fineTypeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     /// <summary>Kamera Operatorunun cərimə ekranındakı açılan siyahı — səlahiyyət yoxlanmır
@@ -101,7 +101,7 @@ public sealed class CatalogManagementUseCase
     {
         await RequireAsync(actorId, Permission.CanManageLeaveTypes, "catalog.leave_type.save", ct).ConfigureAwait(false);
         await _repo.SaveLeaveTypeAsync(entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.leave_type.saved:{entry.Id}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.leave_type.saved:{entry.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return entry;
     }
 
@@ -112,7 +112,7 @@ public sealed class CatalogManagementUseCase
             ?? throw new InvalidOperationException($"İcazə növü tapılmadı: {leaveTypeId}");
         entry.Deactivate();
         await _repo.SaveLeaveTypeAsync(entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.leave_type.deactivated:{leaveTypeId}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.leave_type.deactivated:{leaveTypeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     public Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesForSelectionAsync(Guid tenantId, CancellationToken ct = default) =>
@@ -127,7 +127,7 @@ public sealed class CatalogManagementUseCase
     private async Task RequireAsync(Guid actorId, Permission perm, string auditKey, CancellationToken ct)
     {
         if (await _permissions.HasPermissionAsync(actorId, perm, ct).ConfigureAwait(false)) return;
-        await _audit.WriteAsync($"{auditKey}.denied", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException($"«{perm}» səlahiyyəti yoxdur.");
     }
 }

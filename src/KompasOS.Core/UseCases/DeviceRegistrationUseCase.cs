@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Interfaces;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -30,19 +31,19 @@ public sealed class DeviceRegistrationUseCase
         var current = await _devices.CountActiveAsync(ct).ConfigureAwait(false);
         if (current >= max)
         {
-            await _audit.WriteAsync("device.limit_reached", null, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("device.limit_reached", null, TenantScope.Root, ct).ConfigureAwait(false);
             return new DeviceRegistrationResult(DeviceRegistrationOutcome.LicenseCapExceeded, null);
         }
 
         var id = await _devices.CreatePendingAsync(deviceUuid, deviceName, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("device.registered_pending", null, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("device.registered_pending", null, TenantScope.Root, ct).ConfigureAwait(false);
         return new DeviceRegistrationResult(DeviceRegistrationOutcome.PendingApproval, id);
     }
 
     public async Task<bool> ApproveAsync(Guid deviceId, Guid adminId, Guid storeId, CancellationToken ct = default)
     {
         var ok = await _devices.ApproveAsync(deviceId, storeId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? "device.approved" : "device.approve_failed", adminId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "device.approved" : "device.approve_failed", adminId, TenantScope.Root, ct).ConfigureAwait(false);
         return ok;
     }
 }

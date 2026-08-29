@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Licensing;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.Licensing;
 
@@ -60,11 +61,11 @@ public sealed class LicenseStatusUseCase
         {
             if (hasCache)
             {
-                await _audit.WriteAsync("license.status.stale_cache_untrusted_clock", null, ct)
+                await _audit.WriteAsync("license.status.stale_cache_untrusted_clock", null, TenantScope.Root, ct)
                     .ConfigureAwait(false);
                 return cached!.Status;
             }
-            await _audit.WriteAsync("license.status.untrusted_clock_no_cache", null, ct)
+            await _audit.WriteAsync("license.status.untrusted_clock_no_cache", null, TenantScope.Root, ct)
                 .ConfigureAwait(false);
             throw new InvalidOperationException(
                 "Server vaxtı doğrulanmayıb və keşlənmiş lisenziya statusu yoxdur — status hesablana bilmir.");
@@ -73,14 +74,14 @@ public sealed class LicenseStatusUseCase
         var record = await _repo.GetAsync(tenantId, ct).ConfigureAwait(false);
         if (record is null)
         {
-            await _audit.WriteAsync("license.status.not_found", null, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("license.status.not_found", null, TenantScope.Root, ct).ConfigureAwait(false);
             throw new InvalidOperationException($"Tenant üçün lisenziya qeydi tapılmadı: {tenantId}");
         }
 
         var status = LicenseStatus.Evaluate(
             tenantId, record.ExpiresAt, record.GraceDays, record.IsBlockedByVendor, now);
         _cache[tenantId] = new CacheEntry(status, now);
-        await _audit.WriteAsync($"license.status.refreshed:{status.State}", null, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"license.status.refreshed:{status.State}", null, TenantScope.Root, ct).ConfigureAwait(false);
         return status;
     }
 

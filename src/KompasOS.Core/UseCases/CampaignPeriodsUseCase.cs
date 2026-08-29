@@ -39,7 +39,7 @@ public sealed class CampaignPeriodsUseCase
         // Domain aqreqatı ad+tarix validasiyasını edir — istisna use case-dən buraxılır.
         var period = new CampaignPeriod(Guid.NewGuid(), tenantId, name, startDate, endDate, actorId, now);
         await _repo.SaveAsync(period, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"campaign.created:{period.Id}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"campaign.created:{period.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return period;
     }
 
@@ -59,14 +59,14 @@ public sealed class CampaignPeriodsUseCase
             throw new InvalidOperationException($"Kampaniya dövrü tapılmadı: {periodId}");
         period.Deactivate();
         await _repo.SaveAsync(period, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"campaign.deactivated:{periodId}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"campaign.deactivated:{periodId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     private async Task RequireAsync(Guid actorId, string auditKey, CancellationToken ct)
     {
         if (await _permissions.HasPermissionAsync(actorId, Permission.CanManageCampaignPeriods, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync($"{auditKey}.denied", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_manage_campaign_periods» səlahiyyəti yoxdur.");
     }
 }

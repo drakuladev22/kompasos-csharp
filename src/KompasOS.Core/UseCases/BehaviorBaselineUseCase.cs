@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Analytics;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -71,7 +72,7 @@ public sealed class BehaviorBaselineUseCase
         }
 
         await _audit.WriteAsync(
-            $"behavior.baseline.recalculated:{updated}:{windowDays}", subjectId: null, ct).ConfigureAwait(false);
+            $"behavior.baseline.recalculated:{updated}:{windowDays}", subjectId: null, TenantScope.Root, ct).ConfigureAwait(false);
 
         return new BaselineRecalculationReport(tenantId, now, windowDays, since, until, updated);
     }

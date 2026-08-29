@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Fines;
 using KompasOS.Core.Domain.ValueObjects;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -32,7 +33,7 @@ namespace KompasOS.Infrastructure.Database;
 /// TƏSİRİ yoxdur, çünki <c>AppealWindowClosesAt</c> bərpadan SONRA üzərinə yazılır.
 /// </para>
 /// </summary>
-public sealed class SupabaseFineRepository : IFineRepository
+public sealed class SupabaseFineRepository : TenantScopedRepositoryBase, IFineRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseFineRepository> _log;
@@ -113,16 +114,18 @@ public sealed class SupabaseFineRepository : IFineRepository
     /// </summary>
     public async Task<Fine?> GetByIdAsync(TenantScope tenantScope, Guid fineId, CancellationToken cancellationToken = default)
     {
-        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+        AssertTenantScope(tenantScope);
 
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await EnsureTableExistsAsync(conn, cancellationToken).ConfigureAwait(false);
+        // Wave 8 B3: OpenScopedAsync GUC-ları (app.tenant_id / app.is_master) qurur — SQL WHERE ilə
+        // ikinci qat (defense-in-depth) birgə işləyir. RLS policy əlavə olunanda kod dəyişikliyi tələb olunmur.
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await EnsureTableExistsAsync(session.Connection, cancellationToken).ConfigureAwait(false);
         // WHERE (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId): Root scope halında @tenantId
         // NULL — vendor cross-tenant sorğu üçün süzgəc atılır; adi scope halında sərt filter.
         await using var cmd = new NpgsqlCommand(
-            SelectColumns + " WHERE f.id = @id AND (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId)", conn);
+            SelectColumns + " WHERE f.id = @id AND (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = fineId;
         cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
             tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
@@ -130,16 +133,32 @@ public sealed class SupabaseFineRepository : IFineRepository
         return await r.ReadAsync(cancellationToken).ConfigureAwait(false) ? ReadFine(r) : null;
     }
 
-    public async Task<Fine?> FindByIdempotencyKeyAsync(Guid tenantId, Guid idempotencyKey, CancellationToken cancellationToken = default)
+    // Wave 8 B3-ə qədərki köhnə imza — çağırılan qol Root scope-a düşür (backwards compat).
+    // Yeni kod TenantScope overload-una köçürülür; kompilyator [Obsolete] warning verir ki,
+    // hələ görünməyən köhnə çağırış yerləri code-review-də tapılsın.
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<Fine?> FindByIdempotencyKeyAsync(Guid tenantId, Guid idempotencyKey, CancellationToken cancellationToken = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return FindByIdempotencyKeyAsync(scope, idempotencyKey, cancellationToken);
+    }
+
+    /// <summary>Tenant-scope-lu idempotentlik axtarışı. Root scope halında tenant süzgəci
+    /// atılır — vendor cross-tenant reconciliation nadir haldadır və audit izində
+    /// Master aktoru ilə birgə görünür.</summary>
+    public async Task<Fine?> FindByIdempotencyKeyAsync(TenantScope tenantScope, Guid idempotencyKey, CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await EnsureTableExistsAsync(conn, cancellationToken).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await EnsureTableExistsAsync(session.Connection, cancellationToken).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
-            SelectColumns + " WHERE f.tenant_id = @tenantId AND f.idempotency_key = @key", conn);
-        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+            SelectColumns + " WHERE f.idempotency_key = @key AND (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId)",
+            session.Connection);
         cmd.Parameters.Add("@key", NpgsqlDbType.Uuid).Value = idempotencyKey;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await r.ReadAsync(cancellationToken).ConfigureAwait(false) ? ReadFine(r) : null;
     }
@@ -148,38 +167,66 @@ public sealed class SupabaseFineRepository : IFineRepository
     /// Python-un <c>_PENDING_REVIEW_LITERAL</c> qeydi ilə eyni səbəb: qismən indeks
     /// (<c>WHERE status = 'PENDING_REVIEW'</c>) yalnız literal predikatla uyğunlaşır,
     /// parametrləşdirilmiş <c>status = @p</c> planlaşdırıcıya bunu SÜBUT ETMİR.</summary>
-    public async Task<IReadOnlyList<Fine>> ListPendingReviewAsync(Guid tenantId, Guid storeId, CancellationToken cancellationToken = default)
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<Fine>> ListPendingReviewAsync(Guid tenantId, Guid storeId, CancellationToken cancellationToken = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return ListPendingReviewAsync(scope, storeId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Fine>> ListPendingReviewAsync(TenantScope tenantScope, Guid storeId, CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
         var list = new List<Fine>();
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await EnsureTableExistsAsync(conn, cancellationToken).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await EnsureTableExistsAsync(session.Connection, cancellationToken).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
-            SelectColumns + @" WHERE f.tenant_id = @tenantId AND f.store_id = @storeId
+            SelectColumns + @" WHERE f.store_id = @storeId
                                  AND f.status = 'PENDING_REVIEW'
-                               ORDER BY f.created_at", conn);
-        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+                                 AND (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId)
+                               ORDER BY f.created_at", session.Connection);
         cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = storeId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
             list.Add(ReadFine(r));
         return list;
     }
 
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task SaveAsync(Fine fine, CancellationToken cancellationToken = default) =>
+        // Backwards-compat: köhnə çağırış yeri hələ scope ötürmür — aqreqatın öz TenantId-si
+        // ilə scope qururuq. Bu, Root-a düşməkdən daha SƏRT davranışdır (uyğunlaşdırma trivial).
+        SaveAsync(
+            fine.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(fine.TenantId),
+            fine,
+            cancellationToken);
+
     /// <summary>
     /// <c>INSERT ... ON CONFLICT (id) DO UPDATE</c> — Python <c>PostgresFineRepository.save()</c>
     /// ilə eyni naxış. <c>created_at</c> siyahıda YOXDUR: TIME-1 zəmanəti,
     /// <c>enforce_server_created_at</c> BEFORE INSERT trigger-i onu <c>now()</c> ilə əvəzləyir
     /// (client dəyəri göndərilsə belə) — CLAUDE.md §4 "Vaxt".
+    /// <para>
+    /// <b>Wave 8 B3 scope yoxlaması:</b> <see cref="TenantScope.Assert"/> aqreqatın
+    /// <see cref="Fine.TenantId"/>-si ilə çağıran scope-un uyğunluğunu yoxlayır (Root scope
+    /// halında yoxlama sükutla keçir — vendor cross-tenant yazma bilərəkdən icazəlidir).
+    /// Uyğunsuzluqda <c>TenantMismatchException</c> atılır; DB-yə heç nə yazılmır (fail-closed).
+    /// </para>
     /// </summary>
-    public async Task SaveAsync(Fine fine, CancellationToken cancellationToken = default)
+    public async Task SaveAsync(TenantScope tenantScope, Fine fine, CancellationToken cancellationToken = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, fine.TenantId, "fine.save");
+
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — cərimə yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await EnsureTableExistsAsync(conn, cancellationToken).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await EnsureTableExistsAsync(session.Connection, cancellationToken).ConfigureAwait(false);
 
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.fines
@@ -206,7 +253,7 @@ public sealed class SupabaseFineRepository : IFineRepository
                 appeal_window_closes_at = EXCLUDED.appeal_window_closes_at,
                 exported_period         = EXCLUDED.exported_period,
                 review_batch_id         = EXCLUDED.review_batch_id,
-                idempotency_key         = EXCLUDED.idempotency_key", conn);
+                idempotency_key         = EXCLUDED.idempotency_key", session.Connection);
 
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = fine.Id;
         cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = fine.TenantId;

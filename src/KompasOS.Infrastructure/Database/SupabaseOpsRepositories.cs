@@ -12,6 +12,7 @@ using KompasOS.Core.Domain.PosThresholds;
 using KompasOS.Core.Domain.SalesReview;
 using KompasOS.Core.Domain.SyncConflicts;
 using KompasOS.Core.Domain.ValueObjects;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using Microsoft.Extensions.Logging;
@@ -339,7 +340,7 @@ public sealed class SupabaseCampaignPeriodRepository : ICampaignPeriodRepository
 
 // ─────────────────────────── POS THRESHOLD ─────────────────────────── //
 
-public sealed class SupabasePosThresholdRepository : IPosThresholdRepository
+public sealed class SupabasePosThresholdRepository : TenantScopedRepositoryBase, IPosThresholdRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabasePosThresholdRepository> _log;
@@ -376,20 +377,32 @@ public sealed class SupabasePosThresholdRepository : IPosThresholdRepository
             throw new NotSupportedException("kompasos.pos_permission_thresholds cədvəli mövcud deyil.");
     }
 
-    public async Task<PosPermissionThreshold?> GetForEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default)
+    // Köhnə imza (Wave 8 B3-dən əvvəl) — Root scope halında bütün tenant-lərə açıqdır.
+    // Yeni çağırıçılar TenantScope overload-una köçürülür (compile warning [Obsolete] rehber olur).
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<PosPermissionThreshold?> GetForEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return GetForEmployeeAsync(scope, employeeId, ct);
+    }
+
+    public async Task<PosPermissionThreshold?> GetForEmployeeAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"SELECT id, tenant_id, employee_id, max_discount_pct, can_void, can_refund,
                      note, updated_by, created_at, updated_at, is_active,
                      deactivated_at, deactivated_by
               FROM kompasos.pos_permission_thresholds
-              WHERE tenant_id = @tenant AND employee_id = @emp", conn);
-        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+              WHERE employee_id = @emp AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)",
+            session.Connection);
         cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
         return new PosPermissionThreshold(
@@ -404,13 +417,22 @@ public sealed class SupabasePosThresholdRepository : IPosThresholdRepository
             deactivatedBy: r.IsDBNull(12) ? (Guid?)null : r.GetGuid(12));
     }
 
-    public async Task SaveAsync(PosPermissionThreshold threshold, CancellationToken ct = default)
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task SaveAsync(PosPermissionThreshold threshold, CancellationToken ct = default) =>
+        SaveAsync(
+            threshold.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(threshold.TenantId),
+            threshold, ct);
+
+    public async Task SaveAsync(TenantScope tenantScope, PosPermissionThreshold threshold, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, threshold.TenantId, "pos_threshold.save");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — POS həddi yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         // `created_at` client dəyəri göndərilmir (TIME-1). `updated_at` isə domendə
         // "dəyişiklik anı"nı təmsil edir — biznes məzmununu daşıyır və üzərinə yazılır.
         await using var cmd = new NpgsqlCommand(
@@ -428,7 +450,7 @@ public sealed class SupabasePosThresholdRepository : IPosThresholdRepository
                 updated_at = EXCLUDED.updated_at,
                 is_active = EXCLUDED.is_active,
                 deactivated_at = EXCLUDED.deactivated_at,
-                deactivated_by = EXCLUDED.deactivated_by", conn);
+                deactivated_by = EXCLUDED.deactivated_by", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = threshold.Id;
         cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = threshold.TenantId;
         cmd.Parameters.Add("@emp", NpgsqlDbType.Uuid).Value = threshold.EmployeeId;
@@ -448,7 +470,7 @@ public sealed class SupabasePosThresholdRepository : IPosThresholdRepository
 /// <summary><c>kompasos.employees.role</c>-dan sistem rolu — <see cref="RoleGuard"/>
 /// STRICT hierarchy yoxlaması üçün. Sxema-adaptiv: sütun adı fərqli ola bilər
 /// (bax <see cref="SupabaseEmployeeDirectory"/> ilə eyni fallback zənciri).</summary>
-public sealed class SupabasePosThresholdRoleLookup : IPosThresholdRoleLookup
+public sealed class SupabasePosThresholdRoleLookup : TenantScopedRepositoryBase, IPosThresholdRoleLookup
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabasePosThresholdRoleLookup> _log;
@@ -474,19 +496,28 @@ public sealed class SupabasePosThresholdRoleLookup : IPosThresholdRoleLookup
         finally { _gate.Release(); }
     }
 
-    public async Task<SystemRole?> GetRoleAsync(Guid employeeId, CancellationToken ct = default)
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<SystemRole?> GetRoleAsync(Guid employeeId, CancellationToken ct = default) =>
+        GetRoleAsync(TenantScope.Root, employeeId, ct);
+
+    public async Task<SystemRole?> GetRoleAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
         try
         {
-            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-            var col = _cachedRoleColumn ?? await DiscoverRoleColumnAsync(conn, ct).ConfigureAwait(false);
+            await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+            var col = _cachedRoleColumn ?? await DiscoverRoleColumnAsync(session.Connection, ct).ConfigureAwait(false);
             _cachedRoleColumn = col;
             // col — sabit adlar siyahısından (role/role_code/system_role) seçilir, injection yoxdur.
+            // WHERE-də tenant filter: eyni employee_id müxtəlif tenant-lərdə fərqli rol daşıya bilər.
             await using var cmd = new NpgsqlCommand(
-                $"SELECT {col} FROM kompasos.employees WHERE id = @id", conn);
+                $"SELECT {col} FROM kompasos.employees WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)",
+                session.Connection);
             cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = employeeId;
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             var val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
             if (val is null || val is DBNull) return null;
             return ParseRole(val.ToString()!);
@@ -868,7 +899,7 @@ public sealed class SupabaseSyncConflictRepository : ISyncConflictRepository
 // ─────────────────────────── FINE BATCH QUERIES ─────────────────────────── //
 
 /// <summary>Aylıq icmalın toplu sayğacları — <c>kompasos.fine_appeals</c>-da PENDING/EXPIRED.</summary>
-public sealed class SupabaseFineBatchQueries : IFineBatchQueries
+public sealed class SupabaseFineBatchQueries : TenantScopedRepositoryBase, IFineBatchQueries
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseFineBatchQueries> _log;
@@ -893,25 +924,37 @@ public sealed class SupabaseFineBatchQueries : IFineBatchQueries
         finally { _gate.Release(); }
     }
 
-    public async Task<int> UndecidedAppealCountAsync(Guid tenantId, CancellationToken ct = default)
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<int> UndecidedAppealCountAsync(Guid tenantId, CancellationToken ct = default)
     {
+        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        return UndecidedAppealCountAsync(scope, ct);
+    }
+
+    public async Task<int> UndecidedAppealCountAsync(TenantScope tenantScope, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return 0;
         try
         {
-            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
             // fine_appeals.status IN ('PENDING', 'EXPIRED') sabit literal — qismən indekslə uyğunlaşır
-            // (SupabaseFineRepository-də EXISTS eyni predikatla). Tenant süzgəci fines cədvəlindən.
+            // (SupabaseFineRepository-də EXISTS eyni predikatla). Tenant süzgəci fines cədvəlindən;
+            // Root scope halında (@tenantId::uuid IS NULL) süzgəc atılır (vendor cross-tenant icmalı).
             await using var cmd = new NpgsqlCommand(
                 @"SELECT COUNT(*)::int FROM kompasos.fine_appeals fa
                   JOIN kompasos.fines f ON f.id = fa.fine_id
-                  WHERE f.tenant_id = @tenant AND fa.status IN ('PENDING', 'EXPIRED')", conn);
-            cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+                  WHERE fa.status IN ('PENDING', 'EXPIRED')
+                    AND (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId)", session.Connection);
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false));
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "UndecidedAppealCount alınmadı: {TenantId}", tenantId);
+            _log.LogWarning(ex, "UndecidedAppealCount alınmadı: tenant={Tenant}",
+                tenantScope.IsRoot ? "root" : tenantScope.TenantId.ToString());
             return 0;
         }
     }

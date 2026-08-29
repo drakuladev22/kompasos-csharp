@@ -26,6 +26,19 @@ public interface ICurrentActorContext
     /// </para>
     /// </summary>
     TenantScope CurrentScope { get; }
+
+    /// <summary>
+    /// Cari aktorun mağaza scope-u (Batch D — Wave 8). Rola görə üç kateqoriya:
+    /// <list type="bullet">
+    ///   <item>HR_Admin/CEO/Root → <see cref="StoreScope.AllStores"/> (tenant içində bütün mağazalar).</item>
+    ///   <item>Store Manager → <see cref="StoreScope.ForStores"/> (hazırda 1 mağaza; multi-store cluster gələcəkdə).</item>
+    ///   <item>Camera Operator/Satıcı → <see cref="StoreScope.SingleStore"/> (kioskun bağlı olduğu tək mağaza).</item>
+    /// </list>
+    /// <b>Niyə <see cref="StoreScope"/> tipi (Guid? deyil):</b> "hamısı" (HR_Admin) və "hələ təyin
+    /// olunmayıb" (login yoxdur) eyni <c>null</c> dəyəri ilə oxunmasın — audit-də ikisi tamam
+    /// fərqli hadisələrdir. StoreScope tipi bu qərarı STRUCTURAL edir.
+    /// </summary>
+    StoreScope CurrentStoreScope { get; }
 }
 
 public sealed class CurrentActorContext : ICurrentActorContext
@@ -37,5 +50,18 @@ public sealed class CurrentActorContext : ICurrentActorContext
     // production kodda istifadəsi warning verir, code-review üçün açıq siqnal olur.
 #pragma warning disable CS0618 // yalnız dev bootstrap; Batch A çıxış müqaviləsi (§3.5)
     public TenantScope CurrentScope { get; } = TenantScope.ForTests(Guid.NewGuid());
+
+    // Batch D dev bootstrap: default Root aktoru üçün AllStores keçir. Real login-də
+    // ActorRole-a görə switch olunacaq (Store Manager üçün primary_store_id-dən ForStores;
+    // Camera Operator üçün kiosk-bound store-dan SingleStore). Hazırda dev axını Root-la
+    // gəlir, ona görə yalnız AllStores kifayət edir.
+    public StoreScope CurrentStoreScope { get; }
 #pragma warning restore CS0618
+
+    public CurrentActorContext()
+    {
+#pragma warning disable CS0618
+        CurrentStoreScope = StoreScope.AllStores(CurrentScope);
+#pragma warning restore CS0618
+    }
 }

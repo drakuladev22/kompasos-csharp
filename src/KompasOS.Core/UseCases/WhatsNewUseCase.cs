@@ -46,7 +46,7 @@ public sealed class WhatsNewUseCase
     {
         if (actorRole != SystemRole.Root)
         {
-            await _audit.WriteAsync("whatsnew.publish.denied_not_root", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("whatsnew.publish.denied_not_root", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("Yalnız Root versiya qeydi nəşr edə bilər.");
         }
 
@@ -60,7 +60,7 @@ public sealed class WhatsNewUseCase
 
         await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(entry.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"whatsnew.published:{entry.VersionLabel}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"whatsnew.published:{entry.VersionLabel}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return entry;
     }
 
@@ -101,7 +101,7 @@ public sealed class WhatsNewUseCase
         entry.Dismiss(employeeId, now);
         await _repo.SaveDismissalAsync(tenantId, entryId, employeeId, now, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(entry.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("whatsnew.dismissed", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("whatsnew.dismissed", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 }
 

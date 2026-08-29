@@ -72,7 +72,7 @@ public sealed class DbSwitchUseCase
         var (start, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("db_switch.untrusted_clock", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("db_switch.untrusted_clock", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             var untrustedReport = new MigrationReport(plan) { Status = MigrationStatus.Failed, RollbackReason = "Untrusted clock" };
             return untrustedReport;
         }
@@ -80,7 +80,7 @@ public sealed class DbSwitchUseCase
         var report = new MigrationReport(plan);
         var window = new MaintenanceWindow(start, plan.WindowMinutes);
         report.EventId = await _eventLog.StartAsync(tenantId, actorId, plan.Source, plan.Destination, start, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("db_switch.started", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("db_switch.started", actorId, TenantScope.Root, ct).ConfigureAwait(false);
 
         try
         {
@@ -184,7 +184,7 @@ public sealed class DbSwitchUseCase
         {
             // Sistem read-only qalır — audit-ə kritik yazılır, istisna buradan aşağı buraxılmır
             // ki, əsas rollback yolu tamamlansın. Infrastructure log-u ayrıca kritik səviyyədə yazır.
-            await _audit.WriteAsync("db_switch.read_only_stuck", null, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("db_switch.read_only_stuck", null, TenantScope.Root, ct).ConfigureAwait(false);
         }
     }
 
@@ -202,8 +202,7 @@ public sealed class DbSwitchUseCase
         await _audit.WriteAsync(
             report.Succeeded ? "db_switch.completed"
             : report.Status == MigrationStatus.RolledBack ? "db_switch.rolled_back"
-            : "db_switch.failed",
-            actorId, ct).ConfigureAwait(false);
+            : "db_switch.failed", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     private async Task RequireRootPermissionAsync(Guid actorId, CancellationToken ct)

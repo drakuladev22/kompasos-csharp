@@ -72,7 +72,7 @@ public partial class FinesReviewViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = "Gözləyən cərimələr yüklənir…";
 
-            var employeesById = (await _employees.ListActiveAsync())
+            var employeesById = (await _employees.ListActiveAsync(_actor.CurrentScope))
                 .ToDictionary(e => e.Id, e => e.FullName);
 
             var list = await _fines.ListPendingReviewAsync(ScopeTenantId, ScopeStoreId);

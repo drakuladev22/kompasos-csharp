@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Analytics;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -83,8 +84,7 @@ public sealed class AttritionRiskUseCase
 
         // AQREQAT audit sətri (attrition_risk.py başlığı: 235 işçi üçün 1 sətir).
         await _audit.WriteAsync(
-            $"attrition.scores.recalculated:{updated}:{highRisk}:{notified}:{weights.WindowMonths}",
-            subjectId: null, ct).ConfigureAwait(false);
+            $"attrition.scores.recalculated:{updated}:{highRisk}:{notified}:{weights.WindowMonths}", subjectId: null, TenantScope.Root, ct).ConfigureAwait(false);
 
         return new AttritionRecalculationReport(tenantId, now, weights.WindowMonths, updated, highRisk, notified);
     }

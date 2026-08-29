@@ -6,6 +6,7 @@ using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.OpenShifts;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.OpenShifts;
 
@@ -48,7 +49,7 @@ public sealed class OpenShiftMarketUseCase
         var duplicate = await _repo.FindOpenBySlotAsync(tenantId, slot, ct).ConfigureAwait(false);
         if (duplicate is not null)
         {
-            await _audit.WriteAsync("openshift.post.duplicate_slot", postedBy, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("openshift.post.duplicate_slot", postedBy, TenantScope.Root, ct).ConfigureAwait(false);
             return new OpenShiftResult(OpenShiftOutcome.DuplicateSlot, duplicate);
         }
 
@@ -58,7 +59,7 @@ public sealed class OpenShiftMarketUseCase
 
         await _repo.SaveAsync(posting, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(posting.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("openshift.post.created", postedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("openshift.post.created", postedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new OpenShiftResult(OpenShiftOutcome.Ok, posting);
     }
 
@@ -75,7 +76,7 @@ public sealed class OpenShiftMarketUseCase
         var won = await _repo.TryClaimAsync(tenantId, postingId, employeeId, now, ct).ConfigureAwait(false);
         if (!won)
         {
-            await _audit.WriteAsync("openshift.claim.race_lost", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("openshift.claim.race_lost", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             var latest = await _repo.GetByIdAsync(tenantId, postingId, ct).ConfigureAwait(false);
             return new OpenShiftResult(OpenShiftOutcome.RaceLost, latest);
         }
@@ -84,7 +85,7 @@ public sealed class OpenShiftMarketUseCase
         var posting = await _repo.GetByIdAsync(tenantId, postingId, ct).ConfigureAwait(false);
         if (posting is null)
             return new OpenShiftResult(OpenShiftOutcome.NotFound, null);
-        await _audit.WriteAsync("openshift.claim.won", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("openshift.claim.won", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new OpenShiftResult(OpenShiftOutcome.Ok, posting);
     }
 
@@ -105,13 +106,13 @@ public sealed class OpenShiftMarketUseCase
         try { posting.Release(releasedBy, now, reason); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("openshift.release.invalid_state", releasedBy, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("openshift.release.invalid_state", releasedBy, TenantScope.Root, ct).ConfigureAwait(false);
             return new OpenShiftResult(OpenShiftOutcome.InvalidState, posting);
         }
 
         await _repo.SaveAsync(posting, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(posting.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("openshift.release.done", releasedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("openshift.release.done", releasedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new OpenShiftResult(OpenShiftOutcome.Ok, posting);
     }
 
@@ -135,7 +136,7 @@ public sealed class OpenShiftMarketUseCase
         }
 
         await _repo.SaveAsync(posting, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("openshift.cancel.done", cancelledBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("openshift.cancel.done", cancelledBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new OpenShiftResult(OpenShiftOutcome.Ok, posting);
     }
 

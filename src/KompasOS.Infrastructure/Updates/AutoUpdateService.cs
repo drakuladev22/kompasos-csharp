@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -58,14 +59,14 @@ public sealed class AutoUpdateService : IAutoUpdateService
 
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken ct = default)
     {
-        var enabled = await _limits.GetAsync(ToggleKey, ct).ConfigureAwait(false);
+        var enabled = await _limits.GetAsync(TenantScope.Root, ToggleKey, ct).ConfigureAwait(false);
         if (!string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase))
         {
             _log.LogInformation("auto_update.check_skipped reason=disabled_by_root_toggle");
             return new UpdateCheckResult(false, GetCurrentVersion(), null, null, null, "auto_update_enabled=false");
         }
 
-        var tenantRaw = await _limits.GetAsync(ManifestTenantKey, ct).ConfigureAwait(false);
+        var tenantRaw = await _limits.GetAsync(TenantScope.Root, ManifestTenantKey, ct).ConfigureAwait(false);
         if (!Guid.TryParse(tenantRaw, out var tenantId))
         {
             _log.LogWarning("auto_update.check_skipped reason=tenant_id_not_configured");

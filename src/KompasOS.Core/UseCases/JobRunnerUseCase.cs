@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Jobs;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -103,8 +104,7 @@ public sealed class JobRunnerUseCase
         {
             await _audit.WriteAsync(
                 $"scheduled_jobs.executed:{report.Executed}:{report.Succeeded}:" +
-                $"{report.FailedJobs.Count}:{_instanceId}",
-                subjectId: null, ct).ConfigureAwait(false);
+                $"{report.FailedJobs.Count}:{_instanceId}", subjectId: null, TenantScope.Root, ct).ConfigureAwait(false);
         }
         return report;
     }

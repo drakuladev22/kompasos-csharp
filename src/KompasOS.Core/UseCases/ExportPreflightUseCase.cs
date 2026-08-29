@@ -67,7 +67,7 @@ public sealed class ExportPreflightUseCase
                 PermissionCatalog.DbKey(Permission.CanManageExportCorrections), ct)
                 .ConfigureAwait(false))
         {
-            await _audit.WriteAsync("export.correction.denied", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("export.correction.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new ExportCorrectionResult(ExportCorrectionOutcome.Denied, null);
         }
 
@@ -90,7 +90,7 @@ public sealed class ExportPreflightUseCase
 
         await _corrections.SaveAsync(entry, ct).ConfigureAwait(false);
         await _audit.WriteAsync(
-            $"EXPORT_CORRECTION_RECORDED:{entry.CorrectionId}:{fieldCode}", actorId, ct).ConfigureAwait(false);
+            $"EXPORT_CORRECTION_RECORDED:{entry.CorrectionId}:{fieldCode}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new ExportCorrectionResult(ExportCorrectionOutcome.Ok, entry);
     }
 

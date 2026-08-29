@@ -73,7 +73,7 @@ public sealed class PosThresholdUseCase
             ceilingPct: ceilingPct ?? PosPermissionThreshold.DefaultDiscountCeiling);
 
         await _repo.SaveAsync(threshold, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"pos.threshold.set:{subjectId}:{maxDiscountPct}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"pos.threshold.set:{subjectId}:{maxDiscountPct}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return threshold;
     }
 
@@ -90,7 +90,7 @@ public sealed class PosThresholdUseCase
 
         threshold.Revoke(deactivatedBy: actorId, now: now);
         await _repo.SaveAsync(threshold, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"pos.threshold.revoked:{subjectId}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"pos.threshold.revoked:{subjectId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return threshold;
     }
 
@@ -98,7 +98,7 @@ public sealed class PosThresholdUseCase
     {
         if (await _permissions.HasPermissionAsync(actorId, Permission.CanManagePosThresholds, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync("pos.threshold.denied", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("pos.threshold.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_manage_pos_thresholds» səlahiyyəti yoxdur.");
     }
 
@@ -107,7 +107,7 @@ public sealed class PosThresholdUseCase
         // SELF-ESCALATION GUARD — aktor öz-özünə hədd təyin edə bilməz.
         if (actorId == subjectId)
         {
-            await _audit.WriteAsync("pos.threshold.self_escalation_blocked", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("pos.threshold.self_escalation_blocked", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("Özünüzə POS səlahiyyəti təyin edə bilməzsiniz.");
         }
 
@@ -116,22 +116,56 @@ public sealed class PosThresholdUseCase
         var subjectRole = await _roles.GetRoleAsync(subjectId, ct).ConfigureAwait(false);
         if (actorRole is null || subjectRole is null || !RoleGuard.CanActOn(actorRole.Value, subjectRole.Value))
         {
-            await _audit.WriteAsync("pos.threshold.hierarchy_denied", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("pos.threshold.hierarchy_denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException(
                 "STRICT HIERARCHY GUARD: yalnız ciddi şəkildə aşağı pilləyə POS həddi təyin edilə bilər.");
         }
     }
 }
 
-/// <summary>POS həddi aqreqatı üçün repository portu.</summary>
+/// <summary>POS həddi aqreqatı üçün repository portu.
+/// <remarks>
+/// <b>Wave 8 B3:</b> köhnə <c>Guid tenantId</c> imzası [Obsolete] — TenantScope overload-una keç.
+/// SaveAsync-ə <see cref="TenantScope"/> parametri əlavə edildi ki, çağıran scope aqreqatın
+/// <see cref="PosPermissionThreshold.TenantId"/>-si ilə tutuşdurulsun (SEC-008).
+/// </remarks>
+/// </summary>
 public interface IPosThresholdRepository
 {
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<PosPermissionThreshold?> GetForEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default);
+
+    Task<PosPermissionThreshold?> GetForEmployeeAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetForEmployeeAsync(tenantScope?.TenantId ?? Guid.Empty, employeeId, ct);
+#pragma warning restore CS0618
+    }
+
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveAsync(PosPermissionThreshold threshold, CancellationToken ct = default);
+
+    Task SaveAsync(TenantScope tenantScope, PosPermissionThreshold threshold, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveAsync(threshold, ct);
+#pragma warning restore CS0618
+    }
 }
 
-/// <summary>İşçinin sistem rolunu qaytaran port. <see cref="RoleGuard"/> tətbiqi üçün.</summary>
+/// <summary>İşçinin sistem rolunu qaytaran port. <see cref="RoleGuard"/> tətbiqi üçün.
+/// <remarks>Wave 8 B3: TenantScope overload əlavə edildi — eyni employee_id müxtəlif
+/// tenant-lərdə fərqli rol daşıya bilər (kadr köçürməsi, test data).</remarks>
+/// </summary>
 public interface IPosThresholdRoleLookup
 {
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<SystemRole?> GetRoleAsync(Guid employeeId, CancellationToken ct = default);
+
+    Task<SystemRole?> GetRoleAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetRoleAsync(employeeId, ct);
+#pragma warning restore CS0618
+    }
 }

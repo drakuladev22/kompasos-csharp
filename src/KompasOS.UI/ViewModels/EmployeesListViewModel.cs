@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
+using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.UI.ViewModels;
@@ -30,6 +31,7 @@ public partial class EmployeesListViewModel : ObservableObject
     private const string NoStoreLabel = "Təyin edilməyib";
 
     private readonly IEmployeeDirectory _directory;
+    private readonly ICurrentActorContext _actor;
     private readonly ILogger<EmployeesListViewModel> _log;
     private readonly List<EmployeeSummary> _all = new();
 
@@ -43,9 +45,10 @@ public partial class EmployeesListViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
-    public EmployeesListViewModel(IEmployeeDirectory directory, ILogger<EmployeesListViewModel> log)
+    public EmployeesListViewModel(IEmployeeDirectory directory, ICurrentActorContext actor, ILogger<EmployeesListViewModel> log)
     {
         _directory = directory;
+        _actor = actor;
         _log = log;
     }
 
@@ -56,7 +59,7 @@ public partial class EmployeesListViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = "İşçilər yüklənir…";
             // ConfigureAwait(true) — davamı UI thread-də qalır (ObservableCollection UI-only).
-            var list = await _directory.ListActiveAsync();
+            var list = await _directory.ListActiveAsync(_actor.CurrentScope);
 
             _all.Clear();
             _all.AddRange(list);

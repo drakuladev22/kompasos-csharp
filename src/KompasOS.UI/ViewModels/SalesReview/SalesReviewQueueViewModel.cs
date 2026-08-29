@@ -66,7 +66,7 @@ public partial class SalesReviewQueueViewModel : ObservableObject
             StatusMessage = "Növbə yüklənir…";
 
             Employees.Clear();
-            foreach (var e in await _employees.ListActiveAsync()) Employees.Add(e);
+            foreach (var e in await _employees.ListActiveAsync(_actor.CurrentScope)) Employees.Add(e);
 
             Queue.Clear();
             if (CanReview)

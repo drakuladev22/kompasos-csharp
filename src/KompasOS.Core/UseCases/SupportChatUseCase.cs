@@ -69,7 +69,7 @@ public sealed class SupportChatUseCase
         if (!await _permissions.HasPermissionAsync(actorId, PermissionCatalog.DbKey(Permission.CanContactSupport), ct)
                 .ConfigureAwait(false))
         {
-            await _audit.WriteAsync("support.send.denied", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("support.send.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new SupportChatResult(SupportChatOutcome.Denied, null);
         }
 
@@ -142,7 +142,7 @@ public sealed class SupportChatUseCase
             return new SupportChatResult(SupportChatOutcome.Ok, thread);
 
         await _tickets.SetStatusAsync(ticketId, target, now, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"SUPPORT_TICKET_{target}:{ticketId}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"SUPPORT_TICKET_{target}:{ticketId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         var refreshed = await _tickets.GetThreadAsync(scope, ticketId, ct).ConfigureAwait(false);
         return new SupportChatResult(SupportChatOutcome.Ok, refreshed);
     }

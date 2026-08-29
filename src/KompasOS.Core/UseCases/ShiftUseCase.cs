@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Interfaces;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -26,7 +27,7 @@ public sealed class ShiftUseCase
     {
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         var id = await _shifts.StartAsync(employeeId, storeId, now, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("shift.started", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("shift.started", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return id;
     }
 
@@ -34,7 +35,7 @@ public sealed class ShiftUseCase
     {
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         var ok = await _shifts.EndAsync(shiftId, now, handoffNote, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? "shift.ended" : "shift.end_failed", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "shift.ended" : "shift.end_failed", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return ok;
     }
 }

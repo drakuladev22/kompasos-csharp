@@ -169,6 +169,29 @@ Addımlar:
 4. UI filter (SalesReview, Fines, Attendance) hazırda `ScopeStoreId = Guid.Empty` ötürür — real login-dən doldurulur.
 5. Kamera Operator xüsusi: yalnız `cari_session_id` ilə məhdud (Face Control akışı — data-int / face-adapter Wave 5-də).
 
+#### Wave 8 D-foundation — TAMAMLANDI (2026-08-29)
+
+Foundation qatı `domain-logic-porter` tərəfindən yazıldı:
+
+- `src/KompasOS.Core/Domain/Auth/StoreScope.cs` — 3 kateqoriyalı value object (`AllStores`, `ForStores`, `SingleStore`); `Assert(storeId, op)` fail-closed; `CoversStore(id)` yumşaq yoxlama; `Guid.Empty` HARD qadağa.
+- `src/KompasOS.Core/Domain/Auth/StoreScopeViolationException.cs` — `IsSecurityCritical=true`; attempted store ID son 4 hex-ə maskalanır (existence disclosure qapısı).
+- `src/KompasOS.UI/Services/ICurrentActorContext.cs` — `CurrentStoreScope` property əlavə olundu; dev bootstrap Root üçün `AllStores`.
+- `src/KompasOS.Core/UseCases/AttendanceApprovalUseCase.cs` — PATTERN nümunəsi: `Approve/RejectAsync` metodlarına `StoreScope actorStoreScope, Guid recordStoreId` parametrləri əlavə olundu; SEC-check `actorStoreScope.Assert(recordStoreId, "attendance.approve")`.
+- Test-lər: `StoreScopeTests` (19), `StoreScopeViolationExceptionTests` (6), `AttendanceApprovalStoreScopeTests` (4) → 29 yeni test, hamısı yaşıl.
+
+**Növbəti Batch D mini-wave-lər üçün UC roadmap** (prioritet sırası — kioska yaxın olanlar birinci):
+
+| Mini-wave | UC | Səbəb |
+|---|---|---|
+| D2 | `FineIssuanceUseCase`, `FineReviewUseCase`, `FineManagementUseCase` | Store Manager öz mağazasından kənara fine kəsə/təsdiq edə bilməməlidir (biznes zərəri ən yüksək). |
+| D3 | `ShiftUseCase`, `MorningCheckInUseCase`, `ReturnConfirmationUseCase` | Attendance/shift kioska bağlıdır (Camera Operator `SingleStore`). |
+| D4 | `PermissionRequestUseCase`, `PermissionApprovalUseCase`, `AnnualLeaveUseCase` | Store Manager öz işçilərinin icazə axınını görməlidir, amma başqa mağazanın işçisini rədd edə bilməz. |
+| D5 | `SalesReviewQueueUseCase`, `PosThresholdUseCase`, `CatalogManagementUseCase` | Sales/POS eyni store-scope tələb edir. |
+| D6 | `DeviceRegistrationUseCase`, `SyncConflictsUseCase`, `PayslipUseCase` | Cihaz və payslip mağazaya bağlıdır. |
+| D7 | Qalan analytics/audit UC-lər | `MultiStoreBenchmarkUseCase` xüsusi: HR_Admin+ tələb edir (`AllStores`), başqaları rədd olunmalıdır. |
+| D8 | Adapter səviyyəsi: `IStoreScopedRepository` interface + `WHERE store_id IN (@scope)` filter | Defense-in-depth ikinci qatı — UC assertion + repo filter. |
+| D9 | UI ViewModel real login integration: `_actor.CurrentStoreScope` ötürülməsi | UC method arg-larına birləşdirmə. |
+
 ---
 
 ## 4. Risk hesabatı

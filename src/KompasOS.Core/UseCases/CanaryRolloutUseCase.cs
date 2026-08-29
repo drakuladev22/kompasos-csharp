@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -25,7 +26,7 @@ public sealed class CanaryRolloutUseCase
         if (targetTenants.Count == 0)
             throw new InvalidOperationException("Ən azı bir tenant seçilməlidir (canary üçün).");
         var id = await _versions.CreateAsync(versionTag, targetTenants, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"canary.published:{versionTag}:{targetTenants.Count}_tenants", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"canary.published:{versionTag}:{targetTenants.Count}_tenants", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return id;
     }
 
@@ -34,11 +35,11 @@ public sealed class CanaryRolloutUseCase
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 10)
         {
             // Rədd edilən cəhd də audit-ə düşür — sükutlu rədd forensika-nı sındırırdı.
-            await _audit.WriteAsync($"canary.rollback_rejected:{versionId}:short_reason", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"canary.rollback_rejected:{versionId}:short_reason", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return false;
         }
         var ok = await _versions.RollbackAsync(versionId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? $"canary.rolled_back:{versionId}:{reason}" : "canary.rollback_failed", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? $"canary.rolled_back:{versionId}:{reason}" : "canary.rollback_failed", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return ok;
     }
 }

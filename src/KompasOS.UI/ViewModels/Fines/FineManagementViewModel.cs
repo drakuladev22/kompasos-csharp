@@ -81,7 +81,7 @@ public partial class FineManagementViewModel : ObservableObject
                 return;
             }
 
-            var employees = (await _employees.ListActiveAsync()).ToDictionary(e => e.Id, e => e.FullName);
+            var employees = (await _employees.ListActiveAsync(_actor.CurrentScope)).ToDictionary(e => e.Id, e => e.FullName);
             var pending = await _repo.ListPendingReviewAsync(ScopeTenantId, ScopeStoreId);
             foreach (var f in pending.OrderBy(f => f.IssuedAt))
             {

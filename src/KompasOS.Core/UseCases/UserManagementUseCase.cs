@@ -80,7 +80,7 @@ public sealed class UserManagementUseCase
                 employee.Id, initialPasswordHash, initialPinHash,
                 employee.PinSecurity.PepperVersion, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(employee.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.created", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.created", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return employee;
     }
 
@@ -104,7 +104,7 @@ public sealed class UserManagementUseCase
         }
 
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.updated", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.updated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return employee;
     }
 
@@ -122,9 +122,9 @@ public sealed class UserManagementUseCase
 
         var removed = employee.ChangePosition(newPosition);
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.position_changed", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.position_changed", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         if (removed.Count > 0)
-            await _audit.WriteAsync("employee.anti_fraud_overrides_revoked", actor.Id, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("employee.anti_fraud_overrides_revoked", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return employee;
     }
 
@@ -151,7 +151,7 @@ public sealed class UserManagementUseCase
         await _employees.UpdateCredentialsAsync(
             employee.Id, newPasswordHash, pinHash: null,
             employee.PinSecurity.PepperVersion, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.password_reset", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.password_reset", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     public async Task ResetPinAsync(
@@ -173,7 +173,7 @@ public sealed class UserManagementUseCase
         await _employees.UpdateCredentialsAsync(
             employee.Id, passwordHash: null, pinHash: newPinHash,
             employee.PinSecurity.PepperVersion, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.pin_reset", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.pin_reset", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     public async Task<Employee> DeactivateAsync(
@@ -196,7 +196,7 @@ public sealed class UserManagementUseCase
 
         employee.Deactivate();
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.deactivated", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.deactivated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return employee;
     }
 
@@ -222,7 +222,7 @@ public sealed class UserManagementUseCase
         }
 
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.reactivated", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.reactivated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return employee;
     }
 

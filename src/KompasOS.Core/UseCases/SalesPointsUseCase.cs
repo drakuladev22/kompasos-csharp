@@ -7,6 +7,7 @@ using KompasOS.Core.Domain.SalesPoints;
 using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.SalesPoints;
 
@@ -59,7 +60,7 @@ public sealed class SalesPointsUseCase
         catch (InvalidOperationException) { return new PointsResult(PointsOutcome.InvalidInput, null); }
 
         await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("points.award", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("points.award", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 

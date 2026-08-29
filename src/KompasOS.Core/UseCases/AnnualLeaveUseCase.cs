@@ -6,6 +6,7 @@ using KompasOS.Core.Domain.AnnualLeave;
 using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.AnnualLeave;
 
@@ -55,7 +56,7 @@ public sealed class AnnualLeaveUseCase
             tenantId, employeeId, startDate, endDate, ct).ConfigureAwait(false);
         if (overlap is not null)
         {
-            await _audit.WriteAsync("annual.submit.overlap", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.submit.overlap", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.OverlapsApproved, overlap);
         }
 
@@ -71,13 +72,13 @@ public sealed class AnnualLeaveUseCase
         catch (InvalidOperationException)
         {
             // endDate < startDate
-            await _audit.WriteAsync("annual.submit.invalid_range", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.submit.invalid_range", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidRange, null);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.submit.pending", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("annual.submit.pending", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 
@@ -103,7 +104,7 @@ public sealed class AnnualLeaveUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("annual.approve.invalid_state_or_self", approverId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.approve.invalid_state_or_self", approverId, TenantScope.Root, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
@@ -115,7 +116,7 @@ public sealed class AnnualLeaveUseCase
                 .ConfigureAwait(false);
             if (!ok)
             {
-                await _audit.WriteAsync("annual.approve.balance_insufficient", approverId, ct).ConfigureAwait(false);
+                await _audit.WriteAsync("annual.approve.balance_insufficient", approverId, TenantScope.Root, ct).ConfigureAwait(false);
                 return new AnnualLeaveResult(AnnualLeaveOutcome.InsufficientBalance, request);
             }
         }
@@ -135,7 +136,7 @@ public sealed class AnnualLeaveUseCase
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.approve.granted", approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("annual.approve.granted", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 
@@ -158,13 +159,13 @@ public sealed class AnnualLeaveUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("annual.sick.invalid", approverId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.sick.invalid", approverId, TenantScope.Root, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.sick.approved", approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("annual.sick.approved", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 
@@ -185,13 +186,13 @@ public sealed class AnnualLeaveUseCase
         try { request.Reject(approverId, now, reason); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("annual.reject.invalid", approverId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.reject.invalid", approverId, TenantScope.Root, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.reject.done", approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("annual.reject.done", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 
@@ -213,7 +214,7 @@ public sealed class AnnualLeaveUseCase
         try { restored = request.CancelApproved(cancelledBy, now, reason, today); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("annual.cancel.invalid", cancelledBy, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.cancel.invalid", cancelledBy, TenantScope.Root, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
@@ -222,7 +223,7 @@ public sealed class AnnualLeaveUseCase
                 .ConfigureAwait(false);
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.cancel.done", cancelledBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("annual.cancel.done", cancelledBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 }

@@ -53,7 +53,7 @@ public sealed class MorningCheckInUseCase
         var (serverTime, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("checkin.step_a.untrusted_clock", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("checkin.step_a.untrusted_clock", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new CheckInResult(CheckInOutcome.UntrustedClock, null);
         }
 
@@ -61,7 +61,7 @@ public sealed class MorningCheckInUseCase
         var creds = await _creds.GetAsync(employeeId, ct).ConfigureAwait(false);
         if (creds is null || creds.IsDeactivated || string.IsNullOrEmpty(creds.PinHash) || !_hasher.Verify(pin, creds.PinHash))
         {
-            await _audit.WriteAsync("checkin.step_b.invalid_pin", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("checkin.step_b.invalid_pin", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new CheckInResult(CheckInOutcome.InvalidPin, null);
         }
 
@@ -69,13 +69,13 @@ public sealed class MorningCheckInUseCase
         var face = await _face.VerifyAsync(employeeId, FaceGatePoint.StepA, ct).ConfigureAwait(false);
         if (face.Outcome == FaceGateOutcome.Locked || face.Outcome == FaceGateOutcome.Blocked)
         {
-            await _audit.WriteAsync("checkin.step_b.face_blocked", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("checkin.step_b.face_blocked", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new CheckInResult(CheckInOutcome.FaceRejected, null);
         }
 
         // Attendance yaradılır — status PENDING_VERIFICATION; STEP C operator təsdiqindən sonra VERIFIED
         var attendanceId = await _attendance.CreatePendingAsync(employeeId, serverTime, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("checkin.step_b.pending", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("checkin.step_b.pending", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new CheckInResult(CheckInOutcome.PendingOperatorApproval, attendanceId);
     }
 }

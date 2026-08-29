@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using Microsoft.Extensions.Logging;
@@ -69,12 +70,12 @@ public sealed class WebhookRegistryService : IWebhookRegistry
                 using var response = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {
-                    await _audit.WriteAsync($"webhook.dispatched:{eventType}:{ep.Url}", null, cancellationToken).ConfigureAwait(false);
+                    await _audit.WriteAsync($"webhook.dispatched:{eventType}:{ep.Url}", null, TenantScope.Root, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
                     // 4xx/5xx uğur DEYİL — ayrıca audit hadisəsi. "dispatched"-i uğur mənasında istifadə edirik.
-                    await _audit.WriteAsync($"webhook.dispatch_failed:{eventType}:{ep.Url}:HTTP {(int)response.StatusCode}", null, cancellationToken).ConfigureAwait(false);
+                    await _audit.WriteAsync($"webhook.dispatch_failed:{eventType}:{ep.Url}:HTTP {(int)response.StatusCode}", null, TenantScope.Root, cancellationToken).ConfigureAwait(false);
                     _log.LogWarning("Webhook status {Status}: {Url}", (int)response.StatusCode, ep.Url);
                 }
             }
@@ -89,7 +90,7 @@ public sealed class WebhookRegistryService : IWebhookRegistry
             catch (Exception ex)
             {
                 _log.LogWarning(ex, "Webhook dispatch uğursuz: {Url}", ep.Url);
-                try { await _audit.WriteAsync($"webhook.dispatch_error:{eventType}:{ep.Url}:{ex.GetType().Name}", null, cancellationToken).ConfigureAwait(false); }
+                try { await _audit.WriteAsync($"webhook.dispatch_error:{eventType}:{ep.Url}:{ex.GetType().Name}", null, TenantScope.Root, cancellationToken).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch { /* audit-in özü uğursuzsa əsas exception-ı basma */ }
             }

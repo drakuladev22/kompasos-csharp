@@ -84,7 +84,7 @@ public sealed class SalesReviewQueueUseCase
             transferred = true;
         }
 
-        await _audit.WriteAsync($"sales_match.reassigned:{transactionId}:{newEmployeeId}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"sales_match.reassigned:{transactionId}:{newEmployeeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new QueueResolution(updated, newEmployeeId, transferred);
     }
 
@@ -102,7 +102,7 @@ public sealed class SalesReviewQueueUseCase
         // Domain qadağa: SuggestedEmployeeId null olarsa istisna atır.
         var updated = item.ConfirmMatch();
         await _repo.ConfirmAsync(transactionId, actorId, now, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"sales_match.confirmed:{transactionId}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"sales_match.confirmed:{transactionId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new QueueResolution(updated, updated.SuggestedEmployeeId!.Value, PointsTransferred: false);
     }
 
@@ -118,7 +118,7 @@ public sealed class SalesReviewQueueUseCase
     {
         if (await _permissions.HasPermissionAsync(actorId, Permission.CanManageSalesPoints, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync($"{auditKey}.denied", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_manage_sales_points» səlahiyyəti yoxdur.");
     }
 }

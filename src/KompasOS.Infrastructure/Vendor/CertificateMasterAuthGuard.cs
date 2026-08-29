@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using Microsoft.Extensions.Logging;
@@ -86,7 +87,7 @@ public sealed class CertificateMasterAuthGuard : IMasterAuthGuard
         await WriteRemoteAuditAsync(conn, actorId, isMaster, ct).ConfigureAwait(false);
         await _localAudit.WriteAsync(
             isMaster ? "vendor.master_auth.granted" : "vendor.master_auth.denied",
-            actorId, ct).ConfigureAwait(false);
+            actorId, TenantScope.Root, ct).ConfigureAwait(false);
 
         _cache[actorId] = (isMaster, now.Add(CacheDuration));
         return isMaster;

@@ -29,6 +29,15 @@ namespace KompasOS.Infrastructure.Database;
 // DSN yoxdursa (bootstrap fazası): oxu boş, yazı InvalidOperationException — in-memory
 // impl-lər DI-də paralel qeydiyyata düşür və UI test rejimində boot etsin deyə.
 
+internal static class Wave3ScopeHelper
+{
+    // Wave 8 Batch B: Guid tenantId port imzasından TenantScope-a keçid. Empty gələrsə Root
+    // sentinel-i qaytarır — köhnə davranışı (tenant_id NULL filter) qorumaq üçün, çünki bu
+    // Wave 3 SystemLimits adapter-ləri global Root parametrləri oxuyurdu.
+    public static TenantScope ToScope(Guid tenantId)
+        => tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+}
+
 // ─────────────────────────── SCHEDULED JOBS ─────────────────────────── //
 
 /// <summary>
@@ -1589,10 +1598,11 @@ public sealed class SystemLimitsJobRunnerLimits : IJobRunnerLimits
     public SystemLimitsJobRunnerLimits(ISystemLimits limits) { _limits = limits; }
     public async Task<JobRunnerSettings> LoadAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var nightly = await _limits.GetIntAsync(SystemLimitKey.SchedulerNightlyHour, ct).ConfigureAwait(false);
-        var lease = await _limits.GetIntAsync(SystemLimitKey.SchedulerLeaseMinutes, ct).ConfigureAwait(false);
-        var maxAttempts = await _limits.GetIntAsync(SystemLimitKey.SchedulerMaxAttempts, ct).ConfigureAwait(false);
-        var poll = await _limits.GetIntAsync(SystemLimitKey.SchedulerPollIntervalMinutes, ct).ConfigureAwait(false);
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        var nightly = await _limits.GetIntAsync(scope, SystemLimitKey.SchedulerNightlyHour, ct).ConfigureAwait(false);
+        var lease = await _limits.GetIntAsync(scope, SystemLimitKey.SchedulerLeaseMinutes, ct).ConfigureAwait(false);
+        var maxAttempts = await _limits.GetIntAsync(scope, SystemLimitKey.SchedulerMaxAttempts, ct).ConfigureAwait(false);
+        var poll = await _limits.GetIntAsync(scope, SystemLimitKey.SchedulerPollIntervalMinutes, ct).ConfigureAwait(false);
         return new JobRunnerSettings(
             NightlyHour: nightly > 0 ? nightly : 3,
             LeaseMinutes: lease > 0 ? lease : 15,
@@ -1608,7 +1618,7 @@ public sealed class SystemLimitsReportingLimits : IReportingLimits
     public SystemLimitsReportingLimits(ISystemLimits limits) { _limits = limits; }
     public async Task<int> GetMaxRangeDaysAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var v = await _limits.GetIntAsync(SystemLimitKey.ReportRangeMaxDays, ct).ConfigureAwait(false);
+        var v = await _limits.GetIntAsync(Wave3ScopeHelper.ToScope(tenantId), SystemLimitKey.ReportRangeMaxDays, ct).ConfigureAwait(false);
         return v > 0 ? v : 366;
     }
 }
@@ -1620,7 +1630,7 @@ public sealed class SystemLimitsBehaviorBaselineLimits : IBehaviorBaselineLimits
     public SystemLimitsBehaviorBaselineLimits(ISystemLimits limits) { _limits = limits; }
     public async Task<int> GetWindowDaysAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var v = await _limits.GetIntAsync(SystemLimitKey.BehaviorBaselineWindowDays, ct).ConfigureAwait(false);
+        var v = await _limits.GetIntAsync(Wave3ScopeHelper.ToScope(tenantId), SystemLimitKey.BehaviorBaselineWindowDays, ct).ConfigureAwait(false);
         return v > 0 ? v : 30;
     }
 }
@@ -1633,10 +1643,11 @@ public sealed class SystemLimitsPairCorrelationLimits : IPairCorrelationLimits
     public SystemLimitsPairCorrelationLimits(ISystemLimits limits) { _limits = limits; }
     public async Task<PairCorrelationSettings> LoadAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var threshold = await _limits.GetIntAsync(SystemLimitKey.BehaviorPairCorrelationThreshold, ct).ConfigureAwait(false);
-        var minShared = await _limits.GetIntAsync(SystemLimitKey.BehaviorPairMinSharedDays, ct).ConfigureAwait(false);
-        var syncMin = await _limits.GetIntAsync(SystemLimitKey.BehaviorPairSyncMinutes, ct).ConfigureAwait(false);
-        var window = await _limits.GetIntAsync(SystemLimitKey.BehaviorBaselineWindowDays, ct).ConfigureAwait(false);
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        var threshold = await _limits.GetIntAsync(scope, SystemLimitKey.BehaviorPairCorrelationThreshold, ct).ConfigureAwait(false);
+        var minShared = await _limits.GetIntAsync(scope, SystemLimitKey.BehaviorPairMinSharedDays, ct).ConfigureAwait(false);
+        var syncMin = await _limits.GetIntAsync(scope, SystemLimitKey.BehaviorPairSyncMinutes, ct).ConfigureAwait(false);
+        var window = await _limits.GetIntAsync(scope, SystemLimitKey.BehaviorBaselineWindowDays, ct).ConfigureAwait(false);
         return new PairCorrelationSettings(
             CorrelationThresholdPercent: threshold > 0 ? threshold : 70,
             MinSharedDays: minShared > 0 ? minShared : 10,
@@ -1652,10 +1663,11 @@ public sealed class SystemLimitsLaborLimitsProvider : ILaborLimitsProvider
     public SystemLimitsLaborLimitsProvider(ISystemLimits limits) { _limits = limits; }
     public async Task<LaborLimits> LoadAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var minRest = await _limits.GetIntAsync(SystemLimitKey.LaborMinRestHours, ct).ConfigureAwait(false);
-        var breakMin = await _limits.GetIntAsync(SystemLimitKey.LaborMandatoryBreakMinutes, ct).ConfigureAwait(false);
-        var breakAfter = await _limits.GetIntAsync(SystemLimitKey.LaborBreakRequiredAfterHours, ct).ConfigureAwait(false);
-        var maxDays = await _limits.GetIntAsync(SystemLimitKey.LaborMaxConsecutiveWorkDays, ct).ConfigureAwait(false);
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        var minRest = await _limits.GetIntAsync(scope, SystemLimitKey.LaborMinRestHours, ct).ConfigureAwait(false);
+        var breakMin = await _limits.GetIntAsync(scope, SystemLimitKey.LaborMandatoryBreakMinutes, ct).ConfigureAwait(false);
+        var breakAfter = await _limits.GetIntAsync(scope, SystemLimitKey.LaborBreakRequiredAfterHours, ct).ConfigureAwait(false);
+        var maxDays = await _limits.GetIntAsync(scope, SystemLimitKey.LaborMaxConsecutiveWorkDays, ct).ConfigureAwait(false);
         return LaborLimits.Sanitize(minRest, breakMin, breakAfter, maxDays);
     }
 }
@@ -1668,13 +1680,14 @@ public sealed class SystemLimitsAttritionRiskLimits : IAttritionRiskLimits
 
     public async Task<AttritionWeights> GetWeightsAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var fineTrend = await _limits.GetIntAsync(SystemLimitKey.AttritionFineTrendWeight, ct).ConfigureAwait(false);
-        var attend = await _limits.GetIntAsync(SystemLimitKey.AttritionAttendanceViolationWeight, ct).ConfigureAwait(false);
-        var newHirePts = await _limits.GetIntAsync(SystemLimitKey.AttritionNewHireRiskPoints, ct).ConfigureAwait(false);
-        var newHireMonths = await _limits.GetIntAsync(SystemLimitKey.AttritionNewHireThresholdMonths, ct).ConfigureAwait(false);
-        var leaveUsage = await _limits.GetIntAsync(SystemLimitKey.AttritionLeaveUsageWeight, ct).ConfigureAwait(false);
-        var window = await _limits.GetIntAsync(SystemLimitKey.AttritionWindowMonths, ct).ConfigureAwait(false);
-        var highRisk = await _limits.GetIntAsync(SystemLimitKey.AttritionHighRiskThreshold, ct).ConfigureAwait(false);
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        var fineTrend = await _limits.GetIntAsync(scope, SystemLimitKey.AttritionFineTrendWeight, ct).ConfigureAwait(false);
+        var attend = await _limits.GetIntAsync(scope, SystemLimitKey.AttritionAttendanceViolationWeight, ct).ConfigureAwait(false);
+        var newHirePts = await _limits.GetIntAsync(scope, SystemLimitKey.AttritionNewHireRiskPoints, ct).ConfigureAwait(false);
+        var newHireMonths = await _limits.GetIntAsync(scope, SystemLimitKey.AttritionNewHireThresholdMonths, ct).ConfigureAwait(false);
+        var leaveUsage = await _limits.GetIntAsync(scope, SystemLimitKey.AttritionLeaveUsageWeight, ct).ConfigureAwait(false);
+        var window = await _limits.GetIntAsync(scope, SystemLimitKey.AttritionWindowMonths, ct).ConfigureAwait(false);
+        var highRisk = await _limits.GetIntAsync(scope, SystemLimitKey.AttritionHighRiskThreshold, ct).ConfigureAwait(false);
         return new AttritionWeights(
             FineTrendWeight: fineTrend,
             AttendanceViolationWeight: attend,
@@ -1687,7 +1700,7 @@ public sealed class SystemLimitsAttritionRiskLimits : IAttritionRiskLimits
 
     public async Task<int> GetMonthlyLeaveMinutesLimitAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var v = await _limits.GetIntAsync(SystemLimitKey.MonthlyLeaveMinutesLimit, ct).ConfigureAwait(false);
+        var v = await _limits.GetIntAsync(Wave3ScopeHelper.ToScope(tenantId), SystemLimitKey.MonthlyLeaveMinutesLimit, ct).ConfigureAwait(false);
         return v > 0 ? v : 480;
     }
 }
@@ -1699,7 +1712,7 @@ public sealed class SystemLimitsDashboardLayoutLimits : IDashboardLayoutLimits
     public SystemLimitsDashboardLayoutLimits(ISystemLimits limits) { _limits = limits; }
     public async Task<int> GetGridColumnsAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var v = await _limits.GetIntAsync(SystemLimitKey.DashboardGridColumns, ct).ConfigureAwait(false);
+        var v = await _limits.GetIntAsync(Wave3ScopeHelper.ToScope(tenantId), SystemLimitKey.DashboardGridColumns, ct).ConfigureAwait(false);
         return v > 0 ? v : KompasOS.Core.Domain.Dashboards.DashboardLayoutCatalog.MaxGridColumns;
     }
 }

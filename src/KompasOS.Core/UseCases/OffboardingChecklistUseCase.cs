@@ -7,6 +7,7 @@ using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Offboarding;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.Offboarding;
 
@@ -56,7 +57,7 @@ public sealed class OffboardingChecklistUseCase
             createdAt: now, updatedAt: now, items: items);
 
         await _repo.SaveAsync(checklist, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("offboarding.created", initiatedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("offboarding.created", initiatedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new OffboardingResult(OffboardingOutcome.Ok, checklist);
     }
 
@@ -96,7 +97,7 @@ public sealed class OffboardingChecklistUseCase
         try { checklist.Complete(completedBy, now); }
         catch (ChecklistNotCompletableException)
         {
-            await _audit.WriteAsync("offboarding.complete.blocked", completedBy, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("offboarding.complete.blocked", completedBy, TenantScope.Root, ct).ConfigureAwait(false);
             return new OffboardingResult(OffboardingOutcome.BlockingItemsRemain, checklist);
         }
         catch (InvalidOperationException)
@@ -105,7 +106,7 @@ public sealed class OffboardingChecklistUseCase
         }
 
         await _repo.SaveAsync(checklist, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("offboarding.completed", completedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("offboarding.completed", completedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new OffboardingResult(OffboardingOutcome.Ok, checklist);
     }
 }

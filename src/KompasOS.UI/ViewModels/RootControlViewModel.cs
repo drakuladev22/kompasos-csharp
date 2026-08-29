@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.RootControl;
 using KompasOS.Core.Interfaces;
+using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.UI.ViewModels;
@@ -20,6 +21,7 @@ namespace KompasOS.UI.ViewModels;
 public partial class RootControlViewModel : ObservableObject
 {
     private readonly IRootControlService _service;
+    private readonly ICurrentActorContext _actor;
     private readonly ILogger<RootControlViewModel> _log;
 
     public ObservableCollection<RootParamRowViewModel> TimeAccess { get; } = new();
@@ -34,9 +36,10 @@ public partial class RootControlViewModel : ObservableObject
     public SystemRole ActorRole { get; set; } = SystemRole.Root;
     public Guid ActorId { get; set; } = Guid.NewGuid(); // hələ real login yoxdur — placeholder
 
-    public RootControlViewModel(IRootControlService service, ILogger<RootControlViewModel> log)
+    public RootControlViewModel(IRootControlService service, ICurrentActorContext actor, ILogger<RootControlViewModel> log)
     {
         _service = service;
+        _actor = actor;
         _log = log;
         Populate();
     }
@@ -66,7 +69,7 @@ public partial class RootControlViewModel : ObservableObject
             {
                 // ConfigureAwait(true) — UI thread-də qalmaq lazım çünki ObservableProperty
                 // dəyişikliyi CollectionView update-i tetikliyor.
-                var v = await _service.GetAsync(row.Descriptor.Key);
+                var v = await _service.GetAsync(_actor.CurrentScope, row.Descriptor.Key);
                 row.CurrentValue = v ?? row.Descriptor.DefaultRaw;
                 row.PendingValue = row.CurrentValue;
                 row.IsDirty = false;

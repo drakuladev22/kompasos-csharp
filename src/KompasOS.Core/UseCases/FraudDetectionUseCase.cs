@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -43,7 +44,7 @@ public sealed class FraudDetectionUseCase
                 results.Add(new DuplicateCandidate(pair.EmployeeId, sim));
         }
         if (results.Count > 0)
-            await _audit.WriteAsync($"fraud.duplicate:{results.Count}_matches", null, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"fraud.duplicate:{results.Count}_matches", null, TenantScope.Root, ct).ConfigureAwait(false);
         return results;
     }
 
@@ -58,7 +59,7 @@ public sealed class FraudDetectionUseCase
         var correlation = PearsonCorrelation(behaviorA, behaviorB);
         var flagged = correlation >= _collusionThreshold;
         if (flagged)
-            await _audit.WriteAsync($"fraud.collusion_flagged:{a}:{b}:{correlation:F3}", null, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"fraud.collusion_flagged:{a}:{b}:{correlation:F3}", null, TenantScope.Root, ct).ConfigureAwait(false);
         return new CollusionScore(a, b, correlation, flagged);
     }
 

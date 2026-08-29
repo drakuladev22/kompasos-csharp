@@ -40,7 +40,7 @@ public sealed class PinAuthUseCase
         var creds = await _store.GetAsync(employeeId, cancellationToken).ConfigureAwait(false);
         if (creds is null || creds.IsDeactivated)
         {
-            await _audit.WriteAsync("auth.pin.no_user", employeeId, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync("auth.pin.no_user", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
             return new AuthAttemptResult(AuthOutcome.Deactivated, null, null);
         }
 
@@ -49,7 +49,7 @@ public sealed class PinAuthUseCase
         if (creds.LockedUntilUtc is DateTimeOffset until && until > now)
         {
             var remaining = until - now;
-            await _audit.WriteAsync("auth.pin.locked", employeeId, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync("auth.pin.locked", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
             return new AuthAttemptResult(AuthOutcome.LockedOut, null, remaining);
         }
 
@@ -62,7 +62,7 @@ public sealed class PinAuthUseCase
                 newLocked = now.AddMinutes(_policy.LockoutMinutes);
             }
             await _store.UpdateAttemptsAsync(employeeId, newFailed, newLocked, cancellationToken).ConfigureAwait(false);
-            await _audit.WriteAsync("auth.pin.invalid", employeeId, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync("auth.pin.invalid", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
             return new AuthAttemptResult(AuthOutcome.InvalidCredentials, null, newLocked - now);
         }
 
@@ -75,14 +75,14 @@ public sealed class PinAuthUseCase
             }
             if (!_totp.Verify(creds.TotpSecret, totpCode))
             {
-                await _audit.WriteAsync("auth.totp.invalid", employeeId, cancellationToken).ConfigureAwait(false);
+                await _audit.WriteAsync("auth.totp.invalid", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
                 return new AuthAttemptResult(AuthOutcome.TotpInvalid, null, null);
             }
         }
 
         // Uğur — sayğac sıfırlanır.
         await _store.UpdateAttemptsAsync(employeeId, 0, null, cancellationToken).ConfigureAwait(false);
-        await _audit.WriteAsync("auth.success", employeeId, cancellationToken).ConfigureAwait(false);
+        await _audit.WriteAsync("auth.success", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
         return new AuthAttemptResult(AuthOutcome.Success, employeeId, null);
     }
 }
@@ -97,8 +97,37 @@ public sealed record EmployeeCredentials(
 
 public interface IEmployeeCredentialsStore
 {
+    /// <remarks>
+    /// <b>Wave 8 B3:</b> köhnə imza [Obsolete] — PIN hash/lockout oxu-yazısı per-tenant
+    /// izolyasiya edilməlidir, çünki eyni <c>employee_id</c> müxtəlif tenant-lərdə görünə
+    /// bilər (kadr köçürməsi, test data). TenantScope overload-una köçürül.
+    /// </remarks>
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<EmployeeCredentials?> GetAsync(Guid employeeId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tenant-scope-lu oxu: <c>SELECT ... WHERE id = @id AND (Root OR tenant_id = @tenantId)</c>.
+    /// Default impl köhnə metoda düşür — in-memory adapterlər override etməyə məcbur deyil.
+    /// </summary>
+    Task<EmployeeCredentials?> GetAsync(KompasOS.Core.Domain.Auth.TenantScope tenantScope, Guid employeeId, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return GetAsync(employeeId, cancellationToken);
+#pragma warning restore CS0618
+    }
+
+    /// <remarks>Wave 8 B3: TenantScope overload-una keç.</remarks>
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task UpdateAttemptsAsync(Guid employeeId, int failedAttempts, DateTimeOffset? lockedUntilUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>Tenant-scope-lu yazı: UPDATE WHERE-də tenant filter var — cross-tenant
+    /// employee_id kollisyası halında yalnış sətri toxumur.</summary>
+    Task UpdateAttemptsAsync(KompasOS.Core.Domain.Auth.TenantScope tenantScope, Guid employeeId, int failedAttempts, DateTimeOffset? lockedUntilUtc, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return UpdateAttemptsAsync(employeeId, failedAttempts, lockedUntilUtc, cancellationToken);
+#pragma warning restore CS0618
+    }
 }
 
 public interface ITotpVerifier

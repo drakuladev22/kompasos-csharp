@@ -51,7 +51,7 @@ public sealed class WebhookRegistryUseCase
     {
         if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageWebhooks, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("webhook.register.denied", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("webhook.register.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new WebhookResult(WebhookOutcome.NotAuthorized, null);
         }
 
@@ -66,7 +66,7 @@ public sealed class WebhookRegistryUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("webhook.register.invalid", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("webhook.register.invalid", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new WebhookResult(WebhookOutcome.InvalidInput, null);
         }
 
@@ -74,7 +74,7 @@ public sealed class WebhookRegistryUseCase
         await _repo.SaveAsync(webhook, secret, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(webhook.CollectEvents(), ct).ConfigureAwait(false);
         // AUDIT ACARI DAŞIMIR — audit ekranda oxunur.
-        await _audit.WriteAsync("webhook.registered", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("webhook.registered", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new WebhookResult(WebhookOutcome.Ok, webhook);
     }
 
@@ -95,7 +95,7 @@ public sealed class WebhookRegistryUseCase
         if (isActive) webhook.Activate(actorId, now); else webhook.Deactivate(actorId, now);
         await _repo.UpdateActiveAsync(tenantId, webhookId, isActive, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(webhook.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync(isActive ? "webhook.activated" : "webhook.deactivated", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(isActive ? "webhook.activated" : "webhook.deactivated", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new WebhookResult(WebhookOutcome.Ok, webhook);
     }
 }

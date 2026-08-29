@@ -7,6 +7,7 @@ using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Exceptions;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.Exceptions;
 
@@ -69,13 +70,13 @@ public sealed class ExceptionEngineUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("exception.raise.invalid", null, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("exception.raise.invalid", null, TenantScope.Root, ct).ConfigureAwait(false);
             return new ExceptionRaiseResult(ExceptionEngineOutcome.InvalidInput, null, Deduped: false);
         }
 
         await _repo.SaveAsync(record, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(record.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"exception.raise.{source}", null, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"exception.raise.{source}", null, TenantScope.Root, ct).ConfigureAwait(false);
         return new ExceptionRaiseResult(ExceptionEngineOutcome.Ok, record, Deduped: false);
     }
 
@@ -98,7 +99,7 @@ public sealed class ExceptionEngineUseCase
 
         await _repo.SaveAsync(record, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(record.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("exception.reviewed", reviewedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("exception.reviewed", reviewedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new ExceptionReviewResult(ExceptionEngineOutcome.Ok, record);
     }
 
@@ -122,7 +123,7 @@ public sealed class ExceptionEngineUseCase
 
         await _repo.SaveAsync(record, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(record.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("exception.dismissed", reviewedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("exception.dismissed", reviewedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new ExceptionReviewResult(ExceptionEngineOutcome.Ok, record);
     }
 

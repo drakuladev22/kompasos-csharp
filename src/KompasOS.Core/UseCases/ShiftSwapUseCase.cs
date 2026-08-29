@@ -6,6 +6,7 @@ using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Shifts;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.Shifts;
 
@@ -54,13 +55,13 @@ public sealed class ShiftSwapUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("swap.submit.short_reason", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("swap.submit.short_reason", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new ShiftSwapResult(ShiftSwapOutcome.InvalidInput, null);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("swap.submit.pending", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("swap.submit.pending", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new ShiftSwapResult(ShiftSwapOutcome.Ok, request);
     }
 
@@ -83,7 +84,7 @@ public sealed class ShiftSwapUseCase
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("swap.manager_note.attached", managerId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("swap.manager_note.attached", managerId, TenantScope.Root, ct).ConfigureAwait(false);
         return new ShiftSwapResult(ShiftSwapOutcome.Ok, request);
     }
 
@@ -101,13 +102,13 @@ public sealed class ShiftSwapUseCase
         try { request.Approve(approverId, now); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("swap.approve.self_or_decided", approverId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("swap.approve.self_or_decided", approverId, TenantScope.Root, ct).ConfigureAwait(false);
             return new ShiftSwapResult(ShiftSwapOutcome.InvalidState, request);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("swap.approve.granted", approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("swap.approve.granted", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return new ShiftSwapResult(ShiftSwapOutcome.Ok, request);
     }
 
@@ -130,7 +131,7 @@ public sealed class ShiftSwapUseCase
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("swap.reject.done", approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("swap.reject.done", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return new ShiftSwapResult(ShiftSwapOutcome.Ok, request);
     }
 }

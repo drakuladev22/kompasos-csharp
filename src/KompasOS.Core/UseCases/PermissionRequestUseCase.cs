@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Interfaces;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -24,7 +25,7 @@ public sealed class PermissionRequestUseCase
     public async Task<Guid> RequestAsync(Guid employeeId, LeaveReason reason, DateTimeOffset? plannedReturn, string? note, CancellationToken ct = default)
     {
         var id = await _store.CreateAsync(new LeaveRequest(Guid.NewGuid(), employeeId, reason, plannedReturn, note, LeaveStatus.PendingApproval), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("leave.step1.requested", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("leave.step1.requested", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return id;
     }
 }
@@ -44,7 +45,7 @@ public sealed class PermissionApprovalUseCase
     public async Task<bool> ApproveAsync(Guid requestId, Guid approverId, CancellationToken ct = default)
     {
         var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Approved, approverId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? "leave.step2.approved" : "leave.step2.approve_failed", approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "leave.step2.approved" : "leave.step2.approve_failed", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return ok;
     }
 
@@ -52,7 +53,7 @@ public sealed class PermissionApprovalUseCase
     {
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 10) return false;
         var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Rejected, approverId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? "leave.step2.rejected" : "leave.step2.reject_failed", approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "leave.step2.rejected" : "leave.step2.reject_failed", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return ok;
     }
 }
@@ -72,7 +73,7 @@ public sealed class ReturnConfirmationUseCase
     public async Task<bool> ConfirmAsync(Guid requestId, Guid confirmerId, CancellationToken ct = default)
     {
         var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Returned, confirmerId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? "leave.step3.returned" : "leave.step3.confirm_failed", confirmerId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "leave.step3.returned" : "leave.step3.confirm_failed", confirmerId, TenantScope.Root, ct).ConfigureAwait(false);
         return ok;
     }
 }

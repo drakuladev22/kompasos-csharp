@@ -7,6 +7,7 @@ using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.FieldReports;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.FieldReports;
 
@@ -61,13 +62,13 @@ public sealed class FieldReportUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("field_report.submit.invalid", reportedBy, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("field_report.submit.invalid", reportedBy, TenantScope.Root, ct).ConfigureAwait(false);
             return new FieldReportResult(FieldReportOutcome.InvalidInput, null);
         }
 
         await _repo.SaveAsync(report, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(report.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("field_report.submit.recorded", reportedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("field_report.submit.recorded", reportedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new FieldReportResult(FieldReportOutcome.Ok, report);
     }
 
@@ -136,12 +137,12 @@ public sealed class FieldReportUseCase
         try { report.Close(status, closedBy, note, now, minNoteLength); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("field_report.close.invalid", closedBy, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("field_report.close.invalid", closedBy, TenantScope.Root, ct).ConfigureAwait(false);
             return new FieldReportResult(FieldReportOutcome.InvalidState, report);
         }
 
         await _repo.SaveAsync(report, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"field_report.close.{status}", closedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"field_report.close.{status}", closedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new FieldReportResult(FieldReportOutcome.Ok, report);
     }
 }

@@ -7,6 +7,7 @@ using KompasOS.Core.Domain.Announcements;
 using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.Announcements;
 
@@ -54,13 +55,13 @@ public sealed class AnnouncementUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("announcement.broadcast.invalid", createdBy, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("announcement.broadcast.invalid", createdBy, TenantScope.Root, ct).ConfigureAwait(false);
             return new AnnouncementResult(AnnouncementOutcome.InvalidInput, null);
         }
 
         await _repo.SaveAsync(announcement, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(announcement.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("announcement.broadcast.sent", createdBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("announcement.broadcast.sent", createdBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new AnnouncementResult(AnnouncementOutcome.Ok, announcement);
     }
 
@@ -83,7 +84,7 @@ public sealed class AnnouncementUseCase
         }
 
         await _repo.SaveAsync(announcement, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("announcement.withdraw.done", deactivatedBy, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("announcement.withdraw.done", deactivatedBy, TenantScope.Root, ct).ConfigureAwait(false);
         return new AnnouncementResult(AnnouncementOutcome.Ok, announcement);
     }
 

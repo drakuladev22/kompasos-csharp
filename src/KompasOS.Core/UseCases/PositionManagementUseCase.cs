@@ -113,7 +113,7 @@ public sealed class PositionManagementUseCase
             isActive: true);
 
         await _positions.SaveAsync(position, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("position.created", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("position.created", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return position;
     }
 
@@ -131,7 +131,7 @@ public sealed class PositionManagementUseCase
         position.Deactivate();
 
         await _positions.SaveAsync(position, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("position.deactivated", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("position.deactivated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     public async Task GrantFlagAsync(
@@ -147,7 +147,7 @@ public sealed class PositionManagementUseCase
         // Position.Grant PermissionGuard-a delegasiya edir (hardlock, hierarchy, camera-only qatları).
         position.Grant(actor.Position, actor.Id, subjectId, permission);
         await _positions.SaveAsync(position, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("position.flag_granted", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("position.flag_granted", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     public async Task RevokeFlagAsync(
@@ -161,7 +161,7 @@ public sealed class PositionManagementUseCase
 
         position.Revoke(actor.Position, permission);
         await _positions.SaveAsync(position, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("position.flag_revoked", actor.Id, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("position.flag_revoked", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
     private static void RequirePermission(Employee actor, DateTimeOffset now)

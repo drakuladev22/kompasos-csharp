@@ -67,7 +67,7 @@ public sealed class BulkOperationsUseCase
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("bulk.untrusted_clock", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bulk.untrusted_clock", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return AllFailed(items, "Server vaxtı doğrulanmayıb — toplu əməliyyat dayandırıldı.");
         }
 
@@ -119,7 +119,7 @@ public sealed class BulkOperationsUseCase
         // Save-dən SONRA dispatch (AggregateRoot naxışı) — rollback yoxdursa da, ardıcıllıq qorunur.
         await _events.DispatchAllAsync(pendingEvents, ct).ConfigureAwait(false);
         await _audit.WriteAsync(
-            $"bulk.completed:{items.Count}:{successCount}:{failures.Count}", actorId, ct).ConfigureAwait(false);
+            $"bulk.completed:{items.Count}:{successCount}:{failures.Count}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
 
         return new BulkOperationResult(items.Count, successCount, failures.Count, failures);
     }
@@ -149,7 +149,7 @@ public sealed class BulkOperationsUseCase
                     // Anti-fraud (SPEC §3): yeni rolda qadağan olan override-lar silindi.
                     // Bu, TƏHLÜKƏSİZLİK hadisəsidir — aqreqasiya edilən yekun sətirinə həll olunmur.
                     await _audit.WriteAsync(
-                        $"bulk.rolechange.overrides_removed:{target.Id}:{removed.Count}", actorId, ct)
+                        $"bulk.rolechange.overrides_removed:{target.Id}:{removed.Count}", actorId, TenantScope.Root, ct)
                         .ConfigureAwait(false);
                 }
                 break;

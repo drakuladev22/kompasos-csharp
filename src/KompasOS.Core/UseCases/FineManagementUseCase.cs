@@ -69,7 +69,7 @@ public sealed class FineManagementUseCase
             await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
             applied.Add(fine.Id);
         }
-        await _audit.WriteAsync($"fine.batch.published:{batchId}:{applied.Count}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.batch.published:{batchId}:{applied.Count}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new BatchResult(batchId, applied);
     }
 
@@ -92,7 +92,7 @@ public sealed class FineManagementUseCase
             await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
             applied.Add(id);
         }
-        await _audit.WriteAsync($"fine.batch.discarded:{batchId}:{applied.Count}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.batch.discarded:{batchId}:{applied.Count}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new BatchResult(batchId, applied);
     }
 
@@ -117,7 +117,7 @@ public sealed class FineManagementUseCase
         fine.Reverse(actorId, now, reason, appealId: null, newAmount: newAmount);
         await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"fine.reversed:{fine.Id}:{fine.Status}", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.reversed:{fine.Id}:{fine.Status}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;
     }
 
@@ -137,7 +137,7 @@ public sealed class FineManagementUseCase
     {
         if (await _permissions.HasPermissionAsync(actorId, Permission.CanPublishFines, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync($"{auditKey}.denied", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_publish_fines» səlahiyyəti yoxdur.");
     }
 
@@ -146,7 +146,7 @@ public sealed class FineManagementUseCase
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == Domain.Attendance.TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync($"{auditKey}.untrusted_clock", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"{auditKey}.untrusted_clock", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             throw new InvalidOperationException("Server vaxtı doğrulanmayıb — cərimə qərarı dayandırıldı.");
         }
         return now;
@@ -159,5 +159,16 @@ public sealed record BatchResult(Guid BatchId, IReadOnlyList<Guid> AppliedFineId
 /// çünki onlar Fine aqreqatı QAYTARIR (appeal saymaq isə sayğacdır).</summary>
 public interface IFineBatchQueries
 {
+    /// <remarks>Wave 8 B3: TenantScope overload-una keç — tenant izolyasiyası SEC-008 tələbi.</remarks>
+    [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<int> UndecidedAppealCountAsync(Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>Tenant-scope-lu sayğac — Root scope halında tenant süzgəci atılır
+    /// (vendor cross-tenant icmalı, nadir hal).</summary>
+    Task<int> UndecidedAppealCountAsync(KompasOS.Core.Domain.Auth.TenantScope tenantScope, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return UndecidedAppealCountAsync(tenantScope?.TenantId ?? Guid.Empty, ct);
+#pragma warning restore CS0618
+    }
 }

@@ -62,7 +62,7 @@ public sealed class OneCConnectorSelector
 
     public async Task<IOneCConnector?> SelectAsync(CancellationToken cancellationToken = default)
     {
-        var type = await _root.GetAsync("one_c_connector_type", cancellationToken).ConfigureAwait(false);
+        var type = await _root.GetAsync(KompasOS.Core.Domain.Auth.TenantScope.Root, "one_c_connector_type", cancellationToken).ConfigureAwait(false);
         return type?.ToLowerInvariant() switch
         {
             "http" => (IOneCConnector)_sp.GetService(typeof(HttpOneCConnector))!,

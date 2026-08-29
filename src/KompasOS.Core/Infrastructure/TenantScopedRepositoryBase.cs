@@ -37,4 +37,20 @@ public abstract class TenantScopedRepositoryBase
         // Assert daxilindəki Root branch-i burada təkrar yazılmır — TenantScope.Assert özü idarə edir.
         scope.Assert(entityTenantId, operation);
     }
+
+    /// <summary>
+    /// Sorğunun giriş nöqtəsində scope null-yoxlaması — hər Wave 8 refactor edilmiş adapter
+    /// metodu ilk sətrində bunu çağırır ki, imzada məcburi tenant kontekstinin ötürüldüyü
+    /// STRUKTUR (compile-time), amma dəyərin doldurulduğu RUNTIME zəmanət kimi ayrılsın.
+    /// <para>
+    /// <b>Niyə base-də (hər adapterdə <c>if (scope is null) throw ...</c> yerinə):</b> tək
+    /// yerdə tənzimlənən yoxlama audit izində eyni <see cref="ArgumentNullException"/> mesajını
+    /// verir, kod-review-də "hər adapterdə eyni boilerplate" bulanıqlığını aradan qaldırır.
+    /// </para>
+    /// </summary>
+    protected static void AssertTenantScope(TenantScope tenantScope)
+    {
+        if (tenantScope is null)
+            throw new ArgumentNullException(nameof(tenantScope));
+    }
 }

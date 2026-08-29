@@ -136,7 +136,7 @@ public partial class DeveloperConsoleViewModel : ObservableObject
                 return;
             }
             // Real icra alt-sistemi hələ Core-a əlavə edilməyib — hazırda audit sətri yazılır.
-            await _audit.WriteAsync($"DEVCONSOLE_EXEC:{SelectedCommand}:{CommandArguments}", _actor.ActorId);
+            await _audit.WriteAsync($"DEVCONSOLE_EXEC:{SelectedCommand}:{CommandArguments}", _actor.ActorId, _actor.CurrentScope);
             StatusMessage = $"«{SelectedCommand}» audit-ə yazıldı. (Backend icrası növbəti iterasiyada.)";
             IsRootConfirmed = true;
         }

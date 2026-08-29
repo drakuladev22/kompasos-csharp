@@ -47,7 +47,7 @@ public sealed class FaceVerificationService
         // Modellər yoxdursa möhtəşəm deqradasiya
         if (!_encoder.IsReady)
         {
-            await _audit.WriteAsync($"face.{point}.models_unavailable", employeeId, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.{point}.models_unavailable", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
             return new FaceGateResult(FaceGateOutcome.NotApplicable, 0, "FaceEncoder modelləri yoxdur.");
         }
 
@@ -75,7 +75,7 @@ public sealed class FaceVerificationService
         var liveness = _antiSpoofing.ScoreSequence(frames);
         if (liveness < _policy.MinLivenessScore)
         {
-            await _audit.WriteAsync($"face.{point}.liveness_failed", employeeId, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.{point}.liveness_failed", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
             return new FaceGateResult(FaceGateOutcome.Blocked, liveness, "Liveness aşağı.");
         }
 
@@ -102,13 +102,13 @@ public sealed class FaceVerificationService
         if (similarity >= _policy.MatchTolerance)
         {
             await _state.OnMatchAsync(employeeId, similarity, cancellationToken).ConfigureAwait(false);
-            await _audit.WriteAsync($"face.{point}.matched", employeeId, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.{point}.matched", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
             return new FaceGateResult(FaceGateOutcome.Allowed, similarity, null);
         }
 
         // MISMATCH — sayğac artır, kilid həddi çatdıqda LOCKED
         var newMismatch = await _state.OnMismatchAsync(employeeId, similarity, cancellationToken).ConfigureAwait(false);
-        await _audit.WriteAsync($"face.{point}.mismatch:{newMismatch}", employeeId, cancellationToken).ConfigureAwait(false);
+        await _audit.WriteAsync($"face.{point}.mismatch:{newMismatch}", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
         if (newMismatch >= _policy.MismatchLockoutThreshold)
         {
             return new FaceGateResult(FaceGateOutcome.Locked, similarity, "Kilidlər həddi çatdı.");

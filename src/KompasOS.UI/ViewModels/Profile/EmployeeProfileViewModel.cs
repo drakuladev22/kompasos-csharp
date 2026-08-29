@@ -76,7 +76,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "Namizədlər yüklənir…";
-            var list = await _directory.ListActiveAsync();
+            var list = await _directory.ListActiveAsync(_actor.CurrentScope);
 
             Candidates.Clear();
             foreach (var s in list.OrderBy(s => s.FullName))

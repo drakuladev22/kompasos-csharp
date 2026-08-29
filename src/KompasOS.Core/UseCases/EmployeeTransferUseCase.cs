@@ -6,6 +6,7 @@ using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Application.Employees;
 
@@ -46,7 +47,7 @@ public sealed class EmployeeTransferUseCase
         var openRequest = await _repo.FindOpenForEmployeeAsync(tenantId, employeeId, ct).ConfigureAwait(false);
         if (openRequest is not null)
         {
-            await _audit.WriteAsync("transfer.submit.already_open", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("transfer.submit.already_open", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TransferResult(TransferOutcome.AlreadyOpen, openRequest);
         }
 
@@ -62,13 +63,13 @@ public sealed class EmployeeTransferUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("transfer.submit.invalid", employeeId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("transfer.submit.invalid", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TransferResult(TransferOutcome.InvalidInput, null);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.submit.pending", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("transfer.submit.pending", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
@@ -85,13 +86,13 @@ public sealed class EmployeeTransferUseCase
         try { request.Approve(approverId, now); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("transfer.approve.invalid_or_self", approverId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("transfer.approve.invalid_or_self", approverId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TransferResult(TransferOutcome.InvalidState, request);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.approve.granted", approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("transfer.approve.granted", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
@@ -114,7 +115,7 @@ public sealed class EmployeeTransferUseCase
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.reject.done", approverId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("transfer.reject.done", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
@@ -141,7 +142,7 @@ public sealed class EmployeeTransferUseCase
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.withdraw.done", employeeId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("transfer.withdraw.done", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 }

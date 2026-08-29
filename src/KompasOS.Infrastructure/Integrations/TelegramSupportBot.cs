@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -27,10 +28,10 @@ public sealed class TelegramSupportBot : ITelegramSupportBot
 
     public async Task<string?> SendAsync(string messageText, string storeName, string employeeName, string position, DateTimeOffset serverTime, CancellationToken cancellationToken = default)
     {
-        var enabled = string.Equals(await _root.GetAsync("telegram_notifications_enabled", cancellationToken).ConfigureAwait(false), "true", StringComparison.OrdinalIgnoreCase);
+        var enabled = string.Equals(await _root.GetAsync(TenantScope.Root, "telegram_notifications_enabled", cancellationToken).ConfigureAwait(false), "true", StringComparison.OrdinalIgnoreCase);
         if (!enabled) return null;
-        var token = await _root.GetAsync("telegram_bot_token", cancellationToken).ConfigureAwait(false);
-        var chatId = await _root.GetAsync("telegram_chat_id", cancellationToken).ConfigureAwait(false);
+        var token = await _root.GetAsync(TenantScope.Root, "telegram_bot_token", cancellationToken).ConfigureAwait(false);
+        var chatId = await _root.GetAsync(TenantScope.Root, "telegram_chat_id", cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(chatId))
         {
             _log.LogWarning("Telegram config natamamdır — mesaj göndərilmədi.");

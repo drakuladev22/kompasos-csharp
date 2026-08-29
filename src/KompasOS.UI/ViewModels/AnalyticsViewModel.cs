@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
+using KompasOS.UI.Services;
 using LiveChartsCore;
 using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
@@ -21,6 +22,7 @@ namespace KompasOS.UI.ViewModels;
 public partial class AnalyticsViewModel : ObservableObject
 {
     private readonly IEmployeeDirectory _dir;
+    private readonly ICurrentActorContext _actor;
 
     [ObservableProperty] private ISeries[] _roleSeries = System.Array.Empty<ISeries>();
     [ObservableProperty] private Axis[] _xAxes = System.Array.Empty<Axis>();
@@ -30,9 +32,10 @@ public partial class AnalyticsViewModel : ObservableObject
     [ObservableProperty] private string? _errorMessage;
     [ObservableProperty] private bool _isEmpty;
 
-    public AnalyticsViewModel(IEmployeeDirectory dir)
+    public AnalyticsViewModel(IEmployeeDirectory dir, ICurrentActorContext actor)
     {
         _dir = dir;
+        _actor = actor;
     }
 
     [RelayCommand]
@@ -45,7 +48,7 @@ public partial class AnalyticsViewModel : ObservableObject
             IsEmpty = false;
             Summary = "Yüklənir…";
 
-            var emps = await _dir.ListActiveAsync();
+            var emps = await _dir.ListActiveAsync(_actor.CurrentScope);
 
             if (emps.Count == 0)
             {

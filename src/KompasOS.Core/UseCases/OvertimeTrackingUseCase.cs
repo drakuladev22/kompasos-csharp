@@ -93,7 +93,7 @@ public sealed class OvertimeTrackingUseCase
     {
         if (!await _permissions.HasPermissionAsync(actorId, Permission.CanViewEmployeeReports, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("overtime.view.denied", actorId, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("overtime.view.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("«can_view_employee_reports» səlahiyyəti yoxdur.");
         }
         if (end < start) (start, end) = (end, start);

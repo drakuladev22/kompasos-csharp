@@ -99,8 +99,7 @@ public sealed class SyncConflictsUseCase
         }
 
         await _audit.WriteAsync(
-            $"sync_conflict.resolved:{item.TableName}:{item.RecordId}:{resolution.StandingVersion()}",
-            actorId, ct).ConfigureAwait(false);
+            $"sync_conflict.resolved:{item.TableName}:{item.RecordId}:{resolution.StandingVersion()}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
 
         return new ResolutionResult(
             Item: item,
@@ -114,7 +113,7 @@ public sealed class SyncConflictsUseCase
     {
         if (await _permissions.HasPermissionAsync(actorId, Permission.CanResolveSyncConflicts, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync($"{auditKey}.denied", actorId, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_resolve_sync_conflicts» səlahiyyəti yoxdur.");
     }
 }
