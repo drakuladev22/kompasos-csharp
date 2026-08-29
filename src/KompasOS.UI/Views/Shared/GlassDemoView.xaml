@@ -1,0 +1,103 @@
+<UserControl x:Class="KompasOS.UI.Views.Shared.GlassDemoView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:lg="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
+             mc:Ignorable="d"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             d:DesignHeight="720" d:DesignWidth="1280">
+    <Grid>
+        <!-- Zəngin fon: gradient + böyük yumşaq şəkillər ki, glass şəffaflığı görünsün. -->
+        <Grid.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF0F1B2D" Offset="0" />
+                <GradientStop Color="#FF1B3358" Offset="0.55" />
+                <GradientStop Color="#FF3A1F5A" Offset="1" />
+            </LinearGradientBrush>
+        </Grid.Background>
+
+        <!-- Fon dekorasiyası (blur olunur ki, glass panellər üstündə yumşaq boya effekti göstərsin). -->
+        <Canvas IsHitTestVisible="False">
+            <Ellipse Canvas.Left="120" Canvas.Top="60" Width="360" Height="360" Fill="#40F5A623" />
+            <Ellipse Canvas.Left="820" Canvas.Top="380" Width="480" Height="480" Fill="#4022D3EE" />
+            <Ellipse Canvas.Left="480" Canvas.Top="480" Width="280" Height="280" Fill="#40EF5A5A" />
+        </Canvas>
+
+        <StackPanel Margin="48" MaxWidth="1100" HorizontalAlignment="Left">
+            <TextBlock Text="Liquid Glass Demo"
+                       FontSize="32" FontWeight="Bold"
+                       Foreground="White"
+                       Margin="0,0,0,24" />
+
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,24">
+                <Button Content="Modalı aç" Click="OpenModal_Click"
+                        Padding="20,10" Margin="0,0,12,0"
+                        Background="#F5A623" Foreground="#0F1B2D" BorderThickness="0"
+                        FontWeight="SemiBold" />
+                <Button Content="Toast göstər" Click="ShowToast_Click"
+                        Padding="20,10" Margin="0,0,12,0"
+                        Background="#22D3EE" Foreground="#0F1B2D" BorderThickness="0"
+                        FontWeight="SemiBold" />
+                <Button Content="Float toggle" Click="ToggleFloat_Click"
+                        Padding="20,10"
+                        Background="#EF5A5A" Foreground="White" BorderThickness="0"
+                        FontWeight="SemiBold" />
+            </StackPanel>
+
+            <!-- GlassPanel — dummy chart -->
+            <lg:GlassPanel Width="640" Height="260" HorizontalAlignment="Left">
+                <StackPanel>
+                    <TextBlock Text="Bugünkü satışlar" FontSize="16" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <TextBlock Text="1 240 ₼  (+8.2%)" FontSize="28" FontWeight="Bold"
+                               Foreground="{DynamicResource Text.Primary}" Margin="0,8,0,16" />
+                    <!-- Dummy bar chart -->
+                    <StackPanel Orientation="Horizontal" Height="120" VerticalAlignment="Bottom">
+                        <Rectangle Width="24" Height="40" Fill="#F5A623" Margin="8,0" />
+                        <Rectangle Width="24" Height="72" Fill="#F5A623" Margin="8,0" />
+                        <Rectangle Width="24" Height="55" Fill="#F5A623" Margin="8,0" />
+                        <Rectangle Width="24" Height="90" Fill="#F5A623" Margin="8,0" />
+                        <Rectangle Width="24" Height="66" Fill="#F5A623" Margin="8,0" />
+                        <Rectangle Width="24" Height="104" Fill="#F5A623" Margin="8,0" />
+                        <Rectangle Width="24" Height="88" Fill="#F5A623" Margin="8,0" />
+                    </StackPanel>
+                </StackPanel>
+            </lg:GlassPanel>
+        </StackPanel>
+
+        <!-- Toast host: dinamik olaraq Children siyahısına toast əlavə olunur. -->
+        <Grid x:Name="ToastHost" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+
+        <!-- Float widget host — sol-alt küncə. -->
+        <lg:GlassFloat x:Name="ChatFloat"
+                       Anchor="BottomLeft"
+                       Title="Kiosk kömək"
+                       CollapsedGlyph="💬"
+                       CollapsedTooltip="Kiosk kömək çatını aç">
+            <StackPanel>
+                <TextBlock Text="Salam, sizə necə kömək edim?"
+                           Foreground="{DynamicResource Text.Primary}"
+                           TextWrapping="Wrap" />
+                <TextBox Margin="0,8,0,0" Height="140" TextWrapping="Wrap" AcceptsReturn="True"
+                         VerticalScrollBarVisibility="Auto"
+                         Text="Suallarınızı burada yazın…" />
+            </StackPanel>
+        </lg:GlassFloat>
+
+        <!-- Modal host — default gizli. -->
+        <lg:GlassModal x:Name="DemoModal" Visibility="Collapsed"
+                       Title="Nümunə modal">
+            <StackPanel MinWidth="360">
+                <TextBlock Text="Bu glass modal-ın nümayişidir. Fon xarici scrim ilə tutulub."
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Margin="0,0,0,16" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Bağla" Click="CloseModal_Click"
+                            Padding="16,8" Background="#F5A623" Foreground="#0F1B2D"
+                            BorderThickness="0" FontWeight="SemiBold" />
+                </StackPanel>
+            </StackPanel>
+        </lg:GlassModal>
+    </Grid>
+</UserControl>

@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Data;
+using System.Windows.Media;
+using KompasOS.UI.Controls.HaulixShell;
 
 namespace KompasOS.UI.Controls;
 
@@ -204,6 +206,40 @@ public sealed class NameToInitialsConverter : IValueConverter
             return parts[0][..1].ToUpper(azCulture);
         return (parts[0][..1] + parts[^1][..1]).ToUpper(azCulture);
     }
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotImplementedException();
+}
+
+/// <summary>
+/// Haulix <see cref="StatusKind"/> → pill fon fırçası. Palet açarları
+/// <c>Status.{Kind}.Bg</c>. Rezolyusiya <see cref="Application.Current"/> resurs
+/// zəncirindən oxunur — Light/Dark keçidində fırça obyekti yenidən oxunur, ona görə
+/// mövcud tema-adaptivliyi pozmur.
+/// </summary>
+public sealed class KindToStatusBgConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => ResolveKindBrush(value, ".Bg") ?? DependencyProperty.UnsetValue;
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotImplementedException();
+
+    internal static Brush? ResolveKindBrush(object? value, string suffix)
+    {
+        if (value is not StatusKind k) return null;
+        var key = "Status." + k + suffix;
+        if (Application.Current?.TryFindResource(key) is Brush b) return b;
+        return null;
+    }
+}
+
+/// <summary>
+/// Haulix <see cref="StatusKind"/> → mətn fırçası. Palet açarları <c>Status.{Kind}.Fg</c>
+/// (Light-də tünd, Dark-da açıq variant); .Bg cütü ilə birlikdə WCAG AA-nı saxlayır.
+/// </summary>
+public sealed class KindToStatusFgConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => KindToStatusBgConverter.ResolveKindBrush(value, ".Fg") ?? DependencyProperty.UnsetValue;
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotImplementedException();
 }

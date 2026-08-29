@@ -178,4 +178,58 @@
     <BitmapImage x:Key="Brand.Logo.Source.Small"
                  UriSource="pack://application:,,,/Assets/logo_32.png" />
 
+    <!-- =========================== LIQUID GLASS (Faza 8) =========================== -->
+    <!-- Tünd rejimdə glass: navy 10% + navy 20% border + ağ 12% sheen. Blur/highlight parametrləri
+         Themes/LiquidGlass.xaml-a bağlıdır — DynamicResource ilə tema-adaptivdir. -->
+    <Color x:Key="Glass.BgColor">#1A0B1D3A</Color>
+    <Color x:Key="Glass.BorderColor">#330B1D3A</Color>
+    <Color x:Key="Glass.HighlightColor">#20FFFFFF</Color>
+    <SolidColorBrush x:Key="Glass.Bg" Color="{StaticResource Glass.BgColor}" />
+    <SolidColorBrush x:Key="Glass.Border" Color="{StaticResource Glass.BorderColor}" />
+    <SolidColorBrush x:Key="Glass.Highlight" Color="{StaticResource Glass.HighlightColor}" />
+
+    <!-- =========================== HAULIX STATUS + TREND (Faza 8) =========================== -->
+    <!-- Kanoniklər Light ilə eyni saxlanılır (brend rəngləridir); .Bg tint tünd rejimdə
+         daha yüksək alfa (30 ≈ 19%) ki, tünd səthdə görünsün; .Fg açıq varianta çevrilir
+         ki, mətn WCAG AA-ni saxlasın. -->
+    <Color x:Key="Status.AktivColor">#FF22C55E</Color>
+    <Color x:Key="Status.Aktiv.BgColor">#3022C55E</Color>
+    <Color x:Key="Status.Aktiv.FgColor">#FF4ADE80</Color>
+    <Color x:Key="Status.DiqqətColor">#FFF59E0B</Color>
+    <Color x:Key="Status.Diqqət.BgColor">#30F59E0B</Color>
+    <Color x:Key="Status.Diqqət.FgColor">#FFFBBF24</Color>
+    <Color x:Key="Status.ProblemColor">#FFEF4444</Color>
+    <Color x:Key="Status.Problem.BgColor">#30EF4444</Color>
+    <Color x:Key="Status.Problem.FgColor">#FFF87171</Color>
+    <Color x:Key="Status.GözləməColor">#FF6B7280</Color>
+    <Color x:Key="Status.Gözləmə.BgColor">#306B7280</Color>
+    <Color x:Key="Status.Gözləmə.FgColor">#FF9CA3AF</Color>
+    <Color x:Key="Status.MəlumatColor">#FF3B82F6</Color>
+    <Color x:Key="Status.Məlumat.BgColor">#303B82F6</Color>
+    <Color x:Key="Status.Məlumat.FgColor">#FF60A5FA</Color>
+
+    <Color x:Key="Trend.UpColor">#FF22C55E</Color>
+    <Color x:Key="Trend.DownColor">#FFEF4444</Color>
+    <Color x:Key="Trend.FlatColor">#FF6B7280</Color>
+
+    <SolidColorBrush x:Key="Status.Aktiv" Color="{StaticResource Status.AktivColor}" />
+    <SolidColorBrush x:Key="Status.Aktiv.Bg" Color="{StaticResource Status.Aktiv.BgColor}" />
+    <SolidColorBrush x:Key="Status.Aktiv.Fg" Color="{StaticResource Status.Aktiv.FgColor}" />
+    <SolidColorBrush x:Key="Status.Diqqət" Color="{StaticResource Status.DiqqətColor}" />
+    <SolidColorBrush x:Key="Status.Diqqət.Bg" Color="{StaticResource Status.Diqqət.BgColor}" />
+    <SolidColorBrush x:Key="Status.Diqqət.Fg" Color="{StaticResource Status.Diqqət.FgColor}" />
+    <SolidColorBrush x:Key="Status.Problem" Color="{StaticResource Status.ProblemColor}" />
+    <SolidColorBrush x:Key="Status.Problem.Bg" Color="{StaticResource Status.Problem.BgColor}" />
+    <SolidColorBrush x:Key="Status.Problem.Fg" Color="{StaticResource Status.Problem.FgColor}" />
+    <SolidColorBrush x:Key="Status.Gözləmə" Color="{StaticResource Status.GözləməColor}" />
+    <SolidColorBrush x:Key="Status.Gözləmə.Bg" Color="{StaticResource Status.Gözləmə.BgColor}" />
+    <SolidColorBrush x:Key="Status.Gözləmə.Fg" Color="{StaticResource Status.Gözləmə.FgColor}" />
+    <SolidColorBrush x:Key="Status.Məlumat" Color="{StaticResource Status.MəlumatColor}" />
+    <SolidColorBrush x:Key="Status.Məlumat.Bg" Color="{StaticResource Status.Məlumat.BgColor}" />
+    <SolidColorBrush x:Key="Status.Məlumat.Fg" Color="{StaticResource Status.Məlumat.FgColor}" />
+
+    <SolidColorBrush x:Key="Trend.Up" Color="{StaticResource Trend.UpColor}" />
+    <SolidColorBrush x:Key="Trend.Down" Color="{StaticResource Trend.DownColor}" />
+    <SolidColorBrush x:Key="Trend.Flat" Color="{StaticResource Trend.FlatColor}" />
+
 </ResourceDictionary>

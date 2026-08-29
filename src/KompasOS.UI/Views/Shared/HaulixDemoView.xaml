@@ -1,0 +1,90 @@
+<UserControl x:Class="KompasOS.UI.Views.Shared.HaulixDemoView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:hx="clr-namespace:KompasOS.UI.Controls.HaulixShell"
+             mc:Ignorable="d"
+             d:DesignHeight="720" d:DesignWidth="1280"
+             Background="{DynamicResource Bg.Content}">
+    <!--
+        Faza 8 smoke: bütün 6 Haulix komponentini birgə göstərir. Sidebar-da qeyd yoxdur,
+        yalnız `haulix-demo` route ilə əlçatan. Light/Dark rejimdə göstəricilər.
+    -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Header spans both columns -->
+        <hx:AppHeader Grid.Row="0" Grid.ColumnSpan="2"
+                      UnreadCount="7"
+                      UserInitials="RE"
+                      UserName="Rəşad Əliyev" />
+
+        <!-- Sidebar (sol) -->
+        <hx:AppSidebar Grid.Row="1" Grid.Column="0"
+                       x:Name="Sidebar"
+                       IsExpanded="True"
+                       CurrentRoute="dashboard" />
+
+        <!-- Content: badges galerie -->
+        <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="24">
+                <TextBlock Text="Haulix Shell — Komponent Kitabxanası"
+                           Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Margin="0,0,0,16" />
+
+                <TextBlock Text="Status Badge" Style="{StaticResource Text.SectionLabel}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,8,0,8" />
+                <WrapPanel>
+                    <hx:StatusBadge Kind="Aktiv" Margin="0,0,8,8" />
+                    <hx:StatusBadge Kind="Diqqət" Margin="0,0,8,8" />
+                    <hx:StatusBadge Kind="Problem" Margin="0,0,8,8" />
+                    <hx:StatusBadge Kind="Gözləmə" Margin="0,0,8,8" />
+                    <hx:StatusBadge Kind="Məlumat" Margin="0,0,8,8" />
+                    <hx:StatusBadge Kind="Aktiv" Label="Onlayn" Margin="0,0,8,8" />
+                </WrapPanel>
+
+                <TextBlock Text="Trend Badge" Style="{StaticResource Text.SectionLabel}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,16,0,8" />
+                <WrapPanel>
+                    <hx:TrendBadge Direction="Up" Percent="12.4" Margin="0,0,16,8" />
+                    <hx:TrendBadge Percent="-3.7" Margin="0,0,16,8" />
+                    <hx:TrendBadge Percent="0" Margin="0,0,16,8" />
+                    <hx:TrendBadge Direction="Up" Percent="5.5" ShowIcon="False" Margin="0,0,16,8" />
+                </WrapPanel>
+
+                <TextBlock Text="Count Badge" Style="{StaticResource Text.SectionLabel}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,16,0,8" />
+                <WrapPanel>
+                    <hx:CountBadge Count="1" Margin="0,0,16,8" />
+                    <hx:CountBadge Count="9" Kind="Diqqət" Margin="0,0,16,8" />
+                    <hx:CountBadge Count="42" Kind="Aktiv" Margin="0,0,16,8" />
+                    <hx:CountBadge Count="150" Margin="0,0,16,8" />
+                    <hx:CountBadge Count="0" Margin="0,0,16,8" />
+                </WrapPanel>
+
+                <TextBlock Text="AppStatusBar tender aşağıda göstərilir."
+                           Foreground="{DynamicResource Text.Muted}"
+                           Margin="0,24,0,0" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Status bar altda -->
+        <hx:AppStatusBar Grid.Row="2" Grid.ColumnSpan="2"
+                        ServerTime="10:24:07"
+                        TenantName="Kompas Retail — Baş ofis"
+                        DbStatus="Aktiv" />
+    </Grid>
+</UserControl>

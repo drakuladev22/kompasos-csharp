@@ -436,6 +436,12 @@ public partial class App : Application
                 // Bento demo — Faza 8 komponent kitabxanası vizual sınağı.
                 services.AddTransient<KompasOS.UI.Views.Shared.BentoDemoView>();
 
+                // Liquid Glass demo — Faza 8 glass komponent kitabxanası vizual sınağı.
+                services.AddTransient<KompasOS.UI.Views.Shared.GlassDemoView>();
+
+                // Haulix Shell demo — Faza 8 shell + status badges kitabxanası vizual sınağı.
+                services.AddTransient<KompasOS.UI.Views.Shared.HaulixDemoView>();
+
                 // Wave 5 — Master License Panel (AYRI Window; yalnız IMasterSession.IsAuthenticated true olduqda açılır)
                 services.AddSingleton<KompasOS.UI.Services.IMasterSession, KompasOS.UI.Services.InMemoryMasterSession>();
                 services.AddTransient<KompasOS.UI.ViewModels.Master.MasterLicensePanelHostViewModel>();
@@ -482,11 +488,17 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Infrastructure.Preferences.IThemeSettingsStore,
                     KompasOS.Infrastructure.Preferences.FileThemeSettingsStore>();
                 services.AddSingleton<IThemeService, ThemeService>();
+                services.AddSingleton<IPerformanceMonitor, PerformanceMonitor>();
             })
             .Build();
 
         _logger = _host.Services.GetRequiredService<ILogger<App>>();
         _logger.LogInformation("KompasOS UI başladıldı. Config: {ConfigPath}", configPath);
+
+        // Liquid Glass komponentləri singleton PerformanceMonitor-u static locator vasitəsilə
+        // əlçatan edir (UserControl-lar DI-a çıxışı olmadıqları üçün).
+        KompasOS.UI.Controls.LiquidGlass.LiquidGlassRuntime.PerformanceMonitor =
+            _host.Services.GetRequiredService<IPerformanceMonitor>();
 
         // Saxlanmış istifadəçi tema seçimini (Light/Dark/System) UI-a tətbiq et.
         // App.xaml default olaraq Dark palitrasını mərcek edir — burada seçim
@@ -563,6 +575,12 @@ public partial class App : Application
         // Bento demo — Faza 8 komponent kitabxanası vizual sınağı (sidebar-a bağlanmır;
         // design-matrix agent hansı ekranların Bento istifadə edəcəyinə qərar verir).
         nav.Register("bento-demo", typeof(KompasOS.UI.Views.Shared.BentoDemoView));
+
+        // Liquid Glass demo — Faza 8 glass komponent kitabxanası vizual sınağı (sidebar-a bağlanmır).
+        nav.Register("glass-demo", typeof(KompasOS.UI.Views.Shared.GlassDemoView));
+
+        // Haulix Shell demo — Faza 8 shell + status badges kitabxanası vizual sınağı (sidebar-a bağlanmır).
+        nav.Register("haulix-demo", typeof(KompasOS.UI.Views.Shared.HaulixDemoView));
 
         // Splash: MainWindow render olana qədər brend loqosu göstərilir.
         // Capture rejimində splash lazım deyil (avtomat skrinşotlar).

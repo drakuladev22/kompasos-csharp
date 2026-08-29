@@ -1,0 +1,40 @@
+<UserControl x:Class="KompasOS.UI.Controls.HaulixShell.StatusBadge"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:conv="clr-namespace:KompasOS.UI.Controls"
+             mc:Ignorable="d"
+             Focusable="False"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             HorizontalAlignment="Left"
+             VerticalAlignment="Center"
+             MaxHeight="22">
+    <UserControl.Resources>
+        <conv:KindToStatusBgConverter x:Key="KindToStatusBg" />
+        <conv:KindToStatusFgConverter x:Key="KindToStatusFg" />
+    </UserControl.Resources>
+    <!--
+        Haulix pill status badge — 22px hündürlük, kod-rəngli 6px dot + label.
+        Fon .Bg tint (~13/19% alfa), mətn .Fg (WCAG AA cütü). Xs (11px) semibold.
+    -->
+    <Border x:Name="PillBorder"
+            CornerRadius="11"
+            Padding="8,3"
+            Background="{Binding Kind, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource KindToStatusBg}}">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Ellipse x:Name="Dot"
+                     Width="6" Height="6"
+                     Margin="0,0,6,0"
+                     VerticalAlignment="Center"
+                     Fill="{Binding Kind, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource KindToStatusFg}}" />
+            <TextBlock x:Name="LabelText"
+                       FontFamily="{DynamicResource Font.Sans}"
+                       FontSize="{DynamicResource Font.Size.Xs}"
+                       FontWeight="SemiBold"
+                       Foreground="{Binding Kind, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource KindToStatusFg}}"
+                       VerticalAlignment="Center" />
+        </StackPanel>
+    </Border>
+</UserControl>

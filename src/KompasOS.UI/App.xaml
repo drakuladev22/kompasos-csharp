@@ -28,6 +28,8 @@
                 <ResourceDictionary Source="Themes/KompasDataGrid.xaml" />
                 <ResourceDictionary Source="Themes/KompasAnimations.xaml" />
                 <ResourceDictionary Source="Themes/BentoCard.xaml" />
+                <ResourceDictionary Source="Themes/LiquidGlass.xaml" />
+                <ResourceDictionary Source="Themes/HaulixShell.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Konverter singleton-ları -->

@@ -1,0 +1,30 @@
+<UserControl x:Class="KompasOS.UI.Controls.HaulixShell.CountBadge"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             Focusable="False"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             HorizontalAlignment="Left"
+             VerticalAlignment="Center"
+             MaxHeight="20">
+    <!--
+        Notification count pill: solid Kind rəngi + ağ mətn (bildiriş bell tərzi).
+        Count == 0 → tamamilə gizli (Visibility.Collapsed), boş dairə görünmür.
+    -->
+    <Border x:Name="Bg"
+            MinWidth="18" Height="18"
+            CornerRadius="9"
+            Padding="5,0"
+            HorizontalAlignment="Left">
+        <TextBlock x:Name="Text"
+                   FontFamily="{DynamicResource Font.Sans}"
+                   FontSize="10"
+                   FontWeight="Bold"
+                   Foreground="White"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center" />
+    </Border>
+</UserControl>
