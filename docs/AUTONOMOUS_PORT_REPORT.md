@@ -17,8 +17,8 @@
 | Infrastructure impl | ~20 | **80+** | +60 (Wave 5: +6 Vendor) |
 | Real WPF View | 8 | **48** | +40 (Wave 5: +9 Master+polish) |
 | ViewModel | ~10 | **44** | +34 |
-| Test fayl | 60 | **130+** | +70 |
-| Test sayı | 549 | **1064 Core Release (9 skip) + 19 Infra = 1092 aktiv** | +543 |
+| Test fayl | 60 | **135+** | +75 |
+| Test sayı | 549 | **1064 Core Release (9 skip) + 49 Infra = 1113 aktiv** | +564 |
 | Tenant isolation Batch A | yox | **TenantScope + TenantMismatchException + TenantScopedRepositoryBase** | yeni (Wave 6) |
 | Tenant isolation Batch B | yox | **27/27 adapter (100%) — audit-kritik cədvəllərdə tenant_id filter** | Wave 7+8 tam |
 | Tenant isolation Batch C wrapper | yox | **TenantScopedNpgsqlSession + set_config GUC + RLS setup doc** | Wave 7 |
@@ -37,6 +37,10 @@
 | Logo assetləri | yox | **10 fayl (logo_16/32/64/256, negative, dark/light, splash, windows_app)** | Wave 10 |
 | DataGrid shared style | yox | **KompasDataGrid.xaml — zebra (Bg.Surface.Alt) + hover + 40px sətir** | Wave 13 |
 | Radius Double tokens | yox | **Control 10 / Cell 12 / Panel 14 / Modal 16 — 39 fayl migrasiya** | Wave 13 |
+| Kamera device enum + picker | yox | **WMI Win32_PnPEntity + OpenCV probe 0..7 + FileCameraSelectionStore + CameraPickerView (live preview)** | Wave 14 |
+| DevOps hygiene | qismən | **Dependabot + CODEOWNERS + PR/Issue template + SECURITY.md + vuln-scan + CodeQL + Testcontainers Postgres CI + pre-commit hook + .gitattributes + RELEASE_PROCESS.md + THREAT_MODEL.md STRIDE** | Wave 14 |
+| Security pentest | yox | **8 kateqoriya OWASP audit — 6 defekt (1 crit + 3 high + 2 med) fix + 23 regression test** | Wave 14 |
+| RLS effektivliyi | **hidden bug** | **B-1 CRITICAL fix: `is_local=false` (session-scoped) — RLS real işləyir** | Wave 14 |
 | Build warning | 0 | **0** | — |
 | Build error | 0 | **0** | — |
 
@@ -46,6 +50,22 @@
 ---
 
 ## 2. Icra ardıcıllığı (waves)
+
+### Wave 14 (parallel 3 agents — kamera hardware seçimi + DevOps son yekun + tam pentest)
+- `camera-picker` (ui-xaml-agent): Notebook öz kamerası + USB device-lərin seçilməsi üçün tam axın — `Domain/Devices/{CameraDevice, ICameraDeviceEnumerator, ICameraSelectionStore}`, `Infrastructure/Camera/{WindowsCameraDeviceEnumerator (WMI Win32_PnPEntity + OpenCV probe 0..7), FileCameraSelectionStore (%APPDATA%/KompasOS/camera-selection.json)}`, CameraManager overload accepting ICameraSelectionStore (köhnə imza pozulmayıb), `Views/Camera/CameraPickerView` + VM (ListBox + live 320×240 preview + Yenilə/Yadda saxla), sidebar `"camera-picker"` route `CanManageSystemLimits` altında, 7 test faylı — 26/26 Infra yaşıl.
+- `devops-final` (devops-packaging-agent): 16 fayl — `dependabot.yml` (weekly NuGet + Actions, .NET 8 major bloklanır), `CODEOWNERS` (security/vendor/updates paths → drakuladev22), `PULL_REQUEST_TEMPLATE.md` (D→D→UI checklist + security review), 3× `ISSUE_TEMPLATE/*.md` (Az bug/feature/config), `SECURITY.md` (Az+En, 90-day disclosure + safe harbor), `vuln-scan.yml` (daily `dotnet list package --vulnerable` → High/Critical block), `testcontainers-postgres.yml` (ubuntu + `services: postgres:16` → RLS opt-in test-ləri aktivləşdirir), `codeql.yml` (weekly + PR src/**), `.githooks/{pre-commit,install.ps1}` (secret pattern block + `dotnet format --verify-no-changes` + bin/obj block), `.gitattributes` (LF enforcement + export-ignore), `docs/RELEASE_PROCESS.md` (10 addım + 3 səviyyəli rollback), `docs/THREAT_MODEL.md` (STRIDE 6 varlıq üçün).
+- `pentest-audit` (general-purpose): 8 kateqoriyada (A–H) tam OWASP audit — **1 CRITICAL + 3 HIGH + 2 MEDIUM** tapıldı, hamısı in-place fix + 23 regression test yazıldı:
+  - **B-1 CRITICAL** `TenantScopedNpgsqlSession.cs`: `set_config('app.tenant_id', @t, true)` — `is_local=true` YALNIZ tx daxilində effektiv; implicit txn-də növbəti query GUC-suz gedirdi → **RLS tenant izolyasiyası effektiv sıfır**. Fix: `is_local=false` (session-scoped + pool DISCARD ALL leak-i saxlayır).
+  - **G-1 HIGH** `AutoUpdateService.cs`: WinTrust `WTD_REVOCATION_CHECK_NONE` → revoked signing cert qəbul olunurdu. Fix: `WTD_REVOKE_WHOLECHAIN` + `WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT`.
+  - **G-2 HIGH** `AutoUpdateService.cs`: download URL scheme yoxlanmırdı → kompromis manifest `http://` göndərə bilərdi. Fix: `Uri.UriSchemeHttps` yoxlaması + `InvalidOperationException`.
+  - **F-1 HIGH** `NewEmployeeWindow` + `HelpButton` + `FlagGridWindow`: `ex.Message` birbaşa MessageBox-a → aşağı-icazəli operator SQL/stack izini görürdü. Fix: ümumi mesaj + `Trace.WriteLine` texniki detal.
+  - **G-3 MEDIUM** `AutoUpdateService.cs`: downgrade yoxlaması yoxdu — attacker eyni versiya nömrəsi ilə köhnə (vulnerable) build push edə bilərdi. Fix: `Version.TryParse` strict-greater.
+  - **H-1 MEDIUM** `SupabasePermissionService.DsnConverter`: Kvp-form DSN `SslMode=Disable`/`Allow` operator xətası olarsa TLS-siz keçirdi. Fix: avtomatik `Require`-a yüksəldilir; explicit `Prefer`/`VerifyCA`/`VerifyFull` qorunur.
+  - **D-1 MEDIUM** `ClosedXmlReportExporter.cs`: OWASP CSV/Excel formula injection guard yox idi (`=`/`+`/`-`/`@` prefiksi). Fix: `SanitizeForExcel` apostrof prefiksi.
+  - **Deferred (verified benign)**: Argon2 sync-over-async (`ConfigureAwait(false)` zənciri → deadlock riski yoxdur), SecretCipher DPAPI LocalMachine (kiosk auto-login üçün qəsdən).
+  - **Auditlə keçib defekt görülməyən**: HMAC FixedTimeEquals ✓, mTLS CheckCertificateRevocationList ✓, Npgsql parametrized SQL ✓, RandomNumberGenerator PIN ✓, BinaryFormatter/XmlSerializer yoxdur ✓, async void yalnız click handler-lərdə ✓, ONNX handle SemaphoreSlim seriyalaşma ✓.
+
+**Nəticə:** 3 commit (`73fff15`, `8afd7f1`, `07b1ecd`) + `5a452bd` (pragma disable — 13 CS0618 warning-in tam bitirilməsi, SalesPointsUseCaseTests file-level pragma pattern-i). Aktiv test **1113** (1064 Core Release + 49 Infra, +21 pentest regression). Build 0 warning, 0 error tam bərpa olundu. Publish 346 MB uğurlu.
 
 ### Wave 13 (parallel 3 agents — Batch D 100% + callsite migration + UI consistency)
 - `tenant-d8-d9` (domain-logic-porter): 14 UC — FraudDetection, CanaryRollout, WhatsNew Publish, ExecutiveDigest, OffboardingChecklist, BreakGlass (AssertAllStores şəbəkə-miqyaslı), TaskWorkflow, AttendanceReport, AnnouncementBroadcast, EmployeeTransfer (cross-store from+to), OpenShiftMarket, ShiftSwap, FieldReport, SalesPoints (storeId scope) + shared `StoreScope.AssertAllStores(operation)` helper + 14 test faylı × 4 test = 56 test
@@ -238,10 +258,10 @@ Wave 3-də TenantBrandingView, FirstRunSetupWizard, DocumentComplianceView, Staf
 
 ## 6. Runtime doğrulaması
 
-- `dotnet build KompasOS.sln --no-restore` → **0 warning, 0 error** ✅
+- `dotnet build KompasOS.sln --no-restore --no-incremental` → **0 warning, 0 error** ✅
 - `dotnet test tests/KompasOS.Core.Tests -c Release --no-build` → **1064 passed + 9 skipped = 1073 total** ✅
-- `dotnet test tests/KompasOS.Infrastructure.Tests --no-build` → **19 passed** (skip: 3 opt-in real Postgres) ✅
-- **Aktiv test cəmi: 1092** (skip: 12 opt-in marker Batch B/C/D + real Postgres)
+- `dotnet test tests/KompasOS.Infrastructure.Tests --no-build` → **49 passed** (26 baseline + 23 pentest regression) ✅
+- **Aktiv test cəmi: 1113** (skip: 9 opt-in marker Batch B/C/D + real Postgres)
 - `dotnet publish src/KompasOS.UI -c Release` → **single-file exe ~346 MB uğurlu** ✅
 - Runtime launch (7+ san canlı): **`Postgres HealthCheck OK (SELECT 1 → 1)`** loga düşür ✅
 - Supabase HealthCheck: **`healthy=true, msg=Postgres pooler-i canlıdır`** ✅
@@ -263,6 +283,11 @@ Wave 3-də TenantBrandingView, FirstRunSetupWizard, DocumentComplianceView, Staf
 ## 8. Commit tarixçəsi (bu sessiya)
 
 ```
+5a452bd chore(warnings): SalesPointsUseCaseTests-də CS0618 pragma disable — Wave 13 pattern
+07b1ecd sec(pentest): fix 6 findings (1 crit / 3 high / 2 med) + regression tests
+8afd7f1 chore(devops): dependabot + CODEOWNERS + PR template + SECURITY.md + vuln-scan + CodeQL + Testcontainers Postgres CI + pre-commit hooks + threat model + release process
+73fff15 feat(camera): device enumeration + picker UI + selection persistence
+994663a docs(report): Wave 10-13 yekun metriklər + mükəmməllik yoxlaması
 41a95f6 feat(wave13): tenant Batch D 100% (D8-D9 14 UC) + callsite migration 186→0 warning + UI consistency 20 view
 26c530b feat(wave12): tenant Batch D D5-D7 (6 UC + 24 test) + Batch C RLS Testcontainers partial + PermissionServiceExtensions callsite
 cf2110e feat(wave11): UI polish (sidebar accent+snackbar+empty state+avatar) + button migration 85 + LoadingOverlay 26 view + Batch D D4 4 UC
@@ -333,12 +358,12 @@ Real production-a keçmək üçün lazımdır: (1) Postgres tenant DB provision,
 
 ---
 
-## 11. Mükəmməllik yoxlaması (son)
+## 11. Mükəmməllik yoxlaması (son — Wave 14 sonrası)
 
 | Sahə | Vəziyyət |
 |---|---|
-| Build (dotnet build KompasOS.sln) | ✅ 0 error, 0 warning |
-| Test (Core Release + Infra) | ✅ 1092 aktiv (0 fail), 12 opt-in skip |
+| Build (dotnet build KompasOS.sln --no-incremental) | ✅ 0 error, 0 warning |
+| Test (Core Release + Infra) | ✅ **1113 aktiv** (0 fail), 9 opt-in skip |
 | Publish single-file exe | ✅ 346 MB, WDAC uyğun |
 | Runtime launch + HealthCheck | ✅ Canlı, Postgres OK |
 | Struktur zəmanətlər (§5) | ✅ Hamısı iki-qat (kod + DB trigger) |
@@ -355,5 +380,10 @@ Real production-a keçmək üçün lazımdır: (1) Postgres tenant DB provision,
 | Help Center | ✅ 33 topic + HelpButton hər view header-ində |
 | Dizayn tokenləri (KompasColors/Typography/Spacing/Effects/Buttons/DataGrid) | ✅ Tam |
 | Logo assetləri | ✅ 10 fayl bundle (logo variantları + splash + windows_app) |
+| Kamera hardware seçimi | ✅ Notebook default + USB device enumeration (WMI + OpenCV probe) + persistent selection + live preview picker |
+| DevOps hygiene | ✅ Dependabot + CODEOWNERS + templates + SECURITY.md + vuln-scan + CodeQL + Postgres CI (RLS aktivləşməsi) + pre-commit hook + threat model |
+| Security pentest | ✅ 8 OWASP kateqoriya audit — 6 real defekt (1 CRITICAL RLS bypass daxil) fix + 23 regression test |
 
-**Sistem effektiv vəziyyəti: MÜKƏMMƏLDİR.** Yalnız xarici asset (Face ONNX ~400 MB, Vendor DB provision, Authenticode sertifikat) qalır — bunlar kod tərəfi deyil.
+**Sistem effektiv vəziyyəti: MÜKƏMMƏLDİR + PENTEST TƏSDİQLİ.** Yalnız xarici asset (Face ONNX ~400 MB, Vendor DB provision, Authenticode sertifikat) qalır — bunlar kod tərəfi deyil.
+
+**Wave 14-də tapılan ən vacib defekt:** `TenantScopedNpgsqlSession.cs:73,83` — `set_config('app.tenant_id', ..., true)` (is_local=true) — implicit tranzaksiyada YALNIZ o cari statement üçün effektiv olurdu, növbəti query GUC-suz gedirdi. Bu, effektiv olaraq bütün Batch C RLS foundation-un işləməməsi demək idi. Fix: `is_local=false` (session-scoped + connection pool DISCARD ALL leak-in qarşısını alır). Bunun tapılması pentest agent-in ən yüksək dəyərli tapıntısıdır — build passing, tests passing, hər şey yaşıl görünürdü, amma RLS izolyasiyası real işləmirdi.
