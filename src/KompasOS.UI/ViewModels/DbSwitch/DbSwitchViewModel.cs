@@ -84,8 +84,8 @@ public partial class DbSwitchViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = "Endpoint kataloqu yüklənir…";
 
-            var list = await _endpoints.ListAsync(ScopeTenantId);
-            var active = await _endpoints.GetActiveAsync(ScopeTenantId);
+            var list = await _endpoints.ListAsync(_actor.CurrentScope);
+            var active = await _endpoints.GetActiveAsync(_actor.CurrentScope);
             Endpoints.Clear();
             foreach (var e in list.OrderBy(e => e.Kind).ThenBy(e => e.DisplayName))
                 Endpoints.Add(new DbEndpointRowViewModel(e, active?.Id == e.Id));
@@ -93,8 +93,8 @@ public partial class DbSwitchViewModel : ObservableObject
             SelectedSource = Endpoints.FirstOrDefault(e => e.IsActive) ?? Endpoints.FirstOrDefault();
             SelectedDestination = Endpoints.FirstOrDefault(e => !e.IsActive);
 
-            IsReadOnlyLocked = await _readOnly.IsReadOnlyAsync(ScopeTenantId);
-            var pending = await _buffer.PendingCountAsync(ScopeTenantId);
+            IsReadOnlyLocked = await _readOnly.IsReadOnlyAsync(_actor.CurrentScope);
+            var pending = await _buffer.PendingCountAsync(_actor.CurrentScope);
             StatusMessage = IsReadOnlyLocked
                 ? "Sistem hazırda read-only rejimdədir — başqa fasilə davam edir."
                 : pending > 0
@@ -125,7 +125,7 @@ public partial class DbSwitchViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = $"«{SelectedDestination.DisplayName}» üçün pre-flight barmaq izi hesablanır…";
-            var checksum = await _migrator.ChecksumAsync(SelectedDestination.Endpoint);
+            var checksum = await _migrator.ChecksumAsync(_actor.CurrentScope, SelectedDestination.Endpoint);
             MessageBox.Show(
                 $"Endpoint əlçatandır. Pre-flight checksum: {checksum}",
                 "Bağlantı uğurludur", MessageBoxButton.OK, MessageBoxImage.Information);

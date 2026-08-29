@@ -63,7 +63,7 @@ public sealed class OvertimeTrackingUseCase
         var (weekStart, weekEnd) = IsoWeekBounds(workDate);
 
         var records = new List<OvertimeRecord>();
-        foreach (var span in await _worked.SpansForAsync(storeId, workDate, ct).ConfigureAwait(false))
+        foreach (var span in await _worked.SpansForAsync(TenantScope.Create(tenantId), storeId, workDate, ct).ConfigureAwait(false))
         {
             if (!span.IsMeasurable) continue;
 
@@ -78,7 +78,7 @@ public sealed class OvertimeTrackingUseCase
                 ActualHours: span.WorkedHours,
                 HoursOverNorm: Round(overtime),
                 Source: OvertimeSource.AutoAttendance);
-            await _log.SaveAsync(record, ct).ConfigureAwait(false);
+            await _log.SaveAsync(TenantScope.Create(tenantId), record, ct).ConfigureAwait(false);
             records.Add(record);
         }
 
@@ -91,13 +91,13 @@ public sealed class OvertimeTrackingUseCase
         Guid tenantId, Guid actorId, DateOnly start, DateOnly end,
         CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanViewEmployeeReports, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanViewEmployeeReports, ct).ConfigureAwait(false))
         {
             await _audit.WriteAsync("overtime.view.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("«can_view_employee_reports» səlahiyyəti yoxdur.");
         }
         if (end < start) (start, end) = (end, start);
-        return await _log.ListForPeriodAsync(tenantId, start, end, ct).ConfigureAwait(false);
+        return await _log.ListForPeriodAsync(TenantScope.Create(tenantId), start, end, ct).ConfigureAwait(false);
     }
 
     private async Task<decimal> HoursOverNormAsync(
@@ -110,7 +110,7 @@ public sealed class OvertimeTrackingUseCase
         var dailyOver = Math.Max(0m, actual - dailyNorm);
 
         // HƏMİN GÜNÜN öz sətri kənarda saxlanılır (idempotentlik).
-        var otherDays = (await _log.ListForEmployeePeriodAsync(tenantId, span.EmployeeId, weekStart, weekEnd, ct).ConfigureAwait(false))
+        var otherDays = (await _log.ListForEmployeePeriodAsync(TenantScope.Create(tenantId), span.EmployeeId, weekStart, weekEnd, ct).ConfigureAwait(false))
             .Where(r => r.WorkDate != span.WorkDate)
             .ToList();
 

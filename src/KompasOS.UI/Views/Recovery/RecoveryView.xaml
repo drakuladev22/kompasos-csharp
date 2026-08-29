@@ -22,7 +22,7 @@
             </StackPanel>
 
             <!-- Bölmə 1: İstifadəçi mesajı -->
-            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="12"
+            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">
                 <StackPanel>
                     <TextBlock Text="Müştəri mesajı" Style="{StaticResource Text.SectionLabel}"
@@ -40,7 +40,7 @@
             </materialDesign:Card>
 
             <!-- Bölmə 2: Root diaqnostikası -->
-            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="12"
+            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">
                 <StackPanel>
                     <TextBlock Text="Root diaqnostikası" Style="{StaticResource Text.SectionLabel}"

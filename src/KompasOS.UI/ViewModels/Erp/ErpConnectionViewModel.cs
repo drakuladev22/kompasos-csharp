@@ -62,7 +62,7 @@ public partial class ErpConnectionViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "1C serverləri yüklənir…";
-            var list = await _repo.ListAsync(ScopeTenantId);
+            var list = await _repo.ListAsync(_actor.CurrentScope);
             Servers.Clear();
             foreach (var s in list.OrderBy(s => s.ServerName, StringComparer.CurrentCultureIgnoreCase))
                 Servers.Add(new ErpServerRowViewModel(s));

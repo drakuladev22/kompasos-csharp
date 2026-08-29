@@ -66,7 +66,7 @@ public sealed class SupportChatUseCase
         if (trust == TimeTrustLevel.Untrusted)
             return new SupportChatResult(SupportChatOutcome.UntrustedClock, null);
 
-        if (!await _permissions.HasPermissionAsync(actorId, PermissionCatalog.DbKey(Permission.CanContactSupport), ct)
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, PermissionCatalog.DbKey(Permission.CanContactSupport), ct)
                 .ConfigureAwait(false))
         {
             await _audit.WriteAsync("support.send.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);

@@ -33,12 +33,13 @@ public sealed class CampaignPeriodsUseCase
         Guid tenantId, Guid actorId, string name, DateOnly startDate, DateOnly endDate,
         CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "campaign.create", ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "campaign.create", ct).ConfigureAwait(false);
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
 
         // Domain aqreqatı ad+tarix validasiyasını edir — istisna use case-dən buraxılır.
         var period = new CampaignPeriod(Guid.NewGuid(), tenantId, name, startDate, endDate, actorId, now);
-        await _repo.SaveAsync(period, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, period, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"campaign.created:{period.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return period;
     }
@@ -46,25 +47,27 @@ public sealed class CampaignPeriodsUseCase
     public async Task<IReadOnlyList<CampaignPeriod>> ListPeriodsAsync(
         Guid tenantId, Guid actorId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "campaign.list", ct).ConfigureAwait(false);
-        return await _repo.ListAsync(tenantId, includeInactive: true, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "campaign.list", ct).ConfigureAwait(false);
+        return await _repo.ListAsync(scope, includeInactive: true, ct).ConfigureAwait(false);
     }
 
     public async Task DeactivatePeriodAsync(
         Guid tenantId, Guid actorId, Guid periodId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "campaign.deactivate", ct).ConfigureAwait(false);
-        var period = await _repo.GetAsync(periodId, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "campaign.deactivate", ct).ConfigureAwait(false);
+        var period = await _repo.GetAsync(scope, periodId, ct).ConfigureAwait(false);
         if (period is null || period.TenantId != tenantId)
             throw new InvalidOperationException($"Kampaniya dövrü tapılmadı: {periodId}");
         period.Deactivate();
-        await _repo.SaveAsync(period, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, period, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"campaign.deactivated:{periodId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
-    private async Task RequireAsync(Guid actorId, string auditKey, CancellationToken ct)
+    private async Task RequireAsync(TenantScope scope, Guid actorId, string auditKey, CancellationToken ct)
     {
-        if (await _permissions.HasPermissionAsync(actorId, Permission.CanManageCampaignPeriods, ct).ConfigureAwait(false))
+        if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanManageCampaignPeriods, ct).ConfigureAwait(false))
             return;
         await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_manage_campaign_periods» səlahiyyəti yoxdur.");

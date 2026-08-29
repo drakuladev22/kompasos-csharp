@@ -28,7 +28,7 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
             <StackPanel MaxWidth="640" HorizontalAlignment="Left">
                 <materialDesign:Card Padding="{StaticResource Padding.Lg}"
-                                     UniformCornerRadius="10"
+                                     UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                      Background="{DynamicResource Bg.Card}"
                                      Margin="0,0,0,16">
                     <StackPanel>
@@ -73,7 +73,7 @@
                 </materialDesign:Card>
 
                 <materialDesign:Card Padding="{StaticResource Padding.Lg}"
-                                     UniformCornerRadius="10"
+                                     UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                      Background="{DynamicResource Bg.Card}">
                     <StackPanel>
                         <TextBlock Text="Bildiriş qaydaları"

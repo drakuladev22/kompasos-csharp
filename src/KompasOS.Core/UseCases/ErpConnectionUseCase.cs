@@ -48,7 +48,7 @@ public sealed class ErpConnectionUseCase
     public async Task<ErpTestResult> TestAsync(
         Guid tenantId, Guid actorId, ErpServer draft, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
             return new ErpTestResult(ErpOutcome.NotAuthorized, null);
         var result = await _tester.TestAsync(draft, ct).ConfigureAwait(false);
         return new ErpTestResult(result.Ok ? ErpOutcome.Ok : ErpOutcome.TestFailed, result);
@@ -60,7 +60,7 @@ public sealed class ErpConnectionUseCase
         string host, int port, string infobase, string username, SecretHandle password,
         int syncIntervalSeconds, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
         {
             await _audit.WriteAsync("erp.create.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new ErpServerResult(ErpOutcome.NotAuthorized, null, null);
@@ -98,7 +98,7 @@ public sealed class ErpConnectionUseCase
             return new ErpServerResult(ErpOutcome.NotActivatable, server, test);
         }
 
-        await _repo.SaveAsync(server, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(TenantScope.Create(tenantId), server, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(server.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync("erp.server.added", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new ErpServerResult(ErpOutcome.Ok, server, test);
@@ -110,14 +110,14 @@ public sealed class ErpConnectionUseCase
         string host, int port, string infobase, string username, SecretHandle password,
         int syncIntervalSeconds, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
             return new ErpServerResult(ErpOutcome.NotAuthorized, null, null);
 
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new ErpServerResult(ErpOutcome.UntrustedClock, null, null);
 
-        var server = await _repo.GetAsync(tenantId, serverId, ct).ConfigureAwait(false);
+        var server = await _repo.GetAsync(TenantScope.Create(tenantId), serverId, ct).ConfigureAwait(false);
         if (server is null)
             return new ErpServerResult(ErpOutcome.NotFound, null, null);
 
@@ -143,8 +143,8 @@ public sealed class ErpConnectionUseCase
             return new ErpServerResult(ErpOutcome.NotActivatable, server, test);
         }
 
-        await _repo.BackupAsync(tenantId, serverId, ct).ConfigureAwait(false);
-        await _repo.SaveAsync(server, ct).ConfigureAwait(false);
+        await _repo.BackupAsync(TenantScope.Create(tenantId), serverId, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(TenantScope.Create(tenantId), server, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(server.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync("erp.server.updated", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new ErpServerResult(ErpOutcome.Ok, server, test);
@@ -154,14 +154,14 @@ public sealed class ErpConnectionUseCase
     public async Task<ErpServerResult> RollbackAsync(
         Guid tenantId, Guid actorId, Guid serverId, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
             return new ErpServerResult(ErpOutcome.NotAuthorized, null, null);
 
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new ErpServerResult(ErpOutcome.UntrustedClock, null, null);
 
-        var restored = await _repo.RestoreLastBackupAsync(tenantId, serverId, actorId, now, ct).ConfigureAwait(false);
+        var restored = await _repo.RestoreLastBackupAsync(TenantScope.Create(tenantId), serverId, actorId, now, ct).ConfigureAwait(false);
         if (restored is null)
         {
             await _audit.WriteAsync("erp.rollback.no_backup", actorId, TenantScope.Root, ct).ConfigureAwait(false);

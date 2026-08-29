@@ -17,6 +17,9 @@
     <Color x:Key="Bg.SunkenColor">#FF0C0F14</Color>
     <Color x:Key="Bg.ContentColor">#FF0B0D11</Color>
     <Color x:Key="Bg.CardColor">#FF16191F</Color>
+    <!-- Data table zebra + hover — Bg.Surface-ə çox yaxın alt tonlar (Fluent 2 subtle stripe). -->
+    <Color x:Key="Bg.Surface.AltColor">#FF1F232B</Color>
+    <Color x:Key="Bg.HoverColor">#1AFFFFFF</Color>
     <Color x:Key="Bg.SidebarColor">#FF16191F</Color>
     <Color x:Key="Bg.HeaderColor">#FF101319</Color>
     <Color x:Key="Bg.TitlebarColor">#FF101319</Color>
@@ -102,6 +105,8 @@
     <SolidColorBrush x:Key="Bg.Sunken" Color="{StaticResource Bg.SunkenColor}" />
     <SolidColorBrush x:Key="Bg.Content" Color="{StaticResource Bg.ContentColor}" />
     <SolidColorBrush x:Key="Bg.Card" Color="{StaticResource Bg.CardColor}" />
+    <SolidColorBrush x:Key="Bg.Surface.Alt" Color="{StaticResource Bg.Surface.AltColor}" />
+    <SolidColorBrush x:Key="Bg.Hover" Color="{StaticResource Bg.HoverColor}" />
     <SolidColorBrush x:Key="Bg.Sidebar" Color="{StaticResource Bg.SidebarColor}" />
     <SolidColorBrush x:Key="Bg.Header" Color="{StaticResource Bg.HeaderColor}" />
     <SolidColorBrush x:Key="Bg.Titlebar" Color="{StaticResource Bg.TitlebarColor}" />

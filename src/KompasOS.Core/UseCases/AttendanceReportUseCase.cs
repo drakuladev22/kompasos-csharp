@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.UseCases;
 
@@ -20,7 +21,29 @@ public sealed class AttendanceReportUseCase
         _exporter = exporter;
     }
 
-    public async Task<byte[]> ExportMonthlyAsync(Guid storeId, int year, int month, CancellationToken ct = default)
+    /// <summary>
+    /// Aylıq davamiyyət Excel hesabatını export edir.
+    /// <para>
+    /// <b>Batch D — Wave 13 D8 StoreScope integration:</b> Store Manager öz mağazasının aylıq
+    /// hesabatını götürə bilər; HR/CEO/Root bütün mağazaları. <see cref="StoreScope.Assert"/>
+    /// başqa mağaza üçün <see cref="StoreScopeViolationException"/> atır — hesabat export-u
+    /// vasitəsi ilə cross-store leakage sızmasının qarşısı.
+    /// </para>
+    /// </summary>
+    public async Task<byte[]> ExportMonthlyAsync(
+        StoreScope actorStoreScope,
+        Guid storeId, int year, int month, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(storeId, "attendance.export_monthly");
+        return await ExportMonthlyInternalAsync(storeId, year, month, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D8: StoreScope overload istifadə et — hesabat export cross-store leakage-i bağlayır.")]
+    public Task<byte[]> ExportMonthlyAsync(Guid storeId, int year, int month, CancellationToken ct = default) =>
+        ExportMonthlyInternalAsync(storeId, year, month, ct);
+
+    private async Task<byte[]> ExportMonthlyInternalAsync(Guid storeId, int year, int month, CancellationToken ct)
     {
         var rows = await _query.GetMonthlyAsync(storeId, year, month, ct).ConfigureAwait(false);
         return await _exporter.ToExcelAsync(rows, $"Attendance {year}-{month:D2}", ct).ConfigureAwait(false);

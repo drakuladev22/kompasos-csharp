@@ -38,11 +38,37 @@ public sealed class BreakGlassUseCase
 
     // ─────────────────────────── SORĞU ─────────────────────────── //
 
-    /// <summary>Ehtiyat-admin fövqəladə giriş sorğusu göndərir.</summary>
+    /// <summary>Ehtiyat-admin fövqəladə giriş sorğusu göndərir.
+    /// <para>
+    /// <b>Batch D — Wave 13 D9 StoreScope integration (AllStores tələbi):</b> Break-Glass
+    /// Root-səviyyəli fövqəladə hal proseduresidir — Store Manager scope-u ilə çağırılması
+    /// struktur olaraq mənasızdır (trustee siyahısı onsuz da Root tərəfindən əvvəlcədən
+    /// təyin olunub). Scope struktur ikinci qatdır: SEC anti-fraud vəzifə ayrılığı ilə
+    /// paralel (bax [[fraud-detection]]).
+    /// </para>
+    /// </summary>
     public async Task<BreakGlassResult> RequestGrantAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid requesterId, string reason,
         int approvalWindowMinutes, int maxGrantsPerMonth,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("bg.request");
+        return await RequestGrantInternalAsync(tenantId, requesterId, reason, approvalWindowMinutes, maxGrantsPerMonth, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — Break-Glass AllStores mütləq tələbdir.")]
+    public Task<BreakGlassResult> RequestGrantAsync(
+        Guid tenantId, Guid requesterId, string reason,
+        int approvalWindowMinutes, int maxGrantsPerMonth,
+        CancellationToken ct = default) =>
+        RequestGrantInternalAsync(tenantId, requesterId, reason, approvalWindowMinutes, maxGrantsPerMonth, ct);
+
+    private async Task<BreakGlassResult> RequestGrantInternalAsync(
+        Guid tenantId, Guid requesterId, string reason,
+        int approvalWindowMinutes, int maxGrantsPerMonth,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -93,10 +119,27 @@ public sealed class BreakGlassUseCase
 
     // ─────────────────────────── APPROVE / REJECT ─────────────────────────── //
 
-    /// <summary>İkinci-etibarlı şəxs sorğunu təsdiqləyir — vaxt təsdiq anından başlayır.</summary>
+    /// <summary>İkinci-etibarlı şəxs sorğunu təsdiqləyir — vaxt təsdiq anından başlayır.
+    /// <para>Wave 13 D9: AllStores tələbi.</para></summary>
     public async Task<BreakGlassResult> ApproveGrantAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid grantId, Guid approverId, int durationMinutes,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("bg.approve");
+        return await ApproveGrantInternalAsync(tenantId, grantId, approverId, durationMinutes, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — Break-Glass AllStores mütləq tələbdir.")]
+    public Task<BreakGlassResult> ApproveGrantAsync(
+        Guid tenantId, Guid grantId, Guid approverId, int durationMinutes,
+        CancellationToken ct = default) =>
+        ApproveGrantInternalAsync(tenantId, grantId, approverId, durationMinutes, ct);
+
+    private async Task<BreakGlassResult> ApproveGrantInternalAsync(
+        Guid tenantId, Guid grantId, Guid approverId, int durationMinutes,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -141,9 +184,26 @@ public sealed class BreakGlassUseCase
         return new BreakGlassResult(BreakGlassOutcome.Ok, grant);
     }
 
+    /// <summary>Wave 13 D9: AllStores tələbi.</summary>
     public async Task<BreakGlassResult> RejectGrantAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid grantId, Guid approverId, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("bg.reject");
+        return await RejectGrantInternalAsync(tenantId, grantId, approverId, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — Break-Glass AllStores mütləq tələbdir.")]
+    public Task<BreakGlassResult> RejectGrantAsync(
+        Guid tenantId, Guid grantId, Guid approverId, string reason,
+        CancellationToken ct = default) =>
+        RejectGrantInternalAsync(tenantId, grantId, approverId, reason, ct);
+
+    private async Task<BreakGlassResult> RejectGrantInternalAsync(
+        Guid tenantId, Guid grantId, Guid approverId, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -167,10 +227,27 @@ public sealed class BreakGlassUseCase
 
     // ─────────────────────────── REVOKE (ROOT QAYIDIŞI) ─────────────────────────── //
 
-    /// <summary>Root qayıdıb aktiv səlahiyyəti vaxtından əvvəl dayandırır.</summary>
+    /// <summary>Root qayıdıb aktiv səlahiyyəti vaxtından əvvəl dayandırır.
+    /// <para>Wave 13 D9: AllStores tələbi.</para></summary>
     public async Task<BreakGlassResult> RevokeGrantAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid grantId, Guid rootId, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("bg.revoke");
+        return await RevokeGrantInternalAsync(tenantId, grantId, rootId, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — Break-Glass AllStores mütləq tələbdir.")]
+    public Task<BreakGlassResult> RevokeGrantAsync(
+        Guid tenantId, Guid grantId, Guid rootId, string reason,
+        CancellationToken ct = default) =>
+        RevokeGrantInternalAsync(tenantId, grantId, rootId, reason, ct);
+
+    private async Task<BreakGlassResult> RevokeGrantInternalAsync(
+        Guid tenantId, Guid grantId, Guid rootId, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

@@ -117,6 +117,7 @@ public partial class SalesReviewQueueViewModel : ObservableObject
         {
             IsBusy = true;
             await _uc.ReassignAsync(
+                _actor.CurrentStoreScope, target.StoreId ?? Guid.NewGuid(),
                 ScopeTenantId, _actor.ActorId, target.TransactionId,
                 SelectedEmployee.Id, SelectedEmployee.FullName, reason);
             StatusMessage = $"«{target.OneCDocumentId}» → {SelectedEmployee.FullName}.";
@@ -145,7 +146,9 @@ public partial class SalesReviewQueueViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            await _uc.ConfirmAsync(ScopeTenantId, _actor.ActorId, target.TransactionId);
+            await _uc.ConfirmAsync(
+                _actor.CurrentStoreScope, target.StoreId ?? Guid.NewGuid(),
+                ScopeTenantId, _actor.ActorId, target.TransactionId);
             StatusMessage = $"«{target.OneCDocumentId}» sistem təxmini ilə bağlandı.";
             await LoadAsync();
         }
@@ -172,6 +175,7 @@ public sealed class SalesReviewRowViewModel
     public string GrossAmountText => _item.GrossAmount.ToString();
     public DateTimeOffset TransactionDate => _item.TransactionDate;
     public bool IsUnassigned => _item.IsUnassigned;
+    public Guid? StoreId => _item.StoreId;
     public string BadgeAz => _item.BadgeAz;
     public string SuggestedEmployeeName => _item.SuggestedEmployeeName;
     public string? MatchReason => _item.MatchReason;

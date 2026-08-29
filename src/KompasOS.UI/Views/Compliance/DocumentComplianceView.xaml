@@ -32,7 +32,7 @@
         <!-- Toolbar -->
         <materialDesign:Card Grid.Row="1"
                              Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Margin="0,0,0,12"
                              Background="{DynamicResource Bg.Card}">
             <Grid>
@@ -77,7 +77,7 @@
             </Grid.ColumnDefinitions>
             <materialDesign:Card Grid.Column="0"
                                  Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Margin="0,0,6,0"
                                  Background="{DynamicResource State.Danger}">
                 <StackPanel>
@@ -92,7 +92,7 @@
             </materialDesign:Card>
             <materialDesign:Card Grid.Column="1"
                                  Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Margin="6,0,0,0"
                                  Background="{DynamicResource State.Warning}">
                 <StackPanel>
@@ -110,9 +110,11 @@
         <!-- Findings list -->
         <materialDesign:Card Grid.Row="3"
                              Padding="{StaticResource Padding.Sm}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <Grid>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding Findings.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                 <ItemsControl ItemsSource="{Binding Findings}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -159,6 +161,11 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
+            <shared:EmptyState IconKind="FileCheckOutline"
+                               Title="Uyğunsuzluq tapılmadı"
+                               Message="Seçilmiş işçi üçün bütün bloklayıcı sənədlər qüvvədədir və müddət pəncərəsindən kənardır."
+                               Visibility="{Binding Findings.Count, Converter={StaticResource ZeroToVisibility}}" />
+            </Grid>
         </materialDesign:Card>
 
         <Border Grid.Row="4"

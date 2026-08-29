@@ -35,10 +35,37 @@ public sealed class ShiftSwapUseCase
         _audit = audit;
     }
 
+    /// <summary>
+    /// Növbə dəyişmə sorğusu göndərir.
+    /// <para>
+    /// <b>Batch D — Wave 13 D9 StoreScope integration:</b> optional <paramref name="storeId"/> verilibsə,
+    /// aktorun scope-u həmin mağazanı əhatə etməlidir. Store Manager öz mağazasından kənar
+    /// mağazanın swap-ı üçün sorğu yarada bilməz; null storeId (mağazasız işçi) üçün check atlanır.
+    /// </para>
+    /// </summary>
     public async Task<ShiftSwapResult> SubmitAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid employeeId, DateOnly targetDate, string reason,
         Guid? requestedModeId = null, Guid? storeId = null,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        if (storeId is Guid sid)
+            actorStoreScope.Assert(sid, "swap.submit");
+        return await SubmitInternalAsync(tenantId, employeeId, targetDate, reason, requestedModeId, storeId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — shift swap mağaza scope check tələb edir.")]
+    public Task<ShiftSwapResult> SubmitAsync(
+        Guid tenantId, Guid employeeId, DateOnly targetDate, string reason,
+        Guid? requestedModeId = null, Guid? storeId = null,
+        CancellationToken ct = default) =>
+        SubmitInternalAsync(tenantId, employeeId, targetDate, reason, requestedModeId, storeId, ct);
+
+    private async Task<ShiftSwapResult> SubmitInternalAsync(
+        Guid tenantId, Guid employeeId, DateOnly targetDate, string reason,
+        Guid? requestedModeId, Guid? storeId,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -88,9 +115,29 @@ public sealed class ShiftSwapUseCase
         return new ShiftSwapResult(ShiftSwapOutcome.Ok, request);
     }
 
+    /// <summary>Approve — Wave 13 D9: sorğunun StoreId-si (varsa) scope-da olmalıdır.</summary>
     public async Task<ShiftSwapResult> ApproveAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid requestId, Guid approverId,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, requestId, ct).ConfigureAwait(false);
+        if (loaded is null) return new ShiftSwapResult(ShiftSwapOutcome.NotFound, null);
+        if (loaded.StoreId is Guid sid)
+            actorStoreScope.Assert(sid, "swap.approve");
+        return await ApproveInternalAsync(tenantId, requestId, approverId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — shift swap mağaza scope check tələb edir.")]
+    public Task<ShiftSwapResult> ApproveAsync(
+        Guid tenantId, Guid requestId, Guid approverId,
+        CancellationToken ct = default) =>
+        ApproveInternalAsync(tenantId, requestId, approverId, ct);
+
+    private async Task<ShiftSwapResult> ApproveInternalAsync(
+        Guid tenantId, Guid requestId, Guid approverId,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

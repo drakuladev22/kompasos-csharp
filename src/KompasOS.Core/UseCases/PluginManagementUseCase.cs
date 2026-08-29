@@ -42,9 +42,10 @@ public sealed class PluginManagementUseCase
 
     public async Task<PluginListResult> ListAsync(Guid tenantId, Guid actorId, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManagePlugins, ct).ConfigureAwait(false))
+        var scope = TenantScope.Create(tenantId);
+        if (!await _permissions.HasPermissionAsync(scope, actorId, Permission.CanManagePlugins, ct).ConfigureAwait(false))
             return new PluginListResult(PluginOutcome.NotAuthorized, Array.Empty<Plugin>());
-        var plugins = await _registry.ListAsync(tenantId, ct).ConfigureAwait(false);
+        var plugins = await _registry.ListAsync(scope, ct).ConfigureAwait(false);
         return new PluginListResult(PluginOutcome.Ok, plugins);
     }
 
@@ -53,7 +54,7 @@ public sealed class PluginManagementUseCase
         Guid tenantId, Guid actorId, string packagePath, PluginManifest manifest, string signatureHex,
         CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManagePlugins, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManagePlugins, ct).ConfigureAwait(false))
         {
             await _audit.WriteAsync("plugin.install.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new PluginResult(PluginOutcome.NotAuthorized, null);
@@ -84,7 +85,7 @@ public sealed class PluginManagementUseCase
             return new PluginResult(PluginOutcome.InvalidInput, null);
         }
 
-        await _registry.SaveAsync(plugin, ct).ConfigureAwait(false);
+        await _registry.SaveAsync(TenantScope.Create(tenantId), plugin, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(plugin.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync("plugin.installed", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new PluginResult(PluginOutcome.Ok, plugin);
@@ -101,15 +102,16 @@ public sealed class PluginManagementUseCase
     public async Task<PluginResult> RemoveAsync(
         Guid tenantId, Guid actorId, Guid pluginId, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManagePlugins, ct).ConfigureAwait(false))
+        var scope = TenantScope.Create(tenantId);
+        if (!await _permissions.HasPermissionAsync(scope, actorId, Permission.CanManagePlugins, ct).ConfigureAwait(false))
             return new PluginResult(PluginOutcome.NotAuthorized, null);
 
-        var plugin = await _registry.GetAsync(tenantId, pluginId, ct).ConfigureAwait(false);
+        var plugin = await _registry.GetAsync(scope, pluginId, ct).ConfigureAwait(false);
         if (plugin is null)
             return new PluginResult(PluginOutcome.NotFound, null);
 
         // Soft-delete YOX (Python izahı): plugin = kod parçası, tarixi sətirlərə istinad etmir.
-        await _registry.RemoveAsync(tenantId, pluginId, ct).ConfigureAwait(false);
+        await _registry.RemoveAsync(scope, pluginId, ct).ConfigureAwait(false);
         await _audit.WriteAsync("plugin.removed", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new PluginResult(PluginOutcome.Ok, plugin);
     }
@@ -117,20 +119,21 @@ public sealed class PluginManagementUseCase
     private async Task<PluginResult> ChangeStatusAsync(
         Guid tenantId, Guid actorId, Guid pluginId, bool approve, CancellationToken ct)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManagePlugins, ct).ConfigureAwait(false))
+        var scope = TenantScope.Create(tenantId);
+        if (!await _permissions.HasPermissionAsync(scope, actorId, Permission.CanManagePlugins, ct).ConfigureAwait(false))
             return new PluginResult(PluginOutcome.NotAuthorized, null);
 
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new PluginResult(PluginOutcome.UntrustedClock, null);
 
-        var plugin = await _registry.GetAsync(tenantId, pluginId, ct).ConfigureAwait(false);
+        var plugin = await _registry.GetAsync(scope, pluginId, ct).ConfigureAwait(false);
         if (plugin is null)
             return new PluginResult(PluginOutcome.NotFound, null);
 
         if (approve) plugin.Approve(actorId, now); else plugin.Disable(actorId, now);
 
-        await _registry.SaveAsync(plugin, ct).ConfigureAwait(false);
+        await _registry.SaveAsync(scope, plugin, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(plugin.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync(approve ? "plugin.approved" : "plugin.disabled", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new PluginResult(PluginOutcome.Ok, plugin);

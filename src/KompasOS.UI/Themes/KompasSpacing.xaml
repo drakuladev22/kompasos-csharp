@@ -70,6 +70,17 @@
     <CornerRadius x:Key="Radius.Modal">16</CornerRadius>
     <CornerRadius x:Key="Radius.Pill">999</CornerRadius>
 
+    <!--
+        Radius Double-lar — MaterialDesignThemes `Card.UniformCornerRadius`
+        `double` istəyir, `CornerRadius` deyil, ona görə tokenlərin ikili variantı.
+        Bulk-tokenizasiya üçün yaradılıb (Wave 13): bütün view-larda hardcoded
+        `UniformCornerRadius="10|12|14|16"` bu double-lara istinad edir.
+    -->
+    <system:Double x:Key="Radius.Control.Value">10</system:Double>
+    <system:Double x:Key="Radius.Cell.Value">12</system:Double>
+    <system:Double x:Key="Radius.Panel.Value">14</system:Double>
+    <system:Double x:Key="Radius.Modal.Value">16</system:Double>
+
     <!-- =========================== BORDER / FOKUS =========================== -->
     <system:Double x:Key="Border.Width">1</system:Double>
     <system:Double x:Key="Focus.RingWidth">2</system:Double>

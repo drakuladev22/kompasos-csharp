@@ -78,12 +78,13 @@
         </Grid>
 
         <!-- Siyahı -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}"
+                      Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
             <ItemsControl ItemsSource="{Binding Rows}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="10"
+                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                              Background="{DynamicResource Bg.Card}"
                                              Margin="0,0,0,8">
                             <Grid>
@@ -141,6 +142,12 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
+
+        <shared:EmptyState Grid.Row="2"
+                           IconKind="CashSync"
+                           Title="Aylıq icmalda cərimə yoxdur"
+                           Message="Bu mağaza üçün nəşr gözləyən cərimə yoxdur. Yeni cərimə daxil olduqda burada görünəcək."
+                           Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
 
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"

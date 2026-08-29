@@ -59,7 +59,7 @@
                     <!-- Yeni əlavə paneli -->
                     <materialDesign:Card Grid.Row="0"
                                          Padding="{StaticResource Padding.Md}"
-                                         UniformCornerRadius="10"
+                                         UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                          Background="{DynamicResource Bg.Card}"
                                          IsEnabled="{Binding CanEditWorkModes}"
                                          Margin="0,0,0,12">
@@ -92,12 +92,14 @@
                     </materialDesign:Card>
 
                     <!-- Siyahı -->
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <Grid Grid.Row="1">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  Visibility="{Binding WorkModes.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                         <ItemsControl ItemsSource="{Binding WorkModes}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                                         UniformCornerRadius="10"
+                                                         UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                                          Background="{DynamicResource Bg.Card}"
                                                          Margin="0,0,0,8">
                                         <Grid>
@@ -151,6 +153,11 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
+                    <shared:EmptyState IconKind="ClockOutline"
+                                       Title="İş rejimi yoxdur"
+                                       Message="Hələ heç bir iş rejimi yaradılmayıb. Yuxarıdakı paneldən yeni rejim əlavə edin."
+                                       Visibility="{Binding WorkModes.Count, Converter={StaticResource ZeroToVisibility}}" />
+                    </Grid>
                 </Grid>
             </TabItem>
 
@@ -164,7 +171,7 @@
 
                     <materialDesign:Card Grid.Row="0"
                                          Padding="{StaticResource Padding.Md}"
-                                         UniformCornerRadius="10"
+                                         UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                          Background="{DynamicResource Bg.Card}"
                                          IsEnabled="{Binding CanEditFineTypes}"
                                          Margin="0,0,0,12">
@@ -195,12 +202,14 @@
                         </Grid>
                     </materialDesign:Card>
 
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <Grid Grid.Row="1">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  Visibility="{Binding FineTypes.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                         <ItemsControl ItemsSource="{Binding FineTypes}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                                         UniformCornerRadius="10"
+                                                         UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                                          Background="{DynamicResource Bg.Card}"
                                                          Margin="0,0,0,8">
                                         <Grid>
@@ -254,6 +263,11 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
+                    <shared:EmptyState IconKind="CashMultiple"
+                                       Title="Cərimə növü yoxdur"
+                                       Message="Hələ heç bir cərimə növü qeyd edilməyib. Yuxarıdakı paneldən əlavə edin."
+                                       Visibility="{Binding FineTypes.Count, Converter={StaticResource ZeroToVisibility}}" />
+                    </Grid>
                 </Grid>
             </TabItem>
 
@@ -267,7 +281,7 @@
 
                     <materialDesign:Card Grid.Row="0"
                                          Padding="{StaticResource Padding.Md}"
-                                         UniformCornerRadius="10"
+                                         UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                          Background="{DynamicResource Bg.Card}"
                                          IsEnabled="{Binding CanEditLeaveTypes}"
                                          Margin="0,0,0,12">
@@ -298,12 +312,14 @@
                         </Grid>
                     </materialDesign:Card>
 
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <Grid Grid.Row="1">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  Visibility="{Binding LeaveTypes.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                         <ItemsControl ItemsSource="{Binding LeaveTypes}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                                         UniformCornerRadius="10"
+                                                         UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                                          Background="{DynamicResource Bg.Card}"
                                                          Margin="0,0,0,8">
                                         <Grid>
@@ -357,6 +373,11 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
+                    <shared:EmptyState IconKind="CalendarAccountOutline"
+                                       Title="İcazə növü yoxdur"
+                                       Message="Hələ heç bir icazə növü qeyd edilməyib. Yuxarıdakı paneldən əlavə edin."
+                                       Visibility="{Binding LeaveTypes.Count, Converter={StaticResource ZeroToVisibility}}" />
+                    </Grid>
                 </Grid>
             </TabItem>
         </TabControl>

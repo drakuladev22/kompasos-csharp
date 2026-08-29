@@ -156,3 +156,54 @@ public sealed class StringNotEmptyToVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotImplementedException();
 }
+
+/// <summary>
+/// Sayı sıfır olduqda <see cref="Visibility.Visible"/> (məs. EmptyState kartını görsətmək),
+/// sıfır olmayanda Collapsed. Bind mənbəyi <see cref="System.Collections.ICollection"/>
+/// (məs. <see cref="System.Collections.ObjectModel.ObservableCollection{T}"/>-in <c>Count</c>)
+/// yaxud birbaşa int/long dəyər ola bilər. ConverterParameter=«Invert» tərsinə çevirir
+/// (data varsa Visible — məs. real siyahını göstərmək).
+/// </summary>
+public sealed class ZeroToVisibilityConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        long count = value switch
+        {
+            null => 0,
+            int i => i,
+            long l => l,
+            System.Collections.ICollection c => c.Count,
+            _ => System.Convert.ToInt64(value, CultureInfo.InvariantCulture),
+        };
+        var isZero = count == 0;
+        if (parameter is string s && string.Equals(s, "Invert", StringComparison.OrdinalIgnoreCase))
+            isZero = !isZero;
+        return isZero ? Visibility.Visible : Visibility.Collapsed;
+    }
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotImplementedException();
+}
+
+/// <summary>
+/// Ad → 2 hərfli inisial (Avatar üçün fallback): «Rəşad Əliyev» → «RƏ», tək sözlü
+/// «Kompas» → «K». Boş / null dəyər üçün boş sətir qaytarır. Diakritikaları saxlayır
+/// (Azərbaycan hərfləri Ə, İ, Ö, Ü, Ş, Ç dəyişilmir) və `ToUpper(culture)` istifadə edir
+/// ki, `i` → `İ` səhv qalxımı olmasın (invariant culture Turkic-safe deyil).
+/// </summary>
+public sealed class NameToInitialsConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var name = value as string;
+        if (string.IsNullOrWhiteSpace(name)) return string.Empty;
+        var parts = name.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return string.Empty;
+        var azCulture = CultureInfo.GetCultureInfo("az-Latn-AZ");
+        if (parts.Length == 1)
+            return parts[0][..1].ToUpper(azCulture);
+        return (parts[0][..1] + parts[^1][..1]).ToUpper(azCulture);
+    }
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotImplementedException();
+}

@@ -64,12 +64,13 @@
         </Grid>
 
         <ScrollViewer Grid.Row="2" Grid.Column="0" VerticalScrollBarVisibility="Auto"
-                      Padding="{StaticResource Padding.Md}">
+                      Padding="{StaticResource Padding.Md}"
+                      Visibility="{Binding Documents.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
             <ItemsControl ItemsSource="{Binding Documents}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="10"
+                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                              Background="{DynamicResource Bg.Card}"
                                              Margin="0,0,0,8">
                             <Grid>
@@ -138,6 +139,14 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
+
+        <shared:EmptyState Grid.Row="2" Grid.Column="0"
+                           IconKind="FileDocumentMultipleOutline"
+                           Title="Sənəd yoxdur"
+                           Message="Bu işçi üçün heç bir sənəd qeyd edilməyib. Yuxarıdan «Sənəd əlavə et» ilə başla."
+                           ActionText="Sənəd əlavə et"
+                           ActionCommand="{Binding AddDocumentCommand}"
+                           Visibility="{Binding Documents.Count, Converter={StaticResource ZeroToVisibility}}" />
 
         <!-- Xəbərdarlıq paneli (14 gün) -->
         <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="1"

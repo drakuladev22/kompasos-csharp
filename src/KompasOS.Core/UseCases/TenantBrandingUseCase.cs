@@ -38,13 +38,13 @@ public sealed class TenantBrandingUseCase
 
     /// <summary>Cari brendinq — hər kəsə açıq. Sətir yoxdursa defolt qaytarılır.</summary>
     public async Task<TenantBranding> GetAsync(Guid tenantId, CancellationToken ct = default)
-        => await _repo.GetAsync(tenantId, ct).ConfigureAwait(false) ?? TenantBranding.Default(tenantId);
+        => await _repo.GetAsync(TenantScope.Create(tenantId), tenantId, ct).ConfigureAwait(false) ?? TenantBranding.Default(tenantId);
 
     public async Task<BrandingUpdateResult> UpdateAsync(
         Guid tenantId, Guid actorId, string? companyName, byte[]? logoPng, string? accentColor,
         bool clearLogo = false, bool clearAccent = false, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageSystemLimits, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageSystemLimits, ct).ConfigureAwait(false))
         {
             await _audit.WriteAsync("branding.update.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new BrandingUpdateResult(BrandingOutcome.NotAuthorized, null, string.Empty);
@@ -54,7 +54,7 @@ public sealed class TenantBrandingUseCase
         if (trust == TimeTrustLevel.Untrusted)
             return new BrandingUpdateResult(BrandingOutcome.UntrustedClock, null, string.Empty);
 
-        var branding = await _repo.GetAsync(tenantId, ct).ConfigureAwait(false)
+        var branding = await _repo.GetAsync(TenantScope.Create(tenantId), tenantId, ct).ConfigureAwait(false)
             ?? TenantBranding.Default(tenantId);
 
         string warning;
@@ -68,7 +68,7 @@ public sealed class TenantBrandingUseCase
             return new BrandingUpdateResult(BrandingOutcome.InvalidInput, branding, string.Empty);
         }
 
-        await _repo.SaveAsync(branding, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(TenantScope.Create(tenantId), branding, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(branding.CollectEvents(), ct).ConfigureAwait(false);
         // Xəbərdarlıq audit səbəbi kimi qalır — «niyə ekran oxunmur?» sualı sonra izahsız qalmasın.
         await _audit.WriteAsync(

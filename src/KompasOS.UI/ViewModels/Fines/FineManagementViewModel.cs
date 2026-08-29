@@ -82,7 +82,7 @@ public partial class FineManagementViewModel : ObservableObject
             }
 
             var employees = (await _employees.ListActiveAsync(_actor.CurrentScope)).ToDictionary(e => e.Id, e => e.FullName);
-            var pending = await _repo.ListPendingReviewAsync(ScopeTenantId, ScopeStoreId);
+            var pending = await _repo.ListPendingReviewAsync(_actor.CurrentScope, ScopeStoreId);
             foreach (var f in pending.OrderBy(f => f.IssuedAt))
             {
                 var name = employees.TryGetValue(f.EmployeeId, out var n) ? n : f.EmployeeId.ToString();

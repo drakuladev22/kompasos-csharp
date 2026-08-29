@@ -39,12 +39,13 @@
             </Button>
         </StackPanel>
 
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}"
+                      Visibility="{Binding Plugins.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
             <ItemsControl ItemsSource="{Binding Plugins}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="10"
+                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                              Background="{DynamicResource Bg.Card}"
                                              Margin="0,0,0,8">
                             <Grid>
@@ -151,6 +152,12 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
+
+        <shared:EmptyState Grid.Row="2"
+                           IconKind="PuzzleOutline"
+                           Title="Plugin quraşdırılmayıb"
+                           Message="Reyestrdə heç bir plugin yoxdur. İmzalı .kop paketini müvafiq qovluğa qoyduqdan sonra «Yenilə» ilə siyahını təzələ."
+                           Visibility="{Binding Plugins.Count, Converter={StaticResource ZeroToVisibility}}" />
 
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"

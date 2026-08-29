@@ -147,6 +147,29 @@ public sealed class StoreScope
     }
 
     /// <summary>
+    /// Şəbəkə-miqyaslı (Root/HR/CEO) əməliyyatlar üçün: scope MÜTLƏQ <see cref="StoreScopeCategory.AllStores"/>
+    /// olmalıdır. Store Manager (ForStores) və ya Camera Operator (SingleStore) əməliyyatı yerinə yetirə bilməz.
+    /// <para>
+    /// <b>Batch D — Wave 13 D8-D9 shared helper:</b> əvvəllər <c>MultiStoreBenchmarkUseCase</c>-in private
+    /// <c>RequireAllStores</c> helper-i bu funksiyanı təkrarlayırdı. Root-only siyasət (WhatsNew nəşri,
+    /// BreakGlass, CanaryRollout, FraudDetection, ExecutiveDigest) hamısı eyni struktur-critical qapıdan
+    /// keçir — bir yerdə saxlanılması dəyişikliyin bütün UC-lərə eyni davransasını təmin edir.
+    /// </para>
+    /// </summary>
+    public void AssertAllStores(string operation)
+    {
+        if (operation is null)
+            throw new ArgumentNullException(nameof(operation));
+        if (Category == StoreScopeCategory.AllStores)
+            return;
+        // Konkret store ID kandidatı — audit mesajı üçün: Category=ForStores/SingleStore + son 4 hex.
+        // Boş StoreIds AllStores-a düşürdü, bu yola gəlmir; guard olaraq Guid.Empty istifadə etmirik ki,
+        // exception-in özü consistent olsun.
+        var attempted = StoreIds.Count > 0 ? StoreIds.First() : Guid.NewGuid();
+        throw new StoreScopeViolationException(this, attempted, operation);
+    }
+
+    /// <summary>
     /// Batch yoxlama üçün: bir neçə store ID-nin hər birinin scope-a aid olduğunu təsdiq edir.
     /// Bir dənəsi belə uyğunsuz olsa DƏRHAL throw edilir (fail-fast; qismən idxalın qarşısı).
     /// Tenant scope-u əvvəlcə ayrıca yoxlanılır — birləşmiş guard.

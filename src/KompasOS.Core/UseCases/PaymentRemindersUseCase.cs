@@ -49,7 +49,7 @@ public sealed class PaymentRemindersUseCase
             var message = BuildMessage(billing, today, _offsets);
             if (message is null) continue;
 
-            if (await _log.WasSentAsync(message.StageKey, ct).ConfigureAwait(false))
+            if (await _log.WasSentAsync(TenantScope.Root, message.StageKey, ct).ConfigureAwait(false))
             {
                 run.SkippedAlreadySent++;
                 continue;
@@ -67,7 +67,7 @@ public sealed class PaymentRemindersUseCase
                 continue;
             }
 
-            await _log.MarkSentAsync(message.StageKey, now, ct).ConfigureAwait(false);
+            await _log.MarkSentAsync(TenantScope.Root, message.StageKey, now, ct).ConfigureAwait(false);
             run.Sent.Add(message);
         }
 

@@ -78,8 +78,10 @@ public sealed class FineIssuanceUseCase
         // cərimə yazmasının qarşısı (defense-in-depth CameraOnly flag yoxlamasından SONRA).
         actorStoreScope.Assert(storeId, "fine.issue.auto_delay");
 
+        var scope = TenantScope.Create(tenantId);
+
         // İdempotentlik ön-yoxlaması: eyni açarla yazılmış cərimə varsa yenidən yaratmırıq.
-        var existing = await _repo.FindByIdempotencyKeyAsync(tenantId, idempotencyKey, ct).ConfigureAwait(false);
+        var existing = await _repo.FindByIdempotencyKeyAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
         if (existing is not null) return existing;
 
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
@@ -96,7 +98,7 @@ public sealed class FineIssuanceUseCase
             leaveRequestId: leaveRequestId,
             idempotencyKey: idempotencyKey);
 
-        await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
         // Audit istisna udmur (CLAUDE.md §5) — hardcoded sətir sabit kodlanmır, dbKey deyil.
         await _audit.WriteAsync($"fine.issued.auto_delay:{fine.Id}", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
@@ -128,7 +130,9 @@ public sealed class FineIssuanceUseCase
         // (structural role escalation) dəliklərinə qarşı.
         actorStoreScope.Assert(storeId, "fine.issue.manual");
 
-        var existing = await _repo.FindByIdempotencyKeyAsync(tenantId, idempotencyKey, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+
+        var existing = await _repo.FindByIdempotencyKeyAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
         if (existing is not null) return existing;
 
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
@@ -147,7 +151,7 @@ public sealed class FineIssuanceUseCase
             photoEvidenceUrl: photoEvidenceUrl,
             idempotencyKey: idempotencyKey);
 
-        await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync($"fine.issued.manual:{fine.Id}", operatorId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;

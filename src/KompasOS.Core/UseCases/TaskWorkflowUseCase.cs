@@ -43,12 +43,47 @@ public sealed class TaskWorkflowUseCase
 
     // ─────────────────────────── ASSIGN ─────────────────────────── //
 
+    /// <summary>
+    /// Yeni tapşırıq təyin edir.
+    /// <para>
+    /// <b>Batch D — Wave 13 D8 StoreScope integration:</b> tapşırığın optional <c>storeId</c>-si
+    /// verilibsə, aktorun scope-u həmin mağazanı əhatə etməlidir. Store Manager öz mağazasından
+    /// kənar mağazaya tapşırıq təyin edə bilməz — cross-store manageri leakage-in qarşısı.
+    /// <c>storeId=null</c> (şəbəkə-səviyyəli tapşırıq — məs. Root direktivi) üçün scope check
+    /// atlanır: təsisatı təyin edən HR/Root scope-u onsuz da AllStores olur.
+    /// </para>
+    /// </summary>
     public async Task<TaskWorkflowResult> AssignAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, string title, Guid assigneeId, Guid assignedBy,
         DateTimeOffset deadline,
         string description = "", TaskPriority priority = TaskPriority.Normal,
         Guid? storeId = null, bool requiresEvidence = true,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        if (storeId is Guid sid)
+            actorStoreScope.Assert(sid, "task.assign");
+        return await AssignInternalAsync(tenantId, title, assigneeId, assignedBy, deadline,
+            description, priority, storeId, requiresEvidence, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D8: StoreScope overload istifadə et — cross-store task assign qadağandır.")]
+    public Task<TaskWorkflowResult> AssignAsync(
+        Guid tenantId, string title, Guid assigneeId, Guid assignedBy,
+        DateTimeOffset deadline,
+        string description = "", TaskPriority priority = TaskPriority.Normal,
+        Guid? storeId = null, bool requiresEvidence = true,
+        CancellationToken ct = default) =>
+        AssignInternalAsync(tenantId, title, assigneeId, assignedBy, deadline,
+            description, priority, storeId, requiresEvidence, ct);
+
+    private async Task<TaskWorkflowResult> AssignInternalAsync(
+        Guid tenantId, string title, Guid assigneeId, Guid assignedBy,
+        DateTimeOffset deadline,
+        string description, TaskPriority priority,
+        Guid? storeId, bool requiresEvidence,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -110,10 +145,36 @@ public sealed class TaskWorkflowUseCase
 
     // ─────────────────────────── SUBMIT EVIDENCE ─────────────────────────── //
 
+    /// <summary>
+    /// Sübut faylı təhkim edir. Wave 13 D8: task-ın <c>storeId</c>-si varsa scope yoxlanılır.
+    /// </summary>
     public async Task<TaskWorkflowResult> SubmitEvidenceAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid taskId, Guid assigneeId,
         IEnumerable<string> evidenceUrls,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        // Scope check task-ın storeId-si ilə: task əvvəlcədən yüklənilir; ikinci load LegacyAsync-da
+        // baş verir (kiçik overhead — testlərin oxunuşuna dəyməyəcək qədər).
+        var task = await _repo.GetByIdAsync(tenantId, taskId, ct).ConfigureAwait(false);
+        if (task is null) return new TaskWorkflowResult(TaskWorkflowOutcome.NotFound, null);
+        if (task.StoreId is Guid sid)
+            actorStoreScope.Assert(sid, "task.submit_evidence");
+        return await SubmitEvidenceLegacyAsync(tenantId, taskId, assigneeId, evidenceUrls, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D8: StoreScope overload istifadə et — task cross-store leakage qadağandır.")]
+    public Task<TaskWorkflowResult> SubmitEvidenceAsync(
+        Guid tenantId, Guid taskId, Guid assigneeId,
+        IEnumerable<string> evidenceUrls,
+        CancellationToken ct = default) =>
+        SubmitEvidenceLegacyAsync(tenantId, taskId, assigneeId, evidenceUrls, ct);
+
+    private async Task<TaskWorkflowResult> SubmitEvidenceLegacyAsync(
+        Guid tenantId, Guid taskId, Guid assigneeId,
+        IEnumerable<string> evidenceUrls,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -142,9 +203,29 @@ public sealed class TaskWorkflowUseCase
 
     // ─────────────────────────── APPROVE / REJECT ─────────────────────────── //
 
+    /// <summary>Sübutu təsdiqləyir. Wave 13 D8: task-ın <c>storeId</c>-si varsa scope yoxlanılır.</summary>
     public async Task<TaskWorkflowResult> ApproveEvidenceAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid taskId, Guid reviewerId,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, taskId, ct).ConfigureAwait(false);
+        if (loaded is null) return new TaskWorkflowResult(TaskWorkflowOutcome.NotFound, null);
+        if (loaded.StoreId is Guid sid)
+            actorStoreScope.Assert(sid, "task.approve_evidence");
+        return await ApproveEvidenceLegacyAsync(tenantId, taskId, reviewerId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D8: StoreScope overload istifadə et — task cross-store leakage qadağandır.")]
+    public Task<TaskWorkflowResult> ApproveEvidenceAsync(
+        Guid tenantId, Guid taskId, Guid reviewerId,
+        CancellationToken ct = default) =>
+        ApproveEvidenceLegacyAsync(tenantId, taskId, reviewerId, ct);
+
+    private async Task<TaskWorkflowResult> ApproveEvidenceLegacyAsync(
+        Guid tenantId, Guid taskId, Guid reviewerId,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -167,9 +248,29 @@ public sealed class TaskWorkflowUseCase
         return new TaskWorkflowResult(TaskWorkflowOutcome.Ok, task);
     }
 
+    /// <summary>Sübutu rədd edir. Wave 13 D8: task-ın <c>storeId</c>-si varsa scope yoxlanılır.</summary>
     public async Task<TaskWorkflowResult> RejectEvidenceAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid taskId, Guid reviewerId, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, taskId, ct).ConfigureAwait(false);
+        if (loaded is null) return new TaskWorkflowResult(TaskWorkflowOutcome.NotFound, null);
+        if (loaded.StoreId is Guid sid)
+            actorStoreScope.Assert(sid, "task.reject_evidence");
+        return await RejectEvidenceLegacyAsync(tenantId, taskId, reviewerId, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D8: StoreScope overload istifadə et — task cross-store leakage qadağandır.")]
+    public Task<TaskWorkflowResult> RejectEvidenceAsync(
+        Guid tenantId, Guid taskId, Guid reviewerId, string reason,
+        CancellationToken ct = default) =>
+        RejectEvidenceLegacyAsync(tenantId, taskId, reviewerId, reason, ct);
+
+    private async Task<TaskWorkflowResult> RejectEvidenceLegacyAsync(
+        Guid tenantId, Guid taskId, Guid reviewerId, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

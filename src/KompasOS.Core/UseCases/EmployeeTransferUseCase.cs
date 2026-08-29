@@ -34,10 +34,39 @@ public sealed class EmployeeTransferUseCase
         _audit = audit;
     }
 
+    /// <summary>
+    /// Köçürmə sorğusu göndərir.
+    /// <para>
+    /// <b>Batch D — Wave 13 D9 StoreScope integration:</b> sorğu-verən aktor həm mənbə
+    /// (<paramref name="fromStoreId"/>) həm də hədəf (<paramref name="toStoreId"/>) mağazaya çıxışı
+    /// olmalıdır. Store Manager öz mağazasından başqa mağazaya işçi köçürməyə cəhd etsə,
+    /// hədəf mağaza scope-dan kənar olduğu üçün atılır. HR/CEO/Root <see cref="StoreScopeCategory.AllStores"/>
+    /// ilə hər iki tərəfə çıxış tapır.
+    /// </para>
+    /// </summary>
     public async Task<TransferResult> SubmitAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid employeeId, Guid fromStoreId, Guid toStoreId,
         string reason, DateOnly? effectiveDate = null,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(fromStoreId, "transfer.submit");
+        actorStoreScope.Assert(toStoreId, "transfer.submit");
+        return await SubmitInternalAsync(tenantId, employeeId, fromStoreId, toStoreId, reason, effectiveDate, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — cross-store transfer from+to scope check tələb edir.")]
+    public Task<TransferResult> SubmitAsync(
+        Guid tenantId, Guid employeeId, Guid fromStoreId, Guid toStoreId,
+        string reason, DateOnly? effectiveDate = null,
+        CancellationToken ct = default) =>
+        SubmitInternalAsync(tenantId, employeeId, fromStoreId, toStoreId, reason, effectiveDate, ct);
+
+    private async Task<TransferResult> SubmitInternalAsync(
+        Guid tenantId, Guid employeeId, Guid fromStoreId, Guid toStoreId,
+        string reason, DateOnly? effectiveDate,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -73,8 +102,26 @@ public sealed class EmployeeTransferUseCase
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
+    /// <summary>Approve — Wave 13 D9: aktor həm mənbə həm hədəf mağazaya çıxışlı olmalıdır.</summary>
     public async Task<TransferResult> ApproveAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid requestId, Guid approverId, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, requestId, ct).ConfigureAwait(false);
+        if (loaded is null) return new TransferResult(TransferOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.FromStoreId, "transfer.approve");
+        actorStoreScope.Assert(loaded.ToStoreId, "transfer.approve");
+        return await ApproveInternalAsync(tenantId, requestId, approverId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — cross-store transfer scope check tələb edir.")]
+    public Task<TransferResult> ApproveAsync(
+        Guid tenantId, Guid requestId, Guid approverId, CancellationToken ct = default) =>
+        ApproveInternalAsync(tenantId, requestId, approverId, ct);
+
+    private async Task<TransferResult> ApproveInternalAsync(
+        Guid tenantId, Guid requestId, Guid approverId, CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -96,9 +143,29 @@ public sealed class EmployeeTransferUseCase
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
+    /// <summary>Reject — Wave 13 D9: aktor həm mənbə həm hədəf mağazaya çıxışlı olmalıdır.</summary>
     public async Task<TransferResult> RejectAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid requestId, Guid approverId, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, requestId, ct).ConfigureAwait(false);
+        if (loaded is null) return new TransferResult(TransferOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.FromStoreId, "transfer.reject");
+        actorStoreScope.Assert(loaded.ToStoreId, "transfer.reject");
+        return await RejectInternalAsync(tenantId, requestId, approverId, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — cross-store transfer scope check tələb edir.")]
+    public Task<TransferResult> RejectAsync(
+        Guid tenantId, Guid requestId, Guid approverId, string reason,
+        CancellationToken ct = default) =>
+        RejectInternalAsync(tenantId, requestId, approverId, reason, ct);
+
+    private async Task<TransferResult> RejectInternalAsync(
+        Guid tenantId, Guid requestId, Guid approverId, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -119,10 +186,32 @@ public sealed class EmployeeTransferUseCase
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
-    /// <summary>İşçi öz sorğusunu geri çəkir — DEADLOCK həlli.</summary>
+    /// <summary>İşçi öz sorğusunu geri çəkir — DEADLOCK həlli.
+    /// <para>Wave 13 D9: aktorun scope-u sorğunun MƏNBƏ mağazasını əhatə etməlidir (işçi onsuz da
+    /// oradan gəlir); HR-in AllStores scope-u da keçir. Bu, deadlock-critical yolun struktur zəmanətini
+    /// pozmur — self-withdraw hələ də sanki tələb olunur, sadəcə cross-store spoofing bloklanır.</para>
+    /// </summary>
     public async Task<TransferResult> WithdrawAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid requestId, Guid employeeId, string? reason = null,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, requestId, ct).ConfigureAwait(false);
+        if (loaded is null) return new TransferResult(TransferOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.FromStoreId, "transfer.withdraw");
+        return await WithdrawInternalAsync(tenantId, requestId, employeeId, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — cross-store transfer scope check tələb edir.")]
+    public Task<TransferResult> WithdrawAsync(
+        Guid tenantId, Guid requestId, Guid employeeId, string? reason = null,
+        CancellationToken ct = default) =>
+        WithdrawInternalAsync(tenantId, requestId, employeeId, reason, ct);
+
+    private async Task<TransferResult> WithdrawInternalAsync(
+        Guid tenantId, Guid requestId, Guid employeeId, string? reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

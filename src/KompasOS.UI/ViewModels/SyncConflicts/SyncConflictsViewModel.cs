@@ -115,6 +115,7 @@ public partial class SyncConflictsViewModel : ObservableObject
         {
             IsBusy = true;
             var result = await _uc.ResolveAsync(
+                _actor.CurrentStoreScope, conflictStoreId: null,
                 ScopeTenantId, _actor.ActorId, target.Id, resolution, reason);
             StatusMessage = result.ManualCorrectionRequired
                 ? $"«{target.TableName}»/{target.RecordId} birləşmə üçün işarələndi — manual düzəliş DAVAM edir."

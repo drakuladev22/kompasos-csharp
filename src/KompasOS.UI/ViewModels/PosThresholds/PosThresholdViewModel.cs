@@ -126,6 +126,7 @@ public partial class PosThresholdViewModel : ObservableObject
                 {
                     if (id == _actor.ActorId) { skipped++; continue; }
                     await _useCase.SetThresholdAsync(
+                        _actor.CurrentStoreScope, Guid.NewGuid(),
                         ScopeTenantId, _actor.ActorId, id,
                         row.NewDiscount, row.NewCanVoid, row.NewCanRefund,
                         note: $"Rol matrisi: {row.RoleName}");
@@ -201,6 +202,7 @@ public partial class PosThresholdViewModel : ObservableObject
         {
             IsBusy = true;
             var updated = await _useCase.SetThresholdAsync(
+                _actor.CurrentStoreScope, Guid.NewGuid(),
                 ScopeTenantId, _actor.ActorId, SelectedEmployee.Id,
                 MaxDiscountPct, CanVoid, CanRefund, Note);
             Current = updated;
@@ -241,7 +243,9 @@ public partial class PosThresholdViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            var updated = await _useCase.RevokeThresholdAsync(ScopeTenantId, _actor.ActorId, SelectedEmployee.Id);
+            var updated = await _useCase.RevokeThresholdAsync(
+                _actor.CurrentStoreScope, Guid.NewGuid(),
+                ScopeTenantId, _actor.ActorId, SelectedEmployee.Id);
             Current = updated;
             HasExistingActive = false;
             ExistingStatus = $"GERİ ALINDI ({reason.Length} simvol səbəb yazıldı)";

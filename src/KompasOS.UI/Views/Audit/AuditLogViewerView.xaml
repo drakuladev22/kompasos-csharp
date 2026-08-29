@@ -24,7 +24,7 @@
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="audit" />
 
         <materialDesign:Card Grid.Row="1" Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}"
                              Margin="0,0,0,12">
             <Grid>
@@ -86,9 +86,11 @@
         </materialDesign:Card>
 
         <materialDesign:Card Grid.Row="2" Padding="0"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}">
+            <Grid>
             <DataGrid ItemsSource="{Binding Rows}"
+                      Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}"
                       AutoGenerateColumns="False"
                       IsReadOnly="True"
                       HeadersVisibility="Column"
@@ -118,6 +120,11 @@
                     </DataGridTemplateColumn>
                 </DataGrid.Columns>
             </DataGrid>
+            <shared:EmptyState IconKind="HistoryOutline"
+                               Title="Nəticə yoxdur"
+                               Message="Bu filter üzrə audit sətri tapılmadı. Filtri dəyişin və ya tarix aralığını genişləndirin."
+                               Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
+            </Grid>
         </materialDesign:Card>
 
         <Border Grid.Row="3"

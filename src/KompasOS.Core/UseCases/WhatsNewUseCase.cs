@@ -39,10 +39,32 @@ public sealed class WhatsNewUseCase
     /// yoxlanılır.
     /// </summary>
     public async Task<WhatsNewEntry> PublishAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId, SystemRole actorRole,
         string versionLabel, string titleAz, string bodyAz,
         IReadOnlyCollection<SystemRole>? targetRoles = null,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        // Wave 13 D9: WhatsNew nəşri şəbəkə-səviyyəli dəyişiklik-jurnalıdır — Root scope-u onsuz
+        // da AllStores; scope struktur qapağı ROL yoxlamasından öndə gəlir (audit sıralaması üçün).
+        actorStoreScope.AssertAllStores("whatsnew.publish");
+        return await PublishInternalAsync(tenantId, actorId, actorRole, versionLabel, titleAz, bodyAz, targetRoles, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — WhatsNew nəşri AllStores mütləq tələbdir.")]
+    public Task<WhatsNewEntry> PublishAsync(
+        Guid tenantId, Guid actorId, SystemRole actorRole,
+        string versionLabel, string titleAz, string bodyAz,
+        IReadOnlyCollection<SystemRole>? targetRoles = null,
+        CancellationToken ct = default) =>
+        PublishInternalAsync(tenantId, actorId, actorRole, versionLabel, titleAz, bodyAz, targetRoles, ct);
+
+    private async Task<WhatsNewEntry> PublishInternalAsync(
+        Guid tenantId, Guid actorId, SystemRole actorRole,
+        string versionLabel, string titleAz, string bodyAz,
+        IReadOnlyCollection<SystemRole>? targetRoles,
+        CancellationToken ct)
     {
         if (actorRole != SystemRole.Root)
         {

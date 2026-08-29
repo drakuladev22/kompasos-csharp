@@ -44,8 +44,9 @@ public sealed class SyncConflictsUseCase
     public async Task<IReadOnlyList<SyncConflict>> InboxAsync(
         Guid tenantId, Guid actorId, int? limit = null, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "sync_conflict.list", ct).ConfigureAwait(false);
-        var items = await _repo.ListOpenAsync(tenantId, limit ?? DefaultInboxPageSize, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "sync_conflict.list", ct).ConfigureAwait(false);
+        var items = await _repo.ListOpenAsync(scope, limit ?? DefaultInboxPageSize, ct).ConfigureAwait(false);
         return items
             .OrderByDescending(i => i.IsAuditCritical)
             .ThenBy(i => i.DetectedAt)
@@ -54,8 +55,9 @@ public sealed class SyncConflictsUseCase
 
     public async Task<int> OpenCountAsync(Guid tenantId, Guid actorId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "sync_conflict.count", ct).ConfigureAwait(false);
-        return await _repo.OpenCountAsync(tenantId, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "sync_conflict.count", ct).ConfigureAwait(false);
+        return await _repo.OpenCountAsync(scope, ct).ConfigureAwait(false);
     }
 
     /// <summary>Konflikti bağlayır VƏ (KeptLocal halında) seçilmiş versiyanı hədəf sətrə TƏTBİQ EDİR.
@@ -92,13 +94,14 @@ public sealed class SyncConflictsUseCase
         ConflictResolution resolution, string note,
         CancellationToken ct)
     {
-        await RequireAsync(actorId, "sync_conflict.resolve", ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "sync_conflict.resolve", ct).ConfigureAwait(false);
         var cleaned = (note ?? string.Empty).Trim();
         if (cleaned.Length < SyncConflict.MinNoteLength)
             throw new ArgumentException(
                 $"Həll qeydi minimum {SyncConflict.MinNoteLength} simvol olmalıdır.", nameof(note));
 
-        var item = await _repo.GetAsync(conflictId, ct).ConfigureAwait(false);
+        var item = await _repo.GetAsync(scope, conflictId, ct).ConfigureAwait(false);
         if (item is null || item.TenantId != tenantId)
             throw new InvalidOperationException($"Konflikt qeydi tapılmadı: {conflictId}");
 
@@ -111,7 +114,7 @@ public sealed class SyncConflictsUseCase
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
 
         // 1. SAHİBLƏNMƏ — `resolved_at IS NULL` şərti ilə. Hədəf yazısından ƏVVƏL olması qəsdəndir.
-        var claimed = await _repo.ResolveAsync(conflictId, resolution, actorId, now, cleaned, ct).ConfigureAwait(false);
+        var claimed = await _repo.ResolveAsync(scope, conflictId, resolution, actorId, now, cleaned, ct).ConfigureAwait(false);
         if (!claimed)
             throw new InvalidOperationException(
                 $"Konflikt artıq bağlanıb — qərarı başqa istifadəçi yazıb: {conflictId}");
@@ -120,7 +123,7 @@ public sealed class SyncConflictsUseCase
         var written = 0;
         if (resolution.RequiresTargetWrite())
         {
-            written = await _repo.ApplyLocalVersionAsync(item.TableName, item.RecordId, item.LocalVersion, ct).ConfigureAwait(false);
+            written = await _repo.ApplyLocalVersionAsync(scope, item.TableName, item.RecordId, item.LocalVersion, ct).ConfigureAwait(false);
             if (written == 0)
                 throw new InvalidOperationException(
                     $"Yerli versiya hədəf sətrə yazılmadı — sətir tapılmadı və ya yazılası sütun qalmadı: {item.TableName}/{item.RecordId}");
@@ -137,9 +140,9 @@ public sealed class SyncConflictsUseCase
             ManualCorrectionRequired: resolution == ConflictResolution.Merged);
     }
 
-    private async Task RequireAsync(Guid actorId, string auditKey, CancellationToken ct)
+    private async Task RequireAsync(TenantScope scope, Guid actorId, string auditKey, CancellationToken ct)
     {
-        if (await _permissions.HasPermissionAsync(actorId, Permission.CanResolveSyncConflicts, ct).ConfigureAwait(false))
+        if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanResolveSyncConflicts, ct).ConfigureAwait(false))
             return;
         await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_resolve_sync_conflicts» səlahiyyəti yoxdur.");

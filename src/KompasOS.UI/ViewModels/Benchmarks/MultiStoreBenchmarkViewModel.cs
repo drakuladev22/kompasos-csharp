@@ -73,9 +73,9 @@ public partial class MultiStoreBenchmarkViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "Metrik yüklənir…";
-            var ranking = await _useCase.RankingAsync(ScopeTenantId, _actor.ActorId, Metric);
-            var outliers = await _useCase.OutliersAsync(ScopeTenantId, _actor.ActorId, Metric);
-            var trend = await _useCase.TrendAsync(ScopeTenantId, _actor.ActorId, Metric);
+            var ranking = await _useCase.RankingAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, Metric);
+            var outliers = await _useCase.OutliersAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, Metric);
+            var trend = await _useCase.TrendAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, Metric);
 
             Rankings.Clear();
             foreach (var r in ranking) Rankings.Add(new RankingRowVm(r, Metric));

@@ -71,7 +71,7 @@ public partial class ExecutiveDigestConfigViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "Xülasə konfiqurasiyaları yüklənir…";
-            var list = await _useCase.ListForManagementAsync(ScopeTenantId, _actor.ActorId);
+            var list = await _useCase.ListForManagementAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId);
             Configs.Clear();
             foreach (var c in list) Configs.Add(new DigestConfigRow(c));
             StatusMessage = $"{Configs.Count} konfiqurasiya (aktiv: {Configs.Count(c => c.Config.IsActive)}).";
@@ -99,7 +99,7 @@ public partial class ExecutiveDigestConfigViewModel : ObservableObject
         {
             IsBusy = true;
             var metrics = MetricChoices.Where(m => m.IsChecked).Select(m => m.Metric).ToList();
-            await _useCase.ConfigureAsync(ScopeTenantId, _actor.ActorId, RecipientRole, Frequency, metrics);
+            await _useCase.ConfigureAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, RecipientRole, Frequency, metrics);
             StatusMessage = $"Konfiqurasiya yadda saxlanıldı: {Frequency}, {metrics.Count} metrik.";
             await LoadAsync();
         }
@@ -122,7 +122,7 @@ public partial class ExecutiveDigestConfigViewModel : ObservableObject
         if (confirm != MessageBoxResult.Yes) return;
         try
         {
-            await _useCase.DeactivateAsync(ScopeTenantId, _actor.ActorId, id);
+            await _useCase.DeactivateAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, id);
             StatusMessage = "Konfiqurasiya deaktiv edildi.";
             await LoadAsync();
         }

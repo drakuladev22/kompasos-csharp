@@ -80,12 +80,13 @@
         </Grid>
 
         <!-- Siyahı -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}"
+                      Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
             <ItemsControl ItemsSource="{Binding Employees}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="10"
+                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                              Background="{DynamicResource Bg.Card}"
                                              Margin="0,0,0,8">
                             <Grid>
@@ -128,6 +129,14 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
+
+        <shared:EmptyState Grid.Row="2"
+                           IconKind="AccountGroup"
+                           Title="Heç bir işçi tapılmadı"
+                           Message="Filterinizə uyğun işçi yoxdur. Yeni işçi əlavə edin və ya filtri sıfırlayın."
+                           ActionText="Yeni işçi əlavə et"
+                           ActionCommand="{Binding CreateEmployeeCommand}"
+                           Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}}" />
 
         <!-- Status paneli -->
         <Border Grid.Row="3"

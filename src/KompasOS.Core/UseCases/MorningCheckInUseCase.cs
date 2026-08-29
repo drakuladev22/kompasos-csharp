@@ -83,7 +83,7 @@ public sealed class MorningCheckInUseCase
         // security-critical audit yoluna qoşulur).
         actorStoreScope.Assert(employeeStoreId, "checkin.step_a");
 
-        return await StartInternalAsync(employeeId, pin, ct).ConfigureAwait(false);
+        return await StartInternalAsync(actorStoreScope.Tenant, employeeId, pin, ct).ConfigureAwait(false);
     }
 
     // ─── Wave 10 D3 backwards-compat: köhnə imza test/legacy kod üçün AllStores(Root) ilə
@@ -95,10 +95,10 @@ public sealed class MorningCheckInUseCase
         // Legacy yol: employeeStoreId məlum deyil — assertion-ı atlamaq üçün StartInternal-i
         // birbaşa çağırırıq (audit trail "legacy_no_store_scope" ilə fərqləndirilə bilər;
         // hazırda ayrıca audit key yazılmır çünki köhnə davranışı hərfən qorumaq lazımdır).
-        return StartInternalAsync(employeeId, pin, ct);
+        return StartInternalAsync(TenantScope.Root, employeeId, pin, ct);
     }
 
-    private async Task<CheckInResult> StartInternalAsync(Guid employeeId, string pin, CancellationToken ct)
+    private async Task<CheckInResult> StartInternalAsync(TenantScope scope, Guid employeeId, string pin, CancellationToken ct)
     {
         var (serverTime, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -106,7 +106,7 @@ public sealed class MorningCheckInUseCase
             await _audit.WriteAsync("checkin.step_a.untrusted_clock", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
             return new CheckInResult(CheckInOutcome.UntrustedClock, null);
         }
-        var creds = await _creds.GetAsync(employeeId, ct).ConfigureAwait(false);
+        var creds = await _creds.GetAsync(scope, employeeId, ct).ConfigureAwait(false);
         if (creds is null || creds.IsDeactivated || string.IsNullOrEmpty(creds.PinHash) || !_hasher.Verify(pin, creds.PinHash))
         {
             await _audit.WriteAsync("checkin.step_b.invalid_pin", employeeId, TenantScope.Root, ct).ConfigureAwait(false);

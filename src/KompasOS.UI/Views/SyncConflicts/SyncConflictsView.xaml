@@ -63,7 +63,8 @@
             </Grid.ColumnDefinitions>
 
             <!-- SOL -->
-            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,12,0">
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,12,0"
+                          Visibility="{Binding Conflicts.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                 <ListBox ItemsSource="{Binding Conflicts}"
                          SelectedItem="{Binding SelectedConflict}"
                          Background="Transparent"
@@ -72,7 +73,7 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                                 UniformCornerRadius="10"
+                                                 UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                                  Background="{DynamicResource Bg.Card}"
                                                  Margin="0,0,0,8">
                                 <Grid>
@@ -113,6 +114,12 @@
                 </ListBox>
             </ScrollViewer>
 
+            <shared:EmptyState Grid.Column="0" Margin="0,0,12,0"
+                               IconKind="SourceMerge"
+                               Title="Sinxronizasiya konflikti yoxdur"
+                               Message="Bütün offline yazılar bulud versiyası ilə uyğundur — həll edilməli konflikt yoxdur."
+                               Visibility="{Binding Conflicts.Count, Converter={StaticResource ZeroToVisibility}}" />
+
             <!-- SAĞ: seçilmiş konfliktin 3-lu diff paneli + qərar düymələri -->
             <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
@@ -124,7 +131,7 @@
                 <!-- Başlıq (seçilmiş konflikt) -->
                 <materialDesign:Card Grid.Row="0"
                                      Padding="{StaticResource Padding.Md}"
-                                     UniformCornerRadius="10"
+                                     UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                      Background="{DynamicResource Bg.Card}"
                                      Margin="0,0,0,12"
                                      Visibility="{Binding SelectedConflict, Converter={StaticResource StringNotEmptyToVisibility}, FallbackValue=Collapsed}">
@@ -157,7 +164,7 @@
 
                     <materialDesign:Card Grid.Column="0"
                                          Padding="{StaticResource Padding.Md}"
-                                         UniformCornerRadius="10"
+                                         UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                          Background="{DynamicResource Bg.Card}"
                                          Margin="0,0,6,0">
                         <DockPanel>
@@ -189,7 +196,7 @@
 
                     <materialDesign:Card Grid.Column="1"
                                          Padding="{StaticResource Padding.Md}"
-                                         UniformCornerRadius="10"
+                                         UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                          Background="{DynamicResource Bg.Card}"
                                          Margin="6,0,0,0">
                         <DockPanel>

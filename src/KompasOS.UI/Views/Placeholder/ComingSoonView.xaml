@@ -5,7 +5,7 @@
              Background="{DynamicResource Bg.Content}">
     <Grid>
         <materialDesign:Card Padding="{StaticResource Padding.Xl}"
-                             UniformCornerRadius="14"
+                             UniformCornerRadius="{StaticResource Radius.Panel.Value}"
                              Background="{DynamicResource Bg.Card}"
                              HorizontalAlignment="Center"
                              VerticalAlignment="Center"

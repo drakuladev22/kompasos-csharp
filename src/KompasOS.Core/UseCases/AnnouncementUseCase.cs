@@ -34,10 +34,47 @@ public sealed class AnnouncementUseCase
         _audit = audit;
     }
 
+    /// <summary>
+    /// Elan yayır.
+    /// <para>
+    /// <b>Batch D — Wave 13 D9 StoreScope integration:</b> hədəf mağazalar (<paramref name="targetStoreIds"/>)
+    /// verilibsə, aktorun scope-u HAMISINI əhatə etməlidir — Store Manager öz mağazasından
+    /// kənar mağazaya elan yaya bilməz. Boş/null siyahı (tenant-səviyyəli broadcast) üçün
+    /// <see cref="StoreScopeCategory.AllStores"/> tələb olunur — Store Manager öz mağazasına
+    /// yönəldilmiş elanı bilərəkdən <c>targetStoreIds=[myStore]</c> ilə göndərməlidir.
+    /// </para>
+    /// </summary>
     public async Task<AnnouncementResult> BroadcastAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid createdBy, string titleAz, string message,
         AnnouncementScope scope, IReadOnlyCollection<Guid>? targetStoreIds = null,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        if (targetStoreIds is null || targetStoreIds.Count == 0)
+        {
+            // Tenant-səviyyəli broadcast — hər mağaza görəcək, ona görə AllStores mütləq.
+            actorStoreScope.AssertAllStores("announcement.broadcast");
+        }
+        else
+        {
+            foreach (var sid in targetStoreIds)
+                actorStoreScope.Assert(sid, "announcement.broadcast");
+        }
+        return await BroadcastInternalAsync(tenantId, createdBy, titleAz, message, scope, targetStoreIds, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — elan hədəf mağaza scope check tələb edir.")]
+    public Task<AnnouncementResult> BroadcastAsync(
+        Guid tenantId, Guid createdBy, string titleAz, string message,
+        AnnouncementScope scope, IReadOnlyCollection<Guid>? targetStoreIds = null,
+        CancellationToken ct = default) =>
+        BroadcastInternalAsync(tenantId, createdBy, titleAz, message, scope, targetStoreIds, ct);
+
+    private async Task<AnnouncementResult> BroadcastInternalAsync(
+        Guid tenantId, Guid createdBy, string titleAz, string message,
+        AnnouncementScope scope, IReadOnlyCollection<Guid>? targetStoreIds,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -65,9 +102,31 @@ public sealed class AnnouncementUseCase
         return new AnnouncementResult(AnnouncementOutcome.Ok, announcement);
     }
 
-    /// <summary>Admin elanı geri çəkir — sətir SİLİNMİR.</summary>
+    /// <summary>Admin elanı geri çəkir — sətir SİLİNMİR.
+    /// <para>Wave 13 D9: elanın hədəf mağazaları scope-da olmalıdır — cross-store withdraw qadağan.</para>
+    /// </summary>
     public async Task<AnnouncementResult> WithdrawAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid announcementId, Guid deactivatedBy, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, announcementId, ct).ConfigureAwait(false);
+        if (loaded is null) return new AnnouncementResult(AnnouncementOutcome.NotFound, null);
+        if (loaded.TargetStoreIds.Count == 0)
+            actorStoreScope.AssertAllStores("announcement.withdraw");
+        else
+            foreach (var sid in loaded.TargetStoreIds)
+                actorStoreScope.Assert(sid, "announcement.withdraw");
+        return await WithdrawInternalAsync(tenantId, announcementId, deactivatedBy, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — elan geri-çəkmə scope check tələb edir.")]
+    public Task<AnnouncementResult> WithdrawAsync(
+        Guid tenantId, Guid announcementId, Guid deactivatedBy, CancellationToken ct = default) =>
+        WithdrawInternalAsync(tenantId, announcementId, deactivatedBy, ct);
+
+    private async Task<AnnouncementResult> WithdrawInternalAsync(
+        Guid tenantId, Guid announcementId, Guid deactivatedBy, CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

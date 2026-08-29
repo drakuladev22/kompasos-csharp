@@ -101,7 +101,7 @@
         </StackPanel>
 
         <materialDesign:Card Grid.Row="3" Padding="{StaticResource Padding.Lg}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}">
             <Grid>
                 <StackPanel Visibility="{Binding IsStep0, Converter={StaticResource BoolToVisibility}}">

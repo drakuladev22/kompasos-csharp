@@ -35,7 +35,7 @@
 
         <!-- Filtrlər -->
         <materialDesign:Card Grid.Row="1" Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}"
                              Margin="0,0,0,12">
             <Grid>
@@ -66,7 +66,7 @@
         <!-- Aqreqat sayğaclar -->
         <UniformGrid Grid.Row="2" Rows="1" Columns="4" Margin="0,0,0,12">
             <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}"
                                  Margin="0,0,6,0">
                 <StackPanel>
@@ -77,7 +77,7 @@
                 </StackPanel>
             </materialDesign:Card>
             <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}"
                                  Margin="6,0,6,0">
                 <StackPanel>
@@ -88,7 +88,7 @@
                 </StackPanel>
             </materialDesign:Card>
             <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}"
                                  Margin="6,0,6,0">
                 <StackPanel>
@@ -99,7 +99,7 @@
                 </StackPanel>
             </materialDesign:Card>
             <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}"
                                  Margin="6,0,0,0">
                 <StackPanel>
@@ -112,7 +112,7 @@
         </UniformGrid>
 
         <materialDesign:Card Grid.Row="3" Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}">
             <Grid MinHeight="320">
                 <lvc:CartesianChart Series="{Binding TrendSeries}"

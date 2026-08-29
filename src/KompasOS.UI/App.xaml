@@ -25,6 +25,7 @@
                 <ResourceDictionary Source="Themes/KompasSpacing.xaml" />
                 <ResourceDictionary Source="Themes/KompasEffects.xaml" />
                 <ResourceDictionary Source="Themes/KompasButtons.xaml" />
+                <ResourceDictionary Source="Themes/KompasDataGrid.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Konverter singleton-ları -->
@@ -38,6 +39,8 @@
             <conv:EqualsConverter x:Key="EqualsConv" />
             <conv:RouteEqualsToVisibilityConverter x:Key="RouteEqualsToVisibility" />
             <conv:RouteEqualsToForegroundConverter x:Key="RouteEqualsToForeground" />
+            <conv:ZeroToVisibilityConverter x:Key="ZeroToVisibility" />
+            <conv:NameToInitialsConverter x:Key="NameToInitials" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

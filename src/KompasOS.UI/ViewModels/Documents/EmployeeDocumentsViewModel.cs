@@ -106,7 +106,7 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            var list = await _repo.ListForEmployeeAsync(ScopeTenantId, SelectedEmployee.Id);
+            var list = await _repo.ListForEmployeeAsync(_actor.CurrentScope, SelectedEmployee.Id);
             foreach (var d in list.OrderByDescending(d => d.IsActive).ThenBy(d => d.DocType))
                 Documents.Add(new DocumentRow(d));
         }

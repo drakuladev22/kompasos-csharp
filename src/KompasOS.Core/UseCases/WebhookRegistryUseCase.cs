@@ -39,9 +39,9 @@ public sealed class WebhookRegistryUseCase
 
     public async Task<WebhookListResult> ListAsync(Guid tenantId, Guid actorId, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageWebhooks, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageWebhooks, ct).ConfigureAwait(false))
             return new WebhookListResult(WebhookOutcome.NotAuthorized, Array.Empty<Webhook>());
-        var items = await _repo.ListAsync(tenantId, ct).ConfigureAwait(false);
+        var items = await _repo.ListAsync(TenantScope.Create(tenantId), ct).ConfigureAwait(false);
         return new WebhookListResult(WebhookOutcome.Ok, items);
     }
 
@@ -49,7 +49,7 @@ public sealed class WebhookRegistryUseCase
         Guid tenantId, Guid actorId, string eventType, string targetUrl, string secret,
         CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageWebhooks, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageWebhooks, ct).ConfigureAwait(false))
         {
             await _audit.WriteAsync("webhook.register.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new WebhookResult(WebhookOutcome.NotAuthorized, null);
@@ -71,7 +71,7 @@ public sealed class WebhookRegistryUseCase
         }
 
         // Plain açar YALNIZ TƏK dəfə repository-ə ötürülür — dərhal şifrələnib atılır.
-        await _repo.SaveAsync(webhook, secret, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(TenantScope.Create(tenantId), webhook, secret, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(webhook.CollectEvents(), ct).ConfigureAwait(false);
         // AUDIT ACARI DAŞIMIR — audit ekranda oxunur.
         await _audit.WriteAsync("webhook.registered", actorId, TenantScope.Root, ct).ConfigureAwait(false);
@@ -81,19 +81,19 @@ public sealed class WebhookRegistryUseCase
     public async Task<WebhookResult> SetActiveAsync(
         Guid tenantId, Guid actorId, Guid webhookId, bool isActive, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageWebhooks, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageWebhooks, ct).ConfigureAwait(false))
             return new WebhookResult(WebhookOutcome.NotAuthorized, null);
 
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new WebhookResult(WebhookOutcome.UntrustedClock, null);
 
-        var webhook = await _repo.GetAsync(tenantId, webhookId, ct).ConfigureAwait(false);
+        var webhook = await _repo.GetAsync(TenantScope.Create(tenantId), webhookId, ct).ConfigureAwait(false);
         if (webhook is null)
             return new WebhookResult(WebhookOutcome.NotFound, null);
 
         if (isActive) webhook.Activate(actorId, now); else webhook.Deactivate(actorId, now);
-        await _repo.UpdateActiveAsync(tenantId, webhookId, isActive, ct).ConfigureAwait(false);
+        await _repo.UpdateActiveAsync(TenantScope.Create(tenantId), webhookId, isActive, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(webhook.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync(isActive ? "webhook.activated" : "webhook.deactivated", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new WebhookResult(WebhookOutcome.Ok, webhook);

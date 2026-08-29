@@ -55,7 +55,7 @@ public sealed class AuditQueryUseCase
             return new AuditQueryResult(AuditQueryOutcome.UntrustedClock, null);
         }
 
-        if (!await _permissions.HasPermissionAsync(actorId, PermissionCatalog.DbKey(Permission.CanViewAuditLogs), ct)
+        if (!await _permissions.HasPermissionAsync(TenantScope.Root, actorId, PermissionCatalog.DbKey(Permission.CanViewAuditLogs), ct)
                 .ConfigureAwait(false))
         {
             await _audit.WriteAsync("audit.view.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
@@ -81,7 +81,7 @@ public sealed class AuditQueryUseCase
     /// <summary>Süzgəc dropdown-u üçün mövcud action adları — baxış hüququ eynidir.</summary>
     public async Task<IReadOnlyList<string>> AvailableActionsAsync(Guid actorId, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, PermissionCatalog.DbKey(Permission.CanViewAuditLogs), ct)
+        if (!await _permissions.HasPermissionAsync(TenantScope.Root, actorId, PermissionCatalog.DbKey(Permission.CanViewAuditLogs), ct)
                 .ConfigureAwait(false))
             return Array.Empty<string>();
         return await _reader.DistinctActionsAsync(ct).ConfigureAwait(false);

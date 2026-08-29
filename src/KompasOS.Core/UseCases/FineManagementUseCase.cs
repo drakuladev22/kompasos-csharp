@@ -73,17 +73,18 @@ public sealed class FineManagementUseCase
         // HR_Admin-ə çoxlu mağaza icazəsi verilirsə, StoreScope bütün mağazaları keçir (AllStores).
         actorStoreScope.Assert(storeId, "fine.publish_batch");
 
-        await RequirePublishAsync(actorId, "fine.publish_batch", ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequirePublishAsync(scope, actorId, "fine.publish_batch", ct).ConfigureAwait(false);
         var now = await RequireTrustedNowAsync(actorId, "fine.publish_batch", ct).ConfigureAwait(false);
         var batchId = Guid.NewGuid();
 
-        var pending = await _repo.ListPendingReviewAsync(tenantId, storeId, ct).ConfigureAwait(false);
+        var pending = await _repo.ListPendingReviewAsync(scope, storeId, ct).ConfigureAwait(false);
         var applied = new List<Guid>();
         foreach (var fine in pending)
         {
             if (fine.TenantId != tenantId) continue;
             fine.Publish(actorId, now, appealWindowHours, batchId);
-            await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
+            await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
             await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
             applied.Add(fine.Id);
         }
@@ -101,14 +102,15 @@ public sealed class FineManagementUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
 
-        await RequirePublishAsync(actorId, "fine.discard_batch", ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequirePublishAsync(scope, actorId, "fine.discard_batch", ct).ConfigureAwait(false);
         var now = await RequireTrustedNowAsync(actorId, "fine.discard_batch", ct).ConfigureAwait(false);
         var batchId = Guid.NewGuid();
 
         var applied = new List<Guid>();
         foreach (var id in fineIds)
         {
-            var fine = await _repo.GetByIdAsync(id, ct).ConfigureAwait(false);
+            var fine = await _repo.GetByIdAsync(scope, id, ct).ConfigureAwait(false);
             if (fine is null || fine.TenantId != tenantId) continue;
 
             // Fail-fast: bir fine scope-un xaricindədirsə toplu əməliyyat dayanır (throw).
@@ -117,7 +119,7 @@ public sealed class FineManagementUseCase
             actorStoreScope.Assert(fine.StoreId, "fine.discard_batch");
 
             fine.DiscardInReview(actorId, now, reason, batchId);
-            await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
+            await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
             await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
             applied.Add(id);
         }
@@ -138,10 +140,11 @@ public sealed class FineManagementUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
 
-        await RequirePublishAsync(actorId, "fine.reverse", ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequirePublishAsync(scope, actorId, "fine.reverse", ct).ConfigureAwait(false);
         var now = await RequireTrustedNowAsync(actorId, "fine.reverse", ct).ConfigureAwait(false);
 
-        var fine = await _repo.GetByIdAsync(fineId, ct).ConfigureAwait(false);
+        var fine = await _repo.GetByIdAsync(scope, fineId, ct).ConfigureAwait(false);
         if (fine is null || fine.TenantId != tenantId)
             throw new InvalidOperationException($"Cərimə tapılmadı: {fineId}");
 
@@ -150,7 +153,7 @@ public sealed class FineManagementUseCase
 
         AssertNotIssuer(actorId, fine);
         fine.Reverse(actorId, now, reason, appealId: null, newAmount: newAmount);
-        await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync($"fine.reversed:{fine.Id}:{fine.Status}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;
@@ -158,7 +161,7 @@ public sealed class FineManagementUseCase
 
     /// <summary>Aylıq icmal ekranında «cavabsız etiraz sayı» — SEC-8 sayğacı.</summary>
     public Task<int> UndecidedAppealCountAsync(Guid tenantId, CancellationToken ct = default) =>
-        _queries.UndecidedAppealCountAsync(tenantId, ct);
+        _queries.UndecidedAppealCountAsync(TenantScope.Create(tenantId), ct);
 
     private void AssertNotIssuer(Guid actorId, Fine fine)
     {
@@ -168,9 +171,9 @@ public sealed class FineManagementUseCase
             "Öz yazdığınız cəriməyə qərar verə bilməzsiniz (vəzifə ayrılığı).");
     }
 
-    private async Task RequirePublishAsync(Guid actorId, string auditKey, CancellationToken ct)
+    private async Task RequirePublishAsync(TenantScope scope, Guid actorId, string auditKey, CancellationToken ct)
     {
-        if (await _permissions.HasPermissionAsync(actorId, Permission.CanPublishFines, ct).ConfigureAwait(false))
+        if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanPublishFines, ct).ConfigureAwait(false))
             return;
         await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_publish_fines» səlahiyyəti yoxdur.");

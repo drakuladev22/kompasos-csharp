@@ -39,9 +39,9 @@ public sealed class TelegramConfigUseCase
     /// <summary>Root panelinin gördüyü ayarlar — TOKEN MASKALANMIŞ. Sətir yoxdursa BOŞ aqreqat.</summary>
     public async Task<TelegramConfigResult> GetAsync(Guid tenantId, Guid actorId, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageTelegramConfig, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageTelegramConfig, ct).ConfigureAwait(false))
             return new TelegramConfigResult(TelegramConfigOutcome.NotAuthorized, null);
-        var cfg = await _repo.GetAsync(tenantId, ct).ConfigureAwait(false) ?? TelegramConfig.Empty(tenantId);
+        var cfg = await _repo.GetAsync(TenantScope.Create(tenantId), tenantId, ct).ConfigureAwait(false) ?? TelegramConfig.Empty(tenantId);
         return new TelegramConfigResult(TelegramConfigOutcome.Ok, cfg);
     }
 
@@ -50,7 +50,7 @@ public sealed class TelegramConfigUseCase
         Guid tenantId, Guid actorId, string botToken, string chatId, bool? isActive,
         CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageTelegramConfig, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageTelegramConfig, ct).ConfigureAwait(false))
         {
             await _audit.WriteAsync("telegram.replace.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
             return new TelegramConfigResult(TelegramConfigOutcome.NotAuthorized, null);
@@ -63,7 +63,7 @@ public sealed class TelegramConfigUseCase
             return new TelegramConfigResult(TelegramConfigOutcome.UntrustedClock, null);
         }
 
-        var cfg = await _repo.GetAsync(tenantId, ct).ConfigureAwait(false) ?? TelegramConfig.Empty(tenantId);
+        var cfg = await _repo.GetAsync(TenantScope.Create(tenantId), tenantId, ct).ConfigureAwait(false) ?? TelegramConfig.Empty(tenantId);
         TelegramReplacementIntent intent;
         try
         {
@@ -75,7 +75,7 @@ public sealed class TelegramConfigUseCase
             return new TelegramConfigResult(TelegramConfigOutcome.InvalidInput, cfg);
         }
 
-        await _repo.SaveReplacementAsync(tenantId, intent, actorId, now, ct).ConfigureAwait(false);
+        await _repo.SaveReplacementAsync(TenantScope.Create(tenantId), tenantId, intent, actorId, now, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(cfg.CollectEvents(), ct).ConfigureAwait(false);
         // AUDİT MƏTNİ TOKEN DAŞIMIR — yalnız «dəyişdirildi» faktı.
         await _audit.WriteAsync(
@@ -87,19 +87,19 @@ public sealed class TelegramConfigUseCase
     public async Task<TelegramConfigResult> SetActiveAsync(
         Guid tenantId, Guid actorId, bool isActive, CancellationToken ct = default)
     {
-        if (!await _permissions.HasPermissionAsync(actorId, Permission.CanManageTelegramConfig, ct).ConfigureAwait(false))
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageTelegramConfig, ct).ConfigureAwait(false))
             return new TelegramConfigResult(TelegramConfigOutcome.NotAuthorized, null);
 
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new TelegramConfigResult(TelegramConfigOutcome.UntrustedClock, null);
 
-        var cfg = await _repo.GetAsync(tenantId, ct).ConfigureAwait(false);
+        var cfg = await _repo.GetAsync(TenantScope.Create(tenantId), tenantId, ct).ConfigureAwait(false);
         if (cfg is null)
             return new TelegramConfigResult(TelegramConfigOutcome.NotConfigured, null);
 
         cfg.SetActive(isActive, actorId, now);
-        await _repo.SetActiveAsync(tenantId, isActive, actorId, now, ct).ConfigureAwait(false);
+        await _repo.SetActiveAsync(TenantScope.Create(tenantId), tenantId, isActive, actorId, now, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(cfg.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync(
             isActive ? "telegram.config.activated" : "telegram.config.deactivated", actorId, TenantScope.Root, ct).ConfigureAwait(false);

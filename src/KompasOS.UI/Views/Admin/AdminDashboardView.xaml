@@ -16,7 +16,7 @@
             </DockPanel>
 
             <!-- DB sağlıq lövhəsi -->
-            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="12"
+            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="Database" Width="24" Height="24"
@@ -38,7 +38,7 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="12"
+                                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                              Background="{DynamicResource Bg.Card}"
                                              Width="200" Height="128" Margin="0,0,12,12">
                             <Grid>

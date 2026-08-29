@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Compliance;
 using KompasOS.Core.Interfaces;
 
@@ -45,7 +46,7 @@ public sealed class DocumentComplianceUseCase
         if (trust == TimeTrustLevel.Untrusted)
             return System.Array.Empty<DocumentRuleFinding>();
 
-        var records = await _documents.ListBlockingForEmployeeAsync(tenantId, employeeId, ct).ConfigureAwait(false);
+        var records = await _documents.ListBlockingForEmployeeAsync(TenantScope.Create(tenantId), employeeId, ct).ConfigureAwait(false);
         var referenceDate = DateOnly.FromDateTime(now.UtcDateTime);
         var snapshots = new List<BlockingDocumentSnapshot>(records.Count);
         foreach (var r in records)

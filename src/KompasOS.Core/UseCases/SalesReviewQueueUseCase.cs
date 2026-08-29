@@ -48,14 +48,16 @@ public sealed class SalesReviewQueueUseCase
         Guid tenantId, Guid actorId, Guid? serverId = null, int? limit = null,
         CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "sales_queue.list", ct).ConfigureAwait(false);
-        return await _repo.ListQueueAsync(tenantId, serverId, limit ?? DefaultQueuePageSize, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "sales_queue.list", ct).ConfigureAwait(false);
+        return await _repo.ListQueueAsync(scope, serverId, limit ?? DefaultQueuePageSize, ct).ConfigureAwait(false);
     }
 
     public async Task<int> QueueSizeAsync(Guid tenantId, Guid actorId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "sales_queue.size", ct).ConfigureAwait(false);
-        return await _repo.QueueSizeAsync(tenantId, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "sales_queue.size", ct).ConfigureAwait(false);
+        return await _repo.QueueSizeAsync(scope, ct).ConfigureAwait(false);
     }
 
     /// <summary>Sətri BAŞQA işçiyə bağlayır və (mümkünsə) xalı köçürür.
@@ -91,15 +93,16 @@ public sealed class SalesReviewQueueUseCase
         Guid newEmployeeId, string newEmployeeName, string reason,
         CancellationToken ct)
     {
-        await RequireAsync(actorId, "sales_queue.reassign", ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "sales_queue.reassign", ct).ConfigureAwait(false);
         var cleaned = CleanReason(reason);
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
 
-        var item = await _repo.GetAsync(transactionId, ct).ConfigureAwait(false)
+        var item = await _repo.GetAsync(scope, transactionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Satış sətri tapılmadı: {transactionId}");
 
         var updated = item.Reassign(newEmployeeId, newEmployeeName);
-        await _repo.AssignAsync(transactionId, newEmployeeId, item.StoreId, actorId, now, ct).ConfigureAwait(false);
+        await _repo.AssignAsync(scope, transactionId, newEmployeeId, item.StoreId, actorId, now, ct).ConfigureAwait(false);
 
         // Xal köçürməsi opsionaldır — modul Feature Toggle ilə söndürülə bilər.
         var transferred = false;
@@ -139,15 +142,16 @@ public sealed class SalesReviewQueueUseCase
         Guid tenantId, Guid actorId, Guid transactionId,
         CancellationToken ct)
     {
-        await RequireAsync(actorId, "sales_queue.confirm", ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequireAsync(scope, actorId, "sales_queue.confirm", ct).ConfigureAwait(false);
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
 
-        var item = await _repo.GetAsync(transactionId, ct).ConfigureAwait(false)
+        var item = await _repo.GetAsync(scope, transactionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Satış sətri tapılmadı: {transactionId}");
 
         // Domain qadağa: SuggestedEmployeeId null olarsa istisna atır.
         var updated = item.ConfirmMatch();
-        await _repo.ConfirmAsync(transactionId, actorId, now, ct).ConfigureAwait(false);
+        await _repo.ConfirmAsync(scope, transactionId, actorId, now, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"sales_match.confirmed:{transactionId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return new QueueResolution(updated, updated.SuggestedEmployeeId!.Value, PointsTransferred: false);
     }
@@ -160,9 +164,9 @@ public sealed class SalesReviewQueueUseCase
         return cleaned;
     }
 
-    private async Task RequireAsync(Guid actorId, string auditKey, CancellationToken ct)
+    private async Task RequireAsync(TenantScope scope, Guid actorId, string auditKey, CancellationToken ct)
     {
-        if (await _permissions.HasPermissionAsync(actorId, Permission.CanManageSalesPoints, ct).ConfigureAwait(false))
+        if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanManageSalesPoints, ct).ConfigureAwait(false))
             return;
         await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_manage_sales_points» səlahiyyəti yoxdur.");

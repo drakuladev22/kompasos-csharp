@@ -25,7 +25,7 @@
 
         <materialDesign:Card Grid.Row="2"
                              Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}">
             <Grid MinHeight="360">
                 <!-- Content: chart -->

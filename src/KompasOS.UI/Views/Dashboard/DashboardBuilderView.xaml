@@ -58,7 +58,7 @@
             </Grid.ColumnDefinitions>
 
             <materialDesign:Card Grid.Column="0" Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <ItemsControl ItemsSource="{Binding Tiles}">
@@ -126,7 +126,7 @@
             </materialDesign:Card>
 
             <materialDesign:Card Grid.Column="2" Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}">
                 <Grid>
                     <Grid.RowDefinitions>

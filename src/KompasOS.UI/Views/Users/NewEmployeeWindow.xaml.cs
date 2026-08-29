@@ -162,7 +162,7 @@ public partial class NewEmployeeWindow : Window
         Guid tenantId,
         Employee actor)
     {
-        var positionList = await positions.ListForTenantAsync(tenantId);
+        var positionList = await positions.ListForTenantAsync(KompasOS.Core.Domain.Auth.TenantScope.Create(tenantId));
         var employees = await directory.ListActiveAsync(KompasOS.Core.Domain.Auth.TenantScope.Create(tenantId));
         var stores = employees
             .Where(x => x.StoreId is not null)

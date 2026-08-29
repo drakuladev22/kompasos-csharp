@@ -72,12 +72,13 @@
         </StackPanel>
 
         <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"
-                      Padding="{StaticResource Padding.Md}">
+                      Padding="{StaticResource Padding.Md}"
+                      Visibility="{Binding Points.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
             <ItemsControl ItemsSource="{Binding Points}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="10"
+                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                              Background="{DynamicResource Bg.Card}"
                                              Margin="0,0,0,8">
                             <Grid>
@@ -140,6 +141,14 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
+
+        <shared:EmptyState Grid.Row="3"
+                           IconKind="BackupRestore"
+                           Title="Backup yaradılmayıb"
+                           Message="Hələ heç bir ehtiyat nüsxə qeydə alınmayıb. Yuxarıdan «İndi Nüsxə Yarat» ilə birincini yaradın."
+                           ActionText="İndi Nüsxə Yarat"
+                           ActionCommand="{Binding CreateNowCommand}"
+                           Visibility="{Binding Points.Count, Converter={StaticResource ZeroToVisibility}}" />
 
         <Border Grid.Row="4"
                 Background="{DynamicResource Bg.Surface}"

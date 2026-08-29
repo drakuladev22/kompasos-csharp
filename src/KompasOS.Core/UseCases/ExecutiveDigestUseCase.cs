@@ -47,32 +47,87 @@ public sealed class ExecutiveDigestUseCase
 
     // ─────────────────────────── ROOT YAZI YOLU ─────────────────────────── //
 
+    /// <summary>
+    /// Cari tenant üçün konfiqurasiya olunmuş digest siyahısı.
+    /// <para>
+    /// <b>Batch D — Wave 13 D9 StoreScope integration (AllStores tələbi):</b> Executive Digest
+    /// tenant-in İCRA rəhbərliyi üçün toplu göstərici yığımıdır — HR/CEO/Root scope-u AllStores;
+    /// Store Manager öz mağazasına göndərilən digest-ə abunə ola bilməz (digest kitabçası
+    /// «şəbəkə göstəriciləri» başlığındadır və <c>can_configure_executive_digest</c> flag-i
+    /// Store Manager-a defolt verilmir; scope struktur ikinci qatdır).
+    /// </para>
+    /// </summary>
     public async Task<IReadOnlyList<ExecutiveDigestConfig>> ListForManagementAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "digest.list", ct).ConfigureAwait(false);
-        return await _repo.ListForTenantAsync(tenantId, includeInactive: true, ct).ConfigureAwait(false);
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("digest.list");
+        return await ListForManagementInternalAsync(tenantId, actorId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — digest AllStores mütləq tələbdir.")]
+    public Task<IReadOnlyList<ExecutiveDigestConfig>> ListForManagementAsync(
+        Guid tenantId, Guid actorId, CancellationToken ct = default) =>
+        ListForManagementInternalAsync(tenantId, actorId, ct);
+
+    private async Task<IReadOnlyList<ExecutiveDigestConfig>> ListForManagementInternalAsync(
+        Guid tenantId, Guid actorId, CancellationToken ct)
+    {
+        await RequireAsync(TenantScope.Create(tenantId), actorId, "digest.list", ct).ConfigureAwait(false);
+        return await _repo.ListForTenantAsync(TenantScope.Create(tenantId), includeInactive: true, ct).ConfigureAwait(false);
     }
 
     public async Task<ExecutiveDigestConfig> ConfigureAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId,
         string recipientRole, DigestFrequency frequency, IReadOnlyList<DigestMetric> metrics,
         CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "digest.configure", ct).ConfigureAwait(false);
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("digest.configure");
+        return await ConfigureInternalAsync(tenantId, actorId, recipientRole, frequency, metrics, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — digest AllStores mütləq tələbdir.")]
+    public Task<ExecutiveDigestConfig> ConfigureAsync(
+        Guid tenantId, Guid actorId,
+        string recipientRole, DigestFrequency frequency, IReadOnlyList<DigestMetric> metrics,
+        CancellationToken ct = default) =>
+        ConfigureInternalAsync(tenantId, actorId, recipientRole, frequency, metrics, ct);
+
+    private async Task<ExecutiveDigestConfig> ConfigureInternalAsync(
+        Guid tenantId, Guid actorId,
+        string recipientRole, DigestFrequency frequency, IReadOnlyList<DigestMetric> metrics,
+        CancellationToken ct)
+    {
+        await RequireAsync(TenantScope.Create(tenantId), actorId, "digest.configure", ct).ConfigureAwait(false);
 
         var entry = new ExecutiveDigestConfig(
             id: null, tenantId: tenantId, recipientRole: recipientRole,
             frequency: frequency, metrics: metrics, createdBy: actorId);
-        var saved = await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
+        var saved = await _repo.SaveAsync(TenantScope.Create(tenantId), entry, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"digest.configured:{saved.Id}:{frequency}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return saved;
     }
 
-    public async Task DeactivateAsync(Guid tenantId, Guid actorId, Guid configId, CancellationToken ct = default)
+    public async Task DeactivateAsync(
+        StoreScope actorStoreScope,
+        Guid tenantId, Guid actorId, Guid configId, CancellationToken ct = default)
     {
-        await RequireAsync(actorId, "digest.deactivate", ct).ConfigureAwait(false);
-        await _repo.DeactivateAsync(tenantId, configId, actorId, ct).ConfigureAwait(false);
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("digest.deactivate");
+        await DeactivateInternalAsync(tenantId, actorId, configId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — digest AllStores mütləq tələbdir.")]
+    public Task DeactivateAsync(Guid tenantId, Guid actorId, Guid configId, CancellationToken ct = default) =>
+        DeactivateInternalAsync(tenantId, actorId, configId, ct);
+
+    private async Task DeactivateInternalAsync(Guid tenantId, Guid actorId, Guid configId, CancellationToken ct)
+    {
+        await RequireAsync(TenantScope.Create(tenantId), actorId, "digest.deactivate", ct).ConfigureAwait(false);
+        await _repo.DeactivateAsync(TenantScope.Create(tenantId), configId, actorId, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"digest.deactivated:{configId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
     }
 
@@ -89,7 +144,8 @@ public sealed class ExecutiveDigestUseCase
             weeklyWeekdayIso = Math.Min(7, Math.Max(1, weeklyWeekdayIso));
 
         var today = DateOnly.FromDateTime(scheduledFor.UtcDateTime);
-        var configs = await _repo.ListForTenantAsync(tenantId, includeInactive: false, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        var configs = await _repo.ListForTenantAsync(scope, includeInactive: false, ct).ConfigureAwait(false);
 
         var sent = 0;
         foreach (var config in configs)
@@ -98,10 +154,10 @@ public sealed class ExecutiveDigestUseCase
             if (window is null) continue;
             var (periodStart, periodEnd) = window.Value;
 
-            var lines = await ComputeMetricLinesAsync(tenantId, config.Metrics, periodStart, periodEnd, ct).ConfigureAwait(false);
+            var lines = await ComputeMetricLinesAsync(scope, config.Metrics, periodStart, periodEnd, ct).ConfigureAwait(false);
             await _notifier.DeliverAsync(tenantId, config, periodStart, periodEnd, lines, ct).ConfigureAwait(false);
             if (config.Id is Guid cid)
-                await _repo.MarkSentAsync(tenantId, cid, now, ct).ConfigureAwait(false);
+                await _repo.MarkSentAsync(scope, cid, now, ct).ConfigureAwait(false);
             config.MarkSent(now);
             sent++;
         }
@@ -110,13 +166,13 @@ public sealed class ExecutiveDigestUseCase
     }
 
     private async Task<IReadOnlyList<string>> ComputeMetricLinesAsync(
-        Guid tenantId, IReadOnlyList<DigestMetric> metrics,
+        TenantScope scope, IReadOnlyList<DigestMetric> metrics,
         DateOnly start, DateOnly end, CancellationToken ct)
     {
         var lines = new List<string>();
         foreach (var m in metrics)
         {
-            var value = await _provider.MetricValueAsync(tenantId, m, start, end, ct).ConfigureAwait(false);
+            var value = await _provider.MetricValueAsync(scope, m, start, end, ct).ConfigureAwait(false);
             lines.Add($"{LabelOf(m)}: {value}");
         }
         return lines;
@@ -158,9 +214,9 @@ public sealed class ExecutiveDigestUseCase
 
     private static DateOnly LocalDate(DateTimeOffset moment) => DateOnly.FromDateTime(moment.UtcDateTime);
 
-    private async Task RequireAsync(Guid actorId, string auditKey, CancellationToken ct)
+    private async Task RequireAsync(TenantScope scope, Guid actorId, string auditKey, CancellationToken ct)
     {
-        if (await _permissions.HasPermissionAsync(actorId, Permission.CanConfigureExecutiveDigest, ct).ConfigureAwait(false))
+        if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanConfigureExecutiveDigest, ct).ConfigureAwait(false))
             return;
         await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_configure_executive_digest» səlahiyyəti yoxdur.");

@@ -57,7 +57,7 @@ public sealed class BackupAccessUseCase
         Require(actor, now);
 
         var today = DateOnly.FromDateTime(now.UtcDateTime);
-        var records = await _catalog.ListAvailableAsync(tenantId, limit, ct).ConfigureAwait(false);
+        var records = await _catalog.ListAvailableAsync(TenantScope.Create(tenantId), limit, ct).ConfigureAwait(false);
         var points = new List<RestorePoint>(records.Count);
         foreach (var r in records)
         {
@@ -76,7 +76,7 @@ public sealed class BackupAccessUseCase
             throw new InvalidOperationException("Untrusted clock — manual backup icra edilə bilməz.");
         Require(actor, now);
 
-        var record = await _operations.CreateAsync(tenantId, BackupType.Manual, ct).ConfigureAwait(false);
+        var record = await _operations.CreateAsync(TenantScope.Create(tenantId), BackupType.Manual, ct).ConfigureAwait(false);
         await _audit.WriteAsync("backup.created_manually", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
         return record;
     }
@@ -99,7 +99,7 @@ public sealed class BackupAccessUseCase
         Require(actor, now);
 
         await _audit.WriteAsync("backup.restore_requested", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
-        await _operations.RestoreAsync(record, targetDsn, confirmation, actor.Id, ct).ConfigureAwait(false);
+        await _operations.RestoreAsync(TenantScope.Create(tenantId), record, targetDsn, confirmation, actor.Id, ct).ConfigureAwait(false);
         await _audit.WriteAsync("backup.restore_completed", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
     }
 

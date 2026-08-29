@@ -51,7 +51,7 @@
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
             <materialDesign:Card Padding="{StaticResource Padding.Lg}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}">
                 <Grid>
                     <Grid.ColumnDefinitions>

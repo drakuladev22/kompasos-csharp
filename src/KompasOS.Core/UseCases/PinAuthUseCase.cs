@@ -37,7 +37,7 @@ public sealed class PinAuthUseCase
 
     public async Task<AuthAttemptResult> AuthenticateAsync(Guid employeeId, string pin, string? totpCode, CancellationToken cancellationToken = default)
     {
-        var creds = await _store.GetAsync(employeeId, cancellationToken).ConfigureAwait(false);
+        var creds = await _store.GetAsync(TenantScope.Root, employeeId, cancellationToken).ConfigureAwait(false);
         if (creds is null || creds.IsDeactivated)
         {
             await _audit.WriteAsync("auth.pin.no_user", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
@@ -61,7 +61,7 @@ public sealed class PinAuthUseCase
             {
                 newLocked = now.AddMinutes(_policy.LockoutMinutes);
             }
-            await _store.UpdateAttemptsAsync(employeeId, newFailed, newLocked, cancellationToken).ConfigureAwait(false);
+            await _store.UpdateAttemptsAsync(TenantScope.Root, employeeId, newFailed, newLocked, cancellationToken).ConfigureAwait(false);
             await _audit.WriteAsync("auth.pin.invalid", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
             return new AuthAttemptResult(AuthOutcome.InvalidCredentials, null, newLocked - now);
         }
@@ -81,7 +81,7 @@ public sealed class PinAuthUseCase
         }
 
         // Uğur — sayğac sıfırlanır.
-        await _store.UpdateAttemptsAsync(employeeId, 0, null, cancellationToken).ConfigureAwait(false);
+        await _store.UpdateAttemptsAsync(TenantScope.Root, employeeId, 0, null, cancellationToken).ConfigureAwait(false);
         await _audit.WriteAsync("auth.success", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
         return new AuthAttemptResult(AuthOutcome.Success, employeeId, null);
     }

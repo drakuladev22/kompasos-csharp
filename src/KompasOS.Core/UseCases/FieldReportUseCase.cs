@@ -37,13 +37,40 @@ public sealed class FieldReportUseCase
 
     // ─────────────────────────── SUBMIT ─────────────────────────── //
 
+    /// <summary>
+    /// Sahə hesabatı göndərir. Wave 13 D9: <paramref name="storeId"/> aktorun scope-unda olmalıdır.
+    /// </summary>
     public async Task<FieldReportResult> SubmitAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, string reportType, string category,
         Guid storeId, Guid reportedBy, string detail,
         IEnumerable<FieldReportChecklistItem>? items = null,
         IEnumerable<string>? photoRefs = null,
         int minDetailLength = FieldReport.SchemaMinDetailLength,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(storeId, "field_report.submit");
+        return await SubmitInternalAsync(tenantId, reportType, category, storeId, reportedBy, detail, items, photoRefs, minDetailLength, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — sahə hesabatı mağaza scope check tələb edir.")]
+    public Task<FieldReportResult> SubmitAsync(
+        Guid tenantId, string reportType, string category,
+        Guid storeId, Guid reportedBy, string detail,
+        IEnumerable<FieldReportChecklistItem>? items = null,
+        IEnumerable<string>? photoRefs = null,
+        int minDetailLength = FieldReport.SchemaMinDetailLength,
+        CancellationToken ct = default) =>
+        SubmitInternalAsync(tenantId, reportType, category, storeId, reportedBy, detail, items, photoRefs, minDetailLength, ct);
+
+    private async Task<FieldReportResult> SubmitInternalAsync(
+        Guid tenantId, string reportType, string category,
+        Guid storeId, Guid reportedBy, string detail,
+        IEnumerable<FieldReportChecklistItem>? items,
+        IEnumerable<string>? photoRefs,
+        int minDetailLength,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -121,11 +148,34 @@ public sealed class FieldReportUseCase
 
     // ─────────────────────────── CLOSE (RESOLVED/DISMISSED) ─────────────────────────── //
 
+    /// <summary>Hesabatı bağlayır. Wave 13 D9: hesabatın StoreId-si scope-da olmalıdır.</summary>
     public async Task<FieldReportResult> CloseAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid reportId, FieldReportStatus status,
         Guid closedBy, string note,
         int minNoteLength = FieldReport.SchemaMinDetailLength,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, reportId, ct).ConfigureAwait(false);
+        if (loaded is null) return new FieldReportResult(FieldReportOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.StoreId, "field_report.close");
+        return await CloseInternalAsync(tenantId, reportId, status, closedBy, note, minNoteLength, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — hesabat bağlama mağaza scope check tələb edir.")]
+    public Task<FieldReportResult> CloseAsync(
+        Guid tenantId, Guid reportId, FieldReportStatus status,
+        Guid closedBy, string note,
+        int minNoteLength = FieldReport.SchemaMinDetailLength,
+        CancellationToken ct = default) =>
+        CloseInternalAsync(tenantId, reportId, status, closedBy, note, minNoteLength, ct);
+
+    private async Task<FieldReportResult> CloseInternalAsync(
+        Guid tenantId, Guid reportId, FieldReportStatus status,
+        Guid closedBy, string note,
+        int minNoteLength,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

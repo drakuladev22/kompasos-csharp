@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Staffing;
 using KompasOS.Core.Interfaces;
 
@@ -72,7 +73,8 @@ public sealed class StaffingPatternUseCase
         var until = today.AddDays(-1);
         var since = until.AddDays(-(basedOnWeeks * DaysPerWeek - 1));
 
-        var observations = await _history.HeadcountByDayAsync(tenantId, storeId, since, until, ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        var observations = await _history.HeadcountByDayAsync(scope, storeId, since, until, ct).ConfigureAwait(false);
         var grouped = GroupByIsoWeekday(observations);
         var updated = 0;
         foreach (var (weekday, headcounts) in grouped)
@@ -81,7 +83,7 @@ public sealed class StaffingPatternUseCase
             var suggestion = new StaffingPatternSuggestion(
                 tenantId, storeId, weekday, mean, campaignAdjustedHeadcount: null,
                 basedOnWeeks, now);
-            await _suggestions.SaveAsync(suggestion, ct).ConfigureAwait(false);
+            await _suggestions.SaveAsync(scope, suggestion, ct).ConfigureAwait(false);
             updated++;
         }
 
@@ -91,7 +93,7 @@ public sealed class StaffingPatternUseCase
     public async Task<IReadOnlyList<StaffingPatternSuggestion>> SuggestionsForAsync(
         Guid tenantId, Guid storeId, CancellationToken ct = default)
     {
-        var raw = await _suggestions.ListForStoreAsync(tenantId, storeId, ct).ConfigureAwait(false);
+        var raw = await _suggestions.ListForStoreAsync(TenantScope.Create(tenantId), storeId, ct).ConfigureAwait(false);
         var sorted = new List<StaffingPatternSuggestion>(raw);
         sorted.Sort((a, b) => a.IsoWeekday.CompareTo(b.IsoWeekday));
         return sorted;

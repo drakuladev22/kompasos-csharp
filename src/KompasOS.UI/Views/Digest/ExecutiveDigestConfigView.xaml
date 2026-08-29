@@ -30,7 +30,7 @@
             </Grid.ColumnDefinitions>
 
             <materialDesign:Card Grid.Column="0" Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}">
                 <StackPanel>
                     <TextBlock Text="Yeni konfiqurasiya"
@@ -77,7 +77,7 @@
             </materialDesign:Card>
 
             <materialDesign:Card Grid.Column="2" Padding="0"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}">
                 <DataGrid ItemsSource="{Binding Configs}"
                           AutoGenerateColumns="False"

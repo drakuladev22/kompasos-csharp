@@ -35,12 +35,37 @@ public sealed class SalesPointsUseCase
         _audit = audit;
     }
 
+    /// <summary>
+    /// Satış xalı verir. Wave 13 D9: <paramref name="storeId"/> aktorun scope-unda olmalıdır.
+    /// </summary>
     public async Task<PointsResult> AwardAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid employeeId, Guid storeId, int points,
         MatchConfidence confidence = MatchConfidence.ExactMatch,
         Guid? salesTransactionId = null, Money? grossAmount = null,
         int disputeWindowHours = PointsEntry.DefaultDisputeWindowHours,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(storeId, "points.award");
+        return await AwardInternalAsync(tenantId, employeeId, storeId, points, confidence, salesTransactionId, grossAmount, disputeWindowHours, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — sales points mağaza scope check tələb edir.")]
+    public Task<PointsResult> AwardAsync(
+        Guid tenantId, Guid employeeId, Guid storeId, int points,
+        MatchConfidence confidence = MatchConfidence.ExactMatch,
+        Guid? salesTransactionId = null, Money? grossAmount = null,
+        int disputeWindowHours = PointsEntry.DefaultDisputeWindowHours,
+        CancellationToken ct = default) =>
+        AwardInternalAsync(tenantId, employeeId, storeId, points, confidence, salesTransactionId, grossAmount, disputeWindowHours, ct);
+
+    private async Task<PointsResult> AwardInternalAsync(
+        Guid tenantId, Guid employeeId, Guid storeId, int points,
+        MatchConfidence confidence,
+        Guid? salesTransactionId, Money? grossAmount,
+        int disputeWindowHours,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -64,8 +89,25 @@ public sealed class SalesPointsUseCase
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 
+    /// <summary>Wave 13 D9: entry.StoreId scope-da olmalıdır.</summary>
     public async Task<PointsResult> OpenDisputeAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid entryId, string reason, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, entryId, ct).ConfigureAwait(false);
+        if (loaded is null) return new PointsResult(PointsOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.StoreId, "points.open_dispute");
+        return await OpenDisputeInternalAsync(tenantId, entryId, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — sales points mağaza scope check tələb edir.")]
+    public Task<PointsResult> OpenDisputeAsync(
+        Guid tenantId, Guid entryId, string reason, CancellationToken ct = default) =>
+        OpenDisputeInternalAsync(tenantId, entryId, reason, ct);
+
+    private async Task<PointsResult> OpenDisputeInternalAsync(
+        Guid tenantId, Guid entryId, string reason, CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -84,9 +126,28 @@ public sealed class SalesPointsUseCase
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 
+    /// <summary>Wave 13 D9: entry.StoreId scope-da olmalıdır.</summary>
     public async Task<PointsResult> CorrectAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid entryId, int newPoints, Guid decidedBy, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, entryId, ct).ConfigureAwait(false);
+        if (loaded is null) return new PointsResult(PointsOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.StoreId, "points.correct");
+        return await CorrectInternalAsync(tenantId, entryId, newPoints, decidedBy, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — sales points mağaza scope check tələb edir.")]
+    public Task<PointsResult> CorrectAsync(
+        Guid tenantId, Guid entryId, int newPoints, Guid decidedBy, string reason,
+        CancellationToken ct = default) =>
+        CorrectInternalAsync(tenantId, entryId, newPoints, decidedBy, reason, ct);
+
+    private async Task<PointsResult> CorrectInternalAsync(
+        Guid tenantId, Guid entryId, int newPoints, Guid decidedBy, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -103,9 +164,28 @@ public sealed class SalesPointsUseCase
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 
+    /// <summary>Wave 13 D9: entry.StoreId scope-da olmalıdır.</summary>
     public async Task<PointsResult> ReverseAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid entryId, Guid decidedBy, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, entryId, ct).ConfigureAwait(false);
+        if (loaded is null) return new PointsResult(PointsOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.StoreId, "points.reverse");
+        return await ReverseInternalAsync(tenantId, entryId, decidedBy, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — sales points mağaza scope check tələb edir.")]
+    public Task<PointsResult> ReverseAsync(
+        Guid tenantId, Guid entryId, Guid decidedBy, string reason,
+        CancellationToken ct = default) =>
+        ReverseInternalAsync(tenantId, entryId, decidedBy, reason, ct);
+
+    private async Task<PointsResult> ReverseInternalAsync(
+        Guid tenantId, Guid entryId, Guid decidedBy, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -121,9 +201,28 @@ public sealed class SalesPointsUseCase
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 
+    /// <summary>Wave 13 D9: entry.StoreId scope-da olmalıdır.</summary>
     public async Task<PointsResult> RejectDisputeAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid entryId, Guid decidedBy, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, entryId, ct).ConfigureAwait(false);
+        if (loaded is null) return new PointsResult(PointsOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.StoreId, "points.reject_dispute");
+        return await RejectDisputeInternalAsync(tenantId, entryId, decidedBy, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — sales points mağaza scope check tələb edir.")]
+    public Task<PointsResult> RejectDisputeAsync(
+        Guid tenantId, Guid entryId, Guid decidedBy, string reason,
+        CancellationToken ct = default) =>
+        RejectDisputeInternalAsync(tenantId, entryId, decidedBy, reason, ct);
+
+    private async Task<PointsResult> RejectDisputeInternalAsync(
+        Guid tenantId, Guid entryId, Guid decidedBy, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

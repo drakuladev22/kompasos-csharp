@@ -72,7 +72,7 @@
         </StackPanel>
 
         <materialDesign:Card Grid.Row="3" Padding="0"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}">
             <DataGrid ItemsSource="{Binding Groups}"
                       AutoGenerateColumns="False"
@@ -125,7 +125,7 @@
         </materialDesign:Card>
 
         <materialDesign:Card Grid.Row="4" Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}"
                              Margin="0,12,0,12">
             <StackPanel>

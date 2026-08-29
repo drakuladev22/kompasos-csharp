@@ -33,8 +33,27 @@ public sealed class FraudDetectionUseCase
 
     /// <summary>
     /// Verilmiş embedding-ə çox oxşar başqa aktiv işçilər axtar (dubblik hesabı əlaməti).
+    /// <para>
+    /// <b>Batch D — Wave 13 D8 StoreScope integration (AllStores tələbi):</b> Fraud detection ADI
+    /// üstündə şəbəkə-miqyaslıdır — bir işçinin başqa mağazada dublikat kartı yaratması ən çox
+    /// təhlükəli haldır (Camera Operator ola bilməz). Store Manager öz mağazasına baxsa dublikatları
+    /// «görməzdən gələ» bilərdi (əgər dublikat başqa mağazadadır); ona görə <see cref="StoreScopeCategory.AllStores"/>
+    /// tələbi struktur-critical qaydadır — SEC anti-fraud vəzifə ayrılığının davamı.
+    /// </para>
     /// </summary>
-    public async Task<IReadOnlyList<DuplicateCandidate>> FindDuplicatesAsync(float[] probe, CancellationToken ct = default)
+    public async Task<IReadOnlyList<DuplicateCandidate>> FindDuplicatesAsync(
+        StoreScope actorStoreScope, float[] probe, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("fraud.find_duplicates");
+        return await FindDuplicatesInternalAsync(probe, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D8: StoreScope overload istifadə et — fraud detection AllStores mütləq tələbdir.")]
+    public Task<IReadOnlyList<DuplicateCandidate>> FindDuplicatesAsync(float[] probe, CancellationToken ct = default) =>
+        FindDuplicatesInternalAsync(probe, ct);
+
+    private async Task<IReadOnlyList<DuplicateCandidate>> FindDuplicatesInternalAsync(float[] probe, CancellationToken ct)
     {
         var results = new List<DuplicateCandidate>();
         await foreach (var pair in _embeddings.EnumerateActiveAsync(ct).ConfigureAwait(false))
@@ -50,8 +69,25 @@ public sealed class FraudDetectionUseCase
 
     /// <summary>
     /// İki işçinin davranış modellərini müqayisə et (collusion əlaməti).
+    /// <para>
+    /// <b>Batch D — Wave 13 D8 StoreScope integration (AllStores tələbi):</b> Collusion iki işçinin
+    /// eyni mağazada və ya CROSS-mağaza əlbir işləməsini axtarır; scope daralması analizin özünü
+    /// pozardı. Bax <see cref="FindDuplicatesAsync"/> XML-doc.
+    /// </para>
     /// </summary>
-    public async Task<CollusionScore?> ScoreCollusionAsync(Guid a, Guid b, CancellationToken ct = default)
+    public async Task<CollusionScore?> ScoreCollusionAsync(
+        StoreScope actorStoreScope, Guid a, Guid b, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("fraud.score_collusion");
+        return await ScoreCollusionInternalAsync(a, b, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D8: StoreScope overload istifadə et — fraud detection AllStores mütləq tələbdir.")]
+    public Task<CollusionScore?> ScoreCollusionAsync(Guid a, Guid b, CancellationToken ct = default) =>
+        ScoreCollusionInternalAsync(a, b, ct);
+
+    private async Task<CollusionScore?> ScoreCollusionInternalAsync(Guid a, Guid b, CancellationToken ct)
     {
         var behaviorA = await _behavior.GetBaselineAsync(a, ct).ConfigureAwait(false);
         var behaviorB = await _behavior.GetBaselineAsync(b, ct).ConfigureAwait(false);

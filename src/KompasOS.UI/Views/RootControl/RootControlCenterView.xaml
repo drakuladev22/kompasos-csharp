@@ -10,7 +10,7 @@
         <!-- Parametr sətri üçün DataTemplate: tip-ə görə giriş kontrolu -->
         <DataTemplate x:Key="ParamRowTemplate">
             <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="10"
+                                 UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                  Background="{DynamicResource Bg.Card}"
                                  Margin="0,0,0,8">
                 <Grid>

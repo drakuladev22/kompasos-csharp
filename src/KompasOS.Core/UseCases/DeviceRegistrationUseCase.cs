@@ -30,7 +30,7 @@ public sealed class DeviceRegistrationUseCase
 
     public async Task<DeviceRegistrationResult> RegisterAsync(string deviceUuid, string deviceName, CancellationToken ct = default)
     {
-        var maxRaw = await _root.GetAsync("max_devices_per_tenant", ct).ConfigureAwait(false);
+        var maxRaw = await _root.GetAsync(TenantScope.Root, "max_devices_per_tenant", ct).ConfigureAwait(false);
         var max = int.TryParse(maxRaw, out var m) ? m : 10;
         var current = await _devices.CountActiveAsync(ct).ConfigureAwait(false);
         if (current >= max)

@@ -86,7 +86,7 @@
         <!-- Employee selector -->
         <materialDesign:Card Grid.Row="2"
                              Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Margin="0,0,0,12"
                              Background="{DynamicResource Bg.Card}">
             <Grid>
@@ -112,7 +112,7 @@
         <!-- Threshold editor -->
         <materialDesign:Card Grid.Row="3"
                              Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="12"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>

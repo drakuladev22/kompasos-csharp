@@ -75,7 +75,7 @@ public partial class FinesReviewViewModel : ObservableObject
             var employeesById = (await _employees.ListActiveAsync(_actor.CurrentScope))
                 .ToDictionary(e => e.Id, e => e.FullName);
 
-            var list = await _fines.ListPendingReviewAsync(ScopeTenantId, ScopeStoreId);
+            var list = await _fines.ListPendingReviewAsync(_actor.CurrentScope, ScopeStoreId);
             PendingFines.Clear();
             foreach (var f in list.OrderBy(f => f.IssuedAt))
             {

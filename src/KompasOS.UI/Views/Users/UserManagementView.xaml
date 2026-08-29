@@ -61,12 +61,13 @@
             </Button>
         </Grid>
 
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}"
+                      Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
             <ItemsControl ItemsSource="{Binding Employees}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="10"
+                                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                              Background="{DynamicResource Bg.Card}"
                                              Margin="0,0,0,8">
                             <Grid>
@@ -140,6 +141,12 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
+
+        <shared:EmptyState Grid.Row="2"
+                           IconKind="AccountEditOutline"
+                           Title="İstifadəçi tapılmadı"
+                           Message="Filterinizə uyğun istifadəçi yoxdur. Filtri sıfırlayın və ya yeni işçi əlavə edin."
+                           Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}}" />
 
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"

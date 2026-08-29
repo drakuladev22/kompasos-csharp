@@ -48,12 +48,13 @@
             </Grid.ColumnDefinitions>
 
             <!-- SOL: növbə -->
-            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,12,0">
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,12,0"
+                          Visibility="{Binding Queue.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                 <ItemsControl ItemsSource="{Binding Queue}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                                 UniformCornerRadius="10"
+                                                 UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                                  Background="{DynamicResource Bg.Card}"
                                                  Margin="0,0,0,8">
                                 <Grid>
@@ -147,10 +148,16 @@
                 </ItemsControl>
             </ScrollViewer>
 
+            <shared:EmptyState Grid.Column="0" Margin="0,0,12,0"
+                               IconKind="StoreCheckOutline"
+                               Title="Növbə boşdur"
+                               Message="Manual həll gözləyən uyğunlaşma sətri yoxdur. Bütün satışlar avtomatik təyin olunub."
+                               Visibility="{Binding Queue.Count, Converter={StaticResource ZeroToVisibility}}" />
+
             <!-- SAĞ: satıcı seçici -->
             <materialDesign:Card Grid.Column="1"
                                  Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="10"
+                                 UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                  Background="{DynamicResource Bg.Card}"
                                  VerticalAlignment="Stretch">
                 <Grid>

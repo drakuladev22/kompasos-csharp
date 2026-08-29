@@ -36,11 +36,36 @@ public sealed class OffboardingChecklistUseCase
         _audit = audit;
     }
 
-    /// <summary>Deaktivasiyadan SONRA — checklist yaradılır (IN_PROGRESS).</summary>
+    /// <summary>Deaktivasiyadan SONRA — checklist yaradılır (IN_PROGRESS).
+    /// <para>
+    /// <b>Batch D — Wave 13 D9 StoreScope integration (AllStores tələbi):</b> Offboarding
+    /// HR proseduresidir — <c>can_manage_employee_documents</c>/<c>can_offboard</c> Store
+    /// Manager-a defolt verilmir. Scope struktur ikinci qatdır: HR/CEO/Root AllStores;
+    /// başqa scope-lar üçün əməliyyat mənasızdır (checklist «şəbəkə HR» səviyyəlidir).
+    /// </para>
+    /// </summary>
     public async Task<OffboardingResult> CreateAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid employeeId, Guid initiatedBy,
         IEnumerable<OffboardingChecklistItem> items,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("offboarding.create");
+        return await CreateInternalAsync(tenantId, employeeId, initiatedBy, items, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — offboarding AllStores mütləq tələbdir.")]
+    public Task<OffboardingResult> CreateAsync(
+        Guid tenantId, Guid employeeId, Guid initiatedBy,
+        IEnumerable<OffboardingChecklistItem> items,
+        CancellationToken ct = default) =>
+        CreateInternalAsync(tenantId, employeeId, initiatedBy, items, ct);
+
+    private async Task<OffboardingResult> CreateInternalAsync(
+        Guid tenantId, Guid employeeId, Guid initiatedBy,
+        IEnumerable<OffboardingChecklistItem> items,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -61,9 +86,26 @@ public sealed class OffboardingChecklistUseCase
         return new OffboardingResult(OffboardingOutcome.Ok, checklist);
     }
 
+    /// <summary>Wave 13 D9: HR AllStores tələbi (checklist bəndinə cavab).</summary>
     public async Task<OffboardingResult> AnswerItemAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid checklistId, Guid itemId, bool passed, string? notes = null,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("offboarding.answer_item");
+        return await AnswerItemInternalAsync(tenantId, checklistId, itemId, passed, notes, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — offboarding AllStores mütləq tələbdir.")]
+    public Task<OffboardingResult> AnswerItemAsync(
+        Guid tenantId, Guid checklistId, Guid itemId, bool passed, string? notes = null,
+        CancellationToken ct = default) =>
+        AnswerItemInternalAsync(tenantId, checklistId, itemId, passed, notes, ct);
+
+    private async Task<OffboardingResult> AnswerItemInternalAsync(
+        Guid tenantId, Guid checklistId, Guid itemId, bool passed, string? notes,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -82,10 +124,27 @@ public sealed class OffboardingChecklistUseCase
         return new OffboardingResult(OffboardingOutcome.Ok, checklist);
     }
 
-    /// <summary>Bütün blok bəndləri həll olunmayana qədər Complete rədd edir.</summary>
+    /// <summary>Bütün blok bəndləri həll olunmayana qədər Complete rədd edir.
+    /// <para>Wave 13 D9: HR AllStores tələbi.</para></summary>
     public async Task<OffboardingResult> CompleteAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid checklistId, Guid completedBy,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.AssertAllStores("offboarding.complete");
+        return await CompleteInternalAsync(tenantId, checklistId, completedBy, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — offboarding AllStores mütləq tələbdir.")]
+    public Task<OffboardingResult> CompleteAsync(
+        Guid tenantId, Guid checklistId, Guid completedBy,
+        CancellationToken ct = default) =>
+        CompleteInternalAsync(tenantId, checklistId, completedBy, ct);
+
+    private async Task<OffboardingResult> CompleteInternalAsync(
+        Guid tenantId, Guid checklistId, Guid completedBy,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

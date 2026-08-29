@@ -58,9 +58,10 @@ public sealed class FineReviewUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
 
-        await RequirePermissionAsync(actorId, "approve", ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequirePermissionAsync(scope, actorId, "approve", ct).ConfigureAwait(false);
         var now = await RequireTrustedNowAsync(actorId, "approve", ct).ConfigureAwait(false);
-        var fine = await LoadInTenantAsync(tenantId, fineId, ct).ConfigureAwait(false);
+        var fine = await LoadInTenantAsync(scope, tenantId, fineId, ct).ConfigureAwait(false);
 
         // Wave 9 scope check — fine YÜKLƏNDİKDƏN sonra, çünki store_id yalnız aggregate-dədir.
         // Fail-closed: uyğunsuzluqda mutation baş vermir, audit-də "denied" görünmür (violation
@@ -69,7 +70,7 @@ public sealed class FineReviewUseCase
 
         fine.Publish(actorId, now, reviewBatchId: reviewBatchId);
 
-        await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync($"fine.review.approved:{fine.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;
@@ -84,15 +85,16 @@ public sealed class FineReviewUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
 
-        await RequirePermissionAsync(actorId, "reject", ct).ConfigureAwait(false);
+        var scope = TenantScope.Create(tenantId);
+        await RequirePermissionAsync(scope, actorId, "reject", ct).ConfigureAwait(false);
         var now = await RequireTrustedNowAsync(actorId, "reject", ct).ConfigureAwait(false);
-        var fine = await LoadInTenantAsync(tenantId, fineId, ct).ConfigureAwait(false);
+        var fine = await LoadInTenantAsync(scope, tenantId, fineId, ct).ConfigureAwait(false);
 
         actorStoreScope.Assert(fine.StoreId, "fine.review.reject");
 
         fine.DiscardInReview(actorId, now, reason, reviewBatchId);
 
-        await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
+        await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync($"fine.review.rejected:{fine.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;
@@ -111,9 +113,9 @@ public sealed class FineReviewUseCase
         CancellationToken ct = default) =>
         RejectAsync(StoreScope.AllStores(TenantScope.Root), tenantId, actorId, fineId, reason, reviewBatchId, ct);
 
-    private async Task RequirePermissionAsync(Guid actorId, string action, CancellationToken ct)
+    private async Task RequirePermissionAsync(TenantScope scope, Guid actorId, string action, CancellationToken ct)
     {
-        if (await _permissions.HasPermissionAsync(actorId, Permission.CanPublishFines, ct).ConfigureAwait(false))
+        if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanPublishFines, ct).ConfigureAwait(false))
             return;
         await _audit.WriteAsync($"fine.review.{action}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_publish_fines» icazəsi yoxdur.");
@@ -132,9 +134,9 @@ public sealed class FineReviewUseCase
 
     /// <summary><see cref="IFineRepository.GetByIdAsync"/> tenant süzgəci APARMIR (RLS-ə tabe
     /// deyil, interfeys şərhi) — çarpaz-tenant sızmanın qarşısı BURADA alınır.</summary>
-    private async Task<Fine> LoadInTenantAsync(Guid tenantId, Guid fineId, CancellationToken ct)
+    private async Task<Fine> LoadInTenantAsync(TenantScope scope, Guid tenantId, Guid fineId, CancellationToken ct)
     {
-        var fine = await _repo.GetByIdAsync(fineId, ct).ConfigureAwait(false);
+        var fine = await _repo.GetByIdAsync(scope, fineId, ct).ConfigureAwait(false);
         if (fine is null || fine.TenantId != tenantId)
             throw new InvalidOperationException($"Cərimə tapılmadı: {fineId}");
         return fine;

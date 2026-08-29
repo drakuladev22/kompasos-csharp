@@ -52,9 +52,11 @@
             </Grid.ColumnDefinitions>
 
             <materialDesign:Card Grid.Column="0" Padding="0"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}">
+                <Grid>
                 <ListBox ItemsSource="{Binding Rows}"
+                         Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}"
                          SelectedItem="{Binding Selected}"
                          BorderThickness="0"
                          Background="Transparent"
@@ -103,10 +105,15 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                <shared:EmptyState IconKind="EmailAlertOutline"
+                                   Title="Müraciət yoxdur"
+                                   Message="Bu filter üzrə açıq müraciət yoxdur — inbox təmizdir."
+                                   Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
+                </Grid>
             </materialDesign:Card>
 
             <materialDesign:Card Grid.Column="2" Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="12"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}">
                 <Grid>
                     <Grid.RowDefinitions>

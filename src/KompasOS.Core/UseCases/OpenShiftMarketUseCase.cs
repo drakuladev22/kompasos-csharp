@@ -37,9 +37,26 @@ public sealed class OpenShiftMarketUseCase
 
     // ─────────────────────────── POST ─────────────────────────── //
 
-    /// <summary>Admin yeni açıq növbə elanı yaradır. Eyni slot üçün ikinci açıq elan bloklanır.</summary>
+    /// <summary>Admin yeni açıq növbə elanı yaradır. Eyni slot üçün ikinci açıq elan bloklanır.
+    /// <para>Wave 13 D9: slot.StoreId aktorun scope-unda olmalıdır — Store Manager öz mağazasından
+    /// kənar mağazaya açıq növbə elanı yaya bilməz.</para>
+    /// </summary>
     public async Task<OpenShiftResult> PostAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, OpenShiftSlot slot, Guid postedBy, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(slot.StoreId, "openshift.post");
+        return await PostInternalAsync(tenantId, slot, postedBy, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — open shift slot mağaza scope check tələb edir.")]
+    public Task<OpenShiftResult> PostAsync(
+        Guid tenantId, OpenShiftSlot slot, Guid postedBy, CancellationToken ct = default) =>
+        PostInternalAsync(tenantId, slot, postedBy, ct);
+
+    private async Task<OpenShiftResult> PostInternalAsync(
+        Guid tenantId, OpenShiftSlot slot, Guid postedBy, CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -65,8 +82,25 @@ public sealed class OpenShiftMarketUseCase
 
     // ─────────────────────────── CLAIM (İLK BASAN QAZANIR) ─────────────────────────── //
 
+    /// <summary>İşçi elanı tutur. Wave 13 D9: elanın StoreId-si scope-da olmalıdır.</summary>
     public async Task<OpenShiftResult> ClaimAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid postingId, Guid employeeId, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, postingId, ct).ConfigureAwait(false);
+        if (loaded is null) return new OpenShiftResult(OpenShiftOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.StoreId, "openshift.claim");
+        return await ClaimInternalAsync(tenantId, postingId, employeeId, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — open shift claim mağaza scope check tələb edir.")]
+    public Task<OpenShiftResult> ClaimAsync(
+        Guid tenantId, Guid postingId, Guid employeeId, CancellationToken ct = default) =>
+        ClaimInternalAsync(tenantId, postingId, employeeId, ct);
+
+    private async Task<OpenShiftResult> ClaimInternalAsync(
+        Guid tenantId, Guid postingId, Guid employeeId, CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -91,10 +125,29 @@ public sealed class OpenShiftMarketUseCase
 
     // ─────────────────────────── RELEASE (OP-4) ─────────────────────────── //
 
-    /// <summary>Tutulmuş növbəni bazara qaytarır. Səbəb məcburidir.</summary>
+    /// <summary>Tutulmuş növbəni bazara qaytarır. Səbəb məcburidir.
+    /// <para>Wave 13 D9: elanın StoreId-si scope-da olmalıdır.</para></summary>
     public async Task<OpenShiftResult> ReleaseAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid postingId, Guid releasedBy, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, postingId, ct).ConfigureAwait(false);
+        if (loaded is null) return new OpenShiftResult(OpenShiftOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.StoreId, "openshift.release");
+        return await ReleaseInternalAsync(tenantId, postingId, releasedBy, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — open shift release mağaza scope check tələb edir.")]
+    public Task<OpenShiftResult> ReleaseAsync(
+        Guid tenantId, Guid postingId, Guid releasedBy, string reason,
+        CancellationToken ct = default) =>
+        ReleaseInternalAsync(tenantId, postingId, releasedBy, reason, ct);
+
+    private async Task<OpenShiftResult> ReleaseInternalAsync(
+        Guid tenantId, Guid postingId, Guid releasedBy, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -118,9 +171,28 @@ public sealed class OpenShiftMarketUseCase
 
     // ─────────────────────────── CANCEL (ADMIN) ─────────────────────────── //
 
+    /// <summary>Admin elanı ləğv edir. Wave 13 D9: mağaza scope check.</summary>
     public async Task<OpenShiftResult> CancelAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid postingId, Guid cancelledBy, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, postingId, ct).ConfigureAwait(false);
+        if (loaded is null) return new OpenShiftResult(OpenShiftOutcome.NotFound, null);
+        actorStoreScope.Assert(loaded.StoreId, "openshift.cancel");
+        return await CancelInternalAsync(tenantId, postingId, cancelledBy, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — open shift cancel mağaza scope check tələb edir.")]
+    public Task<OpenShiftResult> CancelAsync(
+        Guid tenantId, Guid postingId, Guid cancelledBy, string reason,
+        CancellationToken ct = default) =>
+        CancelInternalAsync(tenantId, postingId, cancelledBy, reason, ct);
+
+    private async Task<OpenShiftResult> CancelInternalAsync(
+        Guid tenantId, Guid postingId, Guid cancelledBy, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

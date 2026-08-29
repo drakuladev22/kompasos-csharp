@@ -63,7 +63,7 @@ public sealed class ExportPreflightUseCase
         if (trust == TimeTrustLevel.Untrusted)
             return new ExportCorrectionResult(ExportCorrectionOutcome.UntrustedClock, null);
 
-        if (!await _permissions.HasPermissionAsync(actorId,
+        if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId,
                 PermissionCatalog.DbKey(Permission.CanManageExportCorrections), ct)
                 .ConfigureAwait(false))
         {
