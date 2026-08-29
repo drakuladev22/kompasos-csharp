@@ -4,6 +4,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -26,17 +27,18 @@
                            Foreground="{DynamicResource Text.Secondary}"
                            Margin="0,4,0,0" TextWrapping="Wrap" />
             </StackPanel>
-            <Button Grid.Column="1"
-                    Style="{StaticResource MaterialDesignOutlinedButton}"
-                    Command="{Binding RefreshCommand}"
-                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
-                    VerticalAlignment="Top"
-                    ToolTip="Kataloqları yenilə">
-                <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBlock Text="Yenilə" />
-                </StackPanel>
-            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                        ToolTip="Kataloqları yenilə">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="Yenilə" />
+                    </StackPanel>
+                </Button>
+                <shared:HelpButton TopicKey="catalog" Margin="6,0,0,0" />
+            </StackPanel>
         </Grid>
 
         <!-- Tab-lar -->

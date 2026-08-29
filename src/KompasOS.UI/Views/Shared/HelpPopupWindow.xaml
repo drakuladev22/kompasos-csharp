@@ -1,0 +1,45 @@
+<Window x:Class="KompasOS.UI.Views.Shared.HelpPopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        Width="440" Height="360"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResizeWithGrip"
+        ShowInTaskbar="False"
+        Background="{DynamicResource Bg.Content}"
+        Foreground="{DynamicResource Text.Primary}"
+        Title="Yardım">
+    <Grid Margin="{StaticResource Padding.Lg}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
+            <materialDesign:PackIcon Kind="HelpCircleOutline"
+                                     Width="28" Height="28"
+                                     Foreground="{DynamicResource Brand.Amber}"
+                                     VerticalAlignment="Center" />
+            <TextBlock x:Name="TitleText"
+                       Text="Yardım"
+                       Style="{StaticResource Text.CardTitle}"
+                       Foreground="{DynamicResource Text.Primary}"
+                       VerticalAlignment="Center"
+                       Margin="12,0,0,0" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <TextBlock x:Name="BodyText"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource Text.Primary}"
+                       Style="{StaticResource Text.Body}" />
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Bağla"
+                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    Click="Close_Click" />
+        </StackPanel>
+    </Grid>
+</Window>

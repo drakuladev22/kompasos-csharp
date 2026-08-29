@@ -14,10 +14,28 @@ public interface ICurrentActorContext
 {
     Guid ActorId { get; set; }
     SystemRole ActorRole { get; set; }
+
+    /// <summary>
+    /// Cari aktorun tenant scope-u (SEC-008, Batch A).
+    /// <para>
+    /// <b>Niyə <see cref="TenantScope"/> tipi (Guid deyil):</b> UI ViewModel-lərin bir hissəsi
+    /// hazırda <c>ScopeTenantId = Guid.Empty</c> ötürür — bu tap-me-later marker-lər Batch B
+    /// refactor-unda repository-lərə keçirilməzdən əvvəl kontekstin STRUCTURAL doğrulanması
+    /// üçün lazımdır. Get-only property qərar tam login axınında verilməlidir; ara-yolda
+    /// mutasiya audit izini itirir.
+    /// </para>
+    /// </summary>
+    TenantScope CurrentScope { get; }
 }
 
 public sealed class CurrentActorContext : ICurrentActorContext
 {
     public Guid ActorId { get; set; } = Guid.NewGuid();
     public SystemRole ActorRole { get; set; } = SystemRole.Root;
+
+    // Real login qoşulana qədər dev bootstrap scope-u. ForTests factory Obsolete-dir —
+    // production kodda istifadəsi warning verir, code-review üçün açıq siqnal olur.
+#pragma warning disable CS0618 // yalnız dev bootstrap; Batch A çıxış müqaviləsi (§3.5)
+    public TenantScope CurrentScope { get; } = TenantScope.ForTests(Guid.NewGuid());
+#pragma warning restore CS0618
 }

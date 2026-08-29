@@ -428,6 +428,9 @@ public partial class App : Application
                 services.AddTransient<KompasOS.UI.Views.Master.KillSwitchOrderWizardWindow>();
                 services.AddTransient<KompasOS.UI.Views.Master.MasterLicensePanelHostWindow>();
 
+                // Wave 6 — Help Center topic kataloqu (SPEC bölmə 7 tələbi)
+                services.AddSingleton<KompasOS.UI.Services.IHelpTopicRegistry, KompasOS.UI.Services.HelpTopicRegistry>();
+
                 // Wave 5 — Master License Panel UC + Vendor portları
                 services.AddSingleton<KompasOS.Core.Application.Vendor.MasterLicensePanelUseCase>();
                 services.AddSingleton<KompasOS.Core.Application.Vendor.VendorTelemetryUseCase>();

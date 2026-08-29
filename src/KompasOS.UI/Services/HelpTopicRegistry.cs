@@ -1,0 +1,257 @@
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace KompasOS.UI.Services;
+
+/// <summary>
+/// SPEC bölmə 7 — Yardım Mərkəzi (Help Center).
+/// <para>
+/// Hər əsas ekranın başlığında sağda <c>?</c> düyməsi göstərilir. Kliklədikdə açılan
+/// popup ekran haqqında qısa açıqlama verir: nə edir, kim istifadə edir, təhlükəsizlik
+/// qeydi. Məzmun static in-memory registry-dədir — icazə matrisindən asılı deyil,
+/// hər rolun görə biləcəyi ekran üçün eyni izahat gəlir. Şəbəkə çağırışı yoxdur —
+/// method async yalnız gələcəkdə uzaq mənbə (CMS) əlavə edilsin deyə saxlanılıb.
+/// </para>
+/// </summary>
+public interface IHelpTopicRegistry
+{
+    Task<HelpTopic?> GetTopicAsync(string routeKey, CancellationToken ct = default);
+    IReadOnlyList<string> AvailableRoutes { get; }
+}
+
+/// <summary>
+/// Yardım mövzusu — başlıq + Azərbaycan dilində qısa mətn (≈50-100 söz).
+/// <para>
+/// <b>Body-də markdown-lite:</b> <c>**qalın**</c> paraqrafı vurğulamaq üçün. Popup XAML
+/// bu işarələri <c>Run</c>/<c>Bold</c> inline-larına çevirir. Boş sətir = paraqraf ayrıcı.
+/// </para>
+/// </summary>
+public sealed record HelpTopic(string Route, string Title, string Body);
+
+/// <summary>
+/// SPEC bölmə 7 — hardcoded məzmun kataloqu. Yeni ekran əlavə edildikdə burada bir sətir
+/// artır — CMS xarici asılılıq yaratmasın deyə static saxlanılır.
+/// </summary>
+public sealed class HelpTopicRegistry : IHelpTopicRegistry
+{
+    private static readonly IReadOnlyDictionary<string, HelpTopic> _topics = Build();
+
+    public IReadOnlyList<string> AvailableRoutes { get; } = new List<string>(_topics.Keys).AsReadOnly();
+
+    public Task<HelpTopic?> GetTopicAsync(string routeKey, CancellationToken ct = default)
+    {
+        _topics.TryGetValue(routeKey ?? string.Empty, out var topic);
+        return Task.FromResult(topic);
+    }
+
+    private static IReadOnlyDictionary<string, HelpTopic> Build()
+    {
+        var t = new Dictionary<string, HelpTopic>();
+
+        void Add(string route, string title, string body) => t[route] = new HelpTopic(route, title, body);
+
+        Add("login", "Giriş ekranı",
+            "**Kim üçün:** Bütün istifadəçilər.\n\n" +
+            "Bu ekran işçi ID və PIN vasitəsilə sistemə daxil olmaq üçündür. 5 uğursuz cəhddən " +
+            "sonra hesab müvəqqəti bloklanır (system_limits parametri). Root/HR üçün əlavə TOTP " +
+            "(2FA) tələb oluna bilər.\n\n" +
+            "**Təhlükəsizlik:** PIN Argon2id ilə hash-lanır; server saatı «Etibarsız» statusdadırsa " +
+            "giriş rədd edilir.");
+
+        Add("kiosk", "Kiosk (Satıı) rejimi",
+            "**Kim üçün:** Satıcı, Kamera Nəzarətçisi (yalnız oxu).\n\n" +
+            "İşçinin gündəlik iş dövrünü izləyir: gəldi → tənəffüs başladı → «Mən qayıtdım» → " +
+            "iş sonu. 5-vəziyyət dövrəsi (SPEC Faza 3) burada tətbiq olunur. Face Control " +
+            "aktivdirsə hər addımda kamera doğrulaması aparılır — model faylı yoxdursa mərhələ " +
+            "atılır (graceful degradation).");
+
+        Add("admin", "Admin idarəetmə paneli",
+            "**Kim üçün:** HR Admin, Mağaza Meneceri, CEO, Root.\n\n" +
+            "Sistemin ümumi vəziyyətini göstərir: DB sağlamlığı, aktiv istifadəçi sayı, gün " +
+            "ərzində baş verən əsas hadisələr. Sürətli əməliyyatlar (backup, cache təmizlə) " +
+            "buradan işə salınır.");
+
+        Add("employees", "İşçilər kataloqu",
+            "**Kim üçün:** HR Admin, Mağaza Meneceri, CEO, Root.\n\n" +
+            "İşçi qeydiyyatının tam siyahısı — ad, mövqe, rol, status. Filter və axtarış ilə " +
+            "işə salına bilər. Yeni işçi yaratmaq, mövqeyi dəyişmək və ya dayandırmaq (deaktiv) " +
+            "əməliyyatları burada aparılır.\n\n" +
+            "**Təhlükəsizlik:** Rol dəyişikliyi RoleGuard tərəfindən yoxlanılır — sərt " +
+            "iyerarxiya: bərabər və ya yuxarı roldakı istifadəçini redaktə etmək olmaz.");
+
+        Add("fines-review", "Cərimə baxış növbəsi",
+            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "İşçilər tərəfindən etirazı olan cərimələr burada baxılır. Hər cərimə üçün " +
+            "orijinal səbəb, işçinin etirazı və qərar qeydə alınır. Rədd üçün ən az 10 " +
+            "simvollu izahat tələb olunur (AttendanceApprovalUseCase.MinRejectReasonLength).");
+
+        Add("users", "İstifadəçi idarəetməsi",
+            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "İstifadəçi hesabları: PIN sıfırlama, 2FA sıfırlama, hesab bloklama/açma. Rol " +
+            "dəyişiklikləri bütün hallarda audit log-a yazılır və istifadəçi növbəti girişində " +
+            "yeni rolu görür.");
+
+        Add("positions", "Vəzifə idarəetməsi",
+            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "Mövqelər və onların standart icazə flag-lərini idarə edir. Yeni mövqe " +
+            "yaradıldıqda default sistem rolu (Employee/StoreManager/...) təyin edilməlidir. " +
+            "İcazə flag-lərinin hardlock səviyyəsi (ROOT_ONLY, ROOT_CEO, s.) tənzimlənə " +
+            "bilməz — struktur zəmanətdir.");
+
+        Add("profile", "İşçi profili",
+            "**Kim üçün:** Bütün işçilər öz profillərini görür.\n\n" +
+            "Şəxsi məlumat, iş qrafiki, tənəffüs limitləri, ümumi işlədiyi saatlar. Fotoşəkil " +
+            "dəyişikliyi yalnız Face Control enrollment prosesindən keçir — sərbəst upload " +
+            "yoxdur ki, saxta şəkil enrollment-i pozmasın.");
+
+        Add("documents", "İşçi sənədləri",
+            "**Kim üçün:** HR Admin, işçi (yalnız öz sənədlərini).\n\n" +
+            "İş müqaviləsi, əmək kitabçası, tibbi arayış və s. sənədlərin yüklənməsi və " +
+            "izlənməsi. Vaxtı keçmiş sənədlər avtomatik qırmızı işarələnir (Document Compliance " +
+            "ekranında ümumiləşdirilir).");
+
+        Add("backup", "Backup arxivi",
+            "**Kim üçün:** CEO, Root.\n\n" +
+            "Verilənlər bazası backup-larının siyahısı, endirilməsi və bərpası. Hər əməliyyat " +
+            "dual-control tələb edir — iki fərqli aktor onaylamalıdır.\n\n" +
+            "**Təhlükəsizlik:** Bərpa yalnız maintenance-window daxilində icazəlidir; " +
+            "aktiv sessiyalar məcburi olaraq bağlanır.");
+
+        Add("erp", "1C ERP bağlantısı",
+            "**Kim üçün:** CEO, Root.\n\n" +
+            "1C serverlərinin qeydiyyatı: HTTP, COM və File Exchange rejimləri dəstəklənir. " +
+            "«Test Connection» hər qeyddən sonra əlçatanlığı yoxlayır; uğursuzluqda " +
+            "avtomatik rollback aparılır və köhnə bağlantı bərpa olunur.");
+
+        Add("telegram", "Telegram bot konfiqurasiyası",
+            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "Dəstək bot-u üçün token və çat ID-lərinin idarəsi. Token AES-256-GCM ilə " +
+            "şifrələnib saxlanılır — ekranda göstərilmir, yalnız yenilənə bilər.");
+
+        Add("webhooks", "Webhook qeydiyyatı",
+            "**Kim üçün:** CEO, Root.\n\n" +
+            "Xarici sistemlərə hadisə push-u üçün URL-lərin qeydiyyatı. Hər webhook HMAC-SHA256 " +
+            "imza ilə göndərilir — qəbul edən tərəf paylaşılan açarla təsdiqləyə bilər. " +
+            "Uğursuz göndərmələr geri təkrar cəhd növbəsinə qoyulur.");
+
+        Add("plugins", "Plugin idarəetməsi",
+            "**Kim üçün:** Root (ROOT_ONLY hardlock).\n\n" +
+            "Quraşdırılmış plugin-lərin siyahısı, təsdiq/deaktiv/silmə əməliyyatları. Yeni " +
+            "plugin PENDING_APPROVAL statusunda doğulur — ayrıca kliklə aktivləşdirilməlidir.\n\n" +
+            "**Təhlükəsizlik:** Plugin ROOT icazələri ilə işləyir; yalnız imzası doğrulanan " +
+            "paketlər sistemdə qeyd olunur.");
+
+        Add("db-switch", "Verilənlər bazası keçidi",
+            "**Kim üçün:** Root.\n\n" +
+            "Aktiv DB endpoint-inin dəyişdirilməsi (Postgres/Supabase). Yalnız maintenance-" +
+            "window daxilində icazəlidir. Keçid zamanı offline buffer drain-lənir və miqrasiya " +
+            "eventləri qeyd olunur.\n\n" +
+            "**Təhlükəsizlik:** Yanlış keçid bütün istifadəçiləri kəsə bilər — hər dəfə " +
+            "dual-control təsdiqi tələb olunur.");
+
+        Add("catalog", "Məhsul kataloqu",
+            "**Kim üçün:** HR Admin, Mağaza Meneceri, CEO, Root.\n\n" +
+            "1C-dən sinxronlaşan məhsul kataloqu. Manual redaktə də mümkündür, lakin növbəti " +
+            "sinxronlaşdırmada 1C üstün gəlir. Xal (points) hesablanmasında bu kataloqdan " +
+            "istifadə edilir.");
+
+        Add("sales-review", "Satış təsdiq növbəsi",
+            "**Kim üçün:** Kamera Nəzarətçisi (yalnız), HR Admin (auditor).\n\n" +
+            "Aşağı-etibarlılıq (low-confidence) satış uyğunlaşdırmaları burada baxılır. Kamera " +
+            "operatoru satışı əl ilə işçiyə bağlayır — nəticədə xal düzəlişi aparılır.\n\n" +
+            "**Təhlükəsizlik:** SEC-001 — Kamera Nəzarətçisi rolu digər anti-fraud əməliyyatları " +
+            "(dual-control, cərimə buraxılışı) yerinə yetirə bilməz.");
+
+        Add("sync-conflicts", "Sync konfliktləri",
+            "**Kim üçün:** Root.\n\n" +
+            "1C ↔ KompasOS sinxronlaşdırmasında yaranan konflikt sətirləri. Root qərar verir: " +
+            "1C tərəfi qalsın, yerli qalsın, ya birləşsin. Həll edilməmiş konflikt sales-review " +
+            "növbəsinə çıxa bilməz.");
+
+        Add("fine-management", "Cərimə idarəetməsi",
+            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "Cərimə qaydaları, batch buraxılış və nəşr (publish). Cərimə buraxılışı " +
+            "(can_issue_fines) və nəşr (can_publish_fines) icazələri Camera Operator-a heç vaxt " +
+            "verilmir — vəzifə ayrılığı.");
+
+        Add("campaigns", "Kampaniya dövrləri",
+            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "Bonus/xal kampaniyalarının vaxt dövrləri. Hər 6 ayda bir xal balansı sıfırlanır " +
+            "(system_limits: points_reset_period_months) — kampaniya bu dövrə üst-üstə düşməli " +
+            "planlaşdırılır.");
+
+        Add("branding", "Tenant brendinq",
+            "**Kim üçün:** CEO, Root.\n\n" +
+            "Loqo, əsas rəng və mətn tərcümələri tenant səviyyəsində fərdiləşdirilir. Rəng " +
+            "dəyişikliyi bütün aktiv sessiyalarda dərhal görünür.");
+
+        Add("onboarding", "İlk-quraşdırma sihirbazı",
+            "**Kim üçün:** İlk açılışda avtomatik.\n\n" +
+            "Yeni instansiya üçün ilk Root istifadəçisi, mağaza və default mövqe yaradır. " +
+            "Bu sihirbaz yalnız 1 dəfə işlədilir — tamamlandıqdan sonra yenidən açıla bilməz " +
+            "(re-init üçün Recovery ekranı: Ctrl+Shift+K).");
+
+        Add("staffing", "Ştat modeli",
+            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "Hər mağaza üçün hədəf işçi sayı (mövqe üzrə). Faktiki sayla müqayisə həftəlik " +
+            "hesabatda göstərilir — kadr çatışmazlığı və ya artıqlığı avtomatik işarələnir.");
+
+        Add("compliance", "Sənəd uyğunluğu",
+            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "Bütün işçilərin sənəd statusunun ümumi görünüşü: vaxtı keçən, yaxın günlərdə " +
+            "bitəcək, yoxdur. Filtr ilə yalnız problemli işçilərə fokuslanmaq olar.");
+
+        Add("overtime", "İş vaxtından artıq izləmə",
+            "**Kim üçün:** HR Admin, Mağaza Meneceri, CEO, Root.\n\n" +
+            "İşçilərin standart iş saatından artıq işlədikləri günlər avtomatik izlənilir. " +
+            "Həddə çatanda Telegram-la bildiriş göndərilir; həftəlik icmal hesabatda əks olunur.");
+
+        Add("pos-thresholds", "POS eşik-dəyərləri",
+            "**Kim üçün:** CEO, Root.\n\n" +
+            "Rol üzrə POS əməliyyatı limitləri — məsələn, endirim faizinin maksimumu. Limitdən " +
+            "yuxarı əməliyyat menecer təsdiqini tələb edir.");
+
+        Add("audit", "Audit log baxıcısı",
+            "**Kim üçün:** HR Admin (yalnız oxu), CEO, Root.\n\n" +
+            "Sistemdə baş verən bütün mühüm hadisələr: giriş, rol dəyişikliyi, cərimə, plugin, " +
+            "DB keçidi. Filter ilə aktor, tarix, hadisə növü üzrə axtarış olar.\n\n" +
+            "**Təhlükəsizlik:** Audit yazısı silinə bilməz — yalnız oxunur.");
+
+        Add("support-inbox", "Dəstək inbox-u",
+            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "Telegram bot-u vasitəsilə gələn dəstək mesajları burada göstərilir. Cavab birbaşa " +
+            "bot vasitəsilə göndərilir — konvertsiya ID-yə bağlıdır.");
+
+        Add("dev-console", "Developer konsolu",
+            "**Kim üçün:** Root (yalnız).\n\n" +
+            "Test sorğuları, feature toggle-lar, cache təmizlənməsi kimi diaqnostika alətləri. " +
+            "İstehsalatda ehtiyatla istifadə edin — bəzi əməliyyatlar dərhal effekt verir.");
+
+        Add("dashboard-builder", "Dashboard qurucusu",
+            "**Kim üçün:** CEO, Root.\n\n" +
+            "Drag-drop ilə fərdi dashboard-lar. Widget-lər KPI-lər, qrafiklər, siyahılardan " +
+            "seçilə bilər. Dashboard konfiqurasiyası tenant səviyyəsində yadda saxlanır.");
+
+        Add("digest-config", "Rəhbər icmalı konfiqurasiyası",
+            "**Kim üçün:** CEO, Root.\n\n" +
+            "Həftəlik/aylıq idarəçi icmalı üçün metrikaların və alıcıların seçilməsi. Icmal " +
+            "avtomatik e-mail və/və ya Telegram-la göndərilir.");
+
+        Add("benchmark", "Çox-mağaza benchmark",
+            "**Kim üçün:** CEO, Root.\n\n" +
+            "Mağazaları KPI-lər üzrə (satış, davamiyyət, cərimə) müqayisə edir. Rənqli xəritə " +
+            "problemli mağazaları dərhal göstərir.");
+
+        Add("plugin-wizard", "Plugin quraşdırma sihirbazı",
+            "**Kim üçün:** Root (ROOT_ONLY hardlock).\n\n" +
+            "3 addımlı proses: paket seçimi → manifest baxışı → imza yoxlanışı və Root " +
+            "təsdiqi. HMAC-SHA256 imza yoxlanışından keçməyən paketlər sistemə heç bir sətir " +
+            "yazmır.\n\n" +
+            "**Təhlükəsizlik:** Quraşdırılan plugin PENDING_APPROVAL doğulur — aktivləşdirmə " +
+            "ayrıca kliklə (Plugin idarəetməsi) gedir. «Bir kliklə həm quraşdır, həm işə sal» " +
+            "qadağandır.");
+
+        return t;
+    }
+}

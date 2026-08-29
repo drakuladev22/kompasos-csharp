@@ -1,0 +1,15 @@
+<UserControl x:Class="KompasOS.UI.Views.Shared.HelpButton"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="Transparent">
+    <Button Style="{StaticResource MaterialDesignIconButton}"
+            ToolTip="Bu ekran haqqında yardım"
+            Click="Help_Click"
+            Width="32" Height="32"
+            Padding="0">
+        <materialDesign:PackIcon Kind="HelpCircleOutline"
+                                 Width="20" Height="20"
+                                 Foreground="{DynamicResource Text.Secondary}" />
+    </Button>
+</UserControl>
