@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Employees;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -22,16 +23,16 @@ namespace KompasOS.Infrastructure.Database;
 /// <b>Rol flag-ləri niyə ayrı cədvəldə oxunur:</b> <c>role_permissions</c> N-M cədvəli
 /// hər <see cref="Position"/>-un icazə dəstini saxlayır. Yükləmə zamanı ikinci query ilə
 /// birləşdirilir və <see cref="Position.Grant"/>-in guard-larından KEÇMƏDƏN sətirə əlavə edilir —
-/// çünki bunlar TARİXİ vəziyyəti bərpadır, YENİ hüquq verilməsi DEYİL. Bərpa metodu üçün
-/// açıq bir <c>SeedGrantedFlag</c> deyil, sadə refleksiya-alternativi: sətirdəki flag-lər
-/// birbaşa domen private dəstinə əlavə edilə bilmədiyinə görə, DB-də saxlanan hər flag üçün
-/// «sistem-səviyyəli guard-lı» bir Grant çağırışı simulyasiya olunmur — əvəzinə DB flag-ləri
-/// <see cref="Position.GrantedFlags"/>-a birbaşa yüklənir. Bu, <see cref="Position"/>-un içərisi
-/// tərəfindən dəstəklənmədiyi üçün <b>Grant()</b> istifadə edilir və synthetic aktor kimi
-/// Root sistem rolu YARADILIR — bərpa yolu üçün icazə qapılarını kilidsiz keçirir.
+/// çünki bunlar TARİXİ vəziyyəti bərpadır, YENİ hüquq verilməsi DEYİL.
+/// </para>
+/// <para>
+/// <b>Wave 9 Batch B tenant scope:</b> hər DML-də <c>OpenScopedAsync</c> GUC qurur. WHERE
+/// <c>(tenant_id = @tenantId OR tenant_id IS NULL)</c> — sistem rolları («7 defolt») hər
+/// tenant üçün görünür (SPEC §3). Root scope halında filter <c>@tenantId IS NULL</c> ilə
+/// tamamilə açılır (bütün tenant-lər + sistem rolları).
 /// </para>
 /// </summary>
-public sealed class SupabasePositionRepository : IPositionRepository
+public sealed class SupabasePositionRepository : TenantScopedRepositoryBase, IPositionRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabasePositionRepository> _log;
@@ -83,82 +84,108 @@ public sealed class SupabasePositionRepository : IPositionRepository
                is_system, is_camera_type, is_store_tier, is_active
           FROM kompasos.positions";
 
-    public async Task<Position?> GetByIdAsync(Guid tenantId, Guid positionId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<Position?> GetByIdAsync(Guid tenantId, Guid positionId, CancellationToken ct = default) =>
+        GetByIdAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), positionId, ct);
+
+    public async Task<Position?> GetByIdAsync(TenantScope tenantScope, Guid positionId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureSchemaAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureSchemaAsync(session.Connection, ct).ConfigureAwait(false);
 
         // Sistem rolları (tenant_id IS NULL) hər tenant üçün oxunmalıdır — «7 defolt rol»
-        // müştərilər arasında paylaşılır (SPEC §3).
+        // müştərilər arasında paylaşılır (SPEC §3). Root scope halında @tenantId NULL — bütün
+        // tenant-lər görünür, sistem rolları da içindədir.
         await using var cmd = new NpgsqlCommand(
-            SelectColumns + " WHERE id = @id AND (tenant_id = @tenantId OR tenant_id IS NULL)", conn);
+            SelectColumns + " WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId OR tenant_id IS NULL)",
+            session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = positionId;
-        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
         var position = ReadPosition(r);
         await r.CloseAsync().ConfigureAwait(false);
-        await LoadFlagsAsync(conn, position, ct).ConfigureAwait(false);
+        await LoadFlagsAsync(session.Connection, position, ct).ConfigureAwait(false);
         return position;
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public async Task<Position?> GetByCodeAsync(Guid? tenantId, string code, CancellationToken ct = default)
     {
+        var scope = tenantId is Guid tid && tid != Guid.Empty
+            ? TenantScope.Create(tid)
+            : TenantScope.Root;
+        return await GetByCodeAsync(scope, code, ct).ConfigureAwait(false);
+    }
+
+    public async Task<Position?> GetByCodeAsync(TenantScope tenantScope, string code, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
         var norm = (code ?? string.Empty).Trim().ToUpperInvariant();
 
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureSchemaAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureSchemaAsync(session.Connection, ct).ConfigureAwait(false);
 
-        NpgsqlCommand cmd;
-        if (tenantId is Guid tid)
-        {
-            cmd = new NpgsqlCommand(
-                SelectColumns + " WHERE code = @code AND (tenant_id = @tenantId OR tenant_id IS NULL)", conn);
-            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tid;
-        }
-        else
-        {
-            cmd = new NpgsqlCommand(
-                SelectColumns + " WHERE code = @code AND tenant_id IS NULL", conn);
-        }
+        // Root scope: bütün tenant-lər + sistem rolları görünür.
+        // Adi scope: yalnız öz tenant + sistem rolları.
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + " WHERE code = @code AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId OR tenant_id IS NULL)",
+            session.Connection);
         cmd.Parameters.Add("@code", NpgsqlDbType.Text).Value = norm;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
 
-        await using (cmd)
-        {
-            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
-            var position = ReadPosition(r);
-            await r.CloseAsync().ConfigureAwait(false);
-            await LoadFlagsAsync(conn, position, ct).ConfigureAwait(false);
-            return position;
-        }
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+        var position = ReadPosition(r);
+        await r.CloseAsync().ConfigureAwait(false);
+        await LoadFlagsAsync(session.Connection, position, ct).ConfigureAwait(false);
+        return position;
     }
 
-    public async Task<IReadOnlyList<Position>> ListForTenantAsync(Guid tenantId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<Position>> ListForTenantAsync(Guid tenantId, CancellationToken ct = default) =>
+        ListForTenantAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+
+    public async Task<IReadOnlyList<Position>> ListForTenantAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var list = new List<Position>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureSchemaAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureSchemaAsync(session.Connection, ct).ConfigureAwait(false);
 
         await using (var cmd = new NpgsqlCommand(
-            SelectColumns + " WHERE tenant_id = @tenantId OR tenant_id IS NULL ORDER BY effective_system_role, code",
-            conn))
+            SelectColumns + " WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId OR tenant_id IS NULL) ORDER BY effective_system_role, code",
+            session.Connection))
         {
-            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await r.ReadAsync(ct).ConfigureAwait(false))
                 list.Add(ReadPosition(r));
         }
 
         foreach (var p in list)
-            await LoadFlagsAsync(conn, p, ct).ConfigureAwait(false);
+            await LoadFlagsAsync(session.Connection, p, ct).ConfigureAwait(false);
         return list;
+    }
+
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
+    public Task SaveAsync(Position position, CancellationToken ct = default)
+    {
+        // Sistem rolu (tenant_id NULL) yalnız Root scope ilə yazıla bilər.
+        var scope = position.TenantId is Guid tid && tid != Guid.Empty
+            ? TenantScope.Create(tid)
+            : TenantScope.Root;
+        return SaveAsync(scope, position, ct);
     }
 
     /// <summary>
@@ -166,15 +193,34 @@ public sealed class SupabasePositionRepository : IPositionRepository
     /// stilində sinxronizasiya olur — belə ki, <see cref="Position.Revoke"/> yolu ilə
     /// silinən flag DB-də də itir. <c>role_permissions</c> yoxdursa flag hissəsi susur —
     /// yalnız <c>positions</c> zəruridir; flag saxlaması ayrı deployment addımı ola bilər.
+    /// <para>
+    /// <b>Wave 9 Batch B scope yoxlaması:</b> tenant-specific rol üçün
+    /// <see cref="TenantScopedRepositoryBase.AssertTenantMatch"/> çağırılır. Sistem rolu
+    /// (<c>position.TenantId IS NULL</c>) YALNIZ Root scope altında yazıla bilər —
+    /// adi tenant sistem rolunu üzərinə yazsaydı digər tenant-ləri etkileyərdi.
+    /// </para>
     /// </summary>
-    public async Task SaveAsync(Position position, CancellationToken ct = default)
+    public async Task SaveAsync(TenantScope tenantScope, Position position, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        if (position.TenantId is Guid pTid)
+        {
+            AssertTenantMatch(tenantScope, pTid, "position.save");
+        }
+        else if (!tenantScope.IsRoot)
+        {
+            // Sistem rolu yazma cəhdi tenant scope altında bloklanır — cross-tenant impact
+            // yaradardı; yalnız Master aktoru bunu edə bilər.
+            throw new UnauthorizedAccessException(
+                "Sistem rolu (tenant_id IS NULL) yalnız Root scope altında yazıla bilər.");
+        }
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — rol yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureSchemaAsync(conn, ct).ConfigureAwait(false);
-        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureSchemaAsync(session.Connection, ct).ConfigureAwait(false);
+        await using var tx = await session.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         await using (var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.positions
@@ -188,7 +234,7 @@ public sealed class SupabasePositionRepository : IPositionRepository
                 effective_system_role = EXCLUDED.effective_system_role,
                 is_camera_type        = EXCLUDED.is_camera_type,
                 is_store_tier         = EXCLUDED.is_store_tier,
-                is_active             = EXCLUDED.is_active", conn, tx))
+                is_active             = EXCLUDED.is_active", session.Connection, tx))
         {
             cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = position.Id;
             cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = (object?)position.TenantId ?? DBNull.Value;
@@ -205,7 +251,7 @@ public sealed class SupabasePositionRepository : IPositionRepository
         if (_rolePermsExists == true)
         {
             await using (var del = new NpgsqlCommand(
-                "DELETE FROM kompasos.role_permissions WHERE position_id = @id", conn, tx))
+                "DELETE FROM kompasos.role_permissions WHERE position_id = @id", session.Connection, tx))
             {
                 del.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = position.Id;
                 await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -214,7 +260,7 @@ public sealed class SupabasePositionRepository : IPositionRepository
             {
                 await using var ins = new NpgsqlCommand(
                     @"INSERT INTO kompasos.role_permissions (position_id, permission_key)
-                      VALUES (@id, @key) ON CONFLICT DO NOTHING", conn, tx);
+                      VALUES (@id, @key) ON CONFLICT DO NOTHING", session.Connection, tx);
                 ins.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = position.Id;
                 ins.Parameters.Add("@key", NpgsqlDbType.Text).Value = PermissionCatalog.DbKey(flag);
                 await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

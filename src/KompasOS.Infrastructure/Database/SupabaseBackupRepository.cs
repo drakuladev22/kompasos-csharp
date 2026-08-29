@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Backup;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -17,8 +19,12 @@ namespace KompasOS.Infrastructure.Database;
 /// <b>Niyə yalnız SELECT:</b> katalog sətirlərini <c>NightlyBackupService</c> yazır —
 /// use case yalnız oxu tərəfini istəyir. Yazma <see cref="SupabaseBackupOperations"/>-dədir.
 /// </para>
+/// <para>
+/// <b>Wave 9 Batch B tenant scope:</b> <c>OpenScopedAsync</c> ilə GUC-lar qurulur;
+/// WHERE <c>(@tenantId::uuid IS NULL OR tenant_id = @tenantId)</c> defense-in-depth.
+/// </para>
 /// </summary>
-public sealed class SupabaseBackupCatalog : IBackupCatalog
+public sealed class SupabaseBackupCatalog : TenantScopedRepositoryBase, IBackupCatalog
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseBackupCatalog> _log;
@@ -59,14 +65,20 @@ public sealed class SupabaseBackupCatalog : IBackupCatalog
                 "kompasos.backup_records cədvəli mövcud deyil — DDL-i tətbiq et (CLAUDE.md §7).");
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<BackupRecord>> ListAvailableAsync(
+        Guid tenantId, int limit, CancellationToken ct = default) =>
+        ListAvailableAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), limit, ct);
+
     public async Task<IReadOnlyList<BackupRecord>> ListAvailableAsync(
-        Guid tenantId, int limit, CancellationToken ct = default)
+        TenantScope tenantScope, int limit, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var list = new List<BackupRecord>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
 
         // Ən son yaradılan əvvəl — restore ekranı üstdə ən təzə bərpa nöqtəsini göstərir.
         // `LIMIT` parametrləşdirilib: use case-in `DefaultHistoryLimit`-i (system_limits-ə köçürüləcək).
@@ -74,10 +86,11 @@ public sealed class SupabaseBackupCatalog : IBackupCatalog
             SELECT id, tenant_id, storage_ref, size_bytes, checksum,
                    backup_type, created_at, retention_days
               FROM kompasos.backup_records
-             WHERE tenant_id = @tenantId
+             WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
              ORDER BY created_at DESC
-             LIMIT @limit", conn);
-        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+             LIMIT @limit", session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         cmd.Parameters.Add("@limit", NpgsqlDbType.Integer).Value = Math.Max(1, limit);
 
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -117,16 +130,14 @@ public sealed class SupabaseBackupCatalog : IBackupCatalog
 /// <b>Fiziki backup burada YOXDUR:</b> real <c>pg_dump</c>/<c>pg_restore</c> icraçısı
 /// <c>NightlyBackupService</c>-in içindədir (Python miqrasiyası). Bu port yalnız
 /// <c>backup_records</c> cədvəlinə metadata sətri yazır — restore isə hədəf DSN-ə
-/// prosesi çağırmalı olan real servisə DELEGE OLUNUR (hazırda placeholder deyil,
-/// aşağıdakı <see cref="RestoreAsync"/>-in şərhinə baxın).
+/// prosesi çağırmalı olan real servisə DELEGE OLUNUR.
 /// </para>
 /// <para>
-/// <b>Confirmation ifadəsi:</b> use case bu impl-i çağırmazdan əvvəl aktoru daxil etməli
-/// olduğu təsdiq mətnini ötürür — burada eyni sətir DB-də saxlanılan <b>restore audit
-/// sətri</b>nə yazılır (yalnız izləmə). Real servis paralel yolda təsdiqi yenidən yoxlayır.
+/// <b>Wave 9 Batch B tenant scope:</b> hər INSERT-də <c>OpenScopedAsync</c> ilə GUC-lar
+/// qurulur; restore izi <c>backup_restore_events</c>-ə də scope daxilində yazılır.
 /// </para>
 /// </summary>
-public sealed class SupabaseBackupOperations : IBackupOperations
+public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBackupOperations
 {
     // FALLBACK: həqiqi mənbə system_limits.BACKUP_RETENTION_DAYS; DI wire olunanadək 30.
     private const int DefaultRetentionDays = 30;
@@ -174,20 +185,31 @@ public sealed class SupabaseBackupOperations : IBackupOperations
                 "kompasos.backup_records cədvəli mövcud deyil — DDL-i tətbiq et (CLAUDE.md §7).");
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<BackupRecord> CreateAsync(Guid tenantId, BackupType backupType, CancellationToken ct = default) =>
+        CreateAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), backupType, ct);
+
     /// <summary>
     /// Manual backup: metadata sətri yazır. Fiziki nüsxə hazırda burada icra OLUNMUR —
     /// <c>NightlyBackupService</c> gecə plana bağlı işləyir və manual tetiklemesi ayrı
     /// deployment addımıdır. Sətir <c>storage_ref</c>-də «pending://» prefiksi ilə düşür ki,
     /// restore ekranı onu «hazırlanır» kimi göstərsin (real xəta əvəzinə göz-görünən status).
     /// </summary>
-    public async Task<BackupRecord> CreateAsync(Guid tenantId, BackupType backupType, CancellationToken ct = default)
+    public async Task<BackupRecord> CreateAsync(TenantScope tenantScope, BackupType backupType, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        if (tenantScope.IsRoot)
+            // Backup yaratma spesifik tenant üçün icra olunur — vendor cross-tenant «create»
+            // mənasız (hansı tenant üçün?). Explicit rejection açıq mesajla.
+            throw new InvalidOperationException("Backup yaratma Root scope altında dəstəklənmir — konkret tenant tələb olunur.");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — backup sətri yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
 
+        var tenantId = tenantScope.TenantId;
         var id = Guid.NewGuid();
         var storageRef = $"pending://{tenantId:N}/{id:N}";
         var checksum = "sha256:pending";
@@ -203,7 +225,7 @@ public sealed class SupabaseBackupOperations : IBackupOperations
                  backup_type, retention_days)
             VALUES
                 (@id, @tenantId, @storageRef, @sizeBytes, @checksum,
-                 @backupType, @retentionDays)", conn);
+                 @backupType, @retentionDays)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
         cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@storageRef", NpgsqlDbType.Text).Value = storageRef;
@@ -216,19 +238,30 @@ public sealed class SupabaseBackupOperations : IBackupOperations
         return record;
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope record.TenantId ilə uyğunlaşdırılır")]
+    public Task RestoreAsync(BackupRecord record, string targetDsn, string confirmation, Guid actorId, CancellationToken ct = default) =>
+        RestoreAsync(
+            record?.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(record!.TenantId),
+            record, targetDsn, confirmation, actorId, ct);
+
     /// <summary>
     /// Restore qapısı — SPEC bölmə 7: TƏSDİQ İFADƏSİ hər çağırış yolunda yoxlanılır (son qapı).
     /// Yoxlama uğursuz olsa istisna qaldırılır və HEÇ NƏ dəyişmir (real DB-ə toxunulmur).
     /// <para>
     /// Uğur halında <c>backup_restore_events</c>-ə audit sətri yazılır (aktor, hədəf DSN,
-    /// backup id) — «kim, nə vaxt, hansı nöqtəyə bərpa etdi?» sualının cavab yolu. Sətir
-    /// cədvəli mövcud olmasa loglayır, çünki əsas backup metadata cədvəli ilə eyni
-    /// yerdə olmaya bilər (deployment addımından asılıdır) — restore YOLUNU bloklamamalıdır.
+    /// backup id) — «kim, nə vaxt, hansı nöqtəyə bərpa etdi?» sualının cavab yolu.
+    /// </para>
+    /// <para>
+    /// <b>Wave 9 Batch B scope yoxlaması:</b> restore çağırışının scope-u backup sətrinin
+    /// <see cref="BackupRecord.TenantId"/>-si ilə uyğun olmalıdır (fail-closed).
     /// </para>
     /// </summary>
-    public async Task RestoreAsync(BackupRecord record, string targetDsn, string confirmation, Guid actorId, CancellationToken ct = default)
+    public async Task RestoreAsync(TenantScope tenantScope, BackupRecord record, string targetDsn, string confirmation, Guid actorId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         if (record is null) throw new ArgumentNullException(nameof(record));
+        AssertTenantMatch(tenantScope, record.TenantId, "backup.restore");
+
         if (string.IsNullOrWhiteSpace(targetDsn))
             throw new ArgumentException("Hədəf DSN boş ola bilməz.", nameof(targetDsn));
         if (!string.Equals(confirmation?.Trim(), RestoreConfirmationPhrase, StringComparison.Ordinal))
@@ -238,7 +271,7 @@ public sealed class SupabaseBackupOperations : IBackupOperations
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — restore icra edilə bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
 
         // Real `pg_restore` icraçısı burada DEYİL — Python miqrasiyasında `NightlyBackupService`
         // öz process supervisor-u ilə həyata keçirir. Bu port yalnız iz saxlayır.
@@ -248,7 +281,7 @@ public sealed class SupabaseBackupOperations : IBackupOperations
                 INSERT INTO kompasos.backup_restore_events
                     (id, tenant_id, backup_id, target_dsn_fingerprint, actor_id)
                 VALUES
-                    (@id, @tenantId, @backupId, @dsnFingerprint, @actorId)", conn);
+                    (@id, @tenantId, @backupId, @dsnFingerprint, @actorId)", session.Connection);
             cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = Guid.NewGuid();
             cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = record.TenantId;
             cmd.Parameters.Add("@backupId", NpgsqlDbType.Uuid).Value = record.Id;

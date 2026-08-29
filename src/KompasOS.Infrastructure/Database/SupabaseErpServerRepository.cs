@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Erp;
 using KompasOS.Core.Domain.Security;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -20,12 +22,16 @@ namespace KompasOS.Infrastructure.Database;
 /// mask-i olduğu kimi ötürmək, DB yazımında mövcud secret_encrypted-i qorumaq.
 /// </para>
 /// <para>
-/// <b>Backup zənciri:</b> <c>erp_server_backups</c> LIFO stack — <see cref="BackupAsync"/>
-/// hazırkı sətri kopyalayır, <see cref="RestoreLastBackupAsync"/> son sətri götürüb ana
-/// cədvələ yazır və backup sətrini silir.
+/// <b>Backup zənciri:</b> <c>erp_server_backups</c> LIFO stack — <see cref="BackupAsync(TenantScope, Guid, CancellationToken)"/>
+/// hazırkı sətri kopyalayır, <see cref="RestoreLastBackupAsync(TenantScope, Guid, Guid, DateTimeOffset, CancellationToken)"/>
+/// son sətri götürüb ana cədvələ yazır və backup sətrini silir.
+/// </para>
+/// <para>
+/// <b>Wave 9 Batch B tenant scope:</b> hər DML-də <c>OpenScopedAsync</c> ilə GUC qurulur;
+/// WHERE tenant_id defense-in-depth. Save-də scope <c>server.TenantId</c> ilə uyğunlaşdırılır.
 /// </para>
 /// </summary>
-public sealed class SupabaseErpServerRepository : IErpServerRepository
+public sealed class SupabaseErpServerRepository : TenantScopedRepositoryBase, IErpServerRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseErpServerRepository> _log;
@@ -45,39 +51,61 @@ public sealed class SupabaseErpServerRepository : IErpServerRepository
                sync_interval_seconds, status, created_at, created_by
         FROM kompasos.erp_servers";
 
-    public async Task<IReadOnlyList<ErpServer>> ListAsync(Guid tenantId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<ErpServer>> ListAsync(Guid tenantId, CancellationToken ct = default) =>
+        ListAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+
+    public async Task<IReadOnlyList<ErpServer>> ListAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var list = new List<ErpServer>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, "erp_servers", ct).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand(SelectColumns + " WHERE tenant_id = @t ORDER BY created_at", conn);
-        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, "erp_servers", ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + " WHERE (@t::uuid IS NULL OR tenant_id = @t) ORDER BY created_at", session.Connection);
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
         return list;
     }
 
-    public async Task<ErpServer?> GetAsync(Guid tenantId, Guid serverId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<ErpServer?> GetAsync(Guid tenantId, Guid serverId, CancellationToken ct = default) =>
+        GetAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), serverId, ct);
+
+    public async Task<ErpServer?> GetAsync(TenantScope tenantScope, Guid serverId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, "erp_servers", ct).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand(SelectColumns + " WHERE tenant_id = @t AND id = @id", conn);
-        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, "erp_servers", ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + " WHERE id = @id AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = serverId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? Read(r) : null;
     }
 
-    public async Task SaveAsync(ErpServer server, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
+    public Task SaveAsync(ErpServer server, CancellationToken ct = default) =>
+        SaveAsync(server.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(server.TenantId), server, ct);
+
+    public async Task SaveAsync(TenantScope tenantScope, ErpServer server, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, server.TenantId, "erp_server.save");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTableAsync(conn, "erp_servers", ct).ConfigureAwait(false);
 
         await using var cmd = new NpgsqlCommand(@"
@@ -119,11 +147,17 @@ public sealed class SupabaseErpServerRepository : IErpServerRepository
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task BackupAsync(Guid tenantId, Guid serverId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task BackupAsync(Guid tenantId, Guid serverId, CancellationToken ct = default) =>
+        BackupAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), serverId, ct);
+
+    public async Task BackupAsync(TenantScope tenantScope, Guid serverId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTableAsync(conn, "erp_server_backups", ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.erp_server_backups
@@ -133,34 +167,47 @@ public sealed class SupabaseErpServerRepository : IErpServerRepository
             SELECT gen_random_uuid(), tenant_id, id, server_name, connector_type, host, port,
                    infobase, username, password_mask, password_updated_at,
                    sync_interval_seconds, status, created_at, created_by, now()
-            FROM kompasos.erp_servers WHERE tenant_id = @t AND id = @id", conn);
-        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+            FROM kompasos.erp_servers
+             WHERE id = @id AND (@t::uuid IS NULL OR tenant_id = @t)", conn);
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = serverId;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<ErpServer?> RestoreLastBackupAsync(
+        Guid tenantId, Guid serverId, Guid actorId, DateTimeOffset atUtc, CancellationToken ct = default) =>
+        RestoreLastBackupAsync(
+            tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId),
+            serverId, actorId, atUtc, ct);
+
     public async Task<ErpServer?> RestoreLastBackupAsync(
-        Guid tenantId, Guid serverId, Guid actorId, DateTimeOffset atUtc, CancellationToken ct = default)
+        TenantScope tenantScope, Guid serverId, Guid actorId, DateTimeOffset atUtc, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTableAsync(conn, "erp_server_backups", ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         Guid? backupId = null;
         ErpServer? restored = null;
+        Guid resolvedTenantId = tenantScope.IsRoot ? Guid.Empty : tenantScope.TenantId;
 
         await using (var pick = new NpgsqlCommand(@"
             SELECT backup_id, server_name, connector_type, host, port, infobase, username,
                    password_mask, password_updated_at, sync_interval_seconds, status,
-                   created_at, created_by
+                   created_at, created_by, tenant_id
             FROM kompasos.erp_server_backups
-            WHERE tenant_id = @t AND server_id = @id
+            WHERE server_id = @id AND (@t::uuid IS NULL OR tenant_id = @t)
             ORDER BY archived_at DESC
             LIMIT 1", conn, tx))
         {
-            pick.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+            pick.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             pick.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = serverId;
             await using var r = await pick.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
@@ -168,9 +215,10 @@ public sealed class SupabaseErpServerRepository : IErpServerRepository
             var mask = r.IsDBNull(7) ? string.Empty : r.GetString(7);
             var maskAt = r.IsDBNull(8) ? DateTimeOffset.MinValue : r.GetFieldValue<DateTimeOffset>(8);
             var handle = mask.Length > 0 ? new SecretHandle(mask, maskAt) : SecretHandle.None;
+            resolvedTenantId = r.GetGuid(13);
             restored = ErpServer.Hydrate(
                 id: serverId,
-                tenantId: tenantId,
+                tenantId: resolvedTenantId,
                 serverName: r.GetString(1),
                 type: ConnectorFromDb(r.GetString(2)),
                 host: r.GetString(3),
@@ -197,7 +245,7 @@ public sealed class SupabaseErpServerRepository : IErpServerRepository
                 password_updated_at   = @mask_at,
                 sync_interval_seconds = @interval,
                 status                = @status
-            WHERE tenant_id = @t AND id = @id", conn, tx))
+            WHERE id = @id AND (@t::uuid IS NULL OR tenant_id = @t)", conn, tx))
         {
             upsert.Parameters.Add("@name", NpgsqlDbType.Text).Value = restored!.ServerName;
             upsert.Parameters.Add("@type", NpgsqlDbType.Text).Value = ConnectorToDb(restored.ConnectorType);
@@ -212,7 +260,8 @@ public sealed class SupabaseErpServerRepository : IErpServerRepository
                     : (object)restored.Password.UpdatedAtUtc;
             upsert.Parameters.Add("@interval", NpgsqlDbType.Integer).Value = restored.SyncIntervalSeconds;
             upsert.Parameters.Add("@status", NpgsqlDbType.Text).Value = StatusToDb(restored.Status);
-            upsert.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+            upsert.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             upsert.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = serverId;
             await upsert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }

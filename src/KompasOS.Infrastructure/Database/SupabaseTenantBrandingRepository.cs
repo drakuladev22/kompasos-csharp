@@ -1,7 +1,9 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Branding;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -16,8 +18,12 @@ namespace KompasOS.Infrastructure.Database;
 /// biz burada baytları olduğu kimi yazırıq. Böyük loqolar audit JSONB-ni şişirdə bilər —
 /// aqreqat 512 KB üst-həddi ilə qorunur.
 /// </para>
+/// <para>
+/// <b>Wave 9 Batch B tenant scope:</b> <c>OpenScopedAsync</c> GUC qurur; Save-də scope
+/// <c>branding.TenantId</c> ilə tutuşdurulur.
+/// </para>
 /// </summary>
-public sealed class SupabaseTenantBrandingRepository : ITenantBrandingRepository
+public sealed class SupabaseTenantBrandingRepository : TenantScopedRepositoryBase, ITenantBrandingRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseTenantBrandingRepository> _log;
@@ -31,15 +37,22 @@ public sealed class SupabaseTenantBrandingRepository : ITenantBrandingRepository
         _log = log;
     }
 
-    public async Task<TenantBranding?> GetAsync(Guid tenantId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<TenantBranding?> GetAsync(Guid tenantId, CancellationToken ct = default) =>
+        GetAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), tenantId, ct);
+
+    public async Task<TenantBranding?> GetAsync(TenantScope tenantScope, Guid tenantId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, tenantId, "tenant_branding.get");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"SELECT tenant_id, company_name, logo_png, accent_color, updated_by, updated_at
-              FROM kompasos.tenant_branding WHERE tenant_id = @t", conn);
+              FROM kompasos.tenant_branding WHERE tenant_id = @t", session.Connection);
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
@@ -53,13 +66,22 @@ public sealed class SupabaseTenantBrandingRepository : ITenantBrandingRepository
             updatedAtUtc: r.IsDBNull(5) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(5));
     }
 
-    public async Task SaveAsync(TenantBranding branding, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
+    public Task SaveAsync(TenantBranding branding, CancellationToken ct = default) =>
+        SaveAsync(
+            branding.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(branding.TenantId),
+            branding, ct);
+
+    public async Task SaveAsync(TenantScope tenantScope, TenantBranding branding, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, branding.TenantId, "tenant_branding.save");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
 
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.tenant_branding
@@ -70,7 +92,7 @@ public sealed class SupabaseTenantBrandingRepository : ITenantBrandingRepository
                 logo_png     = EXCLUDED.logo_png,
                 accent_color = EXCLUDED.accent_color,
                 updated_by   = EXCLUDED.updated_by,
-                updated_at   = EXCLUDED.updated_at", conn);
+                updated_at   = EXCLUDED.updated_at", session.Connection);
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = branding.TenantId;
         cmd.Parameters.Add("@name", NpgsqlDbType.Text).Value = branding.CompanyName;
         cmd.Parameters.Add("@logo", NpgsqlDbType.Bytea).Value = (object?)branding.LogoPng ?? DBNull.Value;

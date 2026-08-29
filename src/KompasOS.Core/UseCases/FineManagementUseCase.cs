@@ -30,6 +30,15 @@ namespace KompasOS.Core.UseCases;
 /// eyni şəxsin öz cəriməsini «REVERSED»-ə çevirməsi anti-fraud çuxurudur (Python
 /// <c>fine_management._assert_not_issuer</c> qaydası).
 /// </para>
+/// <para>
+/// <b>Batch D — Wave 9 StoreScope integration:</b> <see cref="PublishBatchAsync"/> mağaza
+/// scope-una qarşı yoxlanır (batch-in özü bir <c>storeId</c>-yə bağlıdır); <see cref="DiscardBatchAsync"/>
+/// hər cərimə üçün AYRICA per-fine yoxlama edir (fine ID-lər müxtəlif mağazalardan gələ bilər —
+/// batch əməliyyat ID-si bunu birləşdirmir); <see cref="ReverseAsync"/> fine yükləndikdən sonra
+/// yoxlanır. Fail-fast: bir cərimənin scope-un xaricində olması <see cref="StoreScopeViolationException"/>
+/// atır və toplu əməliyyatın qismən icrasını dayandırır — qismən idxal ən pis vəziyyətdir
+/// (fine.published_at bir hissəsində yazılsa, etiraz pəncərəsi paralel açılardı).
+/// </para>
 /// </summary>
 public sealed class FineManagementUseCase
 {
@@ -49,12 +58,21 @@ public sealed class FineManagementUseCase
         _clock = clock; _events = events; _audit = audit;
     }
 
-    /// <summary>«Bütün Filiallara Göndər» — bir mağazanın gözləyən icmalını toplu nəşr edir.</summary>
+    /// <summary>«Bütün Filiallara Göndər» — bir mağazanın gözləyən icmalını toplu nəşr edir.
+    /// <para>Batch D Wave 9: <see cref="StoreScope"/> ilə <paramref name="storeId"/> yoxlanır.</para></summary>
     public async Task<BatchResult> PublishBatchAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId, Guid storeId,
         int? appealWindowHours = null,
         CancellationToken ct = default)
     {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        // Batch scope check — batch onsuz da tək mağaza ilə şablonlanıb (storeId parametri).
+        // CameraOnly flag defense-in-depth; can_publish_fines Store Manager-də yoxdur, amma
+        // HR_Admin-ə çoxlu mağaza icazəsi verilirsə, StoreScope bütün mağazaları keçir (AllStores).
+        actorStoreScope.Assert(storeId, "fine.publish_batch");
+
         await RequirePublishAsync(actorId, "fine.publish_batch", ct).ConfigureAwait(false);
         var now = await RequireTrustedNowAsync(actorId, "fine.publish_batch", ct).ConfigureAwait(false);
         var batchId = Guid.NewGuid();
@@ -73,11 +91,16 @@ public sealed class FineManagementUseCase
         return new BatchResult(batchId, applied);
     }
 
-    /// <summary>İcmalda toplu «Sil» — cərimə heç vaxt işçiyə görünmür.</summary>
+    /// <summary>İcmalda toplu «Sil» — cərimə heç vaxt işçiyə görünmür.
+    /// <para>Batch D Wave 9: hər cərimə üçün AYRICA per-fine <see cref="StoreScope"/> yoxlaması —
+    /// batch fərqli mağazalardan ID daşıya bilər, hər birini fine.StoreId ilə tutuşdururuq.</para></summary>
     public async Task<BatchResult> DiscardBatchAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId, IReadOnlyCollection<Guid> fineIds, string reason,
         CancellationToken ct = default)
     {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
         await RequirePublishAsync(actorId, "fine.discard_batch", ct).ConfigureAwait(false);
         var now = await RequireTrustedNowAsync(actorId, "fine.discard_batch", ct).ConfigureAwait(false);
         var batchId = Guid.NewGuid();
@@ -87,6 +110,12 @@ public sealed class FineManagementUseCase
         {
             var fine = await _repo.GetByIdAsync(id, ct).ConfigureAwait(false);
             if (fine is null || fine.TenantId != tenantId) continue;
+
+            // Fail-fast: bir fine scope-un xaricindədirsə toplu əməliyyat dayanır (throw).
+            // Qismən idxal etməyə üstünlük verə bilməzdik — DiscardInReview həm audit, həm event yayır,
+            // yarım-batch işçi görünmüş cəriməni "silinmiş" göstərərdi.
+            actorStoreScope.Assert(fine.StoreId, "fine.discard_batch");
+
             fine.DiscardInReview(actorId, now, reason, batchId);
             await _repo.SaveAsync(fine, ct).ConfigureAwait(false);
             await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
@@ -102,16 +131,22 @@ public sealed class FineManagementUseCase
     /// <para><b>VƏZİFƏ AYRILIĞI:</b> cəriməni yazan operator onu ləğv edə BİLMƏZ.</para>
     /// </summary>
     public async Task<Fine> ReverseAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid actorId, Guid fineId,
         string reason, Money? newAmount = null,
         CancellationToken ct = default)
     {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
         await RequirePublishAsync(actorId, "fine.reverse", ct).ConfigureAwait(false);
         var now = await RequireTrustedNowAsync(actorId, "fine.reverse", ct).ConfigureAwait(false);
 
         var fine = await _repo.GetByIdAsync(fineId, ct).ConfigureAwait(false);
         if (fine is null || fine.TenantId != tenantId)
             throw new InvalidOperationException($"Cərimə tapılmadı: {fineId}");
+
+        // Wave 9: yükləmədən SONRA store yoxlanır (fine.StoreId method-a ötürülmür — kirlə).
+        actorStoreScope.Assert(fine.StoreId, "fine.reverse");
 
         AssertNotIssuer(actorId, fine);
         fine.Reverse(actorId, now, reason, appealId: null, newAmount: newAmount);
@@ -151,6 +186,27 @@ public sealed class FineManagementUseCase
         }
         return now;
     }
+
+    // ─── Wave 9 backwards-compat overload-ları — köhnə çağırış AllStores(Root) ilə keçir.
+    [Obsolete("Wave 9: StoreScope overload istifadə et — mağaza sərhədi assertion tələb olunur.")]
+    public Task<BatchResult> PublishBatchAsync(
+        Guid tenantId, Guid actorId, Guid storeId,
+        int? appealWindowHours = null,
+        CancellationToken ct = default) =>
+        PublishBatchAsync(StoreScope.AllStores(TenantScope.Root), tenantId, actorId, storeId, appealWindowHours, ct);
+
+    [Obsolete("Wave 9: StoreScope overload istifadə et — mağaza sərhədi assertion tələb olunur.")]
+    public Task<BatchResult> DiscardBatchAsync(
+        Guid tenantId, Guid actorId, IReadOnlyCollection<Guid> fineIds, string reason,
+        CancellationToken ct = default) =>
+        DiscardBatchAsync(StoreScope.AllStores(TenantScope.Root), tenantId, actorId, fineIds, reason, ct);
+
+    [Obsolete("Wave 9: StoreScope overload istifadə et — mağaza sərhədi assertion tələb olunur.")]
+    public Task<Fine> ReverseAsync(
+        Guid tenantId, Guid actorId, Guid fineId,
+        string reason, Money? newAmount = null,
+        CancellationToken ct = default) =>
+        ReverseAsync(StoreScope.AllStores(TenantScope.Root), tenantId, actorId, fineId, reason, newAmount, ct);
 }
 
 public sealed record BatchResult(Guid BatchId, IReadOnlyList<Guid> AppliedFineIds);

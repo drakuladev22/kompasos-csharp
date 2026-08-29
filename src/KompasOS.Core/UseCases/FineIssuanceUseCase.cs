@@ -27,6 +27,15 @@ namespace KompasOS.Core.UseCases;
 /// çağırılır. Repo tərəfindən əvvəlki cərimə tapılarsa, YENİ yaradılış deyil, MÖVCUD
 /// aqreqat qaytarılır — D7 audit tapıntısına cavab olaraq.
 /// </para>
+/// <para>
+/// <b>Batch D — Wave 9 StoreScope integration:</b> hər iki metod <see cref="StoreScope"/>
+/// və <paramref name="storeId"/> parametri qəbul edir. Cərimənin bağlanacağı mağaza aktorun
+/// scope-una daxil olmasa, <see cref="StoreScopeViolationException"/> atılır (fail-closed).
+/// <b>Niyə defense-in-depth:</b> Store Manager onsuz da <c>can_issue_fines</c> daşımır
+/// (CameraOnly, CLAUDE.md §5), amma <see cref="StoreScope.Assert(Guid, string)"/> mağaza
+/// sərhədini AYRICA yoxlayır — səlahiyyəti düzgün olan aktorun (məs. Root/Camera Operator
+/// tenant içində SEC-004 dəlik açılsa) səhvən başqa mağazada cərimə yazmasının qarşısı alınır.
+/// </para>
 /// </summary>
 public sealed class FineIssuanceUseCase
 {
@@ -50,8 +59,10 @@ public sealed class FineIssuanceUseCase
     /// <summary>
     /// AUTO_DELAY — 3-STEP axınından gecikmə cəriməsi. Icazə sorğusuna bağlanır (bölmə 4).
     /// Foto sübutu MƏCBUR DEYİL; issuer null (avtomatik cərimə).
+    /// <para>Batch D Wave 9: <see cref="StoreScope"/> ilə mağaza-səviyyəli assertion.</para>
     /// </summary>
     public async Task<Fine> IssueAutoDelayAsync(
+        StoreScope actorStoreScope,
         Guid tenantId,
         Guid employeeId,
         Guid storeId,
@@ -61,6 +72,12 @@ public sealed class FineIssuanceUseCase
         int appealWindowHours = Fine.DefaultAppealWindowHours,
         CancellationToken ct = default)
     {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        // Batch D Wave 9 scope check — fail-closed. Camera-only rolun store-out-of-scope
+        // cərimə yazmasının qarşısı (defense-in-depth CameraOnly flag yoxlamasından SONRA).
+        actorStoreScope.Assert(storeId, "fine.issue.auto_delay");
+
         // İdempotentlik ön-yoxlaması: eyni açarla yazılmış cərimə varsa yenidən yaratmırıq.
         var existing = await _repo.FindByIdempotencyKeyAsync(tenantId, idempotencyKey, ct).ConfigureAwait(false);
         if (existing is not null) return existing;
@@ -89,8 +106,10 @@ public sealed class FineIssuanceUseCase
     /// <summary>
     /// MANUAL_CAMERA — Kamera Operatorunun müşahidəsi. Foto sübutu, cərimə növü, operator ID
     /// MƏCBURİDİR (aqreqat konstruktoru yoxlayır; use case tərəfindən buraya baş vurulmur).
+    /// <para>Batch D Wave 9: <see cref="StoreScope"/> ilə mağaza-səviyyəli assertion.</para>
     /// </summary>
     public async Task<Fine> IssueManualAsync(
+        StoreScope actorStoreScope,
         Guid tenantId,
         Guid employeeId,
         Guid storeId,
@@ -102,6 +121,13 @@ public sealed class FineIssuanceUseCase
         int appealWindowHours = Fine.DefaultAppealWindowHours,
         CancellationToken ct = default)
     {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        // Camera Operator STRUCTURAL olaraq SingleStore daşıyır — kioskun mağazasından
+        // kənar cərimə yazması onsuz da mümkün deyil. Bu assertion ikinci qat: SEC-004
+        // (structural role escalation) dəliklərinə qarşı.
+        actorStoreScope.Assert(storeId, "fine.issue.manual");
+
         var existing = await _repo.FindByIdempotencyKeyAsync(tenantId, idempotencyKey, ct).ConfigureAwait(false);
         if (existing is not null) return existing;
 
@@ -126,4 +152,29 @@ public sealed class FineIssuanceUseCase
         await _audit.WriteAsync($"fine.issued.manual:{fine.Id}", operatorId, TenantScope.Root, ct).ConfigureAwait(false);
         return fine;
     }
+
+    // ─── Wave 9 backwards-compat: köhnə imzalar test/legacy hallar üçün AllStores(Root) ilə keçir.
+    // Yeni çağırılar StoreScope overload-una köçürülməlidir; Obsolete atributu warning verir.
+
+    [Obsolete("Wave 9: StoreScope overload istifadə et — mağaza sərhədi assertion tələb olunur.")]
+    public Task<Fine> IssueAutoDelayAsync(
+        Guid tenantId, Guid employeeId, Guid storeId, Guid leaveRequestId,
+        Money amount, Guid idempotencyKey,
+        int appealWindowHours = Fine.DefaultAppealWindowHours,
+        CancellationToken ct = default) =>
+        IssueAutoDelayAsync(
+            StoreScope.AllStores(TenantScope.Root),
+            tenantId, employeeId, storeId, leaveRequestId, amount, idempotencyKey,
+            appealWindowHours, ct);
+
+    [Obsolete("Wave 9: StoreScope overload istifadə et — mağaza sərhədi assertion tələb olunur.")]
+    public Task<Fine> IssueManualAsync(
+        Guid tenantId, Guid employeeId, Guid storeId, Guid operatorId,
+        Guid fineTypeId, Money amount, string photoEvidenceUrl, Guid idempotencyKey,
+        int appealWindowHours = Fine.DefaultAppealWindowHours,
+        CancellationToken ct = default) =>
+        IssueManualAsync(
+            StoreScope.AllStores(TenantScope.Root),
+            tenantId, employeeId, storeId, operatorId, fineTypeId, amount,
+            photoEvidenceUrl, idempotencyKey, appealWindowHours, ct);
 }

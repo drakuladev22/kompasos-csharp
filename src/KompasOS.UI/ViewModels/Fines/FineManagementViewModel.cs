@@ -127,7 +127,7 @@ public partial class FineManagementViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            var result = await _uc.PublishBatchAsync(ScopeTenantId, _actor.ActorId, ScopeStoreId);
+            var result = await _uc.PublishBatchAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, ScopeStoreId);
             StatusMessage = $"Batch nəşr olundu: {result.AppliedFineIds.Count} cərimə (batch_id={result.BatchId}).";
             await LoadAsync();
         }
@@ -150,7 +150,7 @@ public partial class FineManagementViewModel : ObservableObject
         {
             IsBusy = true;
             var ids = _all.Select(r => r.Id).ToList();
-            var result = await _uc.DiscardBatchAsync(ScopeTenantId, _actor.ActorId, ids, reason);
+            var result = await _uc.DiscardBatchAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, ids, reason);
             StatusMessage = $"Batch ləğv edildi: {result.AppliedFineIds.Count} cərimə (batch_id={result.BatchId}).";
             await LoadAsync();
         }
@@ -173,7 +173,7 @@ public partial class FineManagementViewModel : ObservableObject
         {
             IsBusy = true;
             var result = await _uc.DiscardBatchAsync(
-                ScopeTenantId, _actor.ActorId, new[] { row.Id }, reason);
+                _actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, new[] { row.Id }, reason);
             StatusMessage = result.AppliedFineIds.Count > 0
                 ? $"Cərimə ləğv edildi: {row.EmployeeName}."
                 : $"Cərimə tapılmadı (artıq nəşr və ya ləğv olunub).";

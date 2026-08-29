@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Notifications;
 
 namespace KompasOS.Core.Interfaces;
@@ -15,17 +16,41 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface ITelegramConfigRepository
 {
-    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<TelegramConfig?> GetAsync(Guid tenantId, CancellationToken ct = default);
 
+    Task<TelegramConfig?> GetAsync(TenantScope tenantScope, Guid tenantId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetAsync(tenantId, ct);
+#pragma warning restore CS0618
+    }
+
     /// <summary>Yeni sətri şifrələyib yazır. Köhnə sətir varsa <c>_history</c>-ə arxivlənir.</summary>
-    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SaveReplacementAsync(
         Guid tenantId, TelegramReplacementIntent intent,
         Guid updatedBy, DateTimeOffset atUtc, CancellationToken ct = default);
 
+    Task SaveReplacementAsync(
+        TenantScope tenantScope, Guid tenantId, TelegramReplacementIntent intent,
+        Guid updatedBy, DateTimeOffset atUtc, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SaveReplacementAsync(tenantId, intent, updatedBy, atUtc, ct);
+#pragma warning restore CS0618
+    }
+
     /// <summary>Sadə aktivlik dəyişikliyi — token toxunulmur.</summary>
-    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task SetActiveAsync(
         Guid tenantId, bool isActive, Guid updatedBy, DateTimeOffset atUtc, CancellationToken ct = default);
+
+    Task SetActiveAsync(
+        TenantScope tenantScope, Guid tenantId, bool isActive, Guid updatedBy, DateTimeOffset atUtc, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return SetActiveAsync(tenantId, isActive, updatedBy, atUtc, ct);
+#pragma warning restore CS0618
+    }
 }

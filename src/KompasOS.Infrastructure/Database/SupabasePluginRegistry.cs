@@ -4,7 +4,9 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Plugins;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -19,8 +21,13 @@ namespace KompasOS.Infrastructure.Database;
 /// domendə heç vaxt qurulmadığı üçün UPDATE `installed_by`-i «dəyişdirməyə» icazə vermir —
 /// yalnız <c>status</c>, <c>last_changed_by</c>, <c>last_changed_at</c> upsert edilir.
 /// </para>
+/// <para>
+/// <b>Wave 9 Batch B tenant scope:</b> <c>OpenScopedAsync</c> GUC-lar qurur; WHERE
+/// <c>(@tenantId::uuid IS NULL OR tenant_id = @tenantId)</c> defense-in-depth. Save-də scope
+/// plugin.TenantId ilə tutuşdurulur (cross-tenant install cəhdi fail-closed).
+/// </para>
 /// </summary>
-public sealed class SupabasePluginRegistry : IPluginRegistry
+public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPluginRegistry
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabasePluginRegistry> _log;
@@ -40,40 +47,63 @@ public sealed class SupabasePluginRegistry : IPluginRegistry
                last_changed_by, last_changed_at
         FROM kompasos.plugins";
 
-    public async Task<IReadOnlyList<Plugin>> ListAsync(Guid tenantId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<Plugin>> ListAsync(Guid tenantId, CancellationToken ct = default) =>
+        ListAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+
+    public async Task<IReadOnlyList<Plugin>> ListAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var list = new List<Plugin>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand(SelectColumns + " WHERE tenant_id = @t ORDER BY installed_at", conn);
-        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + " WHERE (@t::uuid IS NULL OR tenant_id = @t) ORDER BY installed_at", session.Connection);
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false)) list.Add(Read(r));
         return list;
     }
 
-    public async Task<Plugin?> GetAsync(Guid tenantId, Guid pluginId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<Plugin?> GetAsync(Guid tenantId, Guid pluginId, CancellationToken ct = default) =>
+        GetAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), pluginId, ct);
+
+    public async Task<Plugin?> GetAsync(TenantScope tenantScope, Guid pluginId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand(SelectColumns + " WHERE tenant_id = @t AND id = @id", conn);
-        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + " WHERE id = @id AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = pluginId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? Read(r) : null;
     }
 
-    public async Task SaveAsync(Plugin plugin, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
+    public Task SaveAsync(Plugin plugin, CancellationToken ct = default) =>
+        SaveAsync(
+            plugin.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(plugin.TenantId),
+            plugin, ct);
+
+    public async Task SaveAsync(TenantScope tenantScope, Plugin plugin, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, plugin.TenantId, "plugin.save");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
 
         var caps = plugin.Manifest.Capabilities is null
             ? Array.Empty<string>()
@@ -90,7 +120,7 @@ public sealed class SupabasePluginRegistry : IPluginRegistry
             ON CONFLICT (id) DO UPDATE SET
                 status          = EXCLUDED.status,
                 last_changed_by = EXCLUDED.last_changed_by,
-                last_changed_at = EXCLUDED.last_changed_at", conn);
+                last_changed_at = EXCLUDED.last_changed_at", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = plugin.Id;
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = plugin.TenantId;
         cmd.Parameters.Add("@name", NpgsqlDbType.Text).Value = plugin.Manifest.Name;
@@ -107,15 +137,21 @@ public sealed class SupabasePluginRegistry : IPluginRegistry
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task RemoveAsync(Guid tenantId, Guid pluginId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task RemoveAsync(Guid tenantId, Guid pluginId, CancellationToken ct = default) =>
+        RemoveAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), pluginId, ct);
+
+    public async Task RemoveAsync(TenantScope tenantScope, Guid pluginId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
-            "DELETE FROM kompasos.plugins WHERE tenant_id = @t AND id = @id", conn);
-        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+            "DELETE FROM kompasos.plugins WHERE id = @id AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = pluginId;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }

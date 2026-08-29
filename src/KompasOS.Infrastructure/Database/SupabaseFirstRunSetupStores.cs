@@ -1,6 +1,8 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -18,8 +20,12 @@ namespace KompasOS.Infrastructure.Database;
 /// <b>PIN hash burada baş verir:</b> use case raw parolu ötürür, biz <see cref="Security.Argon2PinHasher"/>-a
 /// eyni davranışla hash edirik. DB heç vaxt plain-i görməz.
 /// </para>
+/// <para>
+/// <b>Wave 9 Batch B tenant scope:</b> sihirbaz Root scope altında icra olunur — tenant hələ
+/// yenicə yaradılıb, GUC diaqnostik məqsədlə <c>app.is_master=true</c> ilə açılır.
+/// </para>
 /// </summary>
-public sealed class SupabaseFirstRunEmployeeWriter : IFirstRunEmployeeWriter
+public sealed class SupabaseFirstRunEmployeeWriter : TenantScopedRepositoryBase, IFirstRunEmployeeWriter
 {
     private readonly IConfigManager _config;
     private readonly IPinHasher _hasher;
@@ -35,11 +41,27 @@ public sealed class SupabaseFirstRunEmployeeWriter : IFirstRunEmployeeWriter
         _log = log;
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task CreateAsync(
+        Guid employeeId, Guid tenantId, Guid positionId, string firstName, string lastName,
+        Guid? storeId, string username, string? notificationEmail, string rawPassword,
+        bool mustChangePassword, CancellationToken ct = default) =>
+        CreateAsync(TenantScope.Root, employeeId, tenantId, positionId, firstName, lastName,
+            storeId, username, notificationEmail, rawPassword, mustChangePassword, ct);
+
     public async Task CreateAsync(
+        TenantScope tenantScope,
         Guid employeeId, Guid tenantId, Guid positionId, string firstName, string lastName,
         Guid? storeId, string username, string? notificationEmail, string rawPassword,
         bool mustChangePassword, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        // First-run bootstrap tenant sətrini yaradan aktoru Root sayır — scope Root deyilsə,
+        // scope tenant argumentiylə uyğun olmalıdır (adi provisioning bir tenant altından digər
+        // tenant yarada bilməz).
+        if (!tenantScope.IsRoot)
+            AssertTenantMatch(tenantScope, tenantId, "first_run.employee.create");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
@@ -48,13 +70,13 @@ public sealed class SupabaseFirstRunEmployeeWriter : IFirstRunEmployeeWriter
         // flag-ı ilə DB-də saxlanılır — ilk giriş məcburi dəyişməyə yönləndirir.
         var hash = _hasher.Hash(rawPassword);
 
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.employees
                 (id, tenant_id, position_id, first_name, last_name, store_id,
                  username, notification_email, pin_hash, pin_change_required, is_active)
             VALUES
-                (@id, @t, @pos, @fn, @ln, @store, @user, @mail, @hash, @change, TRUE)", conn);
+                (@id, @t, @pos, @fn, @ln, @store, @user, @mail, @hash, @change, TRUE)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = employeeId;
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@pos", NpgsqlDbType.Uuid).Value = positionId;
@@ -68,11 +90,19 @@ public sealed class SupabaseFirstRunEmployeeWriter : IFirstRunEmployeeWriter
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<int> CountActiveExecutivesAsync(Guid tenantId, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<int> CountActiveExecutivesAsync(Guid tenantId, CancellationToken ct = default) =>
+        CountActiveExecutivesAsync(TenantScope.Root, tenantId, ct);
+
+    public async Task<int> CountActiveExecutivesAsync(TenantScope tenantScope, Guid tenantId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        if (!tenantScope.IsRoot)
+            AssertTenantMatch(tenantScope, tenantId, "first_run.count_executives");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return 0;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         // «Aktiv Root+CEO sayğacı» — `positions.role_code IN ('ROOT','CEO')` şərtini `position_permissions`
         // ilə deyil, positions-un öz sütunundan oxuyur (SETUP-3: sayğac flag-a baxmır). Sxema-adaptiv
         // deyil, çünki role_code sistem enum-udur — kod kimi sabitdir.
@@ -81,7 +111,7 @@ public sealed class SupabaseFirstRunEmployeeWriter : IFirstRunEmployeeWriter
             FROM kompasos.employees e
             JOIN kompasos.positions p ON p.id = e.position_id
             WHERE e.tenant_id = @t AND e.is_active = TRUE
-              AND p.role_code IN ('ROOT','CEO')", conn);
+              AND p.role_code IN ('ROOT','CEO')", session.Connection);
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
         var v = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return v is null || v is DBNull ? 0 : Convert.ToInt32(v);
@@ -104,7 +134,7 @@ public sealed class SupabaseFirstRunEmployeeWriter : IFirstRunEmployeeWriter
 }
 
 /// <summary>SPEC bölmə 7 — <see cref="IFirstRunStoreWriter"/> real portu.</summary>
-public sealed class SupabaseFirstRunStoreWriter : IFirstRunStoreWriter
+public sealed class SupabaseFirstRunStoreWriter : TenantScopedRepositoryBase, IFirstRunStoreWriter
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseFirstRunStoreWriter> _log;
@@ -117,17 +147,28 @@ public sealed class SupabaseFirstRunStoreWriter : IFirstRunStoreWriter
         _log = log;
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task CreateAsync(
+        Guid storeId, Guid tenantId, string code, string name, string brand, string address,
+        CancellationToken ct = default) =>
+        CreateAsync(TenantScope.Root, storeId, tenantId, code, name, brand, address, ct);
+
     public async Task CreateAsync(
+        TenantScope tenantScope,
         Guid storeId, Guid tenantId, string code, string name, string brand, string address,
         CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        if (!tenantScope.IsRoot)
+            AssertTenantMatch(tenantScope, tenantId, "first_run.store.create");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.stores (id, tenant_id, code, name, brand, address)
-            VALUES (@id, @t, @code, @name, @brand, @addr)", conn);
+            VALUES (@id, @t, @code, @name, @brand, @addr)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = storeId;
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@code", NpgsqlDbType.Text).Value = code;
@@ -137,13 +178,21 @@ public sealed class SupabaseFirstRunStoreWriter : IFirstRunStoreWriter
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<Guid?> GetIdByCodeAsync(Guid tenantId, string code, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<Guid?> GetIdByCodeAsync(Guid tenantId, string code, CancellationToken ct = default) =>
+        GetIdByCodeAsync(TenantScope.Root, tenantId, code, ct);
+
+    public async Task<Guid?> GetIdByCodeAsync(TenantScope tenantScope, Guid tenantId, string code, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        if (!tenantScope.IsRoot)
+            AssertTenantMatch(tenantScope, tenantId, "first_run.store.get_by_code");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
-            "SELECT id FROM kompasos.stores WHERE tenant_id = @t AND code = @c LIMIT 1", conn);
+            "SELECT id FROM kompasos.stores WHERE tenant_id = @t AND code = @c LIMIT 1", session.Connection);
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@c", NpgsqlDbType.Text).Value = code;
         var v = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
@@ -167,7 +216,7 @@ public sealed class SupabaseFirstRunStoreWriter : IFirstRunStoreWriter
 }
 
 /// <summary>SPEC bölmə 7 — <see cref="IFirstRunPositionLookup"/> real portu.</summary>
-public sealed class SupabaseFirstRunPositionLookup : IFirstRunPositionLookup
+public sealed class SupabaseFirstRunPositionLookup : TenantScopedRepositoryBase, IFirstRunPositionLookup
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseFirstRunPositionLookup> _log;
@@ -180,18 +229,23 @@ public sealed class SupabaseFirstRunPositionLookup : IFirstRunPositionLookup
         _log = log;
     }
 
-    public async Task<Guid?> GetPositionIdByRoleCodeAsync(Guid tenantId, string roleCode, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<Guid?> GetPositionIdByRoleCodeAsync(Guid tenantId, string roleCode, CancellationToken ct = default) =>
+        GetPositionIdByRoleCodeAsync(TenantScope.Root, tenantId, roleCode, ct);
+
+    public async Task<Guid?> GetPositionIdByRoleCodeAsync(TenantScope tenantScope, Guid tenantId, string roleCode, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         // Positions cədvəli tenant-scoped-dir (bir çox konfiqurasiyada); tenant_id sütunu yoxdursa
         // sorğu 0 sətir qaytarar — sihirbaz `null` cavabı sükutla qəbul edir və istifadəçiyə xəbərdarlıq göstərir.
         await using var cmd = new NpgsqlCommand(
             @"SELECT id FROM kompasos.positions
               WHERE role_code = @c AND (tenant_id IS NULL OR tenant_id = @t)
               ORDER BY tenant_id NULLS LAST
-              LIMIT 1", conn);
+              LIMIT 1", session.Connection);
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@c", NpgsqlDbType.Text).Value = roleCode ?? string.Empty;
         var v = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
@@ -215,7 +269,7 @@ public sealed class SupabaseFirstRunPositionLookup : IFirstRunPositionLookup
 }
 
 /// <summary>SPEC bölmə 7 — <see cref="ITenantProvisioning"/> real portu.</summary>
-public sealed class SupabaseTenantProvisioning : ITenantProvisioning
+public sealed class SupabaseTenantProvisioning : TenantScopedRepositoryBase, ITenantProvisioning
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseTenantProvisioning> _log;
@@ -228,20 +282,32 @@ public sealed class SupabaseTenantProvisioning : ITenantProvisioning
         _log = log;
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<bool> EnsureSelfHostedTenantAsync(
+        Guid tenantId, string name, string contactEmail, CancellationToken ct = default) =>
+        EnsureSelfHostedTenantAsync(TenantScope.Root, tenantId, name, contactEmail, ct);
+
     public async Task<bool> EnsureSelfHostedTenantAsync(
+        TenantScope tenantScope,
         Guid tenantId, string name, string contactEmail, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        // license_tenants cross-tenant metadata — YALNIZ Root scope altında yazıla bilər.
+        if (!tenantScope.IsRoot)
+            throw new UnauthorizedAccessException(
+                "license_tenants sətri yalnız Root scope altında yaradıla bilər (adi tenant öz kimliyini yarada bilməz).");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         // ON CONFLICT DO NOTHING + RETURNING — yaradılıb-yaradılmadığını fərqləndirmək üçün.
         // Sətri geri qaytaran RETURNING yalnız INSERT gerçəkləşdikdə işə düşür.
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.license_tenants (tenant_id, name, contact_email, self_hosted)
             VALUES (@id, @name, @mail, TRUE)
             ON CONFLICT (tenant_id) DO NOTHING
-            RETURNING tenant_id", conn);
+            RETURNING tenant_id", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@name", NpgsqlDbType.Text).Value = name;
         cmd.Parameters.Add("@mail", NpgsqlDbType.Text).Value = contactEmail;

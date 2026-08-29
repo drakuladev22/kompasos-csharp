@@ -118,7 +118,7 @@ public partial class FinesReviewViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            await _review.ApproveAsync(ScopeTenantId, _actor.ActorId, row.Fine.Id);
+            await _review.ApproveAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, row.Fine.Id);
             StatusMessage = $"Cərimə nəşr olundu: {row.EmployeeName}.";
             await LoadAsync();
         }
@@ -143,7 +143,7 @@ public partial class FinesReviewViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            await _review.RejectAsync(ScopeTenantId, _actor.ActorId, row.Fine.Id, reason);
+            await _review.RejectAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, row.Fine.Id, reason);
             StatusMessage = $"Cərimə rədd edildi: {row.EmployeeName}.";
             await LoadAsync();
         }

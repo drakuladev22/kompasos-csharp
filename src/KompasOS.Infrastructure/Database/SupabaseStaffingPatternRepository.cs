@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Staffing;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -18,8 +20,12 @@ namespace KompasOS.Infrastructure.Database;
 /// CARİ nəticə saxlanır — yeni hesablama əvvəlkinin ÜZƏRİNƏ yazılır, tarix qalmır
 /// (suggestion tam törəmə məlumatdır, tarix üçün mənbə <c>attendance_records</c>-dır).
 /// </para>
+/// <para>
+/// <b>Wave 9 Batch B tenant scope:</b> hər DML-də <c>OpenScopedAsync</c> GUC-ları qurur;
+/// SQL WHERE <c>(@tenantId::uuid IS NULL OR tenant_id = @tenantId)</c> defense-in-depth.
+/// </para>
 /// </summary>
-public sealed class SupabaseStaffingPatternRepository : IStaffingPatternRepository
+public sealed class SupabaseStaffingPatternRepository : TenantScopedRepositoryBase, IStaffingPatternRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseStaffingPatternRepository> _log;
@@ -60,13 +66,23 @@ public sealed class SupabaseStaffingPatternRepository : IStaffingPatternReposito
                 "kompasos.staffing_pattern_suggestions cədvəli mövcud deyil — DDL-i tətbiq et (CLAUDE.md §7).");
     }
 
-    public async Task SaveAsync(StaffingPatternSuggestion suggestion, CancellationToken ct = default)
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
+    public Task SaveAsync(StaffingPatternSuggestion suggestion, CancellationToken ct = default) =>
+        SaveAsync(
+            suggestion.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(suggestion.TenantId),
+            suggestion,
+            ct);
+
+    public async Task SaveAsync(TenantScope tenantScope, StaffingPatternSuggestion suggestion, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, suggestion.TenantId, "staffing_pattern.save");
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — staffing suggestion yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
 
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.staffing_pattern_suggestions
@@ -79,7 +95,7 @@ public sealed class SupabaseStaffingPatternRepository : IStaffingPatternReposito
                 avg_historical_headcount    = EXCLUDED.avg_historical_headcount,
                 campaign_adjusted_headcount = EXCLUDED.campaign_adjusted_headcount,
                 based_on_weeks              = EXCLUDED.based_on_weeks,
-                calculated_at               = EXCLUDED.calculated_at", conn);
+                calculated_at               = EXCLUDED.calculated_at", session.Connection);
         cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = suggestion.TenantId;
         cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = suggestion.StoreId;
         cmd.Parameters.Add("@isoWeekday", NpgsqlDbType.Smallint).Value = (short)suggestion.IsoWeekday;
@@ -92,23 +108,31 @@ public sealed class SupabaseStaffingPatternRepository : IStaffingPatternReposito
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<StaffingPatternSuggestion>> ListForStoreAsync(
+        Guid tenantId, Guid storeId, CancellationToken ct = default) =>
+        ListForStoreAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), storeId, ct);
+
     public async Task<IReadOnlyList<StaffingPatternSuggestion>> ListForStoreAsync(
-        Guid tenantId, Guid storeId, CancellationToken ct = default)
+        TenantScope tenantScope, Guid storeId, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var list = new List<StaffingPatternSuggestion>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await EnsureTableAsync(conn, ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
 
         await using var cmd = new NpgsqlCommand(@"
             SELECT tenant_id, store_id, iso_weekday, avg_historical_headcount,
                    campaign_adjusted_headcount, based_on_weeks, calculated_at
               FROM kompasos.staffing_pattern_suggestions
-             WHERE tenant_id = @tenantId AND store_id = @storeId
-             ORDER BY iso_weekday", conn);
-        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+             WHERE store_id = @storeId
+               AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
+             ORDER BY iso_weekday", session.Connection);
         cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = storeId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
 
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
@@ -139,7 +163,7 @@ public sealed class SupabaseStaffingPatternRepository : IStaffingPatternReposito
 /// TIME-1 zəmanətinə paralel, DB tarixinə güvənilir (client-tərəfi düzəldə bilməz).
 /// </para>
 /// </summary>
-public sealed class SupabaseStaffingHistoryProvider : IStaffingHistoryProvider
+public sealed class SupabaseStaffingHistoryProvider : TenantScopedRepositoryBase, IStaffingHistoryProvider
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseStaffingHistoryProvider> _log;
@@ -167,31 +191,39 @@ public sealed class SupabaseStaffingHistoryProvider : IStaffingHistoryProvider
         finally { _initGate.Release(); }
     }
 
+    [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<IReadOnlyList<StoreDayHeadcount>> HeadcountByDayAsync(
+        Guid tenantId, Guid storeId, DateOnly since, DateOnly until, CancellationToken ct = default) =>
+        HeadcountByDayAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), storeId, since, until, ct);
+
     public async Task<IReadOnlyList<StoreDayHeadcount>> HeadcountByDayAsync(
-        Guid tenantId, Guid storeId, DateOnly since, DateOnly until, CancellationToken ct = default)
+        TenantScope tenantScope, Guid storeId, DateOnly since, DateOnly until, CancellationToken ct = default)
     {
+        AssertTenantScope(tenantScope);
         var list = new List<StoreDayHeadcount>();
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return list;
 
         try
         {
-            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
             // COUNT DISTINCT employee_id — eyni gün eyni işçinin ikinci verified sətri qoşa saymır.
             // Yalnız `VERIFIED` (rejected DAXİL DEYİL) — bax modul başlığındakı süzgəc.
             await using var cmd = new NpgsqlCommand(@"
                 SELECT (created_at AT TIME ZONE 'UTC')::date AS work_date,
                        COUNT(DISTINCT employee_id) AS headcount
                   FROM kompasos.attendance_records
-                 WHERE tenant_id = @tenantId AND store_id = @storeId
+                 WHERE store_id = @storeId
                    AND status = 'VERIFIED'
                    AND (created_at AT TIME ZONE 'UTC')::date BETWEEN @since AND @until
+                   AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
                  GROUP BY 1
-                 ORDER BY 1", conn);
-            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+                 ORDER BY 1", session.Connection);
             cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = storeId;
             cmd.Parameters.Add("@since", NpgsqlDbType.Date).Value = since;
             cmd.Parameters.Add("@until", NpgsqlDbType.Date).Value = until;
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await r.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -204,7 +236,8 @@ public sealed class SupabaseStaffingHistoryProvider : IStaffingHistoryProvider
         {
             // Bu qat SUSAN degradation ilə keçir: müşahidə yoxdursa use case «məlumat yoxdur»
             // kimi davranır — RLS və ya sxema uyğunsuzluğu suggestion axınını bloklamamalıdır.
-            _log.LogWarning(ex, "Attendance headcount alınmadı — tenant={Tenant} store={Store}", tenantId, storeId);
+            _log.LogWarning(ex, "Attendance headcount alınmadı — scope={Scope} store={Store}",
+                tenantScope.IsRoot ? "ROOT" : tenantScope.TenantId.ToString(), storeId);
         }
         return list;
     }

@@ -12,6 +12,7 @@ using KompasOS.Core.Domain.FaceControl;
 using KompasOS.Core.Domain.Performance;
 using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Domain.Support;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using Microsoft.Extensions.Logging;
@@ -576,7 +577,7 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
 /// Sayğacın MƏNTİQİ (max/lockout dəqiqələri) DB-dədir; port geniş olsaydı tətbiq
 /// tərəfindən manipulyasiya olardı (bax <see cref="ISupportThrottleRepository"/> başlığı).
 /// </summary>
-public sealed class SupabaseSupportThrottleRepository : ISupportThrottleRepository
+public sealed class SupabaseSupportThrottleRepository : TenantScopedRepositoryBase, ISupportThrottleRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseSupportThrottleRepository> _log;
@@ -656,7 +657,7 @@ public sealed class SupabaseSupportThrottleRepository : ISupportThrottleReposito
 /// <summary><c>kompasos.performance_reviews</c> — `UNIQUE(tenant,employee,period)` ilə upsert.
 /// `updated_at` biznes məzmununu daşıyır (təkrar qiymətləndirmə vaxtı) — üzərinə yazılır;
 /// `created_at` isə TIME-1 trigger-i tərəfindən doldurulur.</summary>
-public sealed class SupabasePerformanceReviewRepository : IPerformanceReviewRepository
+public sealed class SupabasePerformanceReviewRepository : TenantScopedRepositoryBase, IPerformanceReviewRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabasePerformanceReviewRepository> _log;
@@ -783,7 +784,7 @@ public sealed class SupabasePerformanceReviewRepository : IPerformanceReviewRepo
 
 // ─────────────────────────── EXPORT CORRECTION ─────────────────────────── //
 
-public sealed class SupabaseExportCorrectionRepository : IExportCorrectionRepository
+public sealed class SupabaseExportCorrectionRepository : TenantScopedRepositoryBase, IExportCorrectionRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseExportCorrectionRepository> _log;
@@ -886,7 +887,7 @@ public sealed class SupabaseExportCorrectionRepository : IExportCorrectionReposi
 
 // ─────────────────────────── DASHBOARD LAYOUT ─────────────────────────── //
 
-public sealed class SupabaseDashboardLayoutStore : IDashboardLayoutStore
+public sealed class SupabaseDashboardLayoutStore : TenantScopedRepositoryBase, IDashboardLayoutStore
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseDashboardLayoutStore> _log;
@@ -967,7 +968,7 @@ public sealed class SupabaseDashboardLayoutStore : IDashboardLayoutStore
 /// yalnız oxu. Embedding sütunu <c>bytea</c> ya da <c>real[]</c> ola bilər —
 /// sxema-adaptivdir. Boş vektorlar burada ATILMIR — filter use case tərəfindədir.
 /// </summary>
-public sealed class SupabaseFaceProfileReader : IFaceProfileReader
+public sealed class SupabaseFaceProfileReader : TenantScopedRepositoryBase, IFaceProfileReader
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseFaceProfileReader> _log;
@@ -1052,7 +1053,7 @@ public sealed class SupabaseFaceProfileReader : IFaceProfileReader
 /// yerli saatına çevirir. Zona <c>kompasos.stores.time_zone</c>-dan (yoxdursa `UTC`).
 /// Bu yolla adapter yalnız TypeScript-vari cəmi qaytarır və domen zonanı bilməli deyil.
 /// </summary>
-public sealed class SupabaseCheckInHistoryReader : ICheckInHistoryReader
+public sealed class SupabaseCheckInHistoryReader : TenantScopedRepositoryBase, ICheckInHistoryReader
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseCheckInHistoryReader> _log;
@@ -1119,7 +1120,7 @@ public sealed class SupabaseCheckInHistoryReader : ICheckInHistoryReader
 }
 
 /// <summary>Cüt korrelyasiyası üçün eyni cədvəlin fərqli oxu forması — gün + mağaza kilidli.</summary>
-public sealed class SupabasePairCheckInHistoryReader : IPairCheckInHistoryReader
+public sealed class SupabasePairCheckInHistoryReader : TenantScopedRepositoryBase, IPairCheckInHistoryReader
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabasePairCheckInHistoryReader> _log;
@@ -1192,7 +1193,7 @@ public sealed class SupabasePairCheckInHistoryReader : IPairCheckInHistoryReader
 
 // ─────────────────────────── BEHAVIOR BASELINE ─────────────────────────── //
 
-public sealed class SupabaseBehaviorBaselineRepository : IBehaviorBaselineRepository
+public sealed class SupabaseBehaviorBaselineRepository : TenantScopedRepositoryBase, IBehaviorBaselineRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseBehaviorBaselineRepository> _log;
@@ -1287,7 +1288,7 @@ public sealed class SupabaseBehaviorBaselineRepository : IBehaviorBaselineReposi
 /// <c>kompasos.attrition_risk_scores</c> — bir işçi = bir sətir (upsert). Amillər JSONB.
 /// Bal sıxılmış (0-100) DECIMAL kimi saxlanır.
 /// </summary>
-public sealed class SupabaseAttritionRiskScoreRepository : IAttritionRiskScoreRepository
+public sealed class SupabaseAttritionRiskScoreRepository : TenantScopedRepositoryBase, IAttritionRiskScoreRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseAttritionRiskScoreRepository> _log;
@@ -1403,7 +1404,7 @@ public sealed class SupabaseAttritionRiskScoreRepository : IAttritionRiskScoreRe
 /// join-i ilə HƏR işçi üçün son N ay aralığında xam siqnallar. `WindowMonths` iki yarıma
 /// bölünür: son N/2 və əvvəlki N/2 (Python <c>attrition_rules.py</c> ilə eyni).
 /// </summary>
-public sealed class SupabaseAttritionSignalProvider : IAttritionSignalProvider
+public sealed class SupabaseAttritionSignalProvider : TenantScopedRepositoryBase, IAttritionSignalProvider
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseAttritionSignalProvider> _log;
@@ -1502,7 +1503,7 @@ public sealed class SupabaseAttritionSignalProvider : IAttritionSignalProvider
 /// (off day və ya sadəcə plansız). Sxema-adaptivdir: `is_off_day` və zaman sütunlarının
 /// varlığı ilkin sorğuda yoxlanılır.
 /// </summary>
-public sealed class SupabaseLaborShiftReader : ILaborShiftReader
+public sealed class SupabaseLaborShiftReader : TenantScopedRepositoryBase, ILaborShiftReader
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseLaborShiftReader> _log;

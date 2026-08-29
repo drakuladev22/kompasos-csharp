@@ -39,7 +39,12 @@ namespace KompasOS.Infrastructure.Database;
 /// ilə ayrılır (Python <c>catalog_management</c> sxeması). Bu impl <c>kind</c>-i sabit
 /// literal kimi göndərir — Python-un <c>_KIND_WORK_MODE</c>/<c>_KIND_FINE_TYPE</c>/
 /// <c>_KIND_LEAVE_TYPE</c> sabitlərinin əkinidir.</summary>
-public sealed class SupabaseCatalogRepository : ICatalogRepository
+// Wave 9 Batch B minimal: TenantScopedRepositoryBase inheritance əlavə olundu —
+// dərin SQL/imza refaktoru növbəti wave-də (interface səviyyəli TenantScope overload lazım
+// olduğu üçün). Bu sinifin OpenConnectionAsync çağırışları tenantId-dən düzəlmiş scope ilə
+// OpenScopedAsync-ə keçəcək; hazırda inheritance sayəsində AssertTenantScope/AssertTenantMatch
+// availability təmin olunur.
+public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICatalogRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseCatalogRepository> _log;
@@ -238,7 +243,7 @@ public sealed class SupabaseCatalogRepository : ICatalogRepository
 
 // ─────────────────────────── CAMPAIGN PERIOD ─────────────────────────── //
 
-public sealed class SupabaseCampaignPeriodRepository : ICampaignPeriodRepository
+public sealed class SupabaseCampaignPeriodRepository : TenantScopedRepositoryBase, ICampaignPeriodRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseCampaignPeriodRepository> _log;
@@ -567,7 +572,7 @@ public sealed class SupabasePosThresholdRoleLookup : TenantScopedRepositoryBase,
 
 // ─────────────────────────── SALES REVIEW ─────────────────────────── //
 
-public sealed class SupabaseSalesReviewQueueRepository : ISalesReviewQueueRepository
+public sealed class SupabaseSalesReviewQueueRepository : TenantScopedRepositoryBase, ISalesReviewQueueRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseSalesReviewQueueRepository> _log;
@@ -720,7 +725,7 @@ public sealed class SupabaseSalesReviewQueueRepository : ISalesReviewQueueReposi
 
 // ─────────────────────────── SYNC CONFLICTS ─────────────────────────── //
 
-public sealed class SupabaseSyncConflictRepository : ISyncConflictRepository
+public sealed class SupabaseSyncConflictRepository : TenantScopedRepositoryBase, ISyncConflictRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseSyncConflictRepository> _log;
@@ -962,7 +967,7 @@ public sealed class SupabaseFineBatchQueries : TenantScopedRepositoryBase, IFine
 
 // ─────────────────────────── OVERTIME ─────────────────────────── //
 
-public sealed class SupabaseOvertimeLogRepository : IOvertimeLogRepository
+public sealed class SupabaseOvertimeLogRepository : TenantScopedRepositoryBase, IOvertimeLogRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseOvertimeLogRepository> _log;
@@ -1091,7 +1096,7 @@ public sealed class SupabaseOvertimeLogRepository : IOvertimeLogRepository
 /// <summary><c>kompasos.attendance_records</c>-dan işlənmiş dövrləri
 /// (check-in/check-out cütləri) span-lara çevirir. Bir gün üçün bir işçidə
 /// birdən çox span ola bilər (nahar fasiləsi kəsimi).</summary>
-public sealed class SupabaseWorkedHoursProvider : IWorkedHoursProvider
+public sealed class SupabaseWorkedHoursProvider : TenantScopedRepositoryBase, IWorkedHoursProvider
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseWorkedHoursProvider> _log;
@@ -1152,7 +1157,7 @@ public sealed class SupabaseWorkedHoursProvider : IWorkedHoursProvider
 
 /// <summary><c>kompasos.payment_reminders_log</c> — <see cref="ReminderMessage.StageKey"/>
 /// idempotentliyi. Sadə açar-dəyər cədvəli (Python <c>payment_reminders</c> köçürməsi).</summary>
-public sealed class SupabaseSentReminderLog : ISentReminderLog
+public sealed class SupabaseSentReminderLog : TenantScopedRepositoryBase, ISentReminderLog
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseSentReminderLog> _log;
@@ -1220,7 +1225,7 @@ public sealed class SupabaseSentReminderLog : ISentReminderLog
 
 // ─────────────────────────── EXECUTIVE DIGEST ─────────────────────────── //
 
-public sealed class SupabaseExecutiveDigestRepository : IExecutiveDigestRepository
+public sealed class SupabaseExecutiveDigestRepository : TenantScopedRepositoryBase, IExecutiveDigestRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseExecutiveDigestRepository> _log;
@@ -1402,7 +1407,7 @@ public sealed class SupabaseExecutiveDigestRepository : IExecutiveDigestReposito
 /// <summary>Digest metriklərinin AQREGAT dəyəri — hər metrik ayrı SQL sorğusuna çevrilir.
 /// Xəta halında (cədvəl yoxdur, RLS blok) sıfır sətir qaytarılır, exception SIZMIR —
 /// digest planlayıcısı bir metrik uğursuz olsa da qalanlarını göndərməlidir (fault tolerance).</summary>
-public sealed class SupabaseDigestMetricProvider : IDigestMetricProvider
+public sealed class SupabaseDigestMetricProvider : TenantScopedRepositoryBase, IDigestMetricProvider
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseDigestMetricProvider> _log;
@@ -1470,7 +1475,7 @@ public sealed class SupabaseDigestMetricProvider : IDigestMetricProvider
 /// <summary>Filial-arası benchmark aqreqatları. Aktiv mağazalar <c>kompasos.stores</c>-dan,
 /// metrik dəyərlər isə metrikə uyğun cədvəldən (fines, overtime_log, attendance ...) hesablanır.
 /// Data OLMAYAN filial dict-də YOXDUR (sıfır DEYİL — CLAUDE.md şərh: "boş məlumat" ≠ "sıfır").</summary>
-public sealed class SupabaseBenchmarkMetricProvider : IBenchmarkMetricProvider
+public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase, IBenchmarkMetricProvider
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseBenchmarkMetricProvider> _log;
