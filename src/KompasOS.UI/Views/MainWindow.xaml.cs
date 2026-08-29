@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _clock.Tick += (_, _) => ServerTimeText.Text = $"local · {DateTime.Now:yyyy-MM-dd HH:mm:ss}";
+        _clock.Tick += (_, _) => AppStatusBar.ServerTime = $"local · {DateTime.Now:yyyy-MM-dd HH:mm:ss}";
         _clock.Start();
 
         // Ctrl+Shift+K → Recovery ekranı (SPEC CSHARP-6 FAZA 2 tələbi)

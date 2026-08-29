@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -50,16 +51,13 @@
         </Grid>
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-            <materialDesign:Card Padding="{StaticResource Padding.Lg}"
-                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                                 Background="{DynamicResource Bg.Card}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
+            <bento:BentoGrid Columns="4" Gap="12" bento:BentoAnimations.Attach="True">
 
-                    <StackPanel Grid.Column="0" Margin="0,0,20,0">
+                <!-- Şəkil kartı — Small -->
+                <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                                 Title="Profil şəkli"
+                                 Icon="AccountCircleOutline">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Border Width="96" Height="96"
                                 CornerRadius="{StaticResource Radius.Pill}"
                                 Background="{DynamicResource Bg.Surface}"
@@ -89,11 +87,16 @@
                             </StackPanel>
                         </Button>
                     </StackPanel>
+                </bento:BentoCard>
 
-                    <StackPanel Grid.Column="1">
+                <!-- Şəxsi məlumat — Medium -->
+                <bento:BentoCard bento:BentoGrid.CardSize="Medium"
+                                 Title="Şəxsi məlumat"
+                                 Icon="AccountDetails">
+                    <StackPanel>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding FullName}"
-                                       Style="{StaticResource Text.PageTitle}"
+                                       Style="{StaticResource Text.CardTitle}"
                                        Foreground="{DynamicResource Text.Primary}" />
                             <Border Padding="8,3"
                                     CornerRadius="{StaticResource Radius.Pill}"
@@ -105,48 +108,55 @@
                                            FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
                             </Border>
                         </StackPanel>
-
                         <TextBlock Text="{Binding RoleNameAz}"
                                    Style="{StaticResource Text.Caption}"
                                    Foreground="{DynamicResource Text.Secondary}"
-                                   Margin="0,4,0,16" />
-
-                        <ItemsControl>
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Columns="2" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <StackPanel Margin="0,0,16,12">
-                                <TextBlock Text="Status" Style="{StaticResource Text.SectionLabel}"
-                                           Foreground="{DynamicResource Text.Secondary}" />
-                                <TextBlock Text="{Binding StatusText}"
-                                           Foreground="{DynamicResource Text.Primary}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <StackPanel Margin="0,0,0,12">
-                                <TextBlock Text="Mağaza" Style="{StaticResource Text.SectionLabel}"
-                                           Foreground="{DynamicResource Text.Secondary}" />
-                                <TextBlock Text="{Binding StoreText}"
-                                           FontFamily="{StaticResource Font.Mono}"
-                                           Foreground="{DynamicResource Text.Primary}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <StackPanel Margin="0,0,16,12">
-                                <TextBlock Text="İşə başlama" Style="{StaticResource Text.SectionLabel}"
-                                           Foreground="{DynamicResource Text.Secondary}" />
-                                <TextBlock Text="{Binding HireDateText}"
-                                           Foreground="{DynamicResource Text.Primary}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <StackPanel Margin="0,0,0,12"
-                                        Visibility="{Binding CanSeeDateOfBirth, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="Doğum tarixi" Style="{StaticResource Text.SectionLabel}"
-                                           Foreground="{DynamicResource Text.Secondary}" />
-                                <TextBlock Text="{Binding DateOfBirthText}"
-                                           Foreground="{DynamicResource Text.Primary}" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </ItemsControl>
+                                   Margin="0,4,0,0" />
+                        <StackPanel Margin="0,12,0,0"
+                                    Visibility="{Binding CanSeeDateOfBirth, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="Doğum tarixi" Style="{StaticResource Text.SectionLabel}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="{Binding DateOfBirthText}"
+                                       Foreground="{DynamicResource Text.Primary}" Margin="0,2,0,0" />
+                        </StackPanel>
                     </StackPanel>
-                </Grid>
-            </materialDesign:Card>
+                </bento:BentoCard>
+
+                <!-- Vəzifə/mağaza — Small -->
+                <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                                 Title="Mağaza"
+                                 Icon="StoreOutline">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding StoreText}"
+                                   FontFamily="{StaticResource Font.Mono}"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </StackPanel>
+                </bento:BentoCard>
+
+                <!-- Stat kartı — Wide (status + işə başlama) -->
+                <bento:BentoCard bento:BentoGrid.CardSize="Wide"
+                                 Title="Vəziyyət"
+                                 Icon="ChartBoxOutline">
+                    <StackPanel Orientation="Horizontal">
+                        <StackPanel Margin="0,0,24,0">
+                            <TextBlock Text="Status" Style="{StaticResource Text.SectionLabel}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="{Binding StatusText}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       FontSize="20" FontWeight="SemiBold"
+                                       Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="İşə başlama" Style="{StaticResource Text.SectionLabel}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="{Binding HireDateText}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       FontSize="20" FontWeight="SemiBold"
+                                       Margin="0,4,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </bento:BentoCard>
+            </bento:BentoGrid>
         </ScrollViewer>
 
         <Border Grid.Row="3"

@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
         mc:Ignorable="d"
         Title="KompasOS — MASTER LICENSE PANEL"
         Height="900" Width="1400"
@@ -21,7 +22,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Titlebar — QIRMIZI (Master scope) -->
+        <!-- Titlebar — QIRMIZI (Master scope). SOLİD saxlanır (matris qaydası: xəbərdarlıqlar oxunaqlılıq üçün solid). -->
         <Border Grid.Row="0" Background="#4A0F0F" Padding="16,10">
             <DockPanel LastChildFill="False">
                 <materialDesign:PackIcon DockPanel.Dock="Left" Kind="ShieldCrown"
@@ -44,7 +45,7 @@
             </DockPanel>
         </Border>
 
-        <!-- Qırmızı xəbərdarlıq -->
+        <!-- Qırmızı xəbərdarlıq — SOLİD (glass-dan xaric). -->
         <Border Grid.Row="1" Background="#B71C1C" Padding="16,12">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <materialDesign:PackIcon Kind="AlertOctagon" Width="20" Height="20" VerticalAlignment="Center"
@@ -55,7 +56,7 @@
             </StackPanel>
         </Border>
 
-        <!-- Şəffaflıq indikatoru -->
+        <!-- Şəffaflıq indikatoru — solid strip -->
         <Border Grid.Row="2" Padding="16,6" Background="{DynamicResource Bg.Surface}">
             <StackPanel Orientation="Horizontal">
                 <materialDesign:PackIcon Kind="ClipboardText" Width="14" Height="14" VerticalAlignment="Center"
@@ -67,47 +68,48 @@
             </StackPanel>
         </Border>
 
-        <!-- Tab-lar -->
-        <TabControl Grid.Row="3"
-                    SelectedIndex="{Binding SelectedTabIndex}"
-                    Style="{StaticResource MaterialDesignFilledTabControl}"
-                    Background="Transparent">
-            <TabItem Header="TENANTS">
-                <ContentControl x:Name="TenantListHost" />
-            </TabItem>
-            <TabItem Header="TELEMETRY">
-                <ContentControl x:Name="TelemetryHost" />
-            </TabItem>
-            <TabItem Header="KILL-SWITCH">
-                <Grid Margin="{StaticResource Padding.Lg}">
-                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="640">
-                        <materialDesign:PackIcon Kind="AlertOctagram" Width="72" Height="72"
-                                                 Foreground="#B71C1C" HorizontalAlignment="Center" />
-                        <TextBlock Text="Kill-switch əmri" Style="{StaticResource Text.PageTitle}"
-                                   Foreground="{DynamicResource Text.Primary}"
-                                   HorizontalAlignment="Center" Margin="0,12,0,8" />
-                        <TextBlock TextWrapping="Wrap" TextAlignment="Center"
-                                   Style="{StaticResource Text.Body}"
-                                   Foreground="{DynamicResource Text.Secondary}"
-                                   Margin="0,0,0,20"
-                                   Text="Bu əmr tenant-ı deaktivləşdirir və geri qaytarılmır. 4 addımlı təsdiq axını ayrı modal pəncərədə açılır — kim, niyə, hansı export URL-i, nə vaxt." />
-                        <Button Style="{StaticResource Button.Primary}"
-                                Background="#B71C1C" BorderBrush="#B71C1C" Foreground="White"
-                                Click="OpenKillSwitchWizard_Click"
-                                HorizontalAlignment="Center"
-                                Height="{StaticResource TouchTarget.Min}"
-                                Padding="24,0">
-                            <StackPanel Orientation="Horizontal">
-                                <materialDesign:PackIcon Kind="AlertOctagram" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <TextBlock Text="KİLL-SWITCH ƏMR PƏNCƏRƏSİNİ AÇ" FontWeight="Bold" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </Grid>
-            </TabItem>
-            <TabItem Header="BROADCASTS">
-                <ContentControl x:Name="BroadcastHost" />
-            </TabItem>
-        </TabControl>
+        <!-- GLASS SHELL: tab konteyneri glass panel-də (master host stili). -->
+        <glass:GlassPanel Grid.Row="3" Padding="12">
+            <TabControl SelectedIndex="{Binding SelectedTabIndex}"
+                        Style="{StaticResource MaterialDesignFilledTabControl}"
+                        Background="Transparent">
+                <TabItem Header="TENANTS">
+                    <ContentControl x:Name="TenantListHost" />
+                </TabItem>
+                <TabItem Header="TELEMETRY">
+                    <ContentControl x:Name="TelemetryHost" />
+                </TabItem>
+                <TabItem Header="KILL-SWITCH">
+                    <Grid Margin="{StaticResource Padding.Lg}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="640">
+                            <materialDesign:PackIcon Kind="AlertOctagram" Width="72" Height="72"
+                                                     Foreground="#B71C1C" HorizontalAlignment="Center" />
+                            <TextBlock Text="Kill-switch əmri" Style="{StaticResource Text.PageTitle}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       HorizontalAlignment="Center" Margin="0,12,0,8" />
+                            <TextBlock TextWrapping="Wrap" TextAlignment="Center"
+                                       Style="{StaticResource Text.Body}"
+                                       Foreground="{DynamicResource Text.Secondary}"
+                                       Margin="0,0,0,20"
+                                       Text="Bu əmr tenant-ı deaktivləşdirir və geri qaytarılmır. 4 addımlı təsdiq axını ayrı modal pəncərədə açılır — kim, niyə, hansı export URL-i, nə vaxt." />
+                            <Button Style="{StaticResource Button.Primary}"
+                                    Background="#B71C1C" BorderBrush="#B71C1C" Foreground="White"
+                                    Click="OpenKillSwitchWizard_Click"
+                                    HorizontalAlignment="Center"
+                                    Height="{StaticResource TouchTarget.Min}"
+                                    Padding="24,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <materialDesign:PackIcon Kind="AlertOctagram" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Text="KİLL-SWITCH ƏMR PƏNCƏRƏSİNİ AÇ" FontWeight="Bold" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="BROADCASTS">
+                    <ContentControl x:Name="BroadcastHost" />
+                </TabItem>
+            </TabControl>
+        </glass:GlassPanel>
     </Grid>
 </Window>

@@ -3,6 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
+             xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
         <Grid.RowDefinitions>
@@ -40,7 +42,7 @@
                     <TextBlock Text="Yadda saxla" />
                 </StackPanel>
             </Button>
-            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+            <Button Style="{StaticResource MaterialDesignOutlinedButton}" Margin="0,0,8,0"
                     Command="{Binding ResetCommand}"
                     IsEnabled="{Binding CanEdit}">
                 <StackPanel Orientation="Horizontal">
@@ -48,132 +50,75 @@
                     <TextBlock Text="Defolt-a sıfırla" />
                 </StackPanel>
             </Button>
+            <!-- Add-card popup toggler: gizli widget seçicisi GlassModal-a açılır. -->
+            <ToggleButton x:Name="AddCardToggle"
+                          Style="{StaticResource MaterialDesignOutlinedSecondaryDarkToggleButton}"
+                          Padding="12,6"
+                          IsEnabled="{Binding CanEdit}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Plus" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Widget əlavə et" />
+                </StackPanel>
+            </ToggleButton>
         </StackPanel>
 
-        <Grid Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="280" />
-            </Grid.ColumnDefinitions>
-
-            <materialDesign:Card Grid.Column="0" Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                                 Background="{DynamicResource Bg.Card}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding Tiles}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal" ItemWidth="240" ItemHeight="160" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Padding="{StaticResource Padding.Md}"
-                                        Margin="4"
-                                        CornerRadius="{StaticResource Radius.Md}"
-                                        Background="{DynamicResource Bg.Surface}"
-                                        BorderBrush="{DynamicResource Bg.Content}"
-                                        BorderThickness="1">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="*" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-                                        <TextBlock Grid.Row="0" Text="{Binding Widget.TitleAz}"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource Text.Primary}" />
-                                        <StackPanel Grid.Row="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Value}"
-                                                       FontSize="24" FontWeight="Bold"
-                                                       Foreground="{DynamicResource Accent.Primary}" />
-                                            <TextBlock Text="{Binding Widget.DescriptionAz}"
-                                                       Style="{StaticResource Text.Caption}"
-                                                       Foreground="{DynamicResource Text.Secondary}"
-                                                       TextWrapping="Wrap"
-                                                       Margin="0,4,0,0" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                                            <Button Style="{StaticResource Button.Ghost}"
-                                                    ToolTip="Yuxarı"
-                                                    Command="{Binding DataContext.MoveUpCommand,
-                                                             RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}">
-                                                <materialDesign:PackIcon Kind="ArrowUp" />
-                                            </Button>
-                                            <Button Style="{StaticResource Button.Ghost}"
-                                                    ToolTip="Aşağı"
-                                                    Command="{Binding DataContext.MoveDownCommand,
-                                                             RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}">
-                                                <materialDesign:PackIcon Kind="ArrowDown" />
-                                            </Button>
-                                            <Button Style="{StaticResource Button.Ghost}"
-                                                    ToolTip="Gizlət"
-                                                    Command="{Binding DataContext.HideCommand,
-                                                             RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}">
-                                                <materialDesign:PackIcon Kind="EyeOff" />
-                                            </Button>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </materialDesign:Card>
-
-            <materialDesign:Card Grid.Column="2" Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                                 Background="{DynamicResource Bg.Card}">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Text="Gizli widget-lər"
-                               Style="{StaticResource Text.CardTitle}"
-                               Foreground="{DynamicResource Text.Primary}"
-                               Margin="0,0,0,8" />
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding Hidden}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Padding="{StaticResource Padding.Sm}" Margin="0,4"
-                                            CornerRadius="{StaticResource Radius.Sm}"
-                                            Background="{DynamicResource Bg.Surface}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0">
-                                                <TextBlock Text="{Binding Widget.TitleAz}"
-                                                           Foreground="{DynamicResource Text.Primary}" />
-                                                <TextBlock Text="{Binding Widget.DescriptionAz}"
-                                                           Style="{StaticResource Text.Caption}"
-                                                           Foreground="{DynamicResource Text.Secondary}"
-                                                           TextWrapping="Wrap" />
-                                            </StackPanel>
-                                            <Button Grid.Column="1"
-                                                    Style="{StaticResource Button.Ghost}"
-                                                    ToolTip="Panelə əlavə et"
-                                                    Command="{Binding DataContext.ShowCommand,
-                                                             RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}">
-                                                <materialDesign:PackIcon Kind="Eye" />
-                                            </Button>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-                </Grid>
-            </materialDesign:Card>
-        </Grid>
+        <!-- BENTO CANVAS: aktiv tile-lar 4-sütunlu Bento-da avto-flow. -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Tiles}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <bento:BentoGrid Columns="4" Gap="12" bento:BentoAnimations.Attach="True" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                                         Title="{Binding Widget.TitleAz}"
+                                         Icon="ViewDashboardOutline">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Value}"
+                                               FontSize="24" FontWeight="Bold"
+                                               Foreground="{DynamicResource Accent.Primary}" />
+                                    <TextBlock Text="{Binding Widget.DescriptionAz}"
+                                               Style="{StaticResource Text.Caption}"
+                                               Foreground="{DynamicResource Text.Secondary}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,4,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Style="{StaticResource Button.Ghost}"
+                                            ToolTip="Yuxarı"
+                                            Command="{Binding DataContext.MoveUpCommand,
+                                                     RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}">
+                                        <materialDesign:PackIcon Kind="ArrowUp" />
+                                    </Button>
+                                    <Button Style="{StaticResource Button.Ghost}"
+                                            ToolTip="Aşağı"
+                                            Command="{Binding DataContext.MoveDownCommand,
+                                                     RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}">
+                                        <materialDesign:PackIcon Kind="ArrowDown" />
+                                    </Button>
+                                    <Button Style="{StaticResource Button.Ghost}"
+                                            ToolTip="Gizlət"
+                                            Command="{Binding DataContext.HideCommand,
+                                                     RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}">
+                                        <materialDesign:PackIcon Kind="EyeOff" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </bento:BentoCard>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
 
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"
@@ -186,6 +131,54 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <!-- GLASS ADD-CARD MODAL: gizli widget siyahısını overlay-də göstərir. -->
+        <glass:GlassModal Grid.RowSpan="99"
+                          Title="Widget əlavə et"
+                          Visibility="{Binding ElementName=AddCardToggle, Path=IsChecked, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel MinWidth="360" MaxHeight="480">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="360">
+                    <ItemsControl ItemsSource="{Binding Hidden}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="{StaticResource Padding.Sm}" Margin="0,4"
+                                        CornerRadius="{StaticResource Radius.Sm}"
+                                        Background="{DynamicResource Bg.Surface}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="{Binding Widget.TitleAz}"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Text.Primary}" />
+                                            <TextBlock Text="{Binding Widget.DescriptionAz}"
+                                                       Style="{StaticResource Text.Caption}"
+                                                       Foreground="{DynamicResource Text.Secondary}"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1"
+                                                Style="{StaticResource Button.Ghost}"
+                                                ToolTip="Panelə əlavə et"
+                                                Command="{Binding DataContext.ShowCommand,
+                                                         RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <materialDesign:PackIcon Kind="Plus" />
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <Button Style="{StaticResource Button.Primary}"
+                        HorizontalAlignment="Right"
+                        Margin="0,12,0,0"
+                        Content="Bağla"
+                        Click="CloseAddCardModal_Click" />
+            </StackPanel>
+        </glass:GlassModal>
 
         <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
                                Message="Yüklənir…"

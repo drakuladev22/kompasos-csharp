@@ -3,6 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
+             xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
              Background="{DynamicResource Bg.Content}"
              Opacity="0">
     <UserControl.Resources>
@@ -29,133 +31,139 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Sağlıq başlığı -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,16">
-            <TextBlock Text="{Binding EmployeeName}"
-                       Style="{StaticResource Text.PageTitle}"
-                       Foreground="{DynamicResource Text.Primary}" />
-            <TextBlock Text="SPEC Faza 3 — 5-vəziyyət dövrəsi"
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}"
-                       Margin="0,4,0,0" />
-        </StackPanel>
+        <!-- Sağlıq başlığı + 5-state pill (üst-mərkəz) -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <StackPanel HorizontalAlignment="Left">
+                <TextBlock Text="{Binding EmployeeName}"
+                           Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Text="SPEC Faza 3 — 5-vəziyyət dövrəsi"
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,4,0,0" />
+            </StackPanel>
 
-        <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="kiosk" />
-
-        <!-- BÖYÜK CANLI SAAT — kioskun ilk oxunan elementi (Python group_a_kiosk.py ekvivalenti) -->
-        <Border Grid.Row="1"
-                Margin="0,0,0,20"
-                Padding="32,24"
-                CornerRadius="{StaticResource Radius.Panel}"
-                Background="{DynamicResource Bg.Card}"
-                BorderBrush="{DynamicResource Border.Card}"
-                BorderThickness="1"
-                Effect="{DynamicResource Shadow.Md}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                    <TextBlock x:Name="KioskDateText"
-                               Text="—"
-                               Style="{StaticResource Text.KioskDate}"
-                               Foreground="{DynamicResource Text.Primary}" />
-                    <TextBlock Text="{Binding StoreName, FallbackValue='Kiosk terminalı'}"
-                               Style="{StaticResource Text.Caption}"
-                               Foreground="{DynamicResource Text.Muted}"
-                               Margin="0,6,0,0" />
-                    <TextBlock Text="LIVE"
-                               FontFamily="{StaticResource Font.Small}"
-                               FontSize="10"
-                               FontWeight="Bold"
-                               Foreground="{DynamicResource State.Success}"
-                               Margin="0,10,0,0" />
+            <!-- Rəngli 5-vəziyyət pill-i — top-center -->
+            <Border HorizontalAlignment="Center" VerticalAlignment="Top"
+                    Background="{Binding StateBrush}"
+                    CornerRadius="{StaticResource Radius.Pill}"
+                    Padding="18,10"
+                    Effect="{DynamicResource Shadow.Sm}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Circle" Width="12" Height="12" Foreground="White" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding State}" Foreground="White" FontWeight="SemiBold" Margin="10,0,0,0" />
                 </StackPanel>
-                <Grid Grid.Column="1" VerticalAlignment="Center">
+            </Border>
+
+            <shared:HelpButton HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="kiosk" />
+        </Grid>
+
+        <!-- HYBRID: 5-vəziyyət inline diaqram (dövrəni göstərmək üçün) -->
+        <ItemsControl Grid.Row="1" HorizontalAlignment="Center" Margin="0,0,0,16">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.Items>
+                <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource State.Success}" /><TextBlock Text="Available" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
+                <TextBlock Text="→" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Top" Margin="0,3,0,0" />
+                <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource State.Warning}" /><TextBlock Text="CheckingIn" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
+                <TextBlock Text="→" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Top" Margin="0,3,0,0" />
+                <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource Brand.Teal.Light}" /><TextBlock Text="OnDuty" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
+                <TextBlock Text="↕" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Top" Margin="0,3,0,0" />
+                <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource State.Info}" /><TextBlock Text="OnLeave" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
+            </ItemsControl.Items>
+        </ItemsControl>
+
+        <!-- BENTO TILE grid (mərkəz): Hero saat + status + əməliyyat tile-ları -->
+        <bento:BentoGrid Grid.Row="2"
+                         Columns="4"
+                         Gap="16"
+                         bento:BentoAnimations.Attach="True">
+
+            <!-- HERO CANLI SAAT — solid Border (GlassPanel-in XARİCİNDƏ, real-vaxt qavrayışı üçün). -->
+            <Border bento:BentoGrid.CardSize="Hero"
+                    Padding="32,24"
+                    CornerRadius="{StaticResource Radius.Panel}"
+                    Background="{DynamicResource Bg.Card}"
+                    BorderBrush="{DynamicResource Border.Card}"
+                    BorderThickness="1"
+                    Effect="{DynamicResource Shadow.Md}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock x:Name="KioskDateText"
+                                   Text="—"
+                                   Style="{StaticResource Text.KioskDate}"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock Text="{Binding StoreName, FallbackValue='Kiosk terminalı'}"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Muted}"
+                                   Margin="0,6,0,0" />
+                        <TextBlock Text="LIVE"
+                                   FontFamily="{StaticResource Font.Small}"
+                                   FontSize="10"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource State.Success}"
+                                   Margin="0,10,0,0" />
+                    </StackPanel>
                     <TextBlock x:Name="KioskClockText"
+                               Grid.Column="1"
                                Text="00:00:00"
                                Style="{StaticResource Text.KioskClock}"
                                Foreground="{DynamicResource Text.Primary}"
                                VerticalAlignment="Center"
                                AutomationProperties.Name="Kiosk canlı saatı" />
                 </Grid>
-            </Grid>
-        </Border>
+            </Border>
 
-        <!-- Böyük vəziyyət kartı -->
-        <Border Grid.Row="2"
-                Padding="{StaticResource Padding.Xl}"
-                CornerRadius="{StaticResource Radius.Modal}"
-                Background="{DynamicResource Bg.Card}"
-                BorderBrush="{DynamicResource Border.Card}"
-                BorderThickness="1"
-                Effect="{DynamicResource Shadow.Lg}">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+            <!-- Cari vəziyyət tile (Wide) -->
+            <bento:BentoCard bento:BentoGrid.CardSize="Wide"
+                             Title="Cari vəziyyət"
+                             Icon="AccountBadge">
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StateLabelAz}"
+                               FontFamily="{StaticResource Font.Display}"
+                               FontSize="{StaticResource Font.Size.StateTitle}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <TextBlock Text="{Binding StatusMessage}"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               TextWrapping="Wrap"
+                               Margin="0,8,0,0" />
+                </StackPanel>
+            </bento:BentoCard>
 
-                <!-- Rəngli vəziyyət pill-i -->
-                <Border Grid.Row="0"
-                        Background="{Binding StateBrush}"
-                        CornerRadius="{StaticResource Radius.Pill}"
-                        Padding="18,10"
-                        HorizontalAlignment="Center"
-                        Effect="{DynamicResource Shadow.Sm}">
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="Circle" Width="12" Height="12" Foreground="White" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding State}" Foreground="White" FontWeight="SemiBold" Margin="10,0,0,0" />
-                    </StackPanel>
-                </Border>
+            <!-- Əməliyyat tile-ları (Small) -->
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="İşə başladım"
+                             Icon="Login">
+                <Button Style="{StaticResource Button.Kiosk.Primary}"
+                        Content="BAŞLAT"
+                        Command="{Binding StartCheckInCommand}" />
+            </bento:BentoCard>
 
-                <TextBlock Grid.Row="1"
-                           Text="{Binding StateLabelAz}"
-                           FontFamily="{StaticResource Font.Display}"
-                           FontSize="{StaticResource Font.Size.StateTitle}"
-                           FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Margin="0,20,0,8"
-                           Foreground="{DynamicResource Text.Primary}" />
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="Kamera təsdiqi"
+                             Icon="CctvOff">
+                <Button Style="{StaticResource Button.Kiosk.Secondary}"
+                        Content="TƏSDİQ"
+                        Command="{Binding SimulateVerifiedCommand}" />
+            </bento:BentoCard>
 
-                <!-- 5-vəziyyət inline diaqramı -->
-                <ItemsControl Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,24">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.Items>
-                        <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource State.Success}" /><TextBlock Text="Available" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
-                        <TextBlock Text="→" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Top" Margin="0,3,0,0" />
-                        <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource State.Warning}" /><TextBlock Text="CheckingIn" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
-                        <TextBlock Text="→" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Top" Margin="0,3,0,0" />
-                        <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource Brand.Teal.Light}" /><TextBlock Text="OnDuty" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
-                        <TextBlock Text="↕" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Top" Margin="0,3,0,0" />
-                        <StackPanel Margin="12,0"><Ellipse Width="16" Height="16" Fill="{DynamicResource State.Info}" /><TextBlock Text="OnLeave" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0" /></StackPanel>
-                    </ItemsControl.Items>
-                </ItemsControl>
-
-                <!-- Əməliyyat düymələri — brend Kiosk stilləri (KompasButtons.xaml) -->
-                <WrapPanel Grid.Row="3" HorizontalAlignment="Center">
-                    <Button Style="{StaticResource Button.Kiosk.Primary}"
-                            Content="İŞƏ BAŞLADIM"
-                            Margin="8"
-                            Command="{Binding StartCheckInCommand}" />
-                    <Button Style="{StaticResource Button.Kiosk.Secondary}"
-                            Content="Simulyasiya: Kamera Operatoru Təsdiqlədi"
-                            Margin="8"
-                            Command="{Binding SimulateVerifiedCommand}" />
-                    <Button Style="{StaticResource Button.Kiosk.Ghost}"
-                            Content="Şifti Sonlandır"
-                            Margin="8"
-                            Command="{Binding EndShiftCommand}" />
-                </WrapPanel>
-            </Grid>
-        </Border>
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="Şifti sonlandır"
+                             Icon="Logout">
+                <Button Style="{StaticResource Button.Kiosk.Ghost}"
+                        Content="BİTİR"
+                        Command="{Binding EndShiftCommand}" />
+            </bento:BentoCard>
+        </bento:BentoGrid>
 
         <!-- Alt status -->
         <Border Grid.Row="3"
@@ -168,5 +176,19 @@
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
+
+        <!-- GLASS FLOAT: chat widget, sağ-alt küncdə (BottomRight anchor) -->
+        <glass:GlassFloat Grid.Row="2"
+                          Anchor="BottomRight"
+                          Title="Sürətli çat"
+                          CollapsedGlyph="💬"
+                          CollapsedTooltip="Çatı aç">
+            <StackPanel>
+                <TextBlock Text="Meneceriniz onlayn olduqda cavab veriləcək."
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </glass:GlassFloat>
     </Grid>
 </UserControl>

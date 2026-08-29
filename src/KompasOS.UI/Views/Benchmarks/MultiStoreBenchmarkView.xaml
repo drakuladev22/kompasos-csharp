@@ -4,6 +4,7 @@
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
              xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
         <Grid.RowDefinitions>
@@ -45,161 +46,132 @@
                        Margin="16,0,0,0" />
         </StackPanel>
 
-        <Grid Grid.Row="2">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="12" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="380" />
-            </Grid.ColumnDefinitions>
+        <!-- BENTO grid: Hero chart, Wide trend chart, Medium ranking cədvəli, Small outlier siyahısı -->
+        <bento:BentoGrid Grid.Row="2" Columns="4" Gap="12" bento:BentoAnimations.Attach="True">
 
-            <materialDesign:Card Grid.Row="0" Grid.Column="0" Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                                 Background="{DynamicResource Bg.Card}">
-                <StackPanel>
-                    <TextBlock Text="Reytinq (bu ay)"
-                               Style="{StaticResource Text.CardTitle}"
-                               Foreground="{DynamicResource Text.Primary}"
-                               Margin="0,0,0,8" />
-                    <lvc:CartesianChart Height="260"
-                                        Series="{Binding RankingSeries}"
-                                        XAxes="{Binding RankingXAxes}"
-                                        YAxes="{Binding RankingYAxes}"
-                                        LegendPosition="Hidden"
-                                        AutomationProperties.Name="Filial reytinqi" />
-                </StackPanel>
-            </materialDesign:Card>
+            <!-- Reytinq — Hero (əsas chart, LiveChartsCore SOLİD Bento kartın içində) -->
+            <bento:BentoCard bento:BentoGrid.CardSize="Hero"
+                             Title="Reytinq (bu ay)"
+                             Icon="Podium">
+                <lvc:CartesianChart Series="{Binding RankingSeries}"
+                                    XAxes="{Binding RankingXAxes}"
+                                    YAxes="{Binding RankingYAxes}"
+                                    LegendPosition="Hidden"
+                                    AutomationProperties.Name="Filial reytinqi" />
+            </bento:BentoCard>
 
-            <materialDesign:Card Grid.Row="2" Grid.Column="0" Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                                 Background="{DynamicResource Bg.Card}">
-                <StackPanel>
-                    <TextBlock Text="Trend (6 ay, şəbəkə)"
-                               Style="{StaticResource Text.CardTitle}"
-                               Foreground="{DynamicResource Text.Primary}"
-                               Margin="0,0,0,8" />
-                    <lvc:CartesianChart Height="220"
-                                        Series="{Binding TrendSeries}"
-                                        XAxes="{Binding TrendXAxes}"
-                                        YAxes="{Binding TrendYAxes}"
-                                        LegendPosition="Hidden"
-                                        AutomationProperties.Name="Şəbəkə trendi" />
-                </StackPanel>
-            </materialDesign:Card>
-
-            <materialDesign:Card Grid.Row="0" Grid.RowSpan="3" Grid.Column="2" Padding="{StaticResource Padding.Md}"
-                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                                 Background="{DynamicResource Bg.Card}">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Text="Reytinq cədvəli"
-                               Style="{StaticResource Text.CardTitle}"
-                               Foreground="{DynamicResource Text.Primary}"
-                               Margin="0,0,0,8" />
-                    <DataGrid Grid.Row="1" ItemsSource="{Binding Rankings}"
-                              AutoGenerateColumns="False"
-                              IsReadOnly="True"
-                              HeadersVisibility="Column"
-                              GridLinesVisibility="Horizontal"
-                              RowHeight="32"
-                              MaxHeight="200"
-                              BorderThickness="0"
-                              Background="Transparent"
-                              RowBackground="Transparent"
-                              Foreground="{DynamicResource Text.Primary}">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="#" Binding="{Binding Row.Rank}" Width="40" />
-                            <DataGridTextColumn Header="Mağaza" Binding="{Binding Row.StoreName}" Width="*" />
-                            <DataGridTextColumn Header="Dəyər" Binding="{Binding DisplayValue}" Width="90" />
-                            <DataGridTemplateColumn Header="Trend" Width="70">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <materialDesign:PackIcon Kind="{Binding TrendIcon}"
-                                                                 VerticalAlignment="Center"
-                                                                 HorizontalAlignment="Center">
-                                            <materialDesign:PackIcon.Style>
-                                                <Style TargetType="materialDesign:PackIcon">
-                                                    <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding TrendColor}" Value="State.Success">
-                                                            <Setter Property="Foreground" Value="{DynamicResource State.Success}" />
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding TrendColor}" Value="State.Danger">
-                                                            <Setter Property="Foreground" Value="{DynamicResource State.Danger}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </materialDesign:PackIcon.Style>
-                                        </materialDesign:PackIcon>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                        </DataGrid.Columns>
-                    </DataGrid>
-                    <StackPanel Grid.Row="2" Margin="0,12,0,0">
-                        <TextBlock Text="Outlier-lər (≥2σ)"
-                                   Style="{StaticResource Text.CardTitle}"
-                                   Foreground="{DynamicResource Text.Primary}"
-                                   Margin="0,0,0,8" />
-                        <ItemsControl ItemsSource="{Binding Outliers}">
-                            <ItemsControl.ItemTemplate>
+            <!-- Reytinq cədvəli — Medium -->
+            <bento:BentoCard bento:BentoGrid.CardSize="Medium"
+                             Title="Reytinq cədvəli"
+                             Icon="TableAccount">
+                <DataGrid ItemsSource="{Binding Rankings}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          RowHeight="32"
+                          MaxHeight="200"
+                          BorderThickness="0"
+                          Background="Transparent"
+                          RowBackground="Transparent"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          Foreground="{DynamicResource Text.Primary}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="#" Binding="{Binding Row.Rank}" Width="40" />
+                        <DataGridTextColumn Header="Mağaza" Binding="{Binding Row.StoreName}" Width="*" />
+                        <DataGridTextColumn Header="Dəyər" Binding="{Binding DisplayValue}" Width="90" />
+                        <DataGridTemplateColumn Header="Trend" Width="70">
+                            <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border Padding="{StaticResource Padding.Sm}" Margin="0,4"
-                                            CornerRadius="{StaticResource Radius.Md}"
-                                            Background="{DynamicResource Bg.Surface}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0">
-                                                <TextBlock Text="{Binding Store.StoreName}"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource Text.Primary}" />
-                                                <TextBlock Style="{StaticResource Text.Caption}"
-                                                           Foreground="{DynamicResource Text.Secondary}">
-                                                    <Run Text="{Binding DirectionAz}" />
-                                                    <Run Text=" • " />
-                                                    <Run Text="{Binding SigmaText}" />
-                                                </TextBlock>
-                                            </StackPanel>
-                                            <Border Grid.Column="1" Padding="8,2"
-                                                    CornerRadius="{StaticResource Radius.Pill}"
-                                                    VerticalAlignment="Center">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="{DynamicResource State.Warning}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding BadgeToken}" Value="State.Danger">
-                                                                <Setter Property="Background" Value="{DynamicResource State.Danger}" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding BadgeToken}" Value="State.Success">
-                                                                <Setter Property="Background" Value="{DynamicResource State.Success}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock Text="{Binding DisplayValue}" Foreground="White"
-                                                           FontWeight="SemiBold"
-                                                           FontSize="{StaticResource Font.Size.Xs}" />
-                                            </Border>
-                                        </Grid>
-                                    </Border>
+                                    <materialDesign:PackIcon Kind="{Binding TrendIcon}"
+                                                             VerticalAlignment="Center"
+                                                             HorizontalAlignment="Center">
+                                        <materialDesign:PackIcon.Style>
+                                            <Style TargetType="materialDesign:PackIcon">
+                                                <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding TrendColor}" Value="State.Success">
+                                                        <Setter Property="Foreground" Value="{DynamicResource State.Success}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding TrendColor}" Value="State.Danger">
+                                                        <Setter Property="Foreground" Value="{DynamicResource State.Danger}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </materialDesign:PackIcon.Style>
+                                    </materialDesign:PackIcon>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Grid>
-            </materialDesign:Card>
-        </Grid>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </bento:BentoCard>
+
+            <!-- Trend — Wide (6-aylıq şəbəkə) -->
+            <bento:BentoCard bento:BentoGrid.CardSize="Wide"
+                             Title="Trend (6 ay, şəbəkə)"
+                             Icon="ChartLineVariant">
+                <lvc:CartesianChart Series="{Binding TrendSeries}"
+                                    XAxes="{Binding TrendXAxes}"
+                                    YAxes="{Binding TrendYAxes}"
+                                    LegendPosition="Hidden"
+                                    AutomationProperties.Name="Şəbəkə trendi" />
+            </bento:BentoCard>
+
+            <!-- Outlier siyahısı — Small (2σ üzərində sapmalar) -->
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="Outlier-lər (≥2σ)"
+                             Icon="AlertCircleOutline">
+                <ItemsControl ItemsSource="{Binding Outliers}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="{StaticResource Padding.Sm}" Margin="0,4"
+                                    CornerRadius="{StaticResource Radius.Md}"
+                                    Background="{DynamicResource Bg.Surface}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{Binding Store.StoreName}"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Text.Primary}" />
+                                        <TextBlock Style="{StaticResource Text.Caption}"
+                                                   Foreground="{DynamicResource Text.Secondary}">
+                                            <Run Text="{Binding DirectionAz}" />
+                                            <Run Text=" • " />
+                                            <Run Text="{Binding SigmaText}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Padding="8,2"
+                                            CornerRadius="{StaticResource Radius.Pill}"
+                                            VerticalAlignment="Center">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource State.Warning}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding BadgeToken}" Value="State.Danger">
+                                                        <Setter Property="Background" Value="{DynamicResource State.Danger}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding BadgeToken}" Value="State.Success">
+                                                        <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding DisplayValue}" Foreground="White"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="{StaticResource Font.Size.Xs}" />
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </bento:BentoCard>
+        </bento:BentoGrid>
 
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"

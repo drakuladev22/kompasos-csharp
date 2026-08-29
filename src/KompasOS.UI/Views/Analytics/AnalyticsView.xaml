@@ -3,90 +3,92 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
              Background="{DynamicResource Bg.Content}">
-    <Grid Margin="{StaticResource Padding.Md}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
+        <StackPanel>
+            <StackPanel Margin="0,0,0,12">
+                <TextBlock Text="Analitika (V2)" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Text="Rol üzrə aktiv işçi dağılımı — canlı Supabase-dən."
+                           Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0" />
+            </StackPanel>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="Analitika (V2)" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
-            <TextBlock Text="Rol üzrə aktiv işçi dağılımı — canlı Supabase-dən."
-                       Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0" />
-        </StackPanel>
+            <!-- Bento chart mozaikası — 4-sütun, əsas chart Hero. -->
+            <bento:BentoGrid Columns="4" Gap="12" bento:BentoAnimations.Attach="True">
 
-        <TextBlock Grid.Row="1"
-                   Text="{Binding Summary}"
-                   Style="{StaticResource Text.Body}"
-                   Foreground="{DynamicResource Text.Secondary}"
-                   Margin="0,0,0,12" />
-
-        <materialDesign:Card Grid.Row="2"
-                             Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                             Background="{DynamicResource Bg.Card}">
-            <Grid MinHeight="360">
-                <!-- Content: chart -->
-                <lvc:CartesianChart Series="{Binding RoleSeries}"
-                                    XAxes="{Binding XAxes}"
-                                    YAxes="{Binding YAxes}"
-                                    LegendPosition="Right"
-                                    AutomationProperties.Name="Rol üzrə işçi diaqramı" />
-
-                <!-- Loading state -->
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
-                    <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
-                                 IsIndeterminate="True"
-                                 Width="40" Height="40"
-                                 HorizontalAlignment="Center" />
-                    <TextBlock Text="Analitika yüklənir…"
-                               Style="{StaticResource Text.Caption}"
-                               Foreground="{DynamicResource Text.Secondary}"
-                               Margin="0,12,0,0"
-                               HorizontalAlignment="Center" />
-                </StackPanel>
-
-                <!-- Empty state -->
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-                    <materialDesign:PackIcon Kind="ChartBarStacked" Width="48" Height="48"
-                                             Foreground="{DynamicResource Text.Secondary}"
-                                             HorizontalAlignment="Center" Opacity="0.5" />
-                    <TextBlock Text="Aktiv işçi tapılmadı"
-                               Style="{StaticResource Text.CardTitle}"
-                               Foreground="{DynamicResource Text.Primary}"
-                               Margin="0,12,0,4"
-                               HorizontalAlignment="Center" />
-                    <TextBlock Text="Diaqram göstərmək üçün ən az bir aktiv işçi lazımdır."
-                               Style="{StaticResource Text.Caption}"
-                               Foreground="{DynamicResource Text.Secondary}"
-                               HorizontalAlignment="Center" />
-                </StackPanel>
-
-                <!-- Error state with retry -->
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Visibility="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
-                    <materialDesign:PackIcon Kind="AlertCircleOutline" Width="48" Height="48"
-                                             Foreground="{DynamicResource State.Danger}"
-                                             HorizontalAlignment="Center" />
-                    <TextBlock Text="{Binding ErrorMessage}"
+                <!-- Xülasə mətn kartı — Wide -->
+                <bento:BentoCard bento:BentoGrid.CardSize="Wide"
+                                 Title="Xülasə"
+                                 Icon="TextBoxOutline">
+                    <TextBlock Text="{Binding Summary}"
                                Style="{StaticResource Text.Body}"
                                TextWrapping="Wrap"
-                               TextAlignment="Center"
-                               MaxWidth="480"
-                               Foreground="{DynamicResource Text.Primary}"
-                               Margin="0,12,0,16"
-                               HorizontalAlignment="Center" />
-                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
-                            Content="Yenidən Cəhd Et"
-                            HorizontalAlignment="Center"
-                            AutomationProperties.Name="Analitikanı yenidən yüklə"
-                            Command="{Binding LoadCommand}" />
-                </StackPanel>
-            </Grid>
-        </materialDesign:Card>
-    </Grid>
+                               Foreground="{DynamicResource Text.Secondary}" />
+                </bento:BentoCard>
+
+                <!-- Əsas chart — Hero (canlı LiveChartsCore, GlassPanel içərisində DEYİL). -->
+                <bento:BentoCard bento:BentoGrid.CardSize="Hero"
+                                 Title="Rol üzrə işçi diaqramı"
+                                 Icon="ChartBar">
+                    <Grid MinHeight="320">
+                        <lvc:CartesianChart Series="{Binding RoleSeries}"
+                                            XAxes="{Binding XAxes}"
+                                            YAxes="{Binding YAxes}"
+                                            LegendPosition="Right"
+                                            AutomationProperties.Name="Rol üzrə işçi diaqramı" />
+
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
+                            <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                                         IsIndeterminate="True"
+                                         Width="40" Height="40"
+                                         HorizontalAlignment="Center" />
+                            <TextBlock Text="Analitika yüklənir…"
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Secondary}"
+                                       Margin="0,12,0,0"
+                                       HorizontalAlignment="Center" />
+                        </StackPanel>
+
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
+                            <materialDesign:PackIcon Kind="ChartBarStacked" Width="48" Height="48"
+                                                     Foreground="{DynamicResource Text.Secondary}"
+                                                     HorizontalAlignment="Center" Opacity="0.5" />
+                            <TextBlock Text="Aktiv işçi tapılmadı"
+                                       Style="{StaticResource Text.CardTitle}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       Margin="0,12,0,4"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock Text="Diaqram göstərmək üçün ən az bir aktiv işçi lazımdır."
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Secondary}"
+                                       HorizontalAlignment="Center" />
+                        </StackPanel>
+
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Visibility="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
+                            <materialDesign:PackIcon Kind="AlertCircleOutline" Width="48" Height="48"
+                                                     Foreground="{DynamicResource State.Danger}"
+                                                     HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding ErrorMessage}"
+                                       Style="{StaticResource Text.Body}"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       MaxWidth="480"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       Margin="0,12,0,16"
+                                       HorizontalAlignment="Center" />
+                            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Content="Yenidən Cəhd Et"
+                                    HorizontalAlignment="Center"
+                                    AutomationProperties.Name="Analitikanı yenidən yüklə"
+                                    Command="{Binding LoadCommand}" />
+                        </StackPanel>
+                    </Grid>
+                </bento:BentoCard>
+
+            </bento:BentoGrid>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

@@ -4,6 +4,8 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              Background="{DynamicResource Bg.Content}"
              mc:Ignorable="d">
     <UserControl.Resources>
@@ -18,16 +20,15 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="260" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- Ad + açar -->
                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding TitleAz}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
                         <TextBlock Text="{Binding Key}" FontFamily="{StaticResource Font.Mono}" FontSize="11"
                                    Foreground="{DynamicResource Text.Secondary}" Opacity="0.75" Margin="0,2,0,0" />
                     </StackPanel>
 
-                    <!-- Redaktə: Bool → CheckBox, Enum → ComboBox, digərləri → TextBox -->
                     <ContentControl Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
                         <ContentControl.Style>
                             <Style TargetType="ContentControl">
@@ -60,8 +61,14 @@
                         </ContentControl.Style>
                     </ContentControl>
 
-                    <!-- Dirty göstərici -->
-                    <materialDesign:PackIcon Grid.Column="2"
+                    <!-- Status badge: dirty=Diqqət, temiz=Aktiv -->
+                    <haulix:StatusBadge Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Margin="8,0"
+                                        Kind="Aktiv"
+                                        Label="Sinxron" />
+
+                    <materialDesign:PackIcon Grid.Column="3"
                                              Kind="CircleMedium"
                                              Width="16" Height="16"
                                              VerticalAlignment="Center"
@@ -74,6 +81,7 @@
 
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -88,34 +96,118 @@
                        Margin="0,4,0,0" />
         </StackPanel>
 
-        <!-- 4 tab -->
-        <TabControl Grid.Row="1"
+        <!-- BENTO STATUS KARTLARI (üst, 2×2) — sistem sağlamlıq göstəriciləri -->
+        <bento:BentoGrid Grid.Row="1"
+                         Columns="4"
+                         Gap="12"
+                         Margin="{StaticResource Padding.Md}"
+                         bento:BentoAnimations.Attach="True">
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="Vaxt &amp; Giriş"
+                             Icon="ClockOutline">
+                <StackPanel>
+                    <TextBlock Text="{Binding TimeAccess.Count, FallbackValue=0}"
+                               FontSize="26" FontWeight="Bold"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <haulix:StatusBadge Kind="Aktiv" Label="Konfiqurasiya" HorizontalAlignment="Left" />
+                </StackPanel>
+            </bento:BentoCard>
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="Cərimə"
+                             Icon="CashMultiple">
+                <StackPanel>
+                    <TextBlock Text="{Binding Fines.Count, FallbackValue=0}"
+                               FontSize="26" FontWeight="Bold"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <haulix:StatusBadge Kind="Diqqət" Label="Kritik" HorizontalAlignment="Left" />
+                </StackPanel>
+            </bento:BentoCard>
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="Üz-tanıma"
+                             Icon="FaceRecognition">
+                <StackPanel>
+                    <TextBlock Text="{Binding Face.Count, FallbackValue=0}"
+                               FontSize="26" FontWeight="Bold"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <haulix:StatusBadge Kind="Aktiv" Label="Aktiv" HorizontalAlignment="Left" />
+                </StackPanel>
+            </bento:BentoCard>
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="Sistem &amp; Lisenziya"
+                             Icon="ServerNetwork">
+                <StackPanel>
+                    <TextBlock Text="{Binding System.Count, FallbackValue=0}"
+                               FontSize="26" FontWeight="Bold"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <haulix:StatusBadge Kind="Məlumat" Label="Root-only" HorizontalAlignment="Left" />
+                </StackPanel>
+            </bento:BentoCard>
+        </bento:BentoGrid>
+
+        <!-- HAULIX audit-cədvəl tərzli parametr siyahıları (4 tab) — virtualized. -->
+        <TabControl Grid.Row="2"
                     Style="{StaticResource MaterialDesignFilledTabControl}"
                     Background="Transparent">
             <TabItem Header="Vaxt &amp; Giriş">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-                    <ItemsControl ItemsSource="{Binding TimeAccess}" ItemTemplate="{StaticResource ParamRowTemplate}" />
+                    <ItemsControl ItemsSource="{Binding TimeAccess}"
+                                  ItemTemplate="{StaticResource ParamRowTemplate}"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
                 </ScrollViewer>
             </TabItem>
             <TabItem Header="Cərimə">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-                    <ItemsControl ItemsSource="{Binding Fines}" ItemTemplate="{StaticResource ParamRowTemplate}" />
+                    <ItemsControl ItemsSource="{Binding Fines}"
+                                  ItemTemplate="{StaticResource ParamRowTemplate}"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
                 </ScrollViewer>
             </TabItem>
             <TabItem Header="Üz-tanıma">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-                    <ItemsControl ItemsSource="{Binding Face}" ItemTemplate="{StaticResource ParamRowTemplate}" />
+                    <ItemsControl ItemsSource="{Binding Face}"
+                                  ItemTemplate="{StaticResource ParamRowTemplate}"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
                 </ScrollViewer>
             </TabItem>
             <TabItem Header="Sistem &amp; Lisenziya">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-                    <ItemsControl ItemsSource="{Binding System}" ItemTemplate="{StaticResource ParamRowTemplate}" />
+                    <ItemsControl ItemsSource="{Binding System}"
+                                  ItemTemplate="{StaticResource ParamRowTemplate}"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
                 </ScrollViewer>
             </TabItem>
         </TabControl>
 
         <!-- Alt panel: status + Save -->
-        <Border Grid.Row="2"
+        <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"
                 Padding="{StaticResource Padding.Md}"
                 BorderThickness="0,1,0,0"

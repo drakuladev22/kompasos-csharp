@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using KompasOS.UI.ViewModels.Dashboard;
 
@@ -15,4 +16,7 @@ public partial class DashboardBuilderView : UserControl
         Loaded += async (_, _) => await vm.LoadAsync();
         Unloaded += (_, _) => vm.Dispose();
     }
+
+    private void CloseAddCardModal_Click(object sender, RoutedEventArgs e)
+        => AddCardToggle.IsChecked = false;
 }

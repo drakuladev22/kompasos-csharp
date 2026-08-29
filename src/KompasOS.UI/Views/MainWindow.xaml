@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
         xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
         mc:Ignorable="d"
         Title="KompasOS"
@@ -25,65 +26,21 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- =============== TITLEBAR (Navy, 64px) =============== -->
-        <Border Grid.Row="0"
-                Height="{StaticResource Header.Height}"
-                Background="{DynamicResource Brand.Navy}"
-                Padding="{StaticResource Padding.Lg}">
-            <DockPanel LastChildFill="False">
-                <Button DockPanel.Dock="Left"
-                        Style="{StaticResource MaterialDesignIconButton}"
-                        Foreground="White"
-                        Command="{Binding ToggleSidebarCommand}"
-                        Margin="0,0,12,0"
-                        ToolTip="Sidebar-ı gizlət/göstər">
-                    <materialDesign:PackIcon Kind="Menu" Width="22" Height="22" />
-                </Button>
-
-                <Image DockPanel.Dock="Left"
-                       Source="/Assets/logo_dark.png"
-                       Height="32" Width="32"
-                       Margin="0,0,12,0"
-                       VerticalAlignment="Center"
-                       RenderOptions.BitmapScalingMode="HighQuality" />
-
-                <TextBlock DockPanel.Dock="Left"
-                           Text="KompasOS"
-                           Foreground="White"
-                           FontFamily="{StaticResource Font.Sans}"
-                           FontSize="{StaticResource Font.Size.Lg}"
-                           FontWeight="SemiBold"
-                           VerticalAlignment="Center" />
-
-                <Border DockPanel.Dock="Left"
-                        Margin="16,0,0,0"
-                        Padding="8,4"
-                        VerticalAlignment="Center"
-                        CornerRadius="{StaticResource Radius.Pill}"
-                        Background="{DynamicResource Brand.Amber}">
-                    <TextBlock Text="{Binding CurrentRoute, TargetNullValue='hazır', FallbackValue='hazır'}"
-                               Foreground="{DynamicResource Brand.Navy}"
-                               FontSize="{StaticResource Font.Size.Xs}"
-                               FontWeight="SemiBold"
-                               AutomationProperties.Name="Cari marşrut" />
-                </Border>
-
-                <shared:ThemeToggleButton DockPanel.Dock="Right"
-                                          Margin="8,0,0,0"
-                                          VerticalAlignment="Center" />
-
-                <TextBlock DockPanel.Dock="Right"
-                           x:Name="ServerTimeText"
-                           Text="—"
-                           Foreground="{DynamicResource Text.Secondary}"
-                           FontFamily="{StaticResource Font.Mono}"
-                           FontSize="{StaticResource Font.Size.Sm}"
-                           VerticalAlignment="Center"
-                           AutomationProperties.Name="Server vaxtı" />
-            </DockPanel>
-        </Border>
+        <!-- =============== HEADER (Haulix AppHeader, 56px) =============== -->
+        <Grid Grid.Row="0">
+            <haulix:AppHeader x:Name="AppHeader"
+                              LogoSource="{DynamicResource Brand.Logo.Source.Small}"
+                              UnreadCount="0"
+                              UserInitials=""
+                              UserName="" />
+            <!-- Tema keçidi: header sağ kənarında (avatar-dan solda) — theme-toggle mövqeyi qorunur. -->
+            <shared:ThemeToggleButton HorizontalAlignment="Right"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,68,0" />
+        </Grid>
 
         <!-- =============== MAIN AREA: Sidebar + Content =============== -->
         <Grid Grid.Row="1">
@@ -92,87 +49,14 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- SIDEBAR -->
-            <Border Grid.Column="0"
-                    Background="{DynamicResource Bg.Sidebar}"
-                    BorderBrush="{DynamicResource Bg.Surface}"
-                    BorderThickness="0,0,1,0"
-                    AutomationProperties.Name="Naviqasiya paneli">
-                <Border.Width>
-                    <Binding Path="IsSidebarExpanded" Converter="{StaticResource BoolToSidebarWidth}" />
-                </Border.Width>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl ItemsSource="{Binding NavItems}" Margin="0,12,0,12">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid x:Name="NavItemRoot" Margin="6,2">
-                                    <!-- Aktiv fon — subtle tint yalnız aktiv route-da göstərilir. -->
-                                    <Border CornerRadius="{StaticResource Radius.Md}"
-                                            Background="{DynamicResource Nav.ActiveBg}"
-                                            IsHitTestVisible="False">
-                                        <Border.Visibility>
-                                            <MultiBinding Converter="{StaticResource RouteEqualsToVisibility}">
-                                                <Binding Path="Route" />
-                                                <Binding Path="DataContext.CurrentRoute" RelativeSource="{RelativeSource AncestorType=Window}" />
-                                            </MultiBinding>
-                                        </Border.Visibility>
-                                    </Border>
-
-                                    <!-- Aktiv accent bar — 4px amber, yalnız aktiv item-də görünür. -->
-                                    <Rectangle x:Name="ActiveAccent"
-                                               HorizontalAlignment="Left"
-                                               Width="4"
-                                               Fill="{DynamicResource Brand.Amber}"
-                                               RadiusX="2" RadiusY="2"
-                                               Margin="0,8,0,8"
-                                               IsHitTestVisible="False">
-                                        <Rectangle.Visibility>
-                                            <MultiBinding Converter="{StaticResource RouteEqualsToVisibility}">
-                                                <Binding Path="Route" />
-                                                <Binding Path="DataContext.CurrentRoute" RelativeSource="{RelativeSource AncestorType=Window}" />
-                                            </MultiBinding>
-                                        </Rectangle.Visibility>
-                                    </Rectangle>
-
-                                    <Button Style="{StaticResource MaterialDesignFlatButton}"
-                                            Background="Transparent"
-                                            HorizontalContentAlignment="Left"
-                                            Padding="14,0,12,0"
-                                            Height="{StaticResource TouchTarget.Min}"
-                                            Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                            CommandParameter="{Binding Route}"
-                                            AutomationProperties.Name="{Binding TitleAz}"
-                                            AutomationProperties.HelpText="Naviqasiya"
-                                            KeyboardNavigation.TabNavigation="Continue">
-                                        <Button.Resources>
-                                            <!-- MaterialDesignFlatButton hover ripple qatını öz-özü çəkir; əlavə
-                                                 background-i FlatButton style-in Trigger-i idarə edir. -->
-                                        </Button.Resources>
-                                        <Button.Foreground>
-                                            <MultiBinding Converter="{StaticResource RouteEqualsToForeground}">
-                                                <Binding Path="Route" />
-                                                <Binding Path="DataContext.CurrentRoute" RelativeSource="{RelativeSource AncestorType=Window}" />
-                                                <Binding RelativeSource="{RelativeSource Self}" />
-                                            </MultiBinding>
-                                        </Button.Foreground>
-                                        <StackPanel Orientation="Horizontal">
-                                            <materialDesign:PackIcon Kind="{Binding IconKind}" Width="20" Height="20" VerticalAlignment="Center" />
-                                            <TextBlock Text="{Binding TitleAz}"
-                                                       Margin="14,0,0,0"
-                                                       VerticalAlignment="Center"
-                                                       FontSize="{StaticResource Font.Size.NavItem}">
-                                                <TextBlock.Visibility>
-                                                    <Binding Path="DataContext.IsSidebarExpanded" RelativeSource="{RelativeSource AncestorType=Window}" Converter="{StaticResource BoolToVisibility}" />
-                                                </TextBlock.Visibility>
-                                            </TextBlock>
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </Border>
+            <!-- SIDEBAR (Haulix AppSidebar, 240↔64, kiosk-da tamamilə gizli) -->
+            <haulix:AppSidebar Grid.Column="0"
+                               x:Name="AppSidebar"
+                               IsExpanded="{Binding IsSidebarExpanded, Mode=TwoWay}"
+                               Items="{Binding NavItems}"
+                               CurrentRoute="{Binding CurrentRoute}"
+                               NavigateCommand="{Binding NavigateCommand}"
+                               Visibility="{Binding IsKioskLocked, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
 
             <!-- CONTENT AREA -->
             <ContentControl Grid.Column="1"
@@ -187,5 +71,12 @@
                                      VerticalAlignment="Bottom"
                                      Margin="0,0,0,24" />
         </Grid>
+
+        <!-- =============== STATUS BAR (Haulix AppStatusBar, 32px) =============== -->
+        <haulix:AppStatusBar Grid.Row="2"
+                             x:Name="AppStatusBar"
+                             TenantName="KompasOS"
+                             DbStatus="Aktiv"
+                             Visibility="{Binding IsKioskLocked, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
     </Grid>
 </Window>

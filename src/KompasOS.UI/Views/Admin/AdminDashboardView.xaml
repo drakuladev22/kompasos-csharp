@@ -3,6 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              Background="{DynamicResource Bg.Content}">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
         <StackPanel>
@@ -23,86 +25,85 @@
                 </StackPanel>
             </DockPanel>
 
-            <!-- DB sağlıq lövhəsi -->
-            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                                 Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">
-                <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="Database" Width="24" Height="24"
-                                             Foreground="{DynamicResource Brand.Amber}" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding DbHealthMessage, FallbackValue='DB yoxlanılır…'}"
-                               Margin="12,0,0,0" VerticalAlignment="Center"
-                               FontFamily="{StaticResource Font.Mono}"
-                               Foreground="{DynamicResource Text.Primary}" />
-                </StackPanel>
-            </materialDesign:Card>
+            <!-- Bento KPI mozaikası — 6-sütunlu şəbəkə. DB health kartı Wide, stat kartları Small. -->
+            <bento:BentoGrid Columns="6" Gap="12" bento:BentoAnimations.Attach="True">
 
-            <!-- Stat kartları -->
-            <ItemsControl ItemsSource="{Binding Stats}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <materialDesign:Card Padding="{StaticResource Padding.Md}"
-                                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                                             Background="{DynamicResource Bg.Card}"
-                                             Width="200" Height="128" Margin="0,0,12,12">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <materialDesign:PackIcon Grid.Row="0" Kind="{Binding IconKind}"
-                                                         Width="24" Height="24"
-                                                         Foreground="{DynamicResource Brand.Amber}" />
-                                <TextBlock Grid.Row="1" Text="{Binding Value}"
-                                           FontSize="36" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Text.Primary}"
-                                           VerticalAlignment="Center" />
-                                <TextBlock Grid.Row="2" Text="{Binding TitleAz}"
-                                           Style="{StaticResource Text.Caption}"
-                                           Foreground="{DynamicResource Text.Secondary}" />
-                            </Grid>
-                        </materialDesign:Card>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                <!-- DB sağlıq lövhəsi — Wide -->
+                <bento:BentoCard bento:BentoGrid.CardSize="Wide"
+                                 Title="Verilənlər bazası"
+                                 Icon="Database">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <haulix:StatusBadge Kind="Aktiv" Label="Online" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding DbHealthMessage, FallbackValue='DB yoxlanılır…'}"
+                                   Margin="12,0,0,0" VerticalAlignment="Center"
+                                   FontFamily="{StaticResource Font.Mono}"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </StackPanel>
+                </bento:BentoCard>
 
-            <!-- Naviqasiya -->
-            <TextBlock Text="Sürətli keçidlər" Style="{StaticResource Text.SectionLabel}"
-                       Foreground="{DynamicResource Text.Secondary}" Margin="0,16,0,8" />
-            <WrapPanel>
-                <Button Style="{StaticResource Button.Primary}"
-                        Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        CommandParameter="root"
-                        Margin="0,0,8,8">
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="Cog" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBlock Text="Root Control Center" FontWeight="SemiBold" />
-                    </StackPanel>
-                </Button>
-                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
-                        Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        CommandParameter="kiosk"
-                        Margin="0,0,8,8">
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="AccountCircleOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBlock Text="İşçi Ekranı" />
-                    </StackPanel>
-                </Button>
-                <Button Style="{StaticResource Button.Ghost}"
-                        Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        CommandParameter="recovery"
-                        Margin="0,0,8,8">
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="Lifebuoy" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBlock Text="Bərpa" />
-                    </StackPanel>
-                </Button>
-            </WrapPanel>
+                <!-- Sürətli əməliyyatlar — Wide -->
+                <bento:BentoCard bento:BentoGrid.CardSize="Wide"
+                                 Title="Sürətli keçidlər"
+                                 Icon="RocketLaunchOutline">
+                    <WrapPanel>
+                        <Button Style="{StaticResource Button.Primary}"
+                                Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="root"
+                                Margin="0,0,8,8">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="Cog" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="Root Control" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="kiosk"
+                                Margin="0,0,8,8">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="AccountCircleOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="İşçi Ekranı" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Button.Ghost}"
+                                Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="recovery"
+                                Margin="0,0,8,8">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="Lifebuoy" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="Bərpa" />
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                </bento:BentoCard>
+
+                <!-- Stat mozaikası: hər stat öz Small BentoCard-ında; auto-flow. -->
+                <ItemsControl ItemsSource="{Binding Stats}"
+                              bento:BentoGrid.CardSize="Hero">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <bento:BentoGrid Columns="3" Gap="12" bento:BentoAnimations.Attach="True" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                                             Title="{Binding TitleAz}"
+                                             Icon="{Binding IconKind}">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Value}"
+                                               FontSize="30" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Text.Primary}" />
+                                    <haulix:TrendBadge Direction="Flat"
+                                                       Percent="0"
+                                                       HorizontalAlignment="Left"
+                                                       Margin="0,4,0,0" />
+                                </StackPanel>
+                            </bento:BentoCard>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+            </bento:BentoGrid>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
