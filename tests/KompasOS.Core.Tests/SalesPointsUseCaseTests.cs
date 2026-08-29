@@ -1,3 +1,7 @@
+// Wave 13 D9 pattern: bu regression test suite qəsdən köhnə (obsolete) overload-ları
+// çağırır ki, backward-compat kontraktı sınansın. Yeni store-scoped overload
+// üçün ayrıca SalesPointsStoreScopeTests.cs suite-i var.
+#pragma warning disable CS0618
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
