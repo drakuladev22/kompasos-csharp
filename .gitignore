@@ -100,3 +100,6 @@ $RECYCLE.BIN/
 
 # Böyük binar assets — repoya girmir (Git LFS ilə sonradan idarə oluna bilər)
 # *.png diagram_reference-də mühümdür, buna görə global blok qoymuruq
+
+# Local build/publish artefaktları
+dist/
