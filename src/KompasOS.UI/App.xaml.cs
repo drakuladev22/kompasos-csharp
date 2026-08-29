@@ -469,11 +469,28 @@ public partial class App : Application
 
                 // Windows / Views
                 services.AddSingleton<MainWindow>();
+
+                // Runtime tema keçidi (light/dark/system) — %APPDATA%/KompasOS/settings.json ilə davamlı.
+                services.AddSingleton<KompasOS.Infrastructure.Preferences.IThemeSettingsStore,
+                    KompasOS.Infrastructure.Preferences.FileThemeSettingsStore>();
+                services.AddSingleton<IThemeService, ThemeService>();
             })
             .Build();
 
         _logger = _host.Services.GetRequiredService<ILogger<App>>();
         _logger.LogInformation("KompasOS UI başladıldı. Config: {ConfigPath}", configPath);
+
+        // Saxlanmış istifadəçi tema seçimini (Light/Dark/System) UI-a tətbiq et.
+        // App.xaml default olaraq Dark palitrasını mərcek edir — burada seçim
+        // fərqli olarsa, MergedDictionary və MDIX BaseTheme sinxronu ilə swap olunur.
+        try
+        {
+            _host.Services.GetRequiredService<IThemeService>().Apply();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "İlkin tema tətbiqi uğursuz oldu — Dark defoltu qalır.");
+        }
 
         // Route qeydiyyat + defolt view.
         var nav = (NavigationService)_host.Services.GetRequiredService<INavigationService>();
@@ -555,7 +572,27 @@ public partial class App : Application
         }
         main.Show();
 
-        nav.NavigateTo("login");
+        // Auth gate: hazırda IsAuthenticated həmişə false başlanır (dev-mode CS0618 obsolete ilə
+        // qeyd olunub) — production build-də bu qorunmuş qərar qalır. Login ekranı bütün
+        // digər routate-lara girişi bloklayır (NavigationService auth guard-ı).
+        // Lisenziya yoxlaması: hazırda bu mərhələdə eksplisit blok yoxdur — LicenseStatus UC
+        // hazırda cache-ə görə hazırlanır və hər fərdi use-case daxildə blok edir. Auth gate
+        // bunun üzərindəki əlavə qatdır; lisenziya-səviyyəsi UI blokunu ayrı bir prompt-da
+        // əlavə edəcəyik (təqdimat qatının siyahısında).
+        var actor = _host.Services.GetRequiredService<ICurrentActorContext>();
+        var snackbar = _host.Services.GetRequiredService<MaterialDesignThemes.Wpf.SnackbarMessageQueue>();
+        if (!actor.IsAuthenticated)
+        {
+            nav.NavigateTo("login");
+        }
+
+        // Config yoxdursa istifadəçini xəbərdar et — MainWindow açıq qalır ki, Ctrl+Shift+K
+        // ilə Recovery ekranına keçmək mümkün olsun. Bloklamırıq.
+        if (!File.Exists(configPath))
+        {
+            snackbar.Enqueue("Sistem qurulmayıb — konfiqurasiya yoxdur. Ctrl+Shift+K ilə bərpa ekranını aç.");
+            _logger.LogWarning("kompasos.config tapılmadı: {ConfigPath}", configPath);
+        }
 
         // Capture mode: hər route-u ardıcıl renderlə və PNG-yə saxla.
         if (_captureMode is not null)
@@ -564,6 +601,7 @@ public partial class App : Application
         }
 
         // Fon: Supabase HealthCheck (SPEC FAZA 5 tələbi — real bağlantı sınağı).
+        // Uğursuz olsa, snackbar-la xəbərdar et — offline buffer dizayn qaydasıdır, bloklamırıq.
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             try
@@ -571,10 +609,19 @@ public partial class App : Application
                 var db = _host.Services.GetRequiredService<ISupabaseService>();
                 var health = await db.HealthCheckAsync().ConfigureAwait(false);
                 _logger.LogInformation("Supabase HealthCheck: healthy={Healthy}, msg={Msg}", health.IsHealthy, health.DiagnosticMessage ?? "-");
+                if (!health.IsHealthy)
+                {
+                    var d = System.Windows.Application.Current?.Dispatcher;
+                    if (d is not null)
+                        await d.InvokeAsync(() => snackbar.Enqueue("DB bağlantısı: hazırda offline (yalnız kioskda çalışır)"));
+                }
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "HealthCheck exception (bu baseline-də normaldır — config hələ yoxdur).");
+                var d = System.Windows.Application.Current?.Dispatcher;
+                if (d is not null)
+                    await d.InvokeAsync(() => snackbar.Enqueue("DB bağlantısı: hazırda offline (yalnız kioskda çalışır)"));
             }
         });
 

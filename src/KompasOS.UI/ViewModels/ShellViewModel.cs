@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Windows;
 using System.Windows.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -21,13 +22,15 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty] private string? _currentRoute;
     [ObservableProperty] private bool _isSidebarExpanded = true;
 
+    /// <summary>
+    /// Kiosk lockdown: Seller və CameraOperator login etdikdə bütün sidebar/menu
+    /// GİZLƏNMƏLİDİR — disabled deyil, tamam görünməz. Kiosk view Shell-in mərkəzini
+    /// doldurur.
+    /// </summary>
+    [ObservableProperty] private bool _isKioskLocked;
+
     public ObservableCollection<NavItem> NavItems { get; } = new();
 
-    /// <summary>
-    /// Shell-də tək dənə saxlanan snackbar queue-su. MainWindow.xaml-də alt hissədəki
-    /// <c>materialDesign:Snackbar</c> buna bind olunur; <see cref="INotificationService"/>
-    /// impl-i eyni instansı DI vasitəsilə alır.
-    /// </summary>
     public SnackbarMessageQueue NotificationQueue { get; }
 
     public ShellViewModel(INavigationService nav, ICurrentActorContext actor, SnackbarMessageQueue notificationQueue)
@@ -40,25 +43,44 @@ public partial class ShellViewModel : ObservableObject
             CurrentView = _nav.CurrentView;
             CurrentRoute = _nav.CurrentRoute;
         };
+        _actor.AuthChanged += OnAuthChanged;
+        RefreshNavItems();
+    }
+
+    private void OnAuthChanged(object? sender, EventArgs e)
+    {
+        // Auth mutasiyası fon thread-dən gələ bilər — UI thread-ə marshal et.
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess()) ApplyAuthState();
+        else dispatcher.BeginInvoke(new Action(ApplyAuthState));
+    }
+
+    private void ApplyAuthState()
+    {
+        IsKioskLocked = _actor.IsAuthenticated
+            && _actor.ActorRole is SystemRole.Seller or SystemRole.CameraOperator;
+        if (IsKioskLocked) IsSidebarExpanded = false;
         RefreshNavItems();
     }
 
     /// <summary>
     /// «GÖRMƏK = SƏLAHİYYƏTİN OLMASI»: icazəsi olmayan menyu elementi göz qabağında BOZ
-    /// deyil, tamamilə əlavə olunmur. Real admin-tier login qoşulanda (hazırda
-    /// <see cref="ICurrentActorContext"/> placeholder-dır — bax RootControlViewModel-dəki
-    /// eyni qeyd) bu metod login/logout-dan sonra yenidən çağırılmalıdır.
+    /// deyil, tamamilə əlavə olunmur. Auth-dan əvvəl və ya kiosk lockdown-da menu
+    /// tamamilə boşdur — LoginView / KioskMainView Shell mərkəzini doldurur.
     /// </summary>
     public void RefreshNavItems()
     {
         NavItems.Clear();
-        NavItems.Add(new NavItem("login", "Giriş", "Login"));
-        NavItems.Add(new NavItem("kiosk", "İşçi Ekranı", "AccountCircleOutline"));
-        NavItems.Add(new NavItem("admin", "Admin Panel", "ViewDashboardOutline"));
+
+        // Unauthenticated: LoginView tam pəncərəni doldurur, heç bir menu yoxdur.
+        if (!_actor.IsAuthenticated) return;
+
+        // Kiosk lockdown: Seller/CameraOperator üçün sidebar YOX.
+        if (IsKioskLocked) return;
 
         var defaults = PermissionCatalog.DefaultsByRole[_actor.ActorRole];
 
-        // Hər kəs öz profilinə çıxış
+        // Hər kəs öz profilinə çıxış (admin-tier rolları)
         NavItems.Add(new NavItem("profile", "Profil", "AccountBoxOutline"));
 
         // HR/Users bölməsi
@@ -129,16 +151,19 @@ public partial class ShellViewModel : ObservableObject
             NavItems.Add(new NavItem("dev-console", "Developer Console", "CodeBraces"));
             NavItems.Add(new NavItem("plugin-wizard", "Plugin Quraşdır", "PuzzlePlus"));
         }
-        NavItems.Add(new NavItem("dashboard-builder", "Panel Qurucusu", "ViewGridPlus")); // hər kəs baxa bilir, redaktə permission-la
+        NavItems.Add(new NavItem("dashboard-builder", "Panel Qurucusu", "ViewGridPlus"));
         if (defaults.Contains(Permission.CanConfigureExecutiveDigest))
             NavItems.Add(new NavItem("digest-config", "İcra Xülasəsi", "EmailMultipleOutline"));
         if (defaults.Contains(Permission.CanExportReports))
             NavItems.Add(new NavItem("benchmark", "Benchmark", "ChartLineVariant"));
 
-        // Analitika + admin
+        // Analitika + admin — yalnız Root-a xas ekranlar Root gating-lə.
         NavItems.Add(new NavItem("analytics", "Analitika", "ChartBar"));
-        NavItems.Add(new NavItem("root", "Root Control", "Cog"));
-        NavItems.Add(new NavItem("recovery", "Bərpa", "Lifebuoy"));
+        if (_actor.ActorRole == SystemRole.Root)
+        {
+            NavItems.Add(new NavItem("root", "Root Control", "Cog"));
+            NavItems.Add(new NavItem("recovery", "Bərpa", "Lifebuoy"));
+        }
     }
 
     [RelayCommand]
@@ -146,6 +171,9 @@ public partial class ShellViewModel : ObservableObject
 
     [RelayCommand]
     private void ToggleSidebar() => IsSidebarExpanded = !IsSidebarExpanded;
+
+    [RelayCommand]
+    private void SignOut() => _actor.SignOut();
 }
 
 public sealed record NavItem(string Route, string TitleAz, string IconKind);
