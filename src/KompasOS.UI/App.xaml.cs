@@ -364,6 +364,57 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.Overtime.OvertimeTrackingView>();
                 services.AddSingleton<KompasOS.UI.Views.PosThresholds.PosThresholdView>();
 
+                // Wave 4 — Wave 3 UC-ləri üçün real Postgres impl-lər (Supabase preferred)
+                services.AddSingleton<KompasOS.Core.UseCases.IScheduledJobRepository, KompasOS.Infrastructure.Database.SupabaseScheduledJobRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IJobRunnerLimits, KompasOS.Infrastructure.Database.SystemLimitsJobRunnerLimits>();
+                services.AddSingleton<KompasOS.Core.UseCases.IAuditLogReader, KompasOS.Infrastructure.Database.SupabaseAuditLogReader>();
+                services.AddSingleton<KompasOS.Core.UseCases.ISupportTicketRepository, KompasOS.Infrastructure.Database.SupabaseSupportTicketRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.ISupportThrottleRepository, KompasOS.Infrastructure.Database.SupabaseSupportThrottleRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IReportingLimits, KompasOS.Infrastructure.Database.SystemLimitsReportingLimits>();
+                services.AddSingleton<KompasOS.Core.UseCases.IPerformanceReviewRepository, KompasOS.Infrastructure.Database.SupabasePerformanceReviewRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IKpiCatalogProvider, KompasOS.Infrastructure.Database.InMemoryKpiCatalogProvider>();
+                services.AddSingleton<KompasOS.Core.UseCases.IPerformanceReviewNotifier, KompasOS.Infrastructure.Database.NoOpPerformanceReviewNotifier>();
+                services.AddSingleton<KompasOS.Core.UseCases.IAttritionSignalProvider, KompasOS.Infrastructure.Database.SupabaseAttritionSignalProvider>();
+                services.AddSingleton<KompasOS.Core.UseCases.IAttritionRiskScoreRepository, KompasOS.Infrastructure.Database.SupabaseAttritionRiskScoreRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IAttritionRiskNotifier, KompasOS.Infrastructure.Database.NoOpAttritionRiskNotifier>();
+                services.AddSingleton<KompasOS.Core.UseCases.IAttritionRiskLimits, KompasOS.Infrastructure.Database.SystemLimitsAttritionRiskLimits>();
+                services.AddSingleton<KompasOS.Core.UseCases.ICheckInHistoryReader, KompasOS.Infrastructure.Database.SupabaseCheckInHistoryReader>();
+                services.AddSingleton<KompasOS.Core.UseCases.IBehaviorBaselineRepository, KompasOS.Infrastructure.Database.SupabaseBehaviorBaselineRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IBehaviorBaselineLimits, KompasOS.Infrastructure.Database.SystemLimitsBehaviorBaselineLimits>();
+                services.AddSingleton<KompasOS.Core.UseCases.IPairCheckInHistoryReader, KompasOS.Infrastructure.Database.SupabasePairCheckInHistoryReader>();
+                services.AddSingleton<KompasOS.Core.UseCases.IPairCorrelationLimits, KompasOS.Infrastructure.Database.SystemLimitsPairCorrelationLimits>();
+                services.AddSingleton<KompasOS.Core.UseCases.ILaborShiftReader, KompasOS.Infrastructure.Database.SupabaseLaborShiftReader>();
+                services.AddSingleton<KompasOS.Core.UseCases.ILaborLimitsProvider, KompasOS.Infrastructure.Database.SystemLimitsLaborLimitsProvider>();
+                services.AddSingleton<KompasOS.Core.UseCases.IFaceProfileReader, KompasOS.Infrastructure.Database.SupabaseFaceProfileReader>();
+                services.AddSingleton<KompasOS.Core.UseCases.IExportCorrectionRepository, KompasOS.Infrastructure.Database.SupabaseExportCorrectionRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IDashboardLayoutStore, KompasOS.Infrastructure.Database.SupabaseDashboardLayoutStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.IDashboardCatalogProvider, KompasOS.Infrastructure.Database.InMemoryDashboardCatalogProvider>();
+                services.AddSingleton<KompasOS.Core.UseCases.IDashboardLayoutLimits, KompasOS.Infrastructure.Database.SystemLimitsDashboardLayoutLimits>();
+
+                // Wave 4 — auto-update mexanizmi
+                services.AddSingleton<KompasOS.Core.Interfaces.IUpdateManifestStore, KompasOS.Infrastructure.Updates.InMemoryUpdateManifestStore>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IAutoUpdateService, KompasOS.Infrastructure.Updates.AutoUpdateService>();
+
+                // Wave 4 — qalan UI stub-lar (yalnız ui-remaining LocalAdapters — data agent yazmadı)
+                services.AddSingleton<KompasOS.UI.LocalAdapters.ISupportInboxSource, KompasOS.UI.LocalAdapters.InMemorySupportInboxSource>();
+                services.AddSingleton<KompasOS.UI.LocalAdapters.ICrashSource, KompasOS.UI.LocalAdapters.InMemoryCrashSource>();
+
+                // Wave 4 — 7 yeni ViewModel + View
+                services.AddTransient<KompasOS.UI.ViewModels.Audit.AuditLogViewerViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Support.SupportInboxViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Developer.DeveloperConsoleViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Dashboard.DashboardBuilderViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Digest.ExecutiveDigestConfigViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Benchmarks.MultiStoreBenchmarkViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Plugins.PluginInstallWizardViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Audit.AuditLogViewerView>();
+                services.AddTransient<KompasOS.UI.Views.Support.SupportInboxView>();
+                services.AddTransient<KompasOS.UI.Views.Developer.DeveloperConsoleView>();
+                services.AddTransient<KompasOS.UI.Views.Dashboard.DashboardBuilderView>();
+                services.AddTransient<KompasOS.UI.Views.Digest.ExecutiveDigestConfigView>();
+                services.AddTransient<KompasOS.UI.Views.Benchmarks.MultiStoreBenchmarkView>();
+                services.AddTransient<KompasOS.UI.Views.Plugins.PluginInstallWizard>();
+
                 // Views (UI-1..UI-6): hamısı real
                 services.AddSingleton<KompasOS.UI.Views.Login.LoginView>();
                 services.AddSingleton<KompasOS.UI.Views.RootControl.RootControlCenterView>();
@@ -417,6 +468,15 @@ public partial class App : Application
         nav.Register("compliance", typeof(KompasOS.UI.Views.Compliance.DocumentComplianceView));
         nav.Register("overtime", typeof(KompasOS.UI.Views.Overtime.OvertimeTrackingView));
         nav.Register("pos-thresholds", typeof(KompasOS.UI.Views.PosThresholds.PosThresholdView));
+
+        // Wave 4 — 7 yeni route
+        nav.Register("audit", typeof(KompasOS.UI.Views.Audit.AuditLogViewerView));
+        nav.Register("support-inbox", typeof(KompasOS.UI.Views.Support.SupportInboxView));
+        nav.Register("dev-console", typeof(KompasOS.UI.Views.Developer.DeveloperConsoleView));
+        nav.Register("dashboard-builder", typeof(KompasOS.UI.Views.Dashboard.DashboardBuilderView));
+        nav.Register("digest-config", typeof(KompasOS.UI.Views.Digest.ExecutiveDigestConfigView));
+        nav.Register("benchmark", typeof(KompasOS.UI.Views.Benchmarks.MultiStoreBenchmarkView));
+        nav.Register("plugin-wizard", typeof(KompasOS.UI.Views.Plugins.PluginInstallWizard));
 
         var main = _host.Services.GetRequiredService<MainWindow>();
         main.DataContext = _host.Services.GetRequiredService<ShellViewModel>();

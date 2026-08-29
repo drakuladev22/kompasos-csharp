@@ -5,8 +5,15 @@
 ;   2) Publish çıxışını `dist\KompasOS\` qovluğuna kopyala
 ;   3) Inno Setup Compiler ilə bu faylı build et
 ;
-; Code-signing: SignTool="signtool.exe sign /f cert.pfx /p PWD /t http://timestamp.digicert.com $f"
-; (Sertifikat hazır olanda uncomment)
+; Code-signing (SPEC bölmə 1, CLAUDE.md §5):
+;   1) EV/OV Authenticode sertifikatı əldə et (Digicert / GlobalSign / SSL.com);
+;   2) `.pfx` faylını GÜVƏNLİ yerdə saxla — repo-ya QOYMA;
+;   3) Inno Setup Compiler-də: Tools → Configure Sign Tools → yeni entry əlavə et:
+;        Name:    signtool
+;        Command: signtool.exe sign /f "C:\path\to\cert.pfx" /p "PAROL" /tr http://timestamp.digicert.com /td sha256 /fd sha256 /d "KompasOS" $f
+;   4) Aşağıdakı `SignTool=` sətrini uncomment et.
+; Sertifikat GƏLDİKDƏ və Sign Tool konfiqurasiyası hazır olduqda uncomment et:
+; SignTool=signtool
 
 #define AppName "KompasOS"
 #define AppVersion "1.0.0"
@@ -32,7 +39,7 @@ ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}
-; SignTool=
+; SignTool=signtool   ; ← sertifikat gəldikdə uncomment et (yuxarıdakı Sign Tools qeydiyyatı ilə birlikdə)
 
 [Languages]
 Name: "az"; MessagesFile: "compiler:Default.isl"

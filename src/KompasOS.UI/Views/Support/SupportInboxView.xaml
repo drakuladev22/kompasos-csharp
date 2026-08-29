@@ -1,0 +1,205 @@
+<UserControl x:Class="KompasOS.UI.Views.Support.SupportInboxView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Dəstək Inbox-u" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="Tenant müraciətləri — SLA riski olanlar başda göstərilir (Response 4h, Resolution 24h fallback)."
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+            <ComboBox Width="200" Margin="0,0,12,0"
+                      materialDesign:HintAssist.Hint="Kanal"
+                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                      ItemsSource="{Binding ChannelOptions}"
+                      SelectedItem="{Binding ChannelFilter}" />
+            <ComboBox Width="200" Margin="0,0,12,0"
+                      materialDesign:HintAssist.Hint="Status"
+                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                      ItemsSource="{Binding StatusOptions}"
+                      SelectedItem="{Binding StatusFilter}" />
+            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Yenilə" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="380" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <materialDesign:Card Grid.Column="0" Padding="0"
+                                 UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}">
+                <ListBox ItemsSource="{Binding Rows}"
+                         SelectedItem="{Binding Selected}"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding Subject}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Text.Primary}" />
+                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                               Foreground="{DynamicResource Text.Secondary}"
+                                               Margin="0,2,0,0">
+                                        <Run Text="{Binding TenantName}" />
+                                        <Run Text=" • " />
+                                        <Run Text="{Binding CreatedText}" />
+                                        <Run Text=" • " />
+                                        <Run Text="{Binding AgeText}" />
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding SlaText}"
+                                               Style="{StaticResource Text.Caption}"
+                                               Foreground="{DynamicResource Text.Secondary}" />
+                                </StackPanel>
+                                <Border Grid.Column="1" Padding="8,2"
+                                        CornerRadius="{StaticResource Radius.Pill}"
+                                        VerticalAlignment="Center">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource State.Danger}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding StatusAz}" Foreground="White"
+                                               FontSize="{StaticResource Font.Size.Xs}"
+                                               FontWeight="SemiBold" />
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </materialDesign:Card>
+
+            <materialDesign:Card Grid.Column="2" Padding="{StaticResource Padding.Md}"
+                                 UniformCornerRadius="12"
+                                 Background="{DynamicResource Bg.Card}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                        <TextBlock Text="{Binding SelectedSubject}"
+                                   Style="{StaticResource Text.CardTitle}"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Messages}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="{StaticResource Padding.Sm}"
+                                            Margin="0,4"
+                                            CornerRadius="{StaticResource Radius.Md}"
+                                            MaxWidth="520">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+                                                <Setter Property="HorizontalAlignment" Value="Left" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding AlignRight}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource State.Info}" />
+                                                        <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.Caption}"
+                                                       Foreground="{DynamicResource Text.Secondary}">
+                                                <Run Text="{Binding Author}" />
+                                                <Run Text=" • " />
+                                                <Run Text="{Binding WhenText}" />
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Message.Body}"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource Text.Primary}"
+                                                       Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Command="{Binding ReopenCommand}" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="Reopen" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Yenidən aç" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Command="{Binding MarkResolvedCommand}" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="CheckOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Həll edildi" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Command="{Binding MarkClosedCommand}" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="Lock" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Bağla" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                                Command="{Binding ReplyCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="ReplyOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Cavab yaz" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </materialDesign:Card>
+        </Grid>
+
+        <Border Grid.Row="3"
+                Background="{DynamicResource Bg.Surface}"
+                Padding="{StaticResource Padding.Sm}"
+                BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource Bg.Content}"
+                Margin="0,12,0,0"
+                CornerRadius="0,0,12,12">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}" />
+        </Border>
+    </Grid>
+</UserControl>

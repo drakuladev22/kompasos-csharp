@@ -1,0 +1,83 @@
+name: Security scan (weekly)
+
+# CLAUDE.md §5 + SPEC bölmə 1: dependency vuln scan Python-un `pip-audit` ilə paritet.
+# Bu workflow HƏFTƏLİK cron ilə full scan edir və tapıntı olarsa avtomatik issue açır.
+# Push/PR üçün olan sürətli scan `ci.yml`-in `dev` job-ında qalır.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # bazar ertəsi 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scan:
+    name: Vulnerability + outdated scan
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore KompasOS.sln
+
+      - name: Vulnerable packages (transitive daxil)
+        id: vuln
+        shell: pwsh
+        run: |
+          $out = dotnet list KompasOS.sln package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Host $out
+          $out | Out-File 'vuln-report.txt' -Encoding utf8
+          # Any line with "> " and Low/Moderate/High/Critical means a finding
+          $hit = $out -match '>\s*(Low|Moderate|High|Critical)\b'
+          "has-findings=$hit" | Out-File $env:GITHUB_OUTPUT -Append
+
+      - name: Outdated packages
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $out = dotnet list KompasOS.sln package --outdated 2>&1 | Out-String
+          Write-Host $out
+          $out | Out-File 'outdated-report.txt' -Encoding utf8
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-scan-${{ github.run_id }}
+          path: |
+            vuln-report.txt
+            outdated-report.txt
+          retention-days: 90
+
+      - name: Open issue on findings
+        if: steps.vuln.outputs.has-findings == 'True'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $body = @()
+          $body += "Həftəlik security scan (run #${{ github.run_id }}) NuGet paketlərində vulnerable versiya tapdı."
+          $body += ""
+          $body += "``````"
+          $body += (Get-Content 'vuln-report.txt' -Raw)
+          $body += "``````"
+          $body += ""
+          $body += "Reports üçün Actions run-a bax: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          $body = $body -join "`n"
+          gh issue create `
+            --title "Security: vulnerable NuGet package(s) — $(Get-Date -Format 'yyyy-MM-dd')" `
+            --label 'security,dependencies' `
+            --body $body

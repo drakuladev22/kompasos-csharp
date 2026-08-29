@@ -106,6 +106,22 @@ public partial class ShellViewModel : ObservableObject
         if (defaults.Contains(Permission.CanManagePosThresholds))
             NavItems.Add(new NavItem("pos-thresholds", "POS Hədləri", "GateAnd"));
 
+        // Wave 4 — audit, dəstək, dev, dashboard builder, benchmark, digest, plugin wizard
+        if (defaults.Contains(Permission.CanViewAuditLogs))
+            NavItems.Add(new NavItem("audit", "Audit Log", "HistoryOutline"));
+        if (defaults.Contains(Permission.CanContactSupport))
+            NavItems.Add(new NavItem("support-inbox", "Dəstək Inbox", "EmailAlertOutline"));
+        if (defaults.Contains(Permission.CanManagePlugins))
+        {
+            NavItems.Add(new NavItem("dev-console", "Developer Console", "CodeBraces"));
+            NavItems.Add(new NavItem("plugin-wizard", "Plugin Quraşdır", "PuzzlePlus"));
+        }
+        NavItems.Add(new NavItem("dashboard-builder", "Panel Qurucusu", "ViewGridPlus")); // hər kəs baxa bilir, redaktə permission-la
+        if (defaults.Contains(Permission.CanConfigureExecutiveDigest))
+            NavItems.Add(new NavItem("digest-config", "İcra Xülasəsi", "EmailMultipleOutline"));
+        if (defaults.Contains(Permission.CanExportReports))
+            NavItems.Add(new NavItem("benchmark", "Benchmark", "ChartLineVariant"));
+
         // Analitika + admin
         NavItems.Add(new NavItem("analytics", "Analitika", "ChartBar"));
         NavItems.Add(new NavItem("root", "Root Control", "Cog"));

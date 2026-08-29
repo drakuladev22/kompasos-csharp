@@ -1,0 +1,251 @@
+<UserControl x:Class="KompasOS.UI.Views.Plugins.PluginInstallWizard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Plugin Quraşdırma Sihirbazı" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="Yalnız Root (hardlock = ROOT_ONLY). İmzasız paket rədd olunur — heç bir sətir yazılmır."
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <Border Grid.Row="1"
+                Background="{DynamicResource State.Danger}"
+                BorderBrush="{DynamicResource State.Danger}"
+                BorderThickness="2"
+                CornerRadius="{StaticResource Radius.Md}"
+                Padding="{StaticResource Padding.Md}"
+                Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal">
+                <materialDesign:PackIcon Kind="AlertOctagon" Width="24" Height="24"
+                                         Foreground="White" VerticalAlignment="Center" Margin="0,0,12,0" />
+                <TextBlock Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center">
+                    <Run Text="TƏHLÜKƏLİ ƏMƏLİYYAT " FontWeight="Bold" />
+                    <Run Text="— Plugin sisteminizin ROOT icazələri ilə işləyəcək. Yalnız etibarlı, imzalı paketləri quraşdırın." />
+                </TextBlock>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,16">
+            <Border Padding="10,4" Margin="0,0,8,0"
+                    CornerRadius="{StaticResource Radius.Pill}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsStep0}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Accent.Primary}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="1. Paket" Foreground="White" FontWeight="SemiBold" />
+            </Border>
+            <Border Padding="10,4" Margin="0,0,8,0"
+                    CornerRadius="{StaticResource Radius.Pill}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsStep1}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Accent.Primary}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="2. Manifest" Foreground="White" FontWeight="SemiBold" />
+            </Border>
+            <Border Padding="10,4" Margin="0,0,8,0"
+                    CornerRadius="{StaticResource Radius.Pill}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsStep2}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Accent.Primary}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="3. İmza + Təsdiq" Foreground="White" FontWeight="SemiBold" />
+            </Border>
+            <Border Padding="10,4"
+                    CornerRadius="{StaticResource Radius.Pill}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsStep3}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="Bitdi" Foreground="White" FontWeight="SemiBold" />
+            </Border>
+        </StackPanel>
+
+        <materialDesign:Card Grid.Row="3" Padding="{StaticResource Padding.Lg}"
+                             UniformCornerRadius="12"
+                             Background="{DynamicResource Bg.Card}">
+            <Grid>
+                <StackPanel Visibility="{Binding IsStep0, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Addım 1: Paket faylı seçin"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               Margin="0,0,0,12" />
+                    <TextBlock Text="Fayl seçildikdən sonra imza sonrakı addımda yoxlanacaq."
+                               Style="{StaticResource Text.Body}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,0,0,12" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Command="{Binding PickPackageCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="FolderOpen" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Fayl seç" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Text="{Binding PackagePath}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding IsStep1, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Addım 2: Manifest məlumatları"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               Margin="0,0,0,12" />
+                    <TextBox materialDesign:HintAssist.Hint="Plugin adı"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding ManifestName, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,12" />
+                    <TextBox materialDesign:HintAssist.Hint="Versiya (məs. 1.0.0)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding ManifestVersion, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,12" />
+                    <TextBox materialDesign:HintAssist.Hint="Publisher"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding ManifestPublisher, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,12" />
+                    <TextBox materialDesign:HintAssist.Hint="Capabilities (vergüllə: erp.read, hr.write)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding ManifestCapabilities, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,12" />
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding IsStep2, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Addım 3: İmza yoxlanışı və Root təsdiqi"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               Margin="0,0,0,12" />
+                    <TextBlock Text="İmza sətri publisher tərəfindən verilir (hex). İmza rədd edilsə heç bir sətir yazılmır."
+                               Style="{StaticResource Text.Body}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,0,0,12" />
+                    <TextBox materialDesign:HintAssist.Hint="İmza (hex)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             FontFamily="{StaticResource Font.Mono}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MinHeight="72"
+                             Text="{Binding SignatureHex, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,12" />
+                    <CheckBox IsChecked="{Binding RootAcknowledged}"
+                              Foreground="{DynamicResource Text.Primary}"
+                              Content="Root olaraq bu plugin-in mənbəyinə etibar edirəm və məsuliyyəti qəbul edirəm."
+                              Margin="0,0,0,12" />
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding IsStep3, Converter={StaticResource BoolToVisibility}}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <materialDesign:PackIcon Kind="CheckCircleOutline" Width="64" Height="64"
+                                             Foreground="{DynamicResource State.Success}"
+                                             HorizontalAlignment="Center" />
+                    <TextBlock Text="Plugin quraşdırıldı"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               HorizontalAlignment="Center"
+                               Margin="0,12,0,4" />
+                    <TextBlock Text="PENDING_APPROVAL statusundadır. Plugin İdarəetməsi ekranından təsdiqləyin."
+                               Style="{StaticResource Text.Body}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               HorizontalAlignment="Center" TextWrapping="Wrap"
+                               MaxWidth="480" />
+                </StackPanel>
+            </Grid>
+        </materialDesign:Card>
+
+        <Grid Grid.Row="4" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Text="{Binding StatusMessage}"
+                       VerticalAlignment="Center"
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}" />
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Style="{StaticResource MaterialDesignFlatButton}"
+                        Command="{Binding GoBackCommand}"
+                        Visibility="{Binding IsStep0, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"
+                        Margin="0,0,8,0">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="ChevronLeft" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Geri" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                        Command="{Binding GoToManifestCommand}"
+                        Visibility="{Binding IsStep0, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Növbəti" />
+                        <materialDesign:PackIcon Kind="ChevronRight" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                        Command="{Binding GoToSignatureCommand}"
+                        Visibility="{Binding IsStep1, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Növbəti" />
+                        <materialDesign:PackIcon Kind="ChevronRight" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                        Background="{DynamicResource State.Danger}"
+                        BorderBrush="{DynamicResource State.Danger}"
+                        Foreground="White"
+                        Command="{Binding InstallCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                        Visibility="{Binding IsStep2, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Download" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="QURAŞDIR" FontWeight="Bold" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                        Command="{Binding ResetCommand}"
+                        Visibility="{Binding IsStep3, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="PlusCircleOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Başqa plugin əlavə et" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Digests;
+using KompasOS.Core.UseCases;
+using KompasOS.UI.Services;
+using Microsoft.Extensions.Logging;
+
+namespace KompasOS.UI.ViewModels.Digest;
+
+/// <summary>
+/// SPEC kompas1.md Faza 6 — İcra Xülasəsi konfiqurasiyası.
+/// <para>
+/// «Boş dövr də göndərilir» qərarı Core-dakı use-case-də tətbiq olunur; UI yalnız KONFİQURASİYAnı
+/// yazır (kim alacaq, nə tezliklə, hansı metriklər). Metrik siyahısı boş qalmasın deyə Save
+/// düyməsi ən az bir metrik seçilmədikcə söndürülür.
+/// </para>
+/// </summary>
+public partial class ExecutiveDigestConfigViewModel : ObservableObject
+{
+    private readonly ExecutiveDigestUseCase _useCase;
+    private readonly ICurrentActorContext _actor;
+    private readonly ILogger<ExecutiveDigestConfigViewModel> _log;
+
+    public ObservableCollection<DigestConfigRow> Configs { get; } = new();
+    public ObservableCollection<MetricSelection> MetricChoices { get; } = new();
+    public IReadOnlyList<DigestFrequency> FrequencyChoices { get; } = new[]
+    {
+        DigestFrequency.Daily, DigestFrequency.Weekly, DigestFrequency.Monthly
+    };
+    public IReadOnlyList<string> RecipientRoleChoices { get; } = new[]
+    {
+        SystemRole.Ceo.ToString(), SystemRole.Admin.ToString(),
+        SystemRole.HrAdmin.ToString(), SystemRole.StoreManager.ToString()
+    };
+
+    [ObservableProperty] private string _recipientRole = "Ceo";
+    [ObservableProperty] private DigestFrequency _frequency = DigestFrequency.Daily;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string? _statusMessage;
+    [ObservableProperty] private bool _canSave;
+
+    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+
+    public ExecutiveDigestConfigViewModel(
+        ExecutiveDigestUseCase useCase,
+        ICurrentActorContext actor,
+        ILogger<ExecutiveDigestConfigViewModel> log)
+    {
+        _useCase = useCase;
+        _actor = actor;
+        _log = log;
+        foreach (DigestMetric m in Enum.GetValues(typeof(DigestMetric)))
+        {
+            var sel = new MetricSelection(m);
+            sel.PropertyChanged += (_, _) => UpdateCanSave();
+            MetricChoices.Add(sel);
+        }
+        UpdateCanSave();
+    }
+
+    public async Task LoadAsync()
+    {
+        try
+        {
+            IsBusy = true;
+            StatusMessage = "Xülasə konfiqurasiyaları yüklənir…";
+            var list = await _useCase.ListForManagementAsync(ScopeTenantId, _actor.ActorId);
+            Configs.Clear();
+            foreach (var c in list) Configs.Add(new DigestConfigRow(c));
+            StatusMessage = $"{Configs.Count} konfiqurasiya (aktiv: {Configs.Count(c => c.Config.IsActive)}).";
+        }
+        catch (UnauthorizedAccessException uex) { StatusMessage = uex.Message; }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Digest konfiqurasiyaları alınmadı");
+            StatusMessage = $"Xəta: {ex.Message}";
+        }
+        finally { IsBusy = false; }
+    }
+
+    private void UpdateCanSave() => CanSave = MetricChoices.Any(m => m.IsChecked);
+
+    [RelayCommand]
+    private async Task SaveAsync()
+    {
+        if (!CanSave)
+        {
+            StatusMessage = "Ən az bir metrik seçin.";
+            return;
+        }
+        try
+        {
+            IsBusy = true;
+            var metrics = MetricChoices.Where(m => m.IsChecked).Select(m => m.Metric).ToList();
+            await _useCase.ConfigureAsync(ScopeTenantId, _actor.ActorId, RecipientRole, Frequency, metrics);
+            StatusMessage = $"Konfiqurasiya yadda saxlanıldı: {Frequency}, {metrics.Count} metrik.";
+            await LoadAsync();
+        }
+        catch (UnauthorizedAccessException uex) { StatusMessage = uex.Message; }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Digest konfiqurasiyası yazılmadı");
+            StatusMessage = $"Xəta: {ex.Message}";
+        }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand]
+    private async Task DeactivateAsync(DigestConfigRow? row)
+    {
+        if (row?.Config.Id is not Guid id) return;
+        var confirm = MessageBox.Show(
+            $"«{row.Config.RecipientRole}» ({row.Config.Frequency}) xülasəsi deaktiv edilsin?",
+            "Xülasəni söndür", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+        if (confirm != MessageBoxResult.Yes) return;
+        try
+        {
+            await _useCase.DeactivateAsync(ScopeTenantId, _actor.ActorId, id);
+            StatusMessage = "Konfiqurasiya deaktiv edildi.";
+            await LoadAsync();
+        }
+        catch (UnauthorizedAccessException uex) { StatusMessage = uex.Message; }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Digest deactivate uğursuz");
+            StatusMessage = $"Xəta: {ex.Message}";
+        }
+    }
+}
+
+public partial class MetricSelection : ObservableObject
+{
+    public MetricSelection(DigestMetric metric)
+    {
+        Metric = metric;
+        LabelAz = metric switch
+        {
+            DigestMetric.FineCount => "Cərimə sayı",
+            DigestMetric.OvertimeHours => "Overtime saatı",
+            DigestMetric.TurnoverRisk => "Turnover riski",
+            DigestMetric.OpenExceptionCount => "Açıq istisnalar",
+            DigestMetric.LateCheckInCount => "Gecikən check-in",
+            _ => metric.ToString(),
+        };
+    }
+    public DigestMetric Metric { get; }
+    public string LabelAz { get; }
+    [ObservableProperty] private bool _isChecked;
+}
+
+public sealed class DigestConfigRow
+{
+    public DigestConfigRow(ExecutiveDigestConfig c)
+    {
+        Config = c;
+        FrequencyLabel = c.Frequency.LabelAz();
+        MetricsLabel = string.Join(", ", c.Metrics);
+        LastSentText = c.LastSentAt is DateTimeOffset ls
+            ? ls.LocalDateTime.ToString("yyyy-MM-dd HH:mm")
+            : "hələ göndərilməyib";
+        StatusText = c.IsActive ? "Aktiv" : "Deaktiv";
+        StatusToken = c.IsActive ? "State.Success" : "State.Danger";
+    }
+    public ExecutiveDigestConfig Config { get; }
+    public string FrequencyLabel { get; }
+    public string MetricsLabel { get; }
+    public string LastSentText { get; }
+    public string StatusText { get; }
+    public string StatusToken { get; }
+}
