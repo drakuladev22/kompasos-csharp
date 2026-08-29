@@ -474,11 +474,28 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Infrastructure.Preferences.IThemeSettingsStore,
                     KompasOS.Infrastructure.Preferences.FileThemeSettingsStore>();
                 services.AddSingleton<IThemeService, ThemeService>();
+
+                // Runtime tema keçidi (light/dark/system) — %APPDATA%/KompasOS/settings.json ilə davamlı.
+                services.AddSingleton<KompasOS.Infrastructure.Preferences.IThemeSettingsStore,
+                    KompasOS.Infrastructure.Preferences.FileThemeSettingsStore>();
+                services.AddSingleton<IThemeService, ThemeService>();
             })
             .Build();
 
         _logger = _host.Services.GetRequiredService<ILogger<App>>();
         _logger.LogInformation("KompasOS UI başladıldı. Config: {ConfigPath}", configPath);
+
+        // Saxlanmış istifadəçi tema seçimini (Light/Dark/System) UI-a tətbiq et.
+        // App.xaml default olaraq Dark palitrasını mərcek edir — burada seçim
+        // fərqli olarsa, MergedDictionary və MDIX BaseTheme sinxronu ilə swap olunur.
+        try
+        {
+            _host.Services.GetRequiredService<IThemeService>().Apply();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "İlkin tema tətbiqi uğursuz oldu — Dark defoltu qalır.");
+        }
 
         // Saxlanmış istifadəçi tema seçimini (Light/Dark/System) UI-a tətbiq et.
         // App.xaml default olaraq Dark palitrasını mərcek edir — burada seçim
