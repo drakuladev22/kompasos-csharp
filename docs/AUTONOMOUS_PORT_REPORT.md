@@ -13,13 +13,15 @@
 | Use case sayı | 24 | **66** | +42 |
 | Domain aqreqat qovluğu | 22 | **48+** | +26 |
 | Domain fayl | 53 | **85** | +32 |
-| Repository interface | 30 | **41+** | +11 |
-| Infrastructure impl | ~20 | **55** | +35 |
-| Real WPF View | 8 | **34** | +26 |
-| ViewModel | ~10 | **32** | +22 |
+| Repository interface | 30 | **60+** | +30 |
+| Infrastructure impl | ~20 | **75+** | +55 (Wave 4: +20 Postgres adapter) |
+| Real WPF View | 8 | **41** | +33 (Wave 4: +7) |
+| ViewModel | ~10 | **39** | +29 |
 | Test fayl | 60 | **110** | +50 |
 | Test sayı | 549 | **823 (Core) + 14 (Infra) = 837** | +288 |
-| Kod sətri | ~22,000 | **~54,670** | +32,670 |
+| Kod sətri | ~22,000 | **~60,000+** | +38,000 |
+| CI/CD pipeline | yox | **3-stage (dev/staging/production) + weekly security scan** | yeni |
+| Auto-update mexanizmi | yox | **AutoUpdateService (pull + SHA-256 + WinTrustVerify + rollback + Feature Toggle)** | yeni |
 | Build warning | 0 | **0** | — |
 | Build error | 0 | **0** | — |
 
@@ -69,6 +71,13 @@
 
 **Nəticə:** +14 UC, +6 view, +113 test → 823 Core + 14 Infra = 837 yaşıl. Commit: `f9fd587`
 **Qeyd:** ilk dispatch (`port-analytics`, `port-support`, `ui-missing`) session limit-ə düşdü; limit reset-dən sonra yenidən dispatch olundu.
+
+### Wave 4 (parallel 3 agents — real Postgres impl + qalan view + DevOps)
+- `ui-remaining` (ui-xaml-agent): 7 view (AuditLogViewer, SupportInbox, DeveloperConsole, DashboardBuilder, ExecutiveDigestConfig, MultiStoreBenchmark, PluginInstallWizard) + 4 LocalAdapter stub
+- `data-wave3` (data-sync-agent): Wave 3 UC-lərinin real Postgres impl-ləri — 20+ port (IScheduledJobRepository atomik lease, IAuditLogReader schema-adaptive, ISupportTicketRepository + ISupportThrottleRepository DB math, IPerformanceReviewRepository UNIQUE upsert, ICheckInHistoryReader, IPairCheckInHistoryReader, IBehaviorBaselineRepository, IAttritionSignalProvider tək sorğu, ILaborShiftReader, IFaceProfileReader, IExportCorrectionRepository, IDashboardLayoutStore, 7 SystemLimits provider, 4 no-op notifier) — in-memory + Supabase pair
+- `devops` (devops-packaging-agent): 3-mərhələli CI/CD (dev/staging/production) + weekly security scan + conditional Authenticode + gh release + IAutoUpdateService + AutoUpdateService (pull + SHA-256 + WinTrustVerify + rollback + Feature Toggle) + DEPLOYMENT.md
+
+**Nəticə:** +7 view, +20 Supabase adapter, CI/CD tam, auto-update mexanizmi. Commit: `7036f04`
 
 ---
 
@@ -175,6 +184,8 @@ Wave 3-də TenantBrandingView, FirstRunSetupWizard, DocumentComplianceView, Staf
 ## 8. Commit tarixçəsi (bu sessiya)
 
 ```
+7036f04 feat(wave4): 7 view + Wave 3 UC-lər üçün real Postgres impl + CI/CD + auto-update
+89188db docs(report): AUTONOMOUS_PORT_REPORT — Wave 3 yekun rəqəmləri ilə yeniləndi (re-open)
 f9fd587 feat(wave3): 14 UC + 6 view + sidebar genişləndirmə — autonomous parity yekunu
 8b85867 docs: AUTONOMOUS_PORT_REPORT.md — 8-agent autonomous port session yekun hesabatı
 7d986cb feat(wave2b): 15 WPF view + VM (3 cluster) + ShellViewModel sidebar görmək=səlahiyyət
@@ -207,8 +218,13 @@ dfb9cea docs(prompts+skills): CSHARP_3/6/8 promt təfsilatlandırıldı + c#.md 
 
 ## 10. Xülasə
 
-**Autonomous port yekun:** 10 commit, **288 yeni test** (549→837), **~32,700 sətir yeni kod** (~22K→~54K), **26 yeni ekran** (8→34), **42 yeni UC** (24→66), **35 yeni Infrastructure impl** — **hər şey build yaşıl, runtime canlı, struktur zəmanətlər qorunub, sirlər AES+DPAPI arxasında.**
+**Autonomous port yekun (4 wave):** 11 commit, **288 yeni test** (549→837), **~38K sətir yeni kod** (~22K→~60K), **33 yeni ekran** (8→41), **42 yeni UC** (24→66), **55+ yeni Infrastructure impl** (in-memory + real Supabase pair), **CI/CD 3-stage + weekly security scan + auto-update mexanizmi** — **hər şey build yaşıl, runtime canlı, struktur zəmanətlər qorunub, sirlər AES+DPAPI arxasında.**
 
-Bu, tək bir sessiyada 11 paralel Claude agent-inin (5 domain-logic-porter + 3 data-sync-agent + 4 ui-xaml-agent + 1 migration-architect + 1 qa-regression-agent) koordinasiyalı işi ilə əldə olundu. **Python paritet ~106% (66/62 C# UC)** — bəzi Python UC-lər C# tərəfdə daha atomlaşdı, real coverage təxminən 100%.
+Bu, tək bir sessiyada 14 paralel Claude agent-inin (5 domain-logic-porter + 3 data-sync-agent + 5 ui-xaml-agent + 1 migration-architect + 1 qa-regression-agent + 1 devops-packaging-agent) koordinasiyalı işi ilə əldə olundu. **Python paritet ~106% (66/62 C# UC)** — bəzi Python UC-lər C# tərəfdə daha atomlaşdı, real coverage təxminən 100%.
 
-Qalan iş cross-cutting arxitektura (Vendor DB + tenant isolation), assets-driven (Face Control ONNX model faylları + CameraManager OpenCV) və devops (Master License Panel + auto-update + CI/CD) batch-lərinə düşür — bunlar avtonom port-un scope-undan kənardır.
+**Qalan iş** (bu sessiyanın scope-undan kənar — CLAUDE.md-də sənədləşdirilmiş):
+- **Cross-cutting Batch:** Vendor DB (mərkəzi tenant istəmə/kill-switch) + Master License Panel + tenant multi-isolation (`tenant_id` bütün query-lərə)
+- **Assets Batch:** Face Control ONNX model faylları (~400 MB drop-in) + CameraManager OpenCV real çağırış + ComOneCConnectionTester real COM interop
+- **Real E2E Batch:** Postgres CI runner + Wave 3 Supabase impl-lərin end-to-end test qapağı (opt-in test bank hazır)
+- **View qalıqları (~5):** PositionManagementView flag toggle grid, UserManagementView "Yeni işçi" tam form, EmployeeProfile foto upload, PosThreshold matris, Help Center "?" tooltip-lər
+- **Sertifikat + release:** production release üçün Authenticode sertifikat alınmalı və `SIGN_CERT_PFX_BASE64` secret qoyulmalıdır (CI/CD conditional-də hazırdır)
