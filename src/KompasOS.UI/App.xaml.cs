@@ -433,6 +433,9 @@ public partial class App : Application
                 services.AddTransient<KompasOS.UI.Views.Benchmarks.MultiStoreBenchmarkView>();
                 services.AddTransient<KompasOS.UI.Views.Plugins.PluginInstallWizard>();
 
+                // Bento demo — Faza 8 komponent kitabxanası vizual sınağı.
+                services.AddTransient<KompasOS.UI.Views.Shared.BentoDemoView>();
+
                 // Wave 5 — Master License Panel (AYRI Window; yalnız IMasterSession.IsAuthenticated true olduqda açılır)
                 services.AddSingleton<KompasOS.UI.Services.IMasterSession, KompasOS.UI.Services.InMemoryMasterSession>();
                 services.AddTransient<KompasOS.UI.ViewModels.Master.MasterLicensePanelHostViewModel>();
@@ -556,6 +559,10 @@ public partial class App : Application
 
         // Kamera picker — sistem tənzimləmə səviyyəsi (bax ShellViewModel gating).
         nav.Register("camera-picker", typeof(KompasOS.UI.Views.Camera.CameraPickerView));
+
+        // Bento demo — Faza 8 komponent kitabxanası vizual sınağı (sidebar-a bağlanmır;
+        // design-matrix agent hansı ekranların Bento istifadə edəcəyinə qərar verir).
+        nav.Register("bento-demo", typeof(KompasOS.UI.Views.Shared.BentoDemoView));
 
         // Splash: MainWindow render olana qədər brend loqosu göstərilir.
         // Capture rejimində splash lazım deyil (avtomat skrinşotlar).

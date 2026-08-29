@@ -26,6 +26,8 @@
                 <ResourceDictionary Source="Themes/KompasEffects.xaml" />
                 <ResourceDictionary Source="Themes/KompasButtons.xaml" />
                 <ResourceDictionary Source="Themes/KompasDataGrid.xaml" />
+                <ResourceDictionary Source="Themes/KompasAnimations.xaml" />
+                <ResourceDictionary Source="Themes/BentoCard.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Konverter singleton-ları -->

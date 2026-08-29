@@ -1,0 +1,52 @@
+<UserControl x:Class="KompasOS.UI.Views.Shared.BentoDemoView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
+             xmlns:md="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Lg}">
+        <StackPanel>
+            <TextBlock Text="Bento Grid — demo"
+                       FontSize="20" FontWeight="SemiBold"
+                       Foreground="{DynamicResource Text.Primary}"
+                       Margin="0,0,0,16" />
+
+            <bento:BentoGrid Columns="6" CellSize="120" Gap="8"
+                             bento:BentoAnimations.Attach="True">
+
+                <bento:BentoCard Title="Micro" Size="Micro"
+                                 Icon="ChartBubble">
+                    <TextBlock Text="1×1" Foreground="{DynamicResource Text.Secondary}" />
+                </bento:BentoCard>
+
+                <bento:BentoCard Title="Small" Size="Small"
+                                 Icon="Numeric1BoxMultiple">
+                    <TextBlock Text="1×1" Foreground="{DynamicResource Text.Secondary}" />
+                </bento:BentoCard>
+
+                <bento:BentoCard Title="Medium" Size="Medium"
+                                 Icon="ChartLine">
+                    <TextBlock Text="1×2 — iki sütun eni" Foreground="{DynamicResource Text.Secondary}" />
+                </bento:BentoCard>
+
+                <bento:BentoCard Title="Wide" Size="Wide"
+                                 Icon="ChartTimelineVariant">
+                    <TextBlock Text="1×3 — panelin yarısı" Foreground="{DynamicResource Text.Secondary}" />
+                </bento:BentoCard>
+
+                <bento:BentoCard Title="Large" Size="Large"
+                                 Icon="ViewGrid">
+                    <TextBlock Text="2×2 — kvadrat blok" Foreground="{DynamicResource Text.Secondary}" />
+                </bento:BentoCard>
+
+                <bento:BentoCard Title="Hero" Size="Hero"
+                                 Style="{StaticResource BentoCard.Hero}"
+                                 Icon="StarCircle">
+                    <TextBlock Text="2×3 — dashboardun əsas kartı"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                </bento:BentoCard>
+
+            </bento:BentoGrid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
