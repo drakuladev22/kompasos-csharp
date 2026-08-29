@@ -9,11 +9,38 @@ namespace KompasOS.Core.Interfaces;
 /// <summary>
 /// Login ekranı üçün aktiv işçilərin qısa siyahısı. RLS icazə verdiyi qədəri qaytarır;
 /// verməzsə boş siyahı qayıdır — o zaman "manual daxil et" flow-una keçilir.
+/// <remarks>
+/// <b>Wave 7 tenant izolyasiyası:</b> köhnə <c>ListActiveAsync(ct)</c> imzası RLS söndürülmüş
+/// service_role bağlantısı ilə cross-tenant sızma vektoru idi (bax
+/// <c>docs/TENANT_ISOLATION_ANALYSIS.md</c> §2.2). Yeni çağırılar
+/// <see cref="ListActiveAsync(TenantScope, CancellationToken)"/>-a köçürülməlidir; SQL-də
+/// <c>WHERE is_active = TRUE AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)</c>
+/// tətbiq edilir və Root scope halında filter atılır (vendor onboard/canary üçün).
+/// </remarks>
 /// </summary>
 public interface IEmployeeDirectory
 {
-    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
+    /// <summary>Wave 7-dən əvvəlki tenant-siz oxu — cross-tenant sızma riski var.</summary>
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<IReadOnlyList<EmployeeSummary>> ListActiveAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tenant-scope-lu oxu. Adi scope halında WHERE-ə <c>tenant_id = @tenantId</c> əlavə olunur
+    /// (fail-closed — login PIN seçici öz tenant-ının işçilərini görür). Root scope halında
+    /// filter atılır (bootstrap/canary üçün cross-tenant baxış — bilərəkdən seçilmiş sentineldir).
+    /// <para>
+    /// <b>Default impl:</b> köhnə tenant-siz metoda düşür ki, test/in-memory adapter-ləri
+    /// override etməyə məcbur olmasın. Real Postgres adapter-i
+    /// (<c>SupabaseEmployeeDirectory</c>) override edir və <c>tenant_id</c> filterini əlavə edir
+    /// (sütun sxemada varsa — legacy tenant miqrasiyaları üçün sxema-adaptiv).
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<EmployeeSummary>> ListActiveAsync(TenantScope tenantScope, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return ListActiveAsync(cancellationToken);
+#pragma warning restore CS0618
+    }
 }
 
 /// <summary>

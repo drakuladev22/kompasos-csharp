@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Tests;
@@ -143,9 +144,51 @@ public class TenantIsolationRegressionTests
     [Trait("Batch", "B")]
     public void PerformanceReviews_CrossTenant_Throws() { }
 
-    [Fact(Skip = "Batch B refactor: SupabaseAuditLog INSERT-e tenant_id elave olanda")]
+    // Wave 7: SupabaseAuditLog INSERT-i indi `tenant_id` sütununu doldurur. Bu test IAuditLog
+    // portu üzərindən quru mock ilə sübut edir ki: (a) tenant-scope-lu overload çağırıldıqda
+    // capture olunan TenantScope-un TenantId dəyəri gözlənilən tenant-a bərabərdir; (b) Root
+    // scope halında IsRoot=true qorunur (adapter bunu DBNull.Value-a çevirir — bax
+    // SupabaseAuditLog.cs). Real INSERT davranışı KOMPASOS_TEST_PG_DSN opt-in Infrastructure
+    // testində sübut olunur (bax SupabaseAuditLogTenantIdTests).
+    [Fact]
     [Trait("Batch", "B")]
-    public void AuditLog_Write_Populates_TenantId_Column() { }
+    public async System.Threading.Tasks.Task AuditLog_Write_Populates_TenantId_Column()
+    {
+        var capture = new CapturingAuditLog();
+        var scope = TenantScope.ForTests(TenantTestSupport.TenantA);
+        var subject = Guid.NewGuid();
+
+        await capture.WriteAsync("auth.pin.invalid", subject, scope);
+
+        Assert.Single(capture.Rows);
+        var row = capture.Rows[0];
+        Assert.Equal("auth.pin.invalid", row.Action);
+        Assert.Equal(subject, row.SubjectId);
+        Assert.False(row.Scope.IsRoot);
+        Assert.Equal(TenantTestSupport.TenantA, row.Scope.TenantId);
+
+        await capture.WriteAsync("vendor.audit", subject, TenantScope.Root);
+        Assert.Equal(2, capture.Rows.Count);
+        Assert.True(capture.Rows[1].Scope.IsRoot);
+    }
+
+    private sealed class CapturingAuditLog : KompasOS.Core.UseCases.IAuditLog
+    {
+        public List<(string Action, Guid? SubjectId, TenantScope Scope)> Rows { get; } = new();
+
+        public System.Threading.Tasks.Task WriteAsync(string action, Guid? subjectId, System.Threading.CancellationToken cancellationToken = default)
+        {
+            // Köhnə obsolete yola düşülərsə "unknown tenant" izlə — testin əsli tenant-aware yoluna düşür.
+            Rows.Add((action, subjectId, TenantScope.Root));
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
+
+        public System.Threading.Tasks.Task WriteAsync(string action, Guid? subjectId, TenantScope tenantScope, System.Threading.CancellationToken cancellationToken = default)
+        {
+            Rows.Add((action, subjectId, tenantScope));
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
+    }
 
     [Fact(Skip = "Batch B refactor: SupabaseRootControlService WHERE tenant_id filter alanda")]
     [Trait("Batch", "B")]

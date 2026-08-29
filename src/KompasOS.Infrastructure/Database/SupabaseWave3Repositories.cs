@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Analytics;
 using KompasOS.Core.Domain.Audit;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Compliance;
 using KompasOS.Core.Domain.FaceControl;
 using KompasOS.Core.Domain.Performance;
@@ -407,8 +408,21 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<SupportThread?> GetThreadAsync(Guid ticketId, CancellationToken ct = default)
+    /// <summary>Wave 7-dən əvvəlki tenant-siz oxu — cross-tenant sızma riski var.</summary>
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<SupportThread?> GetThreadAsync(Guid ticketId, CancellationToken ct = default) =>
+        GetThreadAsync(TenantScope.Root, ticketId, ct);
+
+    /// <summary>
+    /// Tenant-scope-lu oxu. Adi scope halında <c>WHERE id = @id AND tenant_id = @tenantId</c>
+    /// fail-closed filter tətbiq olunur (cross-tenant support-desk oxu qadağan). Root scope
+    /// halında <c>@tenantId</c> NULL göndərilir və planlaşdırıcı ikinci qolu buraxır — developer
+    /// support-desk cross-tenant ticket oxuya bilər (bu, bilərəkdən seçilmiş sentineldir).
+    /// </summary>
+    public async Task<SupportThread?> GetThreadAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default)
     {
+        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
         await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -424,9 +438,12 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
 
         await using (var head = new NpgsqlCommand(
             @"SELECT tenant_id, opened_by, subject, channel, urgent, status, created_at
-              FROM kompasos.support_tickets WHERE id = @id", conn))
+              FROM kompasos.support_tickets
+              WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", conn))
         {
             head.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = ticketId;
+            head.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
             await using var r = await head.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
             tenantId = r.GetGuid(0);

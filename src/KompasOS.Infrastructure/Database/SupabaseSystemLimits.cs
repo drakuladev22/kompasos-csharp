@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace KompasOS.Infrastructure.Database;
 
@@ -34,11 +36,15 @@ public sealed class SupabaseSystemLimits : ISystemLimits
     private NpgsqlDataSource? _source;
     private readonly SemaphoreSlim _initGate = new(1, 1);
 
-    private readonly Dictionary<SystemLimitKey, (string Value, DateTime FetchedAtUtc)> _cache = new();
+    // Wave 7: keş açarı (tenantId, key) cütünə çevrildi — əks halda iki tenant-ın eyni açar üçün
+    // fərqli dəyərləri bir-birinin üzərinə düşərdi. Root scope üçün Guid.Empty sentinel istifadə
+    // olunur (TenantScope.Root sentinelinin özü keş açarında iştirak edir).
+    private readonly Dictionary<(Guid TenantId, SystemLimitKey Key), (string Value, DateTime FetchedAtUtc)> _cache = new();
     private readonly object _cacheLock = new();
 
     private string? _keyColumn;
     private string? _valueColumn;
+    private bool? _hasTenantColumn;
 
     public SupabaseSystemLimits(IConfigManager config, ILogger<SupabaseSystemLimits> log)
     {
@@ -51,62 +57,96 @@ public sealed class SupabaseSystemLimits : ISystemLimits
         lock (_cacheLock) _cache.Clear();
     }
 
-    public async ValueTask<string> GetStringAsync(SystemLimitKey key, CancellationToken cancellationToken = default)
+    // Wave 7: köhnə tenant-siz qol — Root scope-a düşür (mövcud "global default" davranışı qorunur).
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public ValueTask<string> GetStringAsync(SystemLimitKey key, CancellationToken cancellationToken = default) =>
+        GetStringAsync(TenantScope.Root, key, cancellationToken);
+
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public ValueTask<int> GetIntAsync(SystemLimitKey key, CancellationToken cancellationToken = default) =>
+        GetIntAsync(TenantScope.Root, key, cancellationToken);
+
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public ValueTask<decimal> GetDecimalAsync(SystemLimitKey key, CancellationToken cancellationToken = default) =>
+        GetDecimalAsync(TenantScope.Root, key, cancellationToken);
+
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public ValueTask<bool> GetBoolAsync(SystemLimitKey key, CancellationToken cancellationToken = default) =>
+        GetBoolAsync(TenantScope.Root, key, cancellationToken);
+
+    public async ValueTask<string> GetStringAsync(TenantScope tenantScope, SystemLimitKey key, CancellationToken cancellationToken = default)
     {
-        var raw = await FetchRawAsync(key, cancellationToken).ConfigureAwait(false);
+        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+        var raw = await FetchRawAsync(tenantScope, key, cancellationToken).ConfigureAwait(false);
         return raw ?? DefaultLimits.Get(key) ?? string.Empty;
     }
 
-    public async ValueTask<int> GetIntAsync(SystemLimitKey key, CancellationToken cancellationToken = default)
+    public async ValueTask<int> GetIntAsync(TenantScope tenantScope, SystemLimitKey key, CancellationToken cancellationToken = default)
     {
-        var raw = await FetchRawAsync(key, cancellationToken).ConfigureAwait(false)
+        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+        var raw = await FetchRawAsync(tenantScope, key, cancellationToken).ConfigureAwait(false)
                   ?? DefaultLimits.Get(key);
         if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)) return v;
-        // Fallback-i də parse edə bilməsək 0 qaytarırıq (audit log-a düşəcək çağıran tərəfdən).
         _log.LogWarning("system_limits açarı {Key} tam ədəd kimi oxunmadı: '{Raw}' — 0-a düşür.", key, raw);
         return 0;
     }
 
-    public async ValueTask<decimal> GetDecimalAsync(SystemLimitKey key, CancellationToken cancellationToken = default)
+    public async ValueTask<decimal> GetDecimalAsync(TenantScope tenantScope, SystemLimitKey key, CancellationToken cancellationToken = default)
     {
-        var raw = await FetchRawAsync(key, cancellationToken).ConfigureAwait(false)
+        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+        var raw = await FetchRawAsync(tenantScope, key, cancellationToken).ConfigureAwait(false)
                   ?? DefaultLimits.Get(key);
         if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var v)) return v;
         _log.LogWarning("system_limits açarı {Key} onluq kimi oxunmadı: '{Raw}' — 0-a düşür.", key, raw);
         return 0m;
     }
 
-    public async ValueTask<bool> GetBoolAsync(SystemLimitKey key, CancellationToken cancellationToken = default)
+    public async ValueTask<bool> GetBoolAsync(TenantScope tenantScope, SystemLimitKey key, CancellationToken cancellationToken = default)
     {
-        var raw = (await FetchRawAsync(key, cancellationToken).ConfigureAwait(false)
+        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+        var raw = (await FetchRawAsync(tenantScope, key, cancellationToken).ConfigureAwait(false)
                   ?? DefaultLimits.Get(key) ?? string.Empty).Trim().ToLowerInvariant();
         return raw is "1" or "true" or "yes" or "on";
     }
 
-    private async Task<string?> FetchRawAsync(SystemLimitKey key, CancellationToken cancellationToken)
+    private async Task<string?> FetchRawAsync(TenantScope tenantScope, SystemLimitKey key, CancellationToken cancellationToken)
     {
-        // 1) Keş
+        // Wave 7: keş açarı (tenantId, key) — Root scope üçün TenantScope.Root.TenantId sentinel
+        // istifadə olunur (Guid.Empty-dən fərqli, "bilərəkdən cross-tenant" mənasında).
+        var cacheKey = (tenantScope.TenantId, key);
+
         lock (_cacheLock)
         {
-            if (_cache.TryGetValue(key, out var entry) &&
+            if (_cache.TryGetValue(cacheKey, out var entry) &&
                 DateTime.UtcNow - entry.FetchedAtUtc < CacheTtl)
                 return entry.Value;
         }
 
-        // 2) DB
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return null;
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         if (!await DiscoverColumnsAsync(conn, cancellationToken).ConfigureAwait(false)) return null;
 
+        // Sxema-adaptiv: legacy tenant miqrasiyalarında `tenant_id` sütunu yoxdursa filter
+        // atılır (mövcud "global default cədvəli" davranışı qorunur). Sütun mövcuddursa Root
+        // scope halında @tenantId NULL göndərilir və planlaşdırıcı ikinci qolu buraxır.
+        var whereTenant = _hasTenantColumn == true
+            ? $" AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)"
+            : string.Empty;
+
         await using var cmd = new NpgsqlCommand(
-            $"SELECT {_valueColumn} FROM kompasos.system_limits WHERE {_keyColumn} = @k", conn);
+            $"SELECT {_valueColumn} FROM kompasos.system_limits WHERE {_keyColumn} = @k{whereTenant}", conn);
         cmd.Parameters.AddWithValue("@k", key.ToDbKey());
+        if (_hasTenantColumn == true)
+        {
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+        }
         var raw = (await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))?.ToString();
 
         if (raw is not null)
         {
-            lock (_cacheLock) _cache[key] = (raw, DateTime.UtcNow);
+            lock (_cacheLock) _cache[cacheKey] = (raw, DateTime.UtcNow);
         }
         return raw;
     }
@@ -161,6 +201,8 @@ public sealed class SupabaseSystemLimits : ISystemLimits
                      : columns.Contains("current_value") ? "current_value"
                      : columns.Contains("string_value")  ? "string_value"
                      : null;
+        // Wave 7 — sxemada `tenant_id` sütununun mövcudluğunu birdəfəlik yadda saxla.
+        _hasTenantColumn = columns.Contains("tenant_id");
 
         if (_keyColumn is null || _valueColumn is null)
         {

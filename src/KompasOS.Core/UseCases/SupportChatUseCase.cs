@@ -107,11 +107,13 @@ public sealed class SupportChatUseCase
         await _throttle.RegisterMessageAsync(tenantId, actorId, now, ct).ConfigureAwait(false);
 
         // AVTOMATİK KEÇİD 1 (tg1.md Faza 6): işçi cavab yazdıqda söhbət Open-ə qayıdır.
-        var thread = await _tickets.GetThreadAsync(ticketId.Value, ct).ConfigureAwait(false);
+        // Wave 7: tenant-scope-lu oxu — çağıran işçi öz tenant-ının müraciətinə düşür.
+        var scope = TenantScope.Create(tenantId);
+        var thread = await _tickets.GetThreadAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
         if (thread is not null && thread.Status != SupportTicketStatus.Open)
         {
             await _tickets.SetStatusAsync(ticketId.Value, SupportTicketStatus.Open, now, ct).ConfigureAwait(false);
-            thread = await _tickets.GetThreadAsync(ticketId.Value, ct).ConfigureAwait(false);
+            thread = await _tickets.GetThreadAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
         }
         return new SupportChatResult(SupportChatOutcome.Ok, thread);
     }
@@ -124,7 +126,9 @@ public sealed class SupportChatUseCase
         if (trust == TimeTrustLevel.Untrusted)
             return new SupportChatResult(SupportChatOutcome.UntrustedClock, null);
 
-        var thread = await _tickets.GetThreadAsync(ticketId, ct).ConfigureAwait(false);
+        // Wave 7: tenant-scope-lu oxu — status dəyişikliyi öz tenant-ının müraciətinə düşür.
+        var scope = TenantScope.Create(tenantId);
+        var thread = await _tickets.GetThreadAsync(scope, ticketId, ct).ConfigureAwait(false);
         if (thread is null)
             return new SupportChatResult(SupportChatOutcome.NotFound, null);
 
@@ -139,7 +143,7 @@ public sealed class SupportChatUseCase
 
         await _tickets.SetStatusAsync(ticketId, target, now, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"SUPPORT_TICKET_{target}:{ticketId}", actorId, ct).ConfigureAwait(false);
-        var refreshed = await _tickets.GetThreadAsync(ticketId, ct).ConfigureAwait(false);
+        var refreshed = await _tickets.GetThreadAsync(scope, ticketId, ct).ConfigureAwait(false);
         return new SupportChatResult(SupportChatOutcome.Ok, refreshed);
     }
 
@@ -183,13 +187,42 @@ public sealed record SupportChatResult(
 
 /// <summary>
 /// support_tickets + support_messages — tenant tərəfi.
+/// <remarks>
+/// <b>Wave 7 tenant izolyasiyası:</b> <c>GetThreadAsync(Guid, ...)</c> köhnə imzası
+/// başqa tenant-ın ticket-ini id ilə oxumağa imkan verirdi (support-desk cross-tenant
+/// leak vektoru — bax <c>docs/TENANT_ISOLATION_ANALYSIS.md</c> §2.2). Yeni çağırılar
+/// <see cref="GetThreadAsync(TenantScope, Guid, CancellationToken)"/> overload-una
+/// köçürülməlidir; SQL-də <c>WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)</c>
+/// tətbiq edilir və Root scope halında filter atılır.
+/// </remarks>
 /// </summary>
 public interface ISupportTicketRepository
 {
     Task<Guid?> FindOpenTicketAsync(Guid tenantId, SupportChannel channel, Guid openedBy, CancellationToken ct = default);
     Task OpenTicketAsync(Guid ticketId, Guid tenantId, Guid openedBy, string subject,
         SupportChannel channel, bool urgent, DateTimeOffset createdAt, CancellationToken ct = default);
+
+    /// <summary>Wave 7-dən əvvəlki tenant-siz oxu — cross-tenant sızma riski var.</summary>
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<SupportThread?> GetThreadAsync(Guid ticketId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Tenant-scope-lu oxu. Adi scope halında <c>WHERE id = @id AND tenant_id = @tenantId</c>
+    /// tətbiq olunur (fail-closed — cross-tenant id-üzərindən sızma qapadılır). Root scope
+    /// halında filter atılır (developer support-desk cross-tenant oxu üçün).
+    /// <para>
+    /// <b>Default impl:</b> köhnə tenant-siz metoda düşür — test/in-memory adapter-ləri
+    /// override etməyə məcbur DEYİL. Real Postgres adapter-i
+    /// (<c>SupabaseSupportTicketRepository</c>) override edir və <c>tenant_id</c> filterini əlavə edir.
+    /// </para>
+    /// </summary>
+    Task<SupportThread?> GetThreadAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default)
+    {
+#pragma warning disable CS0618
+        return GetThreadAsync(ticketId, ct);
+#pragma warning restore CS0618
+    }
+
     Task AppendMessageAsync(Guid messageId, Guid ticketId, Guid? senderId, string body,
         bool isFromDeveloper, bool fromTelegram, DateTimeOffset createdAt, CancellationToken ct = default);
     Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default);
