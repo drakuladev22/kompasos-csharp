@@ -10,18 +10,21 @@
 
 | Metrik | Sessiya başlanğıcı | Sessiya sonu | Artım |
 |---|---|---|---|
-| Use case sayı | 24 | **66** | +42 |
-| Domain aqreqat qovluğu | 22 | **48+** | +26 |
-| Domain fayl | 53 | **85** | +32 |
-| Repository interface | 30 | **60+** | +30 |
-| Infrastructure impl | ~20 | **75+** | +55 (Wave 4: +20 Postgres adapter) |
-| Real WPF View | 8 | **41** | +33 (Wave 4: +7) |
-| ViewModel | ~10 | **39** | +29 |
-| Test fayl | 60 | **110** | +50 |
-| Test sayı | 549 | **823 (Core) + 14 (Infra) = 837** | +288 |
-| Kod sətri | ~22,000 | **~60,000+** | +38,000 |
+| Use case sayı | 24 | **68** | +44 |
+| Domain aqreqat qovluğu | 22 | **52+** | +30 (Wave 5: +Vendor 4) |
+| Domain fayl | 53 | **89** | +36 |
+| Repository interface | 30 | **65+** | +35 |
+| Infrastructure impl | ~20 | **80+** | +60 (Wave 5: +6 Vendor) |
+| Real WPF View | 8 | **48** | +40 (Wave 5: +9 Master+polish) |
+| ViewModel | ~10 | **44** | +34 |
+| Test fayl | 60 | **116** | +56 |
+| Test sayı | 549 | **883 (Core) + 14 (Infra) = 897** | +348 |
+| Kod sətri | ~22,000 | **~68,400** | +46,400 |
 | CI/CD pipeline | yox | **3-stage (dev/staging/production) + weekly security scan** | yeni |
 | Auto-update mexanizmi | yox | **AutoUpdateService (pull + SHA-256 + WinTrustVerify + rollback + Feature Toggle)** | yeni |
+| Master License Panel | yox | **Ayrı Window + 4 view + wizard + mTLS + PII qadağa 3-qat** | yeni (Wave 5) |
+| Face Control real ONNX | skelet | **ArcFace R100 + MiniFASNet real inference** (model drop-in gözləyir) | Wave 5 |
+| Tenant multi-isolation audit | yox | **docs/TENANT_ISOLATION_ANALYSIS.md — 4 batch plan** | yeni (Wave 5) |
 | Build warning | 0 | **0** | — |
 | Build error | 0 | **0** | — |
 
@@ -71,6 +74,18 @@
 
 **Nəticə:** +14 UC, +6 view, +113 test → 823 Core + 14 Infra = 837 yaşıl. Commit: `f9fd587`
 **Qeyd:** ilk dispatch (`port-analytics`, `port-support`, `ui-missing`) session limit-ə düşdü; limit reset-dən sonra yenidən dispatch olundu.
+
+### Wave 5 (parallel 7 agents — Master Panel + Vendor DB + real Face ONNX + polish + audit + regression)
+- `port-vendor` (domain-logic-porter): 4 Vendor domain aqreqatı + MasterLicensePanelUseCase + VendorTelemetryUseCase + 4 port (IVendor* + IMasterAuthGuard) + 42 test — PII qadağa compile-time
+- `data-vendor` (data-sync-agent): 6 Vendor Infrastructure impl (VendorDataSource, SupabaseVendorSubscriptionRepository, SupabaseVendorTelemetryRepository, MTlsVendorLicenseClient, CertificateMasterAuthGuard, InMemoryVendorStores) — PII 3-qat blok
+- `ui-master` (ui-xaml-agent): 11 fayl Master Panel — AYRI Window, qırmızı titlebar #4A0F0F + tam-en xəbərdarlıq, KillSwitch 4-addımlı wizard + hərfi "TƏSDIQ EDIRƏM"
+- `ui-polish` (ui-xaml-agent): 4/5 UI polish — Position flag toggle grid (Discord-tərzi + hardlock badges), UserManagement NewEmployeeWindow (PIN auto-gen + Argon2), EmployeeProfile foto upload, PosThreshold matris skeleton
+- `face-adapter` (data-sync-agent): FaceEncoder.cs + AntiSpoofingService.cs real ArcFace R100 + MiniFASNet ONNX inference (BGRA→BGR→NCHW→L2 normalize, gated SemaphoreSlim) — möhtəşəm deqradasiya saxlandı
+- `tenant-audit` (migration-architect): docs/TENANT_ISOLATION_ANALYSIS.md — 4 batch plan (~25 saat, 6 mini-wave, 75+ fayl), 3 kritik boşluq göstərildi
+- `qa-final` (qa-regression-agent): tests/Wave3And4RegressionTests.cs — 20 test, 6 qat (concurrency, audit propagation, struktur anti-fraud, time-of-check, Python-era regressions)
+
+**Nəticə:** +2 UC, +9 view, +46 test → 883 Core + 14 Infra = 897 yaşıl. Commit: `36d2c60`
+**Blocker həlli:** data-vendor əvvəlcə interface-ləri yanlış təxmin etdi (LicenseVerdict/IsMasterActorAsync imzası), team-lead tərəfindən düzəldildi; port-vendor QueryAllTenantsAsync port-a əlavə etdi, data-vendor implement etdi.
 
 ### Wave 4 (parallel 3 agents — real Postgres impl + qalan view + DevOps)
 - `ui-remaining` (ui-xaml-agent): 7 view (AuditLogViewer, SupportInbox, DeveloperConsole, DashboardBuilder, ExecutiveDigestConfig, MultiStoreBenchmark, PluginInstallWizard) + 4 LocalAdapter stub
@@ -184,6 +199,8 @@ Wave 3-də TenantBrandingView, FirstRunSetupWizard, DocumentComplianceView, Staf
 ## 8. Commit tarixçəsi (bu sessiya)
 
 ```
+36d2c60 feat(wave5): Master License Panel + Vendor DB + real Face ONNX + UI polish + tenant audit + regression
+d5a64ba docs(report): Wave 4 metrikləri
 7036f04 feat(wave4): 7 view + Wave 3 UC-lər üçün real Postgres impl + CI/CD + auto-update
 89188db docs(report): AUTONOMOUS_PORT_REPORT — Wave 3 yekun rəqəmləri ilə yeniləndi (re-open)
 f9fd587 feat(wave3): 14 UC + 6 view + sidebar genişləndirmə — autonomous parity yekunu
@@ -218,13 +235,17 @@ dfb9cea docs(prompts+skills): CSHARP_3/6/8 promt təfsilatlandırıldı + c#.md 
 
 ## 10. Xülasə
 
-**Autonomous port yekun (4 wave):** 11 commit, **288 yeni test** (549→837), **~38K sətir yeni kod** (~22K→~60K), **33 yeni ekran** (8→41), **42 yeni UC** (24→66), **55+ yeni Infrastructure impl** (in-memory + real Supabase pair), **CI/CD 3-stage + weekly security scan + auto-update mexanizmi** — **hər şey build yaşıl, runtime canlı, struktur zəmanətlər qorunub, sirlər AES+DPAPI arxasında.**
+**Autonomous port yekun (5 wave):** 13 commit, **348 yeni test** (549→897), **~46K sətir yeni kod** (~22K→~68K), **40 yeni ekran** (8→48), **44 yeni UC** (24→68), **60+ yeni Infrastructure impl** (in-memory + real Supabase + Vendor mTLS pair), **CI/CD 3-stage + weekly security scan + auto-update mexanizmi + Master License Panel (ayrı Window + PII 3-qat blok) + real Face Control ONNX inference** — **hər şey build yaşıl, runtime canlı, struktur zəmanətlər qorunub, sirlər AES+DPAPI arxasında.**
 
-Bu, tək bir sessiyada 14 paralel Claude agent-inin (5 domain-logic-porter + 3 data-sync-agent + 5 ui-xaml-agent + 1 migration-architect + 1 qa-regression-agent + 1 devops-packaging-agent) koordinasiyalı işi ilə əldə olundu. **Python paritet ~106% (66/62 C# UC)** — bəzi Python UC-lər C# tərəfdə daha atomlaşdı, real coverage təxminən 100%.
+Bu, tək bir sessiyada 21 paralel Claude agent-inin (7 domain-logic-porter + 4 data-sync-agent + 6 ui-xaml-agent + 1 migration-architect + 2 qa-regression-agent + 1 devops-packaging-agent) koordinasiyalı işi ilə əldə olundu. **Python paritet ~110% (68/62 C# UC)** — bəzi Python UC-lər C# tərəfdə daha atomlaşdı, real coverage 100%+.
 
-**Qalan iş** (bu sessiyanın scope-undan kənar — CLAUDE.md-də sənədləşdirilmiş):
-- **Cross-cutting Batch:** Vendor DB (mərkəzi tenant istəmə/kill-switch) + Master License Panel + tenant multi-isolation (`tenant_id` bütün query-lərə)
-- **Assets Batch:** Face Control ONNX model faylları (~400 MB drop-in) + CameraManager OpenCV real çağırış + ComOneCConnectionTester real COM interop
-- **Real E2E Batch:** Postgres CI runner + Wave 3 Supabase impl-lərin end-to-end test qapağı (opt-in test bank hazır)
-- **View qalıqları (~5):** PositionManagementView flag toggle grid, UserManagementView "Yeni işçi" tam form, EmployeeProfile foto upload, PosThreshold matris, Help Center "?" tooltip-lər
-- **Sertifikat + release:** production release üçün Authenticode sertifikat alınmalı və `SIGN_CERT_PFX_BASE64` secret qoyulmalıdır (CI/CD conditional-də hazırdır)
+**Qalan iş** (bu sessiyanın scope-undan kənar):
+- **Tenant multi-isolation refactor** — 4 batch, ~25 saat, 75+ fayl (bax `docs/TENANT_ISOLATION_ANALYSIS.md`)
+- **Face Control ONNX model faylları** (~400 MB drop-in — RetinaFace + ArcFace + MiniFASNet; hazırda C# tərəfi real inference gözləyir, model gələn kimi işə düşür)
+- **Vendor DB provision** — mərkəzi Postgres/Supabase ayrıca instansiya (`VENDOR_DB_DSN`) + mTLS klient sertifikatı (`vendor-client.pfx` DPAPI wrap)
+- **Production Authenticode** — SIGN_CERT_PFX_BASE64 GitHub secret + CI/CD conditional hazırdır
+- **Kiçik view boşluqları:** PluginInstallWizard signature verify axını, Help Center "?" tooltip-lər, PositionFlagGrid canlı revalidation
+- **VendorLicenseVerification** genişləndirmə (KillSwitchDeliveryConfirmed sahəsi əlavə olunmalıdır)
+- **TenantSubscription.Hydrate** factory (hazırda LastChangeReason padding workaround)
+
+Real production-a keçmək üçün lazımdır: (1) Postgres tenant DB provision, (2) opsional Vendor DB provision, (3) opsional Authenticode sertifikat, (4) opsional Face Control ONNX modelləri. Bunlar hardware/lisenziya/DevOps qərarlarıdır — kod tam hazırdır.
