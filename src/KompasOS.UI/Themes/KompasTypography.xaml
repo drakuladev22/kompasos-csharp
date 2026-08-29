@@ -89,11 +89,16 @@
         <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
     </Style>
 
-    <!-- Kiosk üçün böyük mono saat. Rəqəmlər sabit enli olsun deyə mono ailəsi. -->
+    <!-- Kiosk üçün böyük mono saat. Rəqəmlər sabit enli olsun deyə mono ailəsi.
+         Kerning "-1" ilə sıxlaşdırıldı: mono ailəsi standartda geniş boşluq
+         buraxır və 76px-də saat "yayılmış" görünür. TextFormattingMode.Display
+         böyük ölçülərdə pikselə oturmanı yaxşılaşdırır. -->
     <Style x:Key="Text.KioskClock" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.Mono}" />
         <Setter Property="FontSize" Value="{StaticResource Font.Size.KioskClock}" />
         <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
     </Style>
 
     <Style x:Key="Text.KioskDate" TargetType="TextBlock">
