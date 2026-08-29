@@ -15,14 +15,17 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface ITelegramConfigRepository
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<TelegramConfig?> GetAsync(Guid tenantId, CancellationToken ct = default);
 
     /// <summary>Yeni sətri şifrələyib yazır. Köhnə sətir varsa <c>_history</c>-ə arxivlənir.</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveReplacementAsync(
         Guid tenantId, TelegramReplacementIntent intent,
         Guid updatedBy, DateTimeOffset atUtc, CancellationToken ct = default);
 
     /// <summary>Sadə aktivlik dəyişikliyi — token toxunulmur.</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SetActiveAsync(
         Guid tenantId, bool isActive, Guid updatedBy, DateTimeOffset atUtc, CancellationToken ct = default);
 }

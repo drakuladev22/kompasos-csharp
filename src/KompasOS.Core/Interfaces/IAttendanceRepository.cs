@@ -23,31 +23,39 @@ namespace KompasOS.Core.Interfaces;
 public interface IAttendanceRepository
 {
     /// <summary>Bir işçinin bir günün qeydi (mövcud deyilsə <c>null</c>).</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<AttendanceRecord?> GetForDayAsync(Guid employeeId, DateOnly workDate, CancellationToken ct = default);
 
     /// <summary>
     /// Sətir-kilidli oxu — STEP C təsdiq/rədd axını üçün.
     /// Dəstəklənmirsə implementasiya <see cref="GetForDayAsync"/> nəticəsini qaytara bilər.
     /// </summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<AttendanceRecord?> GetForDayForUpdateAsync(Guid employeeId, DateOnly workDate, CancellationToken ct = default);
 
     /// <summary>Kamera Operatorunun görəcəyi 🟡 sətirlər (mağaza siyahısına görə).</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<AttendanceRecord>> ListPendingVerificationAsync(
         IReadOnlyCollection<Guid> storeIds, CancellationToken ct = default);
 
     /// <summary>Tenant üzrə HƏMİN gündə gözlənilən BÜTÜN sətirlər — planlayıcı üçün.</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<AttendanceRecord>> ListExpectedOnAsync(
         Guid tenantId, DateOnly workDate, CancellationToken ct = default);
 
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(AttendanceRecord record, CancellationToken ct = default);
 }
 
 /// <summary>Gündəlik Tabel aqreqatı üçün oxu/yazı portu.</summary>
 public interface IDailyAttendanceSheetRepository
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<DailyAttendanceSheet?> GetForDayAsync(Guid storeId, DateOnly sheetDate, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<DailyAttendanceSheet>> ListUnconfirmedAsync(
         Guid tenantId, DateOnly upToInclusive, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(DailyAttendanceSheet sheet, CancellationToken ct = default);
 }
 
@@ -57,5 +65,6 @@ public interface IDailyAttendanceSheetRepository
 /// </summary>
 public interface IAttendanceFactProvider
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<AttendanceFact>> FactsForAsync(Guid storeId, DateOnly sheetDate, CancellationToken ct = default);
 }

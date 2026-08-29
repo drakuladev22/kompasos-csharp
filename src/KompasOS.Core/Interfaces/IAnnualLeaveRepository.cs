@@ -16,18 +16,23 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface IAnnualLeaveRepository
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<AnnualLeaveRequest?> GetByIdAsync(Guid tenantId, Guid requestId, CancellationToken ct = default);
 
     /// <summary>İşçinin verilmiş tarix aralığında ÜST-ÜSTƏ DÜŞƏN təsdiqlənmiş məzuniyyəti varmı.</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<AnnualLeaveRequest?> FindOverlappingApprovedAsync(
         Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate, CancellationToken ct = default);
 
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(AnnualLeaveRequest request, CancellationToken ct = default);
 
     /// <summary>Balansdan gün çıxarır — şərti UPDATE ilə yarış həll olunur.
     /// Balans kifayət etmirsə <c>false</c> qaytarır (sətir dəyişmir).</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<bool> ConsumeBalanceAsync(Guid tenantId, Guid employeeId, int year, decimal days, CancellationToken ct = default);
 
     /// <summary>Balansa gün qaytarır (ləğv / erkən qayıdış).</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task RestoreBalanceAsync(Guid tenantId, Guid employeeId, int year, decimal days, CancellationToken ct = default);
 }

@@ -13,8 +13,12 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface IPositionRepository
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<Position?> GetByIdAsync(Guid tenantId, Guid positionId, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<Position?> GetByCodeAsync(Guid? tenantId, string code, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<Position>> ListForTenantAsync(Guid tenantId, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(Position position, CancellationToken ct = default);
 }

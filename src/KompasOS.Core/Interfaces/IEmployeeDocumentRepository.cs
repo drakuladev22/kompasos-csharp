@@ -16,9 +16,14 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface IEmployeeDocumentRepository
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<EmployeeDocument?> GetByIdAsync(Guid tenantId, Guid documentId, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<EmployeeDocument>> ListForEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<EmployeeDocument>> ListBlockingForEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<EmployeeDocument>> ListExpiringAsync(Guid tenantId, DateOnly asOf, int windowDays, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(EmployeeDocument document, CancellationToken ct = default);
 }

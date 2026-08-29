@@ -1,0 +1,105 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
+using Npgsql;
+
+namespace KompasOS.Infrastructure.Database;
+
+/// <summary>
+/// SPEC bölmə 5/7/8 — <c>current_tenant_id()</c> RLS funksiyasının qidalandığı GUC-ları
+/// (<c>app.tenant_id</c> və <c>app.is_master</c>) hər açılan Postgres bağlantısında qurur.
+/// Wrapper Wave 7 Batch C-nin giriş nöqtəsidir; Batch B mini-wave-ləri Supabase adapter-lərini
+/// <see cref="OpenAsync(NpgsqlDataSource, TenantScope, CancellationToken)"/>-a keçirəcək.
+/// <para>
+/// <b>Niyə <c>set_config(..., true)</c> (SET LOCAL DEYİL):</b> <c>SET LOCAL</c> yalnız
+/// AÇIQ tranzaksiya daxilində işləyir və parametr-bind qəbul etmir — tenant UUID-si
+/// <c>ToString()</c>-lə interpolate olunardı ki, bu da 100% parametrized SQL qaydasını (§4)
+/// pozar. <c>set_config('app.tenant_id', @tenantId, ...)</c> forması parametr yerinə tam
+/// dəstəkləyir və dəyəri qorumadan escape edir. Python versiyası (SEC-008 müqaviləsi,
+/// <c>src/infrastructure/persistence/connection.py:654-680</c>) də eyni funksiyanı çağırır —
+/// C# port müqaviləni bir-bir təkrarlayır.
+/// </para>
+/// <para>
+/// <b>Niyə <c>app.is_master</c> AYRICA sentinel (tenant_id NULL yerinə):</b> Root scope
+/// <c>set_config('app.tenant_id', NULL, ...)</c> ötürsə RLS policy-si
+/// <c>tenant_id = current_tenant_id()</c> ilə NULL müqayisə edir (nəticə həmişə UNKNOWN,
+/// fail-closed → SIFIR sətir görünür). Bu Master aktoru üçün YANLIŞ davranışdır: vendor
+/// cross-tenant əməliyyat etməlidir (analytics, canary rollout). BOOLEAN
+/// <c>current_is_master()</c> ikinci qapıdır: RLS <c>USING (tenant_id = current_tenant_id()
+/// OR current_is_master())</c> yazılır və Master üçün explicit "hər tenant görünür" siqnalı
+/// verilir. Sükutla NULL "hər şey görünsün" mənası daşımasın deyə bu ayırım məcburidir.
+/// </para>
+/// <para>
+/// <b>Niyə Dispose-da bağlantı sadəcə buraxılır:</b> <see cref="NpgsqlDataSource"/>-un pool
+/// idarəçisi bağlantını hovuza qaytaranda default olaraq <c>DISCARD ALL</c> göndərir və
+/// bütün session-səviyyəli GUC-lar sıfırlanır — yəni <c>app.tenant_id</c> növbəti icarəyə
+/// LEAK etmir. Əl ilə <c>RESET app.tenant_id</c> çağırmağa ehtiyac yoxdur; artıq işlədilmiş
+/// olsaydı hovuzun avtomatik reset-i ilə iki dəfə eyni işi görmüş olardıq.
+/// </para>
+/// </summary>
+public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
+{
+    private readonly NpgsqlConnection _conn;
+    private readonly TenantScope _scope;
+
+    /// <summary>Aktiv Postgres bağlantısı. Wrapper-in ömrü içində istifadə oluna bilər.</summary>
+    public NpgsqlConnection Connection => _conn;
+
+    /// <summary>Bu bağlantı hansı tenant kontekstində açılıb (audit/diagnostika üçün).</summary>
+    public TenantScope Scope => _scope;
+
+    /// <summary>
+    /// Verilmiş <paramref name="scope"/> ilə bağlantı açır və <c>app.tenant_id</c> +
+    /// <c>app.is_master</c> GUC-larını qurur. Uğursuzluq halında bağlantı geri buraxılır.
+    /// </summary>
+    public static async Task<TenantScopedNpgsqlSession> OpenAsync(
+        NpgsqlDataSource source,
+        TenantScope scope,
+        CancellationToken ct = default)
+    {
+        if (source is null) throw new ArgumentNullException(nameof(source));
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+
+        var conn = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (scope.IsRoot)
+            {
+                // Root: tenant_id NULL, is_master TRUE — vendor cross-tenant kanalı.
+                // NULL parametri Npgsql-də DBNull.Value kimi ötürülür; set_config text imzası
+                // NULL qəbul edir və nəticədə current_setting-də boş sətir görünür (helper
+                // current_tenant_id() bunu NULLIF ilə həqiqi NULL-a çevirir).
+                await using var cmd = new NpgsqlCommand(
+                    "SELECT set_config('app.tenant_id', @tenantId, true), " +
+                    "       set_config('app.is_master', 'true', true)",
+                    conn);
+                cmd.Parameters.AddWithValue("@tenantId", DBNull.Value);
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await using var cmd = new NpgsqlCommand(
+                    "SELECT set_config('app.tenant_id', @tenantId, true), " +
+                    "       set_config('app.is_master', 'false', true)",
+                    conn);
+                cmd.Parameters.AddWithValue("@tenantId", scope.TenantId.ToString());
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+            return new TenantScopedNpgsqlSession(conn, scope);
+        }
+        catch
+        {
+            await conn.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private TenantScopedNpgsqlSession(NpgsqlConnection conn, TenantScope scope)
+    {
+        _conn = conn;
+        _scope = scope;
+    }
+
+    public async ValueTask DisposeAsync() => await _conn.DisposeAsync().ConfigureAwait(false);
+}

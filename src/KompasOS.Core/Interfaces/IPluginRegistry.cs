@@ -9,9 +9,13 @@ namespace KompasOS.Core.Interfaces;
 /// <summary>SPEC bölmə 1 — `plugins` cədvəlinin port təsviri.</summary>
 public interface IPluginRegistry
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<Plugin>> ListAsync(Guid tenantId, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<Plugin?> GetAsync(Guid tenantId, Guid pluginId, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(Plugin plugin, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task RemoveAsync(Guid tenantId, Guid pluginId, CancellationToken ct = default);
 }
 
@@ -21,6 +25,7 @@ public interface IPluginRegistry
 /// </summary>
 public interface IPluginSignatureVerifier
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<PluginSignatureResult> VerifyAsync(
         string packagePath, PluginManifest manifest, string signatureHex, CancellationToken ct = default);
 }

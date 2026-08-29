@@ -12,7 +12,9 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface IStaffingPatternRepository
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(StaffingPatternSuggestion suggestion, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<StaffingPatternSuggestion>> ListForStoreAsync(Guid tenantId, Guid storeId, CancellationToken ct = default);
 }
 
@@ -22,6 +24,7 @@ public interface IStaffingPatternRepository
 /// </summary>
 public interface IStaffingHistoryProvider
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<StoreDayHeadcount>> HeadcountByDayAsync(
         Guid tenantId, Guid storeId, DateOnly since, DateOnly until, CancellationToken ct = default);
 }

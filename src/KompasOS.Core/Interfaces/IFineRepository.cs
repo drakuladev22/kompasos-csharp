@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Fines;
 
 namespace KompasOS.Core.Interfaces;
@@ -22,8 +23,28 @@ namespace KompasOS.Core.Interfaces;
 public interface IFineRepository
 {
     /// <summary>Cəriməni id-yə görə tap (yalnız daxili istifadə üçün — RLS-ə tabe deyil).</summary>
-    /// <remarks>Batch B refactor: metod TenantScope parametrini məcburi qəbul edəcək və tapılan sətrin <c>tenant_id</c>-si ilə tutuşdurulacaq (uyğunsuzluqda <c>TenantMismatchException</c>).</remarks>
+    /// <remarks>
+    /// <b>Wave 7:</b> köhnə imza — cross-tenant sızma riski var (bax
+    /// <c>docs/TENANT_ISOLATION_ANALYSIS.md</c> §2.2). Yeni çağırılar
+    /// <see cref="GetByIdAsync(TenantScope, Guid, CancellationToken)"/>-a köçürülməlidir.
+    /// </remarks>
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<Fine?> GetByIdAsync(Guid fineId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tenant-scope-lu id-üzərindən oxu. SQL-də <c>WHERE f.id = @id AND f.tenant_id = @tenantId</c>
+    /// (Root scope halında tenant filter atılır — vendor cross-tenant sorğu üçün).
+    /// <para>
+    /// <b>Default impl:</b> köhnə tenant-siz metoda düşür — test/in-memory adapter-ləri override
+    /// etməyə məcbur DEYİL. Real Postgres adapter-i (<c>SupabaseFineRepository</c>) override edir.
+    /// </para>
+    /// </summary>
+    Task<Fine?> GetByIdAsync(TenantScope tenantScope, Guid fineId, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return GetByIdAsync(fineId, cancellationToken);
+#pragma warning restore CS0618
+    }
 
     /// <summary>
     /// Verilmiş idempotency açarı ilə əvvəllər yazılmış cəriməni tapır. Tapılmasa <c>null</c>.

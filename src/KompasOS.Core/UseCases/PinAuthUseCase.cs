@@ -108,5 +108,32 @@ public interface ITotpVerifier
 
 public interface IAuditLog
 {
+    /// <summary>
+    /// <b>Wave 7 tenant isolation:</b> köhnə imza — cərgəyə <c>tenant_id</c> NULL yazır (vendor/cross-tenant
+    /// oxu üçün Root sentinel-i ilə eyni). Yeni çağırılar aşağıdakı <see cref="WriteAsync(string, Guid?, TenantScope, CancellationToken)"/>
+    /// overload-una köçürülməlidir — audit-critical row-larda tenant izolyasiyası birinci qatdır
+    /// (bax <c>docs/TENANT_ISOLATION_ANALYSIS.md</c> §1.1).
+    /// </summary>
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §1.1)")]
     Task WriteAsync(string action, Guid? subjectId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tenant-scope-lu audit yazısı. INSERT sətrində <c>tenant_id</c> sütunu doldurulur.
+    /// <para>
+    /// <b>Root scope davranışı:</b> <see cref="TenantScope.Root"/> keçirsə <c>tenant_id</c> = <c>NULL</c>
+    /// yazılır (vendor/master audit izi cross-tenant görünür — bu, "kimsə context set etməyi
+    /// unutdu" ilə fərqli semantikadır, çünki Root scope bilərəkdən seçilmiş sentineldir).
+    /// </para>
+    /// <para>
+    /// <b>Default impl:</b> köhnə <see cref="WriteAsync(string, Guid?, CancellationToken)"/>-ə düşür —
+    /// test/in-memory adapterləri override etməyə məcbur DEYİL. Real Postgres adapter-i
+    /// (<c>SupabaseAuditLog</c>) override edir ki, <c>tenant_id</c> sütunu doldurulsun.
+    /// </para>
+    /// </summary>
+    Task WriteAsync(string action, Guid? subjectId, TenantScope tenantScope, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return WriteAsync(action, subjectId, cancellationToken);
+#pragma warning restore CS0618
+    }
 }

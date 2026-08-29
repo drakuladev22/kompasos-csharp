@@ -21,6 +21,7 @@ public interface IUpdateManifestStore
     /// Cari tenant üçün ən son publish olunmuş və rollback edilməmiş versiyanı qaytarır.
     /// Yenilik yoxdursa <c>null</c>.
     /// </summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<UpdateManifest?> GetLatestForTenantAsync(Guid tenantId, string currentVersion, CancellationToken cancellationToken = default);
 }
 

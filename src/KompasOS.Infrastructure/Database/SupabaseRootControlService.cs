@@ -7,6 +7,7 @@ using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace KompasOS.Infrastructure.Database;
 
@@ -31,18 +32,61 @@ public sealed class SupabaseRootControlService : IRootControlService
     }
 
     private string? _valueColumn; // cache: system_limits-in dəyər sütununun faktiki adı
+    private bool? _hasTenantColumn; // cache: sxemada `tenant_id` mövcuddursa true
 
-    public async Task<string?> GetAsync(string key, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Wave 7-dən əvvəlki tenant-siz oxu — cross-tenant leak riski var. Backwards-compat üçün
+    /// yeni tenant-aware overload-a <see cref="TenantScope.Root"/> ilə düşür (filter atılır).
+    /// </summary>
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<string?> GetAsync(string key, CancellationToken cancellationToken = default) =>
+        GetAsync(TenantScope.Root, key, cancellationToken);
+
+    /// <summary>
+    /// Tenant-scope-lu oxu. Sxema-adaptiv: bəzi tenant miqrasiyalarında <c>system_limits</c>
+    /// <c>tenant_id</c> sütununa malik deyil (qlobal defolt cədvəli) — bu halda filter atılır
+    /// (mövcud davranış qorunur). Sütun mövcuddursa Root scope halında tenant filter atılır,
+    /// adi scope halında <c>AND tenant_id = @tenantId</c> tətbiq edilir (SPEC L353 RLS policy).
+    /// </summary>
+    public async Task<string?> GetAsync(TenantScope tenantScope, string key, CancellationToken cancellationToken = default)
     {
+        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return null;
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var col = await DiscoverValueColumnAsync(conn, cancellationToken).ConfigureAwait(false);
         if (col is null) return null;
-        await using var cmd = new NpgsqlCommand($"SELECT {col} FROM kompasos.system_limits WHERE key = @k", conn);
+
+        var hasTenant = await DiscoverTenantColumnAsync(conn, cancellationToken).ConfigureAwait(false);
+        // Sütun yoxdursa qlobal-defolt sxeması sayılır — filter atılır, mövcud davranış qorunur.
+        // Sütun VAR-sa Root scope halında @tenantId NULL göndərilir, planlaşdırıcı ikinci qolu buraxır.
+        var whereTenant = hasTenant
+            ? " AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)"
+            : string.Empty;
+
+        await using var cmd = new NpgsqlCommand(
+            $"SELECT {col} FROM kompasos.system_limits WHERE key = @k{whereTenant}", conn);
         cmd.Parameters.AddWithValue("@k", key);
+        if (hasTenant)
+        {
+            cmd.Parameters.Add("@tenantId", NpgsqlTypes.NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+        }
         var r = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         return r?.ToString();
+    }
+
+    private async Task<bool> DiscoverTenantColumnAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_hasTenantColumn is bool cached) return cached;
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT EXISTS(SELECT 1 FROM information_schema.columns
+                             WHERE table_schema='kompasos' AND table_name='system_limits'
+                               AND column_name='tenant_id')", conn);
+        var exists = (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        _hasTenantColumn = exists;
+        return exists;
     }
 
     public async Task<bool> SetAsync(string key, string rawValue, Guid actorId, SystemRole actorRole, CancellationToken cancellationToken = default)

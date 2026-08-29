@@ -15,9 +15,11 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface IVendorTelemetryRepository
 {
+    /// <remarks>Batch B refactor: TenantScope parametrini məcburi qəbul edəcək. Master/Vendor əməliyyatları üçün TenantScope.Root ötürülür.</remarks>
     Task WriteAsync(VendorTelemetry telemetry, CancellationToken ct = default);
 
     /// <summary>Master License Panel-də tenant sıraları üçün: son N pəncərənin aqreqatı.</summary>
+    /// <remarks>Batch B refactor: TenantScope parametrini məcburi qəbul edəcək. Master/Vendor əməliyyatları üçün TenantScope.Root ötürülür.</remarks>
     Task<IReadOnlyList<VendorTelemetry>> QueryAsync(
         Guid tenantId, DateTimeOffset since, CancellationToken ct = default);
 
@@ -25,6 +27,7 @@ public interface IVendorTelemetryRepository
     /// Bütün tenant-lar üzərində birləşmiş sorğu — "Bütün tenant-lar" filtri üçün per-tenant N
     /// çağırışın əvəzinə tək SQL. Nəticə tenant üzrə qruplaşdırılmır; qruplaşdırma UI tərəfindədir.
     /// </summary>
+    /// <remarks>Batch B refactor: TenantScope parametrini məcburi qəbul edəcək. Master/Vendor əməliyyatları üçün TenantScope.Root ötürülür.</remarks>
     Task<IReadOnlyList<VendorTelemetry>> QueryAllTenantsAsync(
         DateTimeOffset since, CancellationToken ct = default);
 }

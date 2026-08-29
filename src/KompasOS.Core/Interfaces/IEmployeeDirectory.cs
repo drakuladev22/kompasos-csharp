@@ -12,6 +12,7 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface IEmployeeDirectory
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<EmployeeSummary>> ListActiveAsync(CancellationToken cancellationToken = default);
 }
 

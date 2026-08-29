@@ -16,23 +16,29 @@ namespace KompasOS.Core.Interfaces;
 /// </summary>
 public interface IOpenShiftRepository
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<OpenShiftPosting?> GetByIdAsync(Guid tenantId, Guid postingId, CancellationToken ct = default);
 
     /// <summary>Verilmiş slot üçün mövcud AÇIQ elan varmı (<c>uq_open_shift_one_open_per_slot</c>).</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<OpenShiftPosting?> FindOpenBySlotAsync(
         Guid tenantId, OpenShiftSlot slot, CancellationToken ct = default);
 
     /// <summary>Bazardakı bütün açıq elanları göstərilən tarixdən başlayaraq.</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<OpenShiftPosting>> ListOpenAsync(
         Guid tenantId, IReadOnlyCollection<Guid> storeIds, DateOnly fromDate, CancellationToken ct = default);
 
     /// <summary>Şərti UPDATE ilə tutma — yalnız hələ Open olan sətir üçün. Yarış qalibi.</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<bool> TryClaimAsync(
         Guid tenantId, Guid postingId, Guid employeeId, DateTimeOffset claimedAt, CancellationToken ct = default);
 
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(OpenShiftPosting posting, CancellationToken ct = default);
 
     /// <summary>Tarixi keçmiş açıq elanları planlaşdırılmış işlə tapır.</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<OpenShiftPosting>> ListExpiredOpenAsync(
         Guid tenantId, DateTimeOffset now, CancellationToken ct = default);
 }

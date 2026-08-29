@@ -13,15 +13,18 @@ namespace KompasOS.Core.Interfaces;
 public interface IAutoUpdateService
 {
     /// <summary>Vendor DB-dən yeni versiya olub-olmadığını yoxlayır.</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Yeni versiyanı endirir, SHA-256 və Authenticode doğrulayır, staging qovluğuna qoyur.</summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<UpdatePreparation> DownloadAndPrepareAsync(UpdateCheckResult update, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Restart zamanı yeni exe-ni yerinə qoyur. Cari exe <c>%PROGRAMDATA%\KompasOS\Backup\</c>-a
     /// köçürülür ki, uğursuzluqda avtomatik rollback edilə bilsin.
     /// </summary>
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task ApplyOnRestartAsync(UpdatePreparation prepared, CancellationToken cancellationToken = default);
 }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Fines;
 using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
@@ -95,16 +96,36 @@ public sealed class SupabaseFineRepository : IFineRepository
                        WHERE fa.fine_id = f.id AND fa.status IN ('PENDING', 'EXPIRED')) AS has_open_appeal
         FROM kompasos.fines f";
 
-    /// <summary>Yalnız daxili istifadə üçün — tenant süzgəci YOXDUR (interfeys şərhi ilə
-    /// eyni: "RLS-ə tabe deyil"), ona görə <c>WHERE</c> yalnız <c>id</c> üzərindədir.</summary>
-    public async Task<Fine?> GetByIdAsync(Guid fineId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Wave 7-dən əvvəlki tenant-siz oxu. Backwards-compat üçün saxlanılır amma
+    /// yeni tenant-aware overload-a <see cref="TenantScope.Root"/> ilə düşür (cross-tenant
+    /// oxu vendor/master üçün bilərəkdən açıq qalır).
+    /// </summary>
+    [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
+    public Task<Fine?> GetByIdAsync(Guid fineId, CancellationToken cancellationToken = default) =>
+        GetByIdAsync(TenantScope.Root, fineId, cancellationToken);
+
+    /// <summary>
+    /// Tenant-scope-lu id-üzərindən oxu. Root scope halında (vendor cross-tenant analytics)
+    /// SQL şərti <c>@tenantId::uuid IS NULL</c> ilə süzgəci ötürür — <see cref="TenantScope.IsRoot"/>
+    /// true olanda parametr NULL göndərilir və planlaşdırıcı ikinci şərti short-circuit edir.
+    /// Adi tenant scope halında <c>f.tenant_id = @tenantId</c> ilə fail-closed filter.
+    /// </summary>
+    public async Task<Fine?> GetByIdAsync(TenantScope tenantScope, Guid fineId, CancellationToken cancellationToken = default)
     {
+        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return null;
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await EnsureTableExistsAsync(conn, cancellationToken).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand(SelectColumns + " WHERE f.id = @id", conn);
+        // WHERE (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId): Root scope halında @tenantId
+        // NULL — vendor cross-tenant sorğu üçün süzgəc atılır; adi scope halında sərt filter.
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + " WHERE f.id = @id AND (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId)", conn);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = fineId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await r.ReadAsync(cancellationToken).ConfigureAwait(false) ? ReadFine(r) : null;
     }

@@ -9,6 +9,7 @@ namespace KompasOS.Core.Interfaces;
 /// <summary>SPEC bölmə 7 — mövcud nüsxə sətirlərinin siyahısı (<c>backup_records</c>).</summary>
 public interface IBackupCatalog
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<IReadOnlyList<BackupRecord>> ListAvailableAsync(Guid tenantId, int limit, CancellationToken ct = default);
 }
 
@@ -22,6 +23,8 @@ public interface IBackupCatalog
 /// </summary>
 public interface IBackupOperations
 {
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task<BackupRecord> CreateAsync(Guid tenantId, BackupType backupType, CancellationToken ct = default);
+    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task RestoreAsync(BackupRecord record, string targetDsn, string confirmation, Guid actorId, CancellationToken ct = default);
 }
