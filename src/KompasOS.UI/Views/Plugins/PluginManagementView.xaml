@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -60,19 +61,9 @@
                                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource Text.Primary}" />
                                         <!-- İmzalanmış badge - hər sətir üçün göstərilir (aggregate invariantı) -->
-                                        <Border Padding="8,2" Margin="12,0,0,0"
-                                                CornerRadius="{StaticResource Radius.Pill}"
-                                                Background="{DynamicResource State.Info}"
-                                                Visibility="{Binding SignatureVerified, Converter={StaticResource BoolToVisibility}}">
-                                            <StackPanel Orientation="Horizontal">
-                                                <materialDesign:PackIcon Kind="ShieldCheck" Width="12" Height="12"
-                                                                         VerticalAlignment="Center" Foreground="White"
-                                                                         Margin="0,0,4,0" />
-                                                <TextBlock Text="İmzalıdır" Foreground="White"
-                                                           FontSize="{StaticResource Font.Size.Xs}"
-                                                           FontWeight="SemiBold" />
-                                            </StackPanel>
-                                        </Border>
+                                        <haulix:StatusBadge Kind="Məlumat" Label="İmzalıdır"
+                                                            Margin="12,0,0,0"
+                                                            Visibility="{Binding SignatureVerified, Converter={StaticResource BoolToVisibility}}" />
                                     </StackPanel>
                                     <TextBlock Text="{Binding Publisher}"
                                                Style="{StaticResource Text.Caption}"
@@ -96,25 +87,22 @@
                                     </StackPanel>
                                 </StackPanel>
 
-                                <Border Grid.Column="1" Padding="10,4" Margin="12,0"
-                                        CornerRadius="{StaticResource Radius.Pill}"
-                                        VerticalAlignment="Center">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="{DynamicResource State.Warning}" />
+                                <haulix:StatusBadge Grid.Column="1" Label="{Binding StatusAz}"
+                                                    Margin="12,0" VerticalAlignment="Center">
+                                    <haulix:StatusBadge.Style>
+                                        <Style TargetType="haulix:StatusBadge">
+                                            <Setter Property="Kind" Value="Gözləmə" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding StatusToken}" Value="State.Success">
-                                                    <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                                    <Setter Property="Kind" Value="Aktiv" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding StatusToken}" Value="State.Danger">
-                                                    <Setter Property="Background" Value="{DynamicResource State.Danger}" />
+                                                    <Setter Property="Kind" Value="Problem" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </Border.Style>
-                                    <TextBlock Text="{Binding StatusAz}" Foreground="White"
-                                               FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                </Border>
+                                    </haulix:StatusBadge.Style>
+                                </haulix:StatusBadge>
 
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button Style="{StaticResource Button.Primary}"

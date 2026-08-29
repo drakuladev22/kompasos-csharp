@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -91,22 +92,19 @@
                                     </StackPanel>
                                 </StackPanel>
 
-                                <Border Grid.Column="1" Padding="10,4" Margin="12,0"
-                                        CornerRadius="{StaticResource Radius.Pill}"
-                                        VerticalAlignment="Center">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                <haulix:StatusBadge Grid.Column="1" Label="{Binding StatusAz}"
+                                                    Margin="12,0" VerticalAlignment="Center">
+                                    <haulix:StatusBadge.Style>
+                                        <Style TargetType="haulix:StatusBadge">
+                                            <Setter Property="Kind" Value="Aktiv" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding StatusToken}" Value="State.Danger">
-                                                    <Setter Property="Background" Value="{DynamicResource State.Danger}" />
+                                                    <Setter Property="Kind" Value="Problem" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </Border.Style>
-                                    <TextBlock Text="{Binding StatusAz}" Foreground="White"
-                                               FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                </Border>
+                                    </haulix:StatusBadge.Style>
+                                </haulix:StatusBadge>
 
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button Style="{StaticResource MaterialDesignOutlinedButton}"

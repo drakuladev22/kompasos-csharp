@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Xl}">
@@ -74,26 +75,12 @@
                                                    Foreground="{DynamicResource Text.Secondary}" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Border Padding="8,3"
-                                                Margin="4,0,0,0"
-                                                Background="{DynamicResource State.SuccessBg}"
-                                                CornerRadius="{StaticResource Radius.Pill}"
-                                                Visibility="{Binding IsSaved, Converter={StaticResource BoolToVisibility}}">
-                                            <TextBlock Text="Aktiv"
-                                                       FontSize="12"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource State.Success}" />
-                                        </Border>
-                                        <Border Padding="8,3"
-                                                Margin="4,0,0,0"
-                                                Background="{DynamicResource State.InfoBg}"
-                                                CornerRadius="{StaticResource Radius.Pill}"
-                                                Visibility="{Binding IsSystemDefault, Converter={StaticResource BoolToVisibility}}">
-                                            <TextBlock Text="Susmaya görə"
-                                                       FontSize="12"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource State.Info}" />
-                                        </Border>
+                                        <haulix:StatusBadge Kind="Aktiv" Label="Aktiv"
+                                                            Margin="4,0,0,0"
+                                                            Visibility="{Binding IsSaved, Converter={StaticResource BoolToVisibility}}" />
+                                        <haulix:StatusBadge Kind="Məlumat" Label="Susmaya görə"
+                                                            Margin="4,0,0,0"
+                                                            Visibility="{Binding IsSystemDefault, Converter={StaticResource BoolToVisibility}}" />
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>

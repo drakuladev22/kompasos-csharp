@@ -3,13 +3,22 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:erp="clr-namespace:KompasOS.Core.Domain.Erp;assembly=KompasOS.Core"
-        Width="520" SizeToContent="Height"
+        Width="560" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
-        Title="1C Serveri"
+        Title="1C server konfiqurasiya"
         Background="{DynamicResource Bg.Content}"
         Foreground="{DynamicResource Text.Primary}">
+    <!--
+        Faza 9 (Group D) — GlassModal-tərzi glass panel. Group B pattern-i:
+        Window chrome + daxildə Border Glass.Modal stilində, sonra üstündə StackPanel.
+        GlassModal UserControl-un öz scrim-i Window modality ilə ikiqat scrim yaradardı.
+    -->
+    <Grid Margin="16" Background="Transparent">
+        <Border Effect="{DynamicResource Shadow.Xl}">
+            <Border Style="{DynamicResource Glass.Modal}" />
+        </Border>
     <StackPanel Margin="{StaticResource Padding.Lg}">
         <TextBlock x:Name="HeaderText" Style="{StaticResource Text.CardTitle}"
                    Foreground="{DynamicResource Text.Primary}"
@@ -76,4 +85,5 @@
                     Click="Ok_Click" />
         </StackPanel>
     </StackPanel>
+    </Grid>
 </Window>

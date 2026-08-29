@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <UserControl.Resources>
@@ -93,19 +94,11 @@
                                                    Foreground="{DynamicResource Text.Secondary}" Margin="0,2,0,0" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <Border Padding="8,3" CornerRadius="{StaticResource Radius.Pill}"
-                                                Background="{DynamicResource State.Danger}"
-                                                Visibility="{Binding IsAuditCritical, Converter={StaticResource BoolToVisibility}}"
-                                                Margin="0,0,0,4">
-                                            <TextBlock Text="AUDIT-KRİTİK" Foreground="White"
-                                                       FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                        </Border>
-                                        <Border Padding="8,3" CornerRadius="{StaticResource Radius.Pill}"
-                                                Background="{DynamicResource State.Warning}"
-                                                Visibility="{Binding IsAppendOnly, Converter={StaticResource BoolToVisibility}}">
-                                            <TextBlock Text="APPEND-ONLY" Foreground="White"
-                                                       FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                        </Border>
+                                        <haulix:StatusBadge Kind="Problem" Label="AUDIT-KRİTİK"
+                                                            Margin="0,0,0,4"
+                                                            Visibility="{Binding IsAuditCritical, Converter={StaticResource BoolToVisibility}}" />
+                                        <haulix:StatusBadge Kind="Diqqət" Label="APPEND-ONLY"
+                                                            Visibility="{Binding IsAppendOnly, Converter={StaticResource BoolToVisibility}}" />
                                     </StackPanel>
                                 </Grid>
                             </materialDesign:Card>

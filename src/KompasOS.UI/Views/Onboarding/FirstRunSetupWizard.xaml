@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
@@ -50,12 +51,20 @@
                          VerticalAlignment="Center" />
         </StackPanel>
 
-        <!-- Step content -->
-        <materialDesign:Card Grid.Row="2"
-                             Padding="{StaticResource Padding.Md}"
-                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                             Background="{DynamicResource Bg.Card}">
-            <Grid>
+        <!-- Step content wrapped in Liquid Glass panel — step transitions use Anim.SlideInUp. -->
+        <Grid Grid.Row="2" x:Name="WizardStepPanel">
+            <Grid.RenderTransform>
+                <TranslateTransform Y="0" />
+            </Grid.RenderTransform>
+            <Grid.Triggers>
+                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                    <BeginStoryboard Storyboard="{StaticResource Anim.SlideInUp}" />
+                </EventTrigger>
+            </Grid.Triggers>
+            <glass:GlassPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                              Padding="0"
+                              Effect="{DynamicResource Shadow.Md}" />
+            <Grid Margin="{StaticResource Padding.Md}">
                 <!-- Step 0 — Stores -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               Visibility="{Binding IsStep0Visible, Converter={StaticResource BoolToVisibility}}">
@@ -331,7 +340,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
-        </materialDesign:Card>
+        </Grid>
 
         <!-- Navigation -->
         <Grid Grid.Row="3" Margin="0,12,0,0">

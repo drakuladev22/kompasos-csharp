@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -105,21 +106,16 @@
                                            VerticalAlignment="Center"
                                            Margin="0,0,12,0" />
 
-                                <Border Grid.Column="2"
-                                        Padding="8,3"
-                                        CornerRadius="{StaticResource Radius.Pill}"
-                                        Background="{DynamicResource State.Info}"
-                                        Margin="0,0,8,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding TypeText}"
-                                               Foreground="White"
-                                               FontSize="{StaticResource Font.Size.Xs}"
-                                               FontWeight="SemiBold" />
-                                </Border>
+                                <haulix:StatusBadge Grid.Column="2" Kind="Məlumat"
+                                                    Label="{Binding TypeText}"
+                                                    Margin="0,0,8,0" VerticalAlignment="Center" />
 
-                                <TextBlock Grid.Column="3" Text="{Binding StatusText}"
-                                           Foreground="{DynamicResource Text.Secondary}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,12,0" />
+                                <Grid Grid.Column="3" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <haulix:StatusBadge Kind="Problem" Label="{Binding StatusText}"
+                                                        Visibility="{Binding IsExpired, Converter={StaticResource BoolToVisibility}}" />
+                                    <haulix:StatusBadge Kind="Aktiv" Label="{Binding StatusText}"
+                                                        Visibility="{Binding IsExpired, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                                </Grid>
 
                                 <Button Grid.Column="4"
                                         Style="{StaticResource Button.Primary}"

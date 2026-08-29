@@ -8,9 +8,28 @@
             Click="Toggle_Click"
             Width="32" Height="32"
             Padding="0"
+            RenderTransformOrigin="0.5,0.5"
             AutomationProperties.Name="Tema keçidi">
+        <Button.RenderTransform>
+            <ScaleTransform ScaleX="1" ScaleY="1" />
+        </Button.RenderTransform>
+        <Button.Triggers>
+            <EventTrigger RoutedEvent="Button.MouseEnter">
+                <BeginStoryboard Storyboard="{StaticResource Anim.HoverScale}" />
+            </EventTrigger>
+            <EventTrigger RoutedEvent="Button.MouseLeave">
+                <BeginStoryboard>
+                    <Storyboard>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                         To="1" Duration="0:0:0.10" />
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                         To="1" Duration="0:0:0.10" />
+                    </Storyboard>
+                </BeginStoryboard>
+            </EventTrigger>
+        </Button.Triggers>
         <materialDesign:PackIcon Kind="{Binding IconKind}"
                                  Width="20" Height="20"
-                                 Foreground="White" />
+                                 Foreground="{DynamicResource Nav.ActiveText}" />
     </Button>
 </UserControl>

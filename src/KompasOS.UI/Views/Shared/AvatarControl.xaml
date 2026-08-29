@@ -14,13 +14,14 @@
     -->
     <Grid Width="{Binding Size, RelativeSource={RelativeSource AncestorType=UserControl}}"
           Height="{Binding Size, RelativeSource={RelativeSource AncestorType=UserControl}}">
-        <!-- Initials fon (şəkil olmayanda göstərilir) -->
+        <!-- Initials fon (şəkil olmayanda göstərilir) — Shadow.Sm depth. -->
         <Ellipse x:Name="InitialsBackground"
-                 Fill="{DynamicResource Brand.Amber}" />
+                 Fill="{DynamicResource Brand.Amber}"
+                 Effect="{DynamicResource Shadow.Sm}" />
         <TextBlock x:Name="InitialsText"
                    HorizontalAlignment="Center"
                    VerticalAlignment="Center"
-                   Foreground="White"
+                   Foreground="{DynamicResource Text.OnAccent}"
                    FontFamily="{StaticResource Font.Sans}"
                    FontWeight="SemiBold"
                    Text="?" />

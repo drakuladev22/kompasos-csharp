@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -116,24 +117,12 @@
                                                            Foreground="{DynamicResource Text.Secondary}"
                                                            Margin="0,2,0,0" />
                                             </StackPanel>
-                                            <Border Grid.Column="1"
-                                                    Padding="10,4"
-                                                    CornerRadius="{StaticResource Radius.Pill}"
-                                                    VerticalAlignment="Center"
-                                                    Margin="0,0,12,0">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="{DynamicResource State.Success}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsActive}" Value="False">
-                                                                <Setter Property="Background" Value="{DynamicResource State.Warning}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock Text="{Binding StatusAz}" Foreground="White"
-                                                           FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                            </Border>
+                                            <Grid Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <haulix:StatusBadge Kind="Aktiv" Label="{Binding StatusAz}"
+                                                                    Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}" />
+                                                <haulix:StatusBadge Kind="Diqqət" Label="{Binding StatusAz}"
+                                                                    Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                                            </Grid>
                                             <Button Grid.Column="2"
                                                     Style="{StaticResource MaterialDesignOutlinedButton}"
                                                     BorderBrush="{DynamicResource State.Danger}"

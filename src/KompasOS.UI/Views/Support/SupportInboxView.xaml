@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
         <Grid.RowDefinitions>
@@ -84,23 +85,12 @@
                                                Style="{StaticResource Text.Caption}"
                                                Foreground="{DynamicResource Text.Secondary}" />
                                 </StackPanel>
-                                <Border Grid.Column="1" Padding="8,2"
-                                        CornerRadius="{StaticResource Radius.Pill}"
-                                        VerticalAlignment="Center">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="{DynamicResource State.Success}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource State.Danger}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <TextBlock Text="{Binding StatusAz}" Foreground="White"
-                                               FontSize="{StaticResource Font.Size.Xs}"
-                                               FontWeight="SemiBold" />
-                                </Border>
+                                <Grid Grid.Column="1" VerticalAlignment="Center">
+                                    <haulix:StatusBadge Kind="Problem" Label="{Binding StatusAz}"
+                                                        Visibility="{Binding NeedsAttention, Converter={StaticResource BoolToVisibility}}" />
+                                    <haulix:StatusBadge Kind="Aktiv" Label="{Binding StatusAz}"
+                                                        Visibility="{Binding NeedsAttention, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                                </Grid>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>

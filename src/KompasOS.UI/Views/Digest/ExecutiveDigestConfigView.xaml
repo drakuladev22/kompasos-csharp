@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
         <Grid.RowDefinitions>
@@ -88,31 +89,32 @@
                           BorderThickness="0"
                           Background="Transparent"
                           RowBackground="Transparent"
-                          Foreground="{DynamicResource Text.Primary}">
+                          Foreground="{DynamicResource Text.Primary}"
+                          EnableRowVirtualization="True"
+                          EnableColumnVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Alıcı" Binding="{Binding Config.RecipientRole}" Width="120" />
                         <DataGridTextColumn Header="Tezlik" Binding="{Binding FrequencyLabel}" Width="100" />
                         <DataGridTextColumn Header="Metriklər" Binding="{Binding MetricsLabel}" Width="*" />
                         <DataGridTextColumn Header="Son göndəriş" Binding="{Binding LastSentText}" Width="160" />
-                        <DataGridTemplateColumn Header="Status" Width="100">
+                        <DataGridTemplateColumn Header="Status" Width="120">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border Padding="8,2" HorizontalAlignment="Left"
-                                            CornerRadius="{StaticResource Radius.Pill}">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                    <haulix:StatusBadge Label="{Binding StatusText}" HorizontalAlignment="Left">
+                                        <haulix:StatusBadge.Style>
+                                            <Style TargetType="haulix:StatusBadge">
+                                                <Setter Property="Kind" Value="Aktiv" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding StatusToken}" Value="State.Danger">
-                                                        <Setter Property="Background" Value="{DynamicResource State.Danger}" />
+                                                        <Setter Property="Kind" Value="Problem" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </Border.Style>
-                                        <TextBlock Text="{Binding StatusText}" Foreground="White"
-                                                   FontSize="{StaticResource Font.Size.Xs}"
-                                                   FontWeight="SemiBold" />
-                                    </Border>
+                                        </haulix:StatusBadge.Style>
+                                    </haulix:StatusBadge>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>

@@ -22,6 +22,8 @@ public partial class HelpPopupWindow : Window
         Owner = Application.Current?.MainWindow;
     }
 
+    private void Scrim_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => Close();
+
     private void RenderBody(string body)
     {
         BodyText.Inlines.Clear();

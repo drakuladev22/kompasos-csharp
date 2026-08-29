@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
         <Grid.RowDefinitions>
@@ -100,9 +101,7 @@
             </Border>
         </StackPanel>
 
-        <materialDesign:Card Grid.Row="3" Padding="{StaticResource Padding.Lg}"
-                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
-                             Background="{DynamicResource Bg.Card}">
+        <glass:GlassPanel Grid.Row="3" Padding="24">
             <Grid>
                 <StackPanel Visibility="{Binding IsStep0, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Text="Addım 1: Paket faylı seçin"
@@ -300,7 +299,7 @@
                                MaxWidth="480" />
                 </StackPanel>
             </Grid>
-        </materialDesign:Card>
+        </glass:GlassPanel>
 
         <Grid Grid.Row="4" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>

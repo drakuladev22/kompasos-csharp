@@ -54,7 +54,12 @@
                           Background="{DynamicResource Bg.Card}"
                           Foreground="{DynamicResource Text.Primary}"
                           RowBackground="Transparent"
-                          AlternatingRowBackground="{DynamicResource Bg.Surface}">
+                          AlternatingRowBackground="{DynamicResource Bg.Surface}"
+                          EnableRowVirtualization="True"
+                          EnableColumnVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Rol" Binding="{Binding RoleName}" IsReadOnly="True" Width="140" />
                         <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeCount}" IsReadOnly="True" Width="70" />
