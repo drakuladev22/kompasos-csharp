@@ -415,6 +415,27 @@ public partial class App : Application
                 services.AddTransient<KompasOS.UI.Views.Benchmarks.MultiStoreBenchmarkView>();
                 services.AddTransient<KompasOS.UI.Views.Plugins.PluginInstallWizard>();
 
+                // Wave 5 — Master License Panel (AYRI Window; yalnız IMasterSession.IsAuthenticated true olduqda açılır)
+                services.AddSingleton<KompasOS.UI.Services.IMasterSession, KompasOS.UI.Services.InMemoryMasterSession>();
+                services.AddTransient<KompasOS.UI.ViewModels.Master.MasterLicensePanelHostViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Master.TenantSubscriptionListViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Master.VendorTelemetryDashboardViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Master.UpdateBroadcastViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Master.KillSwitchOrderWizardViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Master.TenantSubscriptionListView>();
+                services.AddTransient<KompasOS.UI.Views.Master.VendorTelemetryDashboardView>();
+                services.AddTransient<KompasOS.UI.Views.Master.UpdateBroadcastView>();
+                services.AddTransient<KompasOS.UI.Views.Master.KillSwitchOrderWizardWindow>();
+                services.AddTransient<KompasOS.UI.Views.Master.MasterLicensePanelHostWindow>();
+
+                // Wave 5 — Master License Panel UC + Vendor portları
+                services.AddSingleton<KompasOS.Core.Application.Vendor.MasterLicensePanelUseCase>();
+                services.AddSingleton<KompasOS.Core.Application.Vendor.VendorTelemetryUseCase>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IVendorSubscriptionRepository, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemorySubscriptionRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IVendorTelemetryRepository, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryTelemetryRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IVendorLicenseClient, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryLicenseClient>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IMasterAuthGuard, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryMasterAuthGuard>();
+
                 // Views (UI-1..UI-6): hamısı real
                 services.AddSingleton<KompasOS.UI.Views.Login.LoginView>();
                 services.AddSingleton<KompasOS.UI.Views.RootControl.RootControlCenterView>();
