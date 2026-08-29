@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
         <Grid.RowDefinitions>
@@ -108,7 +109,14 @@
                       ScrollViewer.CanContentScroll="True">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Vaxt" Binding="{Binding WhenText}" Width="160" />
-                    <DataGridTextColumn Header="Əməliyyat" Binding="{Binding Entry.Action}" Width="220" />
+                    <DataGridTemplateColumn Header="Əməliyyat" Width="220">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <haulix:StatusBadge Kind="Məlumat" Label="{Binding Entry.Action}"
+                                                    HorizontalAlignment="Left" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Aktor" Binding="{Binding Entry.ActorName}" Width="160" />
                     <DataGridTextColumn Header="Entity" Binding="{Binding Entry.EntityType}" Width="140" />
                     <DataGridTextColumn Header="ID" Binding="{Binding EntityShort}" Width="120" />

@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
@@ -16,10 +17,15 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="POS Səlahiyyət Siyasəti"
-                       Style="{StaticResource Text.PageTitle}"
-                       Foreground="{DynamicResource Text.Primary}" />
+        <StackPanel Grid.Row="0" Margin="0,0,0,12" Orientation="Vertical">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="POS Səlahiyyət Siyasəti"
+                           Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}"
+                           VerticalAlignment="Center" />
+                <haulix:StatusBadge Kind="Məlumat" Label="HR/Audit qeydi"
+                                    VerticalAlignment="Center" Margin="12,0,0,0" />
+            </StackPanel>
             <TextBlock Text="Endirim faizi, ləğv və geri qaytarma səlahiyyəti. Bu ekran POS əməliyyatını tutmur — HR/audit qeydidir."
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}"
