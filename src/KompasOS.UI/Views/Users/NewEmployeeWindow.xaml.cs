@@ -55,7 +55,7 @@ public partial class NewEmployeeWindow : Window
         foreach (var s in stores) StoreBox.Items.Add(s);
         HirePicker.SelectedDate = DateTime.Today;
 
-        Owner = Application.Current?.MainWindow;
+        KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
     }
 
     private void OnFieldChanged(object sender, EventArgs e) => Revalidate();
@@ -91,6 +91,22 @@ public partial class NewEmployeeWindow : Window
 
     private async void Create_Click(object sender, RoutedEventArgs e)
     {
+        // Y-17 sinfi: `async void` handler-i tam əhatə olunur. `Validate()` və `DialogResult`
+        // setter-i əvvəl mövcud `try`-dan KƏNARDA idi; `DialogResult` pəncərə `ShowDialog`
+        // ilə açılmayıbsa istisna atır və bu, prosesi öldürərdi.
+        try
+        {
+            await CreateAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"[NewEmployeeWindow.Create_Click] {ex}");
+            try { ValidationText.Text = "Yaratma gözlənilmədən dayandı."; } catch { /* vizual ağac söküldü */ }
+        }
+    }
+
+    private async Task CreateAsync()
+    {
         var (ok, err) = Validate();
         if (!ok)
         {
@@ -105,6 +121,9 @@ public partial class NewEmployeeWindow : Window
             var storeId = (StoreBox.SelectedItem as StoreChoice)?.Id;
             var name = new EmployeeName(FirstNameBox.Text!.Trim(), LastNameBox.Text!.Trim());
             var pin = GenerateSecurePin();
+            // Auth #1 fix: Hash artıq sinxron config yükləmir — pepper-in yüklü olduğuna
+            // əmin ol (idempotent, adətən açılışda onsuz da tamamlanıb).
+            await _hasher.PreloadAsync();
             var pinHash = _hasher.Hash(pin);
 
             var draft = new EmployeeDraft(

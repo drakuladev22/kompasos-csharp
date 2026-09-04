@@ -33,13 +33,23 @@ public partial class VendorTelemetryDashboardViewModel : ObservableObject
     private readonly ILogger<VendorTelemetryDashboardViewModel> _log;
 
     public ObservableCollection<TenantChoice> TenantChoices { get; } = new();
+
+    /// <summary>Y-18 — tenant siyahısının nəsil sayğacı.</summary>
+    private readonly LoadGeneration _tenantLoads = new();
+
+    /// <summary>
+    /// Y-18 — qrafik/aqreqat yükləməsi. İKİ mənbədən tetiklənir (tenant seçimi və dövr
+    /// seçimi). Köhnəlmiş nəticə vendorun panelində BAŞQA müştərinin telemetriyasını cari
+    /// müştərinin adı altında göstərərdi — bu, tenant izolyasiyasının görünən pozulmasıdır.
+    /// </summary>
+    private readonly LoadGeneration _chartLoads = new();
     public ObservableCollection<string> PeriodOptions { get; } = new() { "Son 7 gün", "Son 30 gün", "Son 90 gün" };
 
     [ObservableProperty] private TenantChoice? _selectedTenant;
     [ObservableProperty] private string _period = "Son 30 gün";
     [ObservableProperty] private ISeries[] _trendSeries = Array.Empty<ISeries>();
-    [ObservableProperty] private Axis[] _xAxes = Array.Empty<Axis>();
-    [ObservableProperty] private Axis[] _yAxes = Array.Empty<Axis>();
+    [ObservableProperty] private Axis[] _xAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
+    [ObservableProperty] private Axis[] _yAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
 
     [ObservableProperty] private int _totalDau;
     [ObservableProperty] private int _totalFines;
@@ -64,6 +74,7 @@ public partial class VendorTelemetryDashboardViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
+        var load = _tenantLoads.Begin();
         if (_session.MasterActorId is not { } actor)
         {
             StatusMessage = "Master sessiyası tapılmadı.";
@@ -74,6 +85,11 @@ public partial class VendorTelemetryDashboardViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = "Tenant siyahısı oxunur…";
             var tenants = await _master.ListTenantsAsync(actor).ConfigureAwait(true);
+
+            // Y-18: təkrar naviqasiya iki yükləmə başlada bilər — siyahını yalnız sonuncusu
+            // doldurur, əks halda hər tenant seçimdə iki dəfə görünərdi.
+            if (load.IsStale) return;
+
             TenantChoices.Clear();
             TenantChoices.Add(new TenantChoice(Guid.Empty, "— Bütün tenant-lar —"));
             foreach (var t in tenants)
@@ -83,14 +99,14 @@ public partial class VendorTelemetryDashboardViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "İcazə rədd edildi.";
+            if (!load.IsStale) StatusMessage = "İcazə rədd edildi.";
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Telemetriya yükləmə xətası");
-            StatusMessage = "Xəta baş verdi (bax log).";
+            if (!load.IsStale) StatusMessage = "Xəta baş verdi (bax log).";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 
     partial void OnSelectedTenantChanged(TenantChoice? value)
@@ -105,6 +121,7 @@ public partial class VendorTelemetryDashboardViewModel : ObservableObject
 
     private async Task RefreshChartAsync()
     {
+        var load = _chartLoads.Begin();
         try
         {
             IsBusy = true;
@@ -122,11 +139,14 @@ public partial class VendorTelemetryDashboardViewModel : ObservableObject
                 ? await _repo.QueryAllTenantsAsync(since).ConfigureAwait(true)
                 : await _repo.QueryAsync(tenantFilter, since).ConfigureAwait(true);
 
+            // Y-18: gözləmə müddətində tenant/dövr dəyişibsə bu sətirlər BAŞQA seçimə aiddir.
+            if (load.IsStale) return;
+
             if (rows.Count == 0)
             {
                 TrendSeries = Array.Empty<ISeries>();
-                XAxes = Array.Empty<Axis>();
-                YAxes = Array.Empty<Axis>();
+                XAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
+                YAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
                 TotalDau = TotalFines = TotalConflicts = TotalCrashes = 0;
                 IsEmpty = true;
                 StatusMessage = "Bu pəncərədə telemetriya yoxdur.";
@@ -148,7 +168,7 @@ public partial class VendorTelemetryDashboardViewModel : ObservableObject
             TrendSeries = new ISeries[]
             {
                 new LineSeries<double> { Values = dau, Name = "DAU", Stroke = new SolidColorPaint(SKColor.Parse("#3FBF6E")) { StrokeThickness = 2 }, GeometrySize = 4, Fill = null },
-                new LineSeries<double> { Values = fines, Name = "Cərimə", Stroke = new SolidColorPaint(SKColor.Parse("#F5A623")) { StrokeThickness = 2 }, GeometrySize = 4, Fill = null },
+                new LineSeries<double> { Values = fines, Name = "Cərimə", Stroke = new SolidColorPaint(SKColor.Parse("#DFFF4F")) { StrokeThickness = 2 }, GeometrySize = 4, Fill = null },
                 new LineSeries<double> { Values = conflicts, Name = "Sync konflikt", Stroke = new SolidColorPaint(SKColor.Parse("#6BA6E8")) { StrokeThickness = 2 }, GeometrySize = 4, Fill = null },
                 new LineSeries<double> { Values = crashes, Name = "Crash", Stroke = new SolidColorPaint(SKColor.Parse("#EF5A5A")) { StrokeThickness = 2 }, GeometrySize = 4, Fill = null },
             };
@@ -159,9 +179,9 @@ public partial class VendorTelemetryDashboardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Trend hesablanma xətası");
-            StatusMessage = "Xəta: log-a baxın.";
+            if (!load.IsStale) StatusMessage = "Xəta: log-a baxın.";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 }
 

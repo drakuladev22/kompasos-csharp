@@ -66,13 +66,31 @@ public sealed class CameraManager : IAsyncDisposable
     }
 
     /// <summary>Bir kadr istəyi göndər — dedicated thread tərəfindən icra olunur.</summary>
+    /// <remarks>
+    /// Timeout və ya manager shutdown baş verərsə <c>null</c> qaytarır (kadr yoxdur semantikası).
+    /// YALNIZ çağıranın öz <paramref name="cancellationToken"/>-i işə düşərsə
+    /// <see cref="OperationCanceledException"/> throw olunur.
+    /// </remarks>
     public async Task<CameraFrame?> CaptureAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         var completion = new TaskCompletionSource<CameraFrame?>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var timeoutCts = new CancellationTokenSource(timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token, _shutdownCts.Token);
-        linked.Token.Register(() => completion.TrySetCanceled(linked.Token));
-        await _requests.Writer.WriteAsync(new CameraRequest(CameraOp.Capture, completion), linked.Token).ConfigureAwait(false);
+        using var registration = linked.Token.Register(() =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+                completion.TrySetCanceled(cancellationToken);
+            else
+                completion.TrySetResult(null);
+        });
+        try
+        {
+            await _requests.Writer.WriteAsync(new CameraRequest(CameraOp.Capture, completion), linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
         return await completion.Task.ConfigureAwait(false);
     }
 
@@ -110,18 +128,24 @@ public sealed class CameraManager : IAsyncDisposable
         }
     }
 
+    // Kamera aça bilmədikdən sonra hər sorğuda yenidən enumerate etmək DirectShow-da 100+ms sürür.
+    // Backoff: uğursuzluqdan sonra 2 saniyə ərzində yenidən cəhd etmə — sıraya yığılmış istəklərə
+    // dərhal null qaytar (test ssenarilərində 20 paralel istəyin timeout-a düşməməsi üçün kritik).
+    private DateTime _nextOpenAttemptUtc = DateTime.MinValue;
+    private static readonly TimeSpan OpenFailBackoff = TimeSpan.FromSeconds(2);
+
     private CameraFrame? TryCapture(ref VideoCapture? cap)
     {
-        // Lazy open: kamera yalnız birinci sorğuda açılır. Açıla bilmirsə null qaytarır
-        // və növbəti sorğuda yenidən cəhd edir (headless CI mühitində normal davranış).
         if (cap is null)
         {
+            if (DateTime.UtcNow < _nextOpenAttemptUtc) return null;
             try
             {
                 var v = new VideoCapture(_cameraIndex);
                 if (!v.IsOpened())
                 {
                     v.Dispose();
+                    _nextOpenAttemptUtc = DateTime.UtcNow + OpenFailBackoff;
                     _log.LogWarning("VideoCapture({Index}) açılmadı — kamera yoxdur və ya artıq istifadədədir.", _cameraIndex);
                     return null;
                 }
@@ -130,6 +154,7 @@ public sealed class CameraManager : IAsyncDisposable
             }
             catch (Exception ex)
             {
+                _nextOpenAttemptUtc = DateTime.UtcNow + OpenFailBackoff;
                 _log.LogWarning(ex, "VideoCapture yaratmaq mümkün olmadı.");
                 return null;
             }
@@ -159,4 +184,42 @@ internal enum CameraOp { Capture }
 
 internal sealed record CameraRequest(CameraOp Op, TaskCompletionSource<CameraFrame?> Completion);
 
-public sealed record CameraFrame(int Width, int Height, byte[] Bgra);
+/// <summary>
+/// Bir kamera kadrı — BGRA8 (4 bayt/piksel).
+/// <para>
+/// <b>KRİTİK invariant (CLAUDE.md concurrency/crash sinfi):</b> <see cref="Bgra"/>-nın
+/// uzunluğu DƏQİQ <c>Width * Height * 4</c> olmalıdır. Preprocess kodu bu buferi
+/// <c>Marshal.Copy(...)</c> ilə <c>Width×Height×CV_8UC4</c> ölçüsündə ayrılmış NATIVE
+/// OpenCV buferinə köçürür. Uzunluq böyük olarsa native heap-dən kənara yazılır →
+/// <c>AccessViolationException</c> (tutulmayan, prosesi dərhal öldürür). Bu, məhz
+/// Python versiyasında müşahidə olunan izahsız çökmə sinfidir — invariant burada,
+/// tək nöqtədə məcburi edilir.
+/// </para>
+/// </summary>
+public sealed record CameraFrame
+{
+    public int Width { get; }
+    public int Height { get; }
+    public byte[] Bgra { get; }
+
+    /// <summary>BGRA8 üçün gözlənilən bayt sayı.</summary>
+    public int ExpectedByteCount => checked(Width * Height * 4);
+
+    public CameraFrame(int width, int height, byte[] bgra)
+    {
+        if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width), width, "Width müsbət olmalıdır.");
+        if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height), height, "Height müsbət olmalıdır.");
+        ArgumentNullException.ThrowIfNull(bgra);
+
+        var expected = checked(width * height * 4);
+        if (bgra.Length != expected)
+            throw new ArgumentException(
+                $"BGRA buferinin uzunluğu {bgra.Length}, gözlənilən {expected} ({width}x{height}x4). " +
+                "Uyğunsuzluq native heap pozuntusuna və prosesin çökməsinə səbəb olur.",
+                nameof(bgra));
+
+        Width = width;
+        Height = height;
+        Bgra = bgra;
+    }
+}

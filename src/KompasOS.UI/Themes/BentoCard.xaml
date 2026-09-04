@@ -5,17 +5,31 @@
     xmlns:md="http://materialdesigninxaml.net/winfx/xaml/themes">
 
     <!--
-        BentoCard chrome — Fluent 2 elevation + rounded panel, hover-də daha yüksək
-        elevation. Rənglər DynamicResource ilə tema-adaptivdir.
-        AccentColor default olaraq Brand.Amber-ə düşür (istifadəçi Setter ilə override edə bilər).
+        BentoCard chrome — referans redizaynı: bir ton açıq kart (#161616), incə
+        kənar (#262626), BÖYÜK radius (Radius.Panel = 20). Rənglər DynamicResource
+        ilə tema-adaptivdir.
+
+        REDİZAYN QEYDİ — sol aksent zolağı SİLİNDİ. Referansda kartlar tam neytraldır
+        və aksent (laym) yalnız aktiv/əsas elementə düşür; hər kartda zolaq olsa aksent
+        «az işlənən» olmaqdan çıxır. Zolağın 15 px-i də məzmuna qaytarılır — dar
+        kartlarda düymələrin kəsilməsinin səbəblərindən biri idi.
+        `AccentColor` xassəsi QALIR (başlıq ikonunun rəngi) və defolt neytraldır;
+        ekran onu semantik rənglə (State.Danger və s.) override edə bilər.
     -->
 
     <Style x:Key="BentoCard.Default" TargetType="{x:Type bento:BentoCard}">
         <Setter Property="Background" Value="{DynamicResource Bg.Card}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Border.Divider}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Border.Card}" />
         <Setter Property="BorderThickness" Value="1" />
+        <!--
+            DİQQƏT — Padding BÖYÜDÜLMƏMƏLİDİR. `BentoGrid` sətir hündürlüyünü SABİT
+            saxlayır (CellSize = 120 px); kartın daxili boşluğu artdıqca məzmuna qalan
+            hündürlük eyni qədər AZALIR. Padding.Lg (24) sınandı və `Sürətli keçidlər`
+            kartındakı 44 px-lik düymələr 42 px-ə sıxılıb aşağıdan kəsildi.
+            Radius/kənar redizaynı burada, boşluq isə 16 px-də qalır.
+        -->
         <Setter Property="Padding" Value="{StaticResource Padding.Md}" />
-        <Setter Property="AccentColor" Value="{DynamicResource Brand.Amber}" />
+        <Setter Property="AccentColor" Value="{DynamicResource Text.Secondary}" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
@@ -35,12 +49,6 @@
                                 <TranslateTransform x:Name="RootTranslate" Y="0" />
                             </Border.RenderTransform>
                             <DockPanel LastChildFill="True">
-                                <!-- Accent stripe — sol kənar, Fluent 2 kart identifikatoru. -->
-                                <Border DockPanel.Dock="Left"
-                                        Width="3"
-                                        Margin="0,4,12,4"
-                                        CornerRadius="2"
-                                        Background="{TemplateBinding AccentColor}" />
                                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
                                     <md:PackIcon x:Name="TitleIcon"
                                                  Kind="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=Circle}"
@@ -52,6 +60,8 @@
                                                VerticalAlignment="Center"
                                                FontWeight="SemiBold"
                                                FontSize="14"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{TemplateBinding Title}"
                                                Foreground="{DynamicResource Text.Primary}" />
                                 </StackPanel>
                                 <ContentPresenter />
@@ -117,12 +127,7 @@
                                 <TranslateTransform x:Name="RootTranslate" Y="0" />
                             </Border.RenderTransform>
                             <DockPanel LastChildFill="True">
-                                <Border DockPanel.Dock="Left"
-                                        Width="4"
-                                        Margin="0,4,16,4"
-                                        CornerRadius="2"
-                                        Background="{TemplateBinding AccentColor}" />
-                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,16">
                                     <md:PackIcon x:Name="TitleIcon"
                                                  Kind="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=Circle}"
                                                  Width="24" Height="24"

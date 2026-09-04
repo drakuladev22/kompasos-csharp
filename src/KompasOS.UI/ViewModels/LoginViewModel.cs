@@ -1,6 +1,5 @@
 using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -13,90 +12,68 @@ using Microsoft.Extensions.Logging;
 
 namespace KompasOS.UI.ViewModels;
 
+/// <summary>
+/// Python `AdminLoginScreen`/`AdminLoginUseCase.login()` ekvivalenti (authentication.py:282,
+/// group_a_entry.py). Səhər gündəlik ilk giriş — username + parol.
+/// PIN yalnız fasilə/qayıdış üçün ayrı modal-da istifadə olunur (BreakPinDialog).
+/// </summary>
 public partial class LoginViewModel : ObservableObject
 {
-    private readonly IEmployeeDirectory _directory;
-    private readonly IAuthService _auth;
+    private readonly IPasswordAuthenticator _auth;
     private readonly INavigationService _nav;
     private readonly ICurrentActorContext _actor;
     private readonly SnackbarMessageQueue? _snackbar;
     private readonly ILogger<LoginViewModel> _log;
+    private readonly IPermissionService _permissions;
 
-    public ObservableCollection<EmployeeSummary> Employees { get; } = new();
-
-    [ObservableProperty] private EmployeeSummary? _selectedEmployee;
-    [ObservableProperty] private string _pin = string.Empty;
+    [ObservableProperty] private string _username = string.Empty;
+    [ObservableProperty] private string _password = string.Empty;
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private bool _isPinInvalid;
-    [ObservableProperty] private TimeSpan? _lockoutRemaining;
+    [ObservableProperty] private bool _isInvalid;
 
-    public LoginViewModel(IEmployeeDirectory directory, IAuthService auth, INavigationService nav, ICurrentActorContext actor, ILogger<LoginViewModel> log, SnackbarMessageQueue? snackbar = null)
+    /// <summary>Bir dəfə uğursuz cəhddən sonra saya-görüş — istifadəçi izləyə bilər.</summary>
+    [ObservableProperty] private int _failedAttempts;
+
+    public LoginViewModel(
+        IPasswordAuthenticator auth,
+        INavigationService nav,
+        ICurrentActorContext actor,
+        ILogger<LoginViewModel> log,
+        IPermissionService permissions,
+        SnackbarMessageQueue? snackbar = null)
     {
-        _directory = directory;
         _auth = auth;
         _nav = nav;
         _actor = actor;
         _log = log;
+        _permissions = permissions;
         _snackbar = snackbar;
     }
 
-    /// <summary>UI görünəndə çağırılır.</summary>
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    /// <summary>UI görünəndə çağırılır — mövcud state-i təmizlə.</summary>
+    public Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        try
-        {
-            IsBusy = true;
-            StatusMessage = "İşçilər yüklənir…";
-            Employees.Clear();
-            var list = await _directory.ListActiveAsync(_actor.CurrentScope, cancellationToken);
-            foreach (var e in list) Employees.Add(e);
-            StatusMessage = list.Count > 0 ? $"{list.Count} işçi tapıldı." : "İşçi siyahısı boşdur (RLS və ya boş DB).";
-        }
-        catch (Exception ex)
-        {
-            _log.LogError(ex, "İşçi siyahısı yüklənə bilmədi");
-            StatusMessage = "İşçi siyahısı yüklənə bilmədi. Bağlantını yoxla.";
-            _snackbar?.Enqueue("DB bağlantısı: hazırda offline (yalnız kioskda çalışır)");
-        }
-        finally { IsBusy = false; }
-    }
-
-    [RelayCommand]
-    private void AppendDigit(string digit)
-    {
-        if (Pin.Length >= 8) return;
-        Pin += digit;
-        IsPinInvalid = false;
-    }
-
-    [RelayCommand]
-    private void Backspace()
-    {
-        if (Pin.Length == 0) return;
-        Pin = Pin[..^1];
-        IsPinInvalid = false;
-    }
-
-    [RelayCommand]
-    private void ClearPin()
-    {
-        Pin = string.Empty;
-        IsPinInvalid = false;
+        Username = string.Empty;
+        Password = string.Empty;
+        StatusMessage = null;
+        IsInvalid = false;
+        return Task.CompletedTask;
     }
 
     [RelayCommand]
     private async Task SubmitAsync()
     {
-        if (SelectedEmployee is null)
+        if (string.IsNullOrWhiteSpace(Username))
         {
-            StatusMessage = "Əvvəl işçini seçin.";
+            StatusMessage = "İstifadəçi adını daxil edin.";
+            IsInvalid = true;
             return;
         }
-        if (Pin.Length < 4)
+        if (string.IsNullOrEmpty(Password))
         {
-            StatusMessage = "PIN ən azı 4 rəqəm olmalıdır.";
-            IsPinInvalid = true;
+            StatusMessage = "Parolu daxil edin.";
+            IsInvalid = true;
             return;
         }
 
@@ -104,43 +81,58 @@ public partial class LoginViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "Yoxlanılır…";
-            var r = await _auth.AuthenticateAsync(SelectedEmployee.Id, Pin, totpCode: null).ConfigureAwait(false);
+            var r = await _auth.LoginAsync(Username, Password).ConfigureAwait(true);
             switch (r.Outcome)
             {
-                case AuthOutcome.Success:
-                    _log.LogInformation("Login uğurlu: {User}", SelectedEmployee.Id);
+                case PasswordLoginOutcome.Success:
+                    if (!await ApplyAuthenticatedActorAsync(r).ConfigureAwait(true))
+                    {
+                        // Hesab konfiqurasiyası yarımçıqdır (məs. mağazaya bağlı rol üçün
+                        // store_id NULL) — fail-closed: sessiya açılmır.
+                        StatusMessage = "Hesab konfiqurasiyası yarımçıqdır. HR-la əlaqə saxlayın.";
+                        IsInvalid = true;
+                        Password = string.Empty;
+                        break;
+                    }
+                    _log.LogInformation("Login uğurlu: {User} rol={Role}", r.Username, r.Role);
                     StatusMessage = "Uğurlu — səhifəyə keçid…";
-                    Pin = string.Empty;
-                    ApplyAuthenticatedActor(SelectedEmployee);
-                    RouteAfterLogin(SelectedEmployee.Role);
+                    Password = string.Empty;
+                    RouteAfterLogin(r.Role);
                     break;
-                case AuthOutcome.InvalidCredentials:
-                    StatusMessage = "PIN səhvdir. Yenidən yoxlayın.";
-                    IsPinInvalid = true;
-                    Pin = string.Empty;
+
+                case PasswordLoginOutcome.InvalidCredentials:
+                    FailedAttempts++;
+                    StatusMessage = $"İstifadəçi adı və ya parol yanlışdır. (Cəhd {FailedAttempts})";
+                    IsInvalid = true;
+                    Password = string.Empty;
                     break;
-                case AuthOutcome.LockedOut:
-                    LockoutRemaining = r.LockoutRemaining;
-                    StatusMessage = $"Hesab kilidli. {r.LockoutRemaining?.TotalMinutes:F0} dəqiqə gözlə.";
-                    IsPinInvalid = true;
-                    Pin = string.Empty;
+
+                case PasswordLoginOutcome.LockedOut:
+                    StatusMessage = "Hesab müvəqqəti bloklanıb — bir az sonra cəhd et.";
+                    IsInvalid = true;
+                    Password = string.Empty;
                     break;
-                case AuthOutcome.TotpRequired:
-                    StatusMessage = "2FA kodu tələb olunur (bu ekran hələ yoxdur).";
+
+                case PasswordLoginOutcome.Deactivated:
+                    StatusMessage = r.DiagnosticMessage ?? "Hesab deaktiv edilib.";
+                    IsInvalid = true;
                     break;
-                case AuthOutcome.TotpInvalid:
-                    StatusMessage = "2FA kodu səhvdir.";
-                    IsPinInvalid = true;
+
+                case PasswordLoginOutcome.MustChangePassword:
+                    // Əvvəl burada yalnız snackbar vardı (TODO) — yəni admin şifrəni
+                    // sıfırladıqdan sonra işçi HEÇ VAXT daxil ola bilmirdi. İndi modal
+                    // açılır, şifrə dəyişilir və istifadəçi avtomatik içəri buraxılır.
+                    await HandleMustChangePasswordAsync().ConfigureAwait(true);
                     break;
-                case AuthOutcome.Deactivated:
-                    StatusMessage = "Hesab deaktiv edilib. HR-la əlaqə saxlayın.";
+
+                case PasswordLoginOutcome.Error:
+                    StatusMessage = r.DiagnosticMessage ?? "Xəta baş verdi.";
+                    _snackbar?.Enqueue("DB bağlantısı: hazırda offline");
                     break;
             }
         }
         catch (Exception ex)
         {
-            // Fail-closed: DB down / lisenziya invalid / gözlənilməz exception — login ekranında qal,
-            // istifadəçini snackbar-la məlumatlandır. NavigasiyanI GERI QAYITMA.
             _log.LogError(ex, "Login exception");
             StatusMessage = "Xəta baş verdi. Log-a baxın.";
             _snackbar?.Enqueue("Giriş uğursuz oldu — bağlantını yoxla və yenidən cəhd et");
@@ -148,31 +140,212 @@ public partial class LoginViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
-    private void ApplyAuthenticatedActor(EmployeeSummary emp)
+    /// <summary>
+    /// <c>must_change_password</c> axını: modal açılır, istifadəçi yeni şifrə təyin edir,
+    /// uğurlu olarsa dərhal yeni şifrə ilə avtomatik login edilir (istifadəçi ikinci dəfə
+    /// yazmasın — UX). Ləğv edilərsə login ekranında qalır.
+    /// </summary>
+    private async Task HandleMustChangePasswordAsync()
     {
-        // Real tenant/store scope portal-ları hələ Login PIN axınına qoşulmayıb (bax
-        // ICurrentActorContext yorumu). Hazırda mövcud placeholder tenant scope-u yenidən
-        // istifadə edirik; StoreScope isə RBAC qaydasına görə seçilir:
-        //   Seller / CameraOperator → SingleStore  (kiosk-bound tək mağaza)
-        //   StoreManager           → ForStores    (1 mağaza, gələcəkdə cluster)
-        //   HR/CEO/Root/Admin      → AllStores    (şəbəkə səviyyəsi)
-        var tenantScope = _actor.CurrentScope;
-        var storeScope = emp.Role switch
+        StatusMessage = "Şifrə dəyişdirilməlidir.";
+
+        var owner = System.Windows.Application.Current?.Windows
+            .OfType<System.Windows.Window>()
+            .FirstOrDefault(w => w.IsActive)
+            ?? System.Windows.Application.Current?.MainWindow;
+
+        var dialog = new Views.Shared.ChangePasswordWindow(
+            _auth, Username,
+            "Administrator şifrənizi sıfırlayıb. Davam etmək üçün yeni şifrə təyin edin.");
+        if (owner is not null && !ReferenceEquals(owner, dialog)) dialog.Owner = owner;
+
+        var ok = dialog.ShowDialog();
+        if (ok != true || !dialog.Changed || dialog.NewPassword is null)
         {
-            SystemRole.Seller or SystemRole.CameraOperator when emp.StoreId is { } sid =>
+            StatusMessage = "Şifrə dəyişdirilmədi — giriş edilmədi.";
+            IsInvalid = true;
+            Password = string.Empty;
+            return;
+        }
+
+        _snackbar?.Enqueue("Şifrə yeniləndi.");
+
+        // Yeni şifrə ilə avtomatik login — istifadəçi yenidən yazmasın.
+        var again = await _auth.LoginAsync(Username, dialog.NewPassword).ConfigureAwait(true);
+        if (again.Outcome != PasswordLoginOutcome.Success)
+        {
+            StatusMessage = "Şifrə yeniləndi. İndi yeni şifrə ilə daxil olun.";
+            Password = string.Empty;
+            return;
+        }
+
+        if (!await ApplyAuthenticatedActorAsync(again).ConfigureAwait(true))
+        {
+            StatusMessage = "Hesab konfiqurasiyası yarımçıqdır. HR-la əlaqə saxlayın.";
+            IsInvalid = true;
+            Password = string.Empty;
+            return;
+        }
+
+        _log.LogInformation("Login uğurlu (şifrə dəyişikliyindən sonra): {User} rol={Role}",
+            again.Username, again.Role);
+        StatusMessage = "Uğurlu — səhifəyə keçid…";
+        Password = string.Empty;
+        RouteAfterLogin(again.Role);
+    }
+
+    /// <summary>Mağazaya bağlı olmalı olan rollar — bunlar üçün <c>store_id</c> NULL ola bilməz.</summary>
+    private static bool IsStoreScopedRole(SystemRole role) =>
+        role is SystemRole.Seller or SystemRole.CameraOperator or SystemRole.StoreManager;
+
+    /// <summary>
+    /// Aktor kontekstini qurur. <c>false</c> qaytarırsa login rədd edilməlidir.
+    /// </summary>
+    private async Task<bool> ApplyAuthenticatedActorAsync(PasswordLoginResult r)
+    {
+        if (r.EmployeeId is not Guid empId) return false;
+        var tenantScope = r.TenantId is Guid tId
+            ? TenantScope.Create(tId)
+            : _actor.CurrentScope;
+
+        // TƏHLÜKƏSİZLİK FIX (fail-open → fail-closed):
+        // Əvvəl `switch` qolları `when r.StoreId is Guid sid` guard-ı ilə yazılmışdı və
+        // `store_id` NULL olduqda guard uğursuz olub `_ => StoreScope.AllStores(...)`
+        // default qoluna düşürdü. Yəni miqrasiya artefaktı və ya əl ilə INSERT nəticəsində
+        // `store_id IS NULL` olan bir Satıcı login etdikdə BÜTÜN şəbəkənin mağazalarını
+        // görürdü. İndi belə hal login-i rədd edir.
+        if (IsStoreScopedRole(r.Role) && r.StoreId is not Guid)
+        {
+            _log.LogError(
+                "LOGIN_REJECTED_NO_STORE employee={Emp} role={Role} — mağazaya bağlı rol üçün store_id NULL-dur.",
+                empId, r.Role);
+            return false;
+        }
+
+        var storeScope = r.Role switch
+        {
+            SystemRole.Seller or SystemRole.CameraOperator when r.StoreId is Guid sid =>
                 StoreScope.SingleStore(tenantScope, sid),
-            SystemRole.StoreManager when emp.StoreId is { } sid =>
+            SystemRole.StoreManager when r.StoreId is Guid sid =>
                 StoreScope.ForStores(tenantScope, new[] { sid }),
+            // Bura yalnız mağazaya bağlı OLMAYAN rollar (Root/Ceo/Admin/HrAdmin) düşür —
+            // yuxarıdakı guard store-scoped rolları artıq kəsib.
             _ => StoreScope.AllStores(tenantScope)
         };
-        _actor.SetAuthenticatedActor(emp.Id, emp.Role, tenantScope, storeScope);
+        // ─────────────────── K-14: FƏRDİ İCAZƏLƏRİN YÜKLƏNMƏSİ ───────────────────
+        //
+        // `ICurrentActorContext.SetOverrides` produksiyada HEÇ VAXT çağırılmırdı — yəni
+        // fərdi `DENY` UI-da ümumiyyətlə tətbiq olunmurdu və fərdi `GRANT` görünmürdü.
+        // Menyu və route qapıları yalnız rol-defoltuna görə qərar verirdi.
+        //
+        // FAIL-CLOSED: oxu alınmasa login RƏDD EDİLİR. Sükutla davam etmək daha pisdir —
+        // istifadəçi məhz ondan GERİ ALINMIŞ bölmələri görərdi və bu, «görmək = səlahiyyət»
+        // qaydasının pozuntusu olardı (CLAUDE.md). Mağaza-scope-suz rolun rədd edilməsi
+        // ilə eyni məntiq.
+        PermissionOverrideSet overrides;
+        try
+        {
+            overrides = await _permissions
+                .ListOverridesAsync(tenantScope, empId).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex,
+                "LOGIN_REJECTED_OVERRIDES_UNAVAILABLE employee={Emp} — fərdi icazələr oxunmadı.", empId);
+            return false;
+        }
+
+        // ⚠ SIRA VACİBDİR: override-lar `SetAuthenticatedActor`-dan ƏVVƏL qurulur.
+        // Həmin metod `AuthChanged` hadisəsini atəşləyir, `ShellViewModel` isə dərhal
+        // menyunu YENİDƏN QURUR. Əvvəl override-lar sonra təyin olunurdu və menyu artıq
+        // yalnız rol-defoltundan qurulmuş olurdu — yəni geri alınmış bölmə yenə görünürdü.
+        // (Bu sıra səhvi məhz `LoginOverrideLoadingTests` tərəfindən tutuldu.)
+        _actor.SetOverrides(overrides.Granted, overrides.Denied);
+        _actor.SetAuthenticatedActor(empId, r.Role, tenantScope, storeScope);
+
+        if (!overrides.IsEmpty)
+            _log.LogInformation(
+                "LOGIN_OVERRIDES employee={Emp} granted={Granted} denied={Denied}",
+                empId, overrides.Granted.Count, overrides.Denied.Count);
+
+        return true;
     }
 
     private void RouteAfterLogin(SystemRole role)
     {
-        // Seller və CameraOperator → kiosk (tam-ekran, sidebar-sız).
-        // Digərləri (HR/CEO/Root/StoreManager/Admin) → admin dashboard.
-        var route = role is SystemRole.Seller or SystemRole.CameraOperator ? "kiosk" : "admin";
+        // TƏHLÜKƏSİZLİK FIX: əvvəl bu metod `role` parametrini TAMAMİLƏ iqnor edir və
+        // hər kəsi "admin"-ə göndərirdi. Seller/CameraOperator login etdikdə shell
+        // (header+sidebar) gizlənirdi, AMMA mərkəzdəki ContentControl-da AdminDashboardView
+        // tam ekranda render olunurdu (DB health, işçi sayı, permission statistikası) —
+        // CLAUDE.md-nin "görmək = səlahiyyət" qaydasının pozuntusu.
+        var route = role switch
+        {
+            // Satıcı kiosk ekranına düşür — admin panelini görmür.
+            SystemRole.Seller => "kiosk",
+            // K-13: kamera operatoru öz İŞ YERİNƏ düşür. Əvvəl o da «kiosk»-a gedirdi və
+            // bu, kilidin açılmasını mənasız edərdi: yan menyu görünsə də, açılan ekran
+            // yenə kiosk olardı. Onun yeganə vəzifəsi qayıdışları təsdiqləməkdir.
+            SystemRole.CameraOperator => "leave-verification",
+            _ => "admin",
+        };
+
         _nav.NavigateTo(route);
+
+        // ─────────────────────────────────────────────────────────────────────
+        // Y-64 — «Uğurlu» yazır, sidebar açılır, mərkəzdə isə HƏLƏ LOGIN FORMU qalır.
+        //
+        // `admin` marşrutu `can_view_system_health` VƏ YA `can_view_employee_reports`
+        // tələb edir. Hər ikisi olmayan aktor üçün `NavigateTo` `SetCurrent` çağırmır —
+        // yəni `CurrentView` LoginView olaraq qalır, halbuki `IsShellVisible` artıq
+        // `true`-dur. İstifadəçi «daxil oldum, amma ekran açılmadı» görür və səbəbini
+        // bilmir.
+        //
+        // Defolt rollarda baş vermir; fərdi REVOKE halında baş verir — yəni məhz K-14
+        // (fərdi icazələrin nəzərə alınması) düzəldiləndən sonra AKTİVLƏŞİR.
+        //
+        // Həll: keçid baş tutmayıbsa aktorun HƏQİQƏTƏN görə bildiyi ilk menyu elementinə
+        // düşürük. Menyu artıq `HasPermission` ilə qurulub, yəni orada görünən hər route
+        // marşrut qapısından da keçir — «görmək = səlahiyyət» pozulmur.
+        // ─────────────────────────────────────────────────────────────────────
+        if (!string.Equals(_nav.CurrentRoute, route, StringComparison.Ordinal))
+            NavigateToFirstReachable(route);
     }
+
+    /// <summary>
+    /// İlk keçid rədd olunanda aktorun görə bildiyi ilk ekrana düşür.
+    /// <para>
+    /// Heç bir ekran əlçatan deyilsə naviqasiya OLDUĞU KİMİ qalır (login formu görünür) və
+    /// istifadəçiyə AÇIQ səbəb yazılır — sükutla boş ekran göstərmək daha pisdir: istifadəçi
+    /// proqramı sınıq sayar, halbuki problem icazə konfiqurasiyasındadır.
+    /// </para>
+    /// </summary>
+    private void NavigateToFirstReachable(string attempted)
+    {
+        foreach (var route in FallbackRoutes)
+        {
+            if (string.Equals(route, attempted, StringComparison.Ordinal)) continue;
+
+            _nav.NavigateTo(route);
+            if (string.Equals(_nav.CurrentRoute, route, StringComparison.Ordinal))
+            {
+                _log.LogWarning(
+                    "LOGIN_ROUTE_FALLBACK attempted={Attempted} landed={Landed} — aktorun " +
+                    "ilkin ekrana icazəsi yoxdur (fərdi revoke ehtimalı).", attempted, route);
+                return;
+            }
+        }
+
+        StatusMessage = "Daxil oldunuz, lakin heç bir ekrana icazəniz yoxdur — " +
+                        "administratorla əlaqə saxlayın.";
+    }
+
+    /// <summary>
+    /// Ehtiyat marşrutlar — ƏN AZ səlahiyyət tələb edəndən başlayaraq.
+    /// <c>profile</c> birincidir, çünki onun qapısı yalnız «daxil olmuş» olmaqdır, yəni
+    /// autentifikasiyadan keçən hər kəs oraya düşə bilir.
+    /// </summary>
+    private static readonly string[] FallbackRoutes =
+    {
+        "profile", "daily-attendance", "leave-verification", "fines-review", "analytics",
+    };
 }

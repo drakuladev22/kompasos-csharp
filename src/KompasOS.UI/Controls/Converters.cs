@@ -150,11 +150,20 @@ public sealed class RouteEqualsToForegroundConverter : IMultiValueConverter
         => throw new NotImplementedException();
 }
 
-/// <summary>null/empty → Collapsed, əks halda Visible</summary>
+/// <summary>
+/// null/empty → Collapsed, əks halda Visible. <c>ConverterParameter=«Invert»</c> tərsinə
+/// çevirir — «status mətni BOŞDURSA normal məzmunu göstər» naxışı üçün (məs. kiosk kartları:
+/// mətn dolu olanda səbəb görünür, normal məzmun gizlənir).
+/// </summary>
 public sealed class StringNotEmptyToVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        => value is string s && !string.IsNullOrWhiteSpace(s) ? Visibility.Visible : Visibility.Collapsed;
+    {
+        var hasText = value is string s && !string.IsNullOrWhiteSpace(s);
+        if (parameter is string p && string.Equals(p, "Invert", StringComparison.OrdinalIgnoreCase))
+            hasText = !hasText;
+        return hasText ? Visibility.Visible : Visibility.Collapsed;
+    }
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotImplementedException();
 }

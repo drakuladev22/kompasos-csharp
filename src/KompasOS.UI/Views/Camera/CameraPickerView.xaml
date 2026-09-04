@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Camera.CameraPickerView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Camera.CameraPickerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -20,11 +20,6 @@
             <TextBlock Text="Kamera seçimi"
                        Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
-            <TextBlock Text="Notebook-un daxili kamerası ilə USB kamera arasında keçid. Seçim tam qüvvəyə minmək üçün tətbiqin yenidən açılması tələb olunur."
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}"
-                       Margin="0,4,0,0"
-                       TextWrapping="Wrap" />
         </StackPanel>
 
         <!-- Siyahı + önbaxış -->

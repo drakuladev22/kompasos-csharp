@@ -113,7 +113,7 @@ public sealed class PerformanceReviewsUseCase
 
         await _reviews.SaveAsync(scope, review, ct).ConfigureAwait(false);
         // Audit istisna udmur (CLAUDE.md §5).
-        await _audit.WriteAsync($"{action}:{review.Id}:{employeeId}:{period}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{action}:{review.Id}:{employeeId}:{period}", actorId, scope, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(review.CollectEvents(), ct).ConfigureAwait(false);
 
         // ŞƏXSİ bildiriş — TENANT_NOTIFICATION_AUDIENCE süzgəcindən asılı deyil.

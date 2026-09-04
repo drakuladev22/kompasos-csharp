@@ -74,7 +74,13 @@ public sealed class InvalidPointsException : InvalidOperationException
 public sealed class PointsEntry : AggregateRoot
 {
     public const int MinReasonLength = 10;
-    /// <summary>Fallback — həqiqi mənbə <c>system_limits.SALES_POINTS_DISPUTE_WINDOW_HOURS</c>.</summary>
+    /// <summary>Fallback — həqiqi mənbə <c>system_limits.SALES_POINTS_DISPUTE_WINDOW_HOURS</c>.
+    /// <para>
+    /// <b>Y-32:</b> həmin parametri artıq <c>SalesPointsUseCase.ResolveDisputeWindowHoursAsync</c>
+    /// OXUYUR və dəyəri sətrin özünə (<see cref="DisputeWindowHours"/>) yazır. Bu sabit yalnız
+    /// iki halda dövrəyə düşür: (a) tenant sətri yoxdur/qüsurludur, (b) sətir
+    /// <see cref="Reconstitute"/> ilə bərpa olunur və çağıran pəncərəni ötürmür.
+    /// </para></summary>
     public const int DefaultDisputeWindowHours = 72;
 
     public PointsEntry(
@@ -104,6 +110,77 @@ public sealed class PointsEntry : AggregateRoot
         Status = PointsEntryStatus.Active;
         OriginalPoints = points;
         Points = points;
+    }
+
+    /// <summary>HİDRASİYA konstruktoru — <c>points &gt; 0</c> və «uyğunlaşma xal qazandırır»
+    /// yoxlamaları TƏTBİQ OLUNMUR. Bax <see cref="Reconstitute"/> başlığı.</summary>
+    private PointsEntry(
+        Guid entryId, Guid tenantId, Guid employeeId, Guid storeId,
+        MatchConfidence confidence, Guid? salesTransactionId, Money? grossAmount,
+        DateTimeOffset awardedAt, int disputeWindowHours, int points)
+    {
+        Id = entryId;
+        TenantId = tenantId;
+        EmployeeId = employeeId;
+        StoreId = storeId;
+        Confidence = confidence;
+        SalesTransactionId = salesTransactionId;
+        GrossAmount = grossAmount;
+        AwardedAt = awardedAt;
+        DisputeWindowHours = disputeWindowHours;
+        Status = PointsEntryStatus.Active;
+        OriginalPoints = points;
+        Points = points;
+    }
+
+    /// <summary>
+    /// <c>points_ledger</c> sətrindən BƏRPA (Python <c>PostgresSalesPointsRepository._hydrate</c>
+    /// köçürməsi — o da <c>__init__</c>-i qəsdən yan keçir).
+    /// <para>
+    /// <b>Yaratma yoxlamaları YAN KEÇİLİR</b> (<c>points &gt; 0</c>, «uyğunlaşma xal qazandırır»):
+    /// <c>REVERSED</c> sətri də oxunmalıdır və düzəldilmiş sətrin dəyəri sıfıra enə bilər.
+    /// Yoxlamalar YAZMA yolunda qalır.
+    /// </para>
+    /// <para>
+    /// <b>Sxemdə OLMAYAN sahələr üçün dəyər UYDURULMUR, Python ilə EYNİ defolt işlədilir:</b>
+    /// <c>points_ledger</c>-də <c>confidence</c>, <c>gross_amount</c> və pəncərə uzunluğu
+    /// sütunları yoxdur — Python <c>EXACT_MATCH</c> / <c>None</c> / <c>72</c> qoyur, bu port da
+    /// eynisini edir ki, iki tərəf eyni bazadan eyni obyekti bərpa etsin.
+    /// <c>store_id</c> isə <c>sales_transactions</c>-dan JOIN ilə gəlir və satış sətri
+    /// olmayanda <see cref="Guid.Empty"/> qalır (Python-da <c>None</c>).
+    /// </para>
+    /// <para>
+    /// <b>Y-32 QALIQ (data-sync üçün):</b> <paramref name="disputeWindowHours"/> parametri
+    /// MÖVCUDDUR, lakin <c>points_ledger</c>-də uyğun sütun olmadığı üçün repository onu
+    /// ötürə bilmir və bərpa olunan sətir <see cref="DefaultDisputeWindowHours"/> alır.
+    /// Yəni AWARD anında dondurulan tenant pəncərəsi DB round-trip-də itir. Tam həll üçün
+    /// <c>points_ledger.dispute_window_hours</c> sütunu (miqrasiya) və mapper-in həmin
+    /// dəyəri ötürməsi lazımdır — o iş Infrastructure qatındadır. Pəncərənin BURADA cari
+    /// Root dəyəri ilə yenidən hesablanması QƏSDƏN edilmir: bu, artıq verilmiş xalın etiraz
+    /// müddətini geriyə dönüb QISALDA bilərdi.
+    /// </para>
+    /// </summary>
+    public static PointsEntry Reconstitute(
+        Guid entryId, Guid tenantId, Guid employeeId, Guid storeId,
+        int points, DateTimeOffset awardedAt, PointsEntryStatus status,
+        Guid? salesTransactionId = null, Money? grossAmount = null,
+        MatchConfidence confidence = MatchConfidence.ExactMatch,
+        int disputeWindowHours = DefaultDisputeWindowHours,
+        PointsAppealStatus? appealStatus = null, string? disputeReason = null,
+        DateTimeOffset? disputedAt = null, Guid? decidedBy = null,
+        DateTimeOffset? decidedAt = null, string? decisionReason = null)
+    {
+        var entry = new PointsEntry(
+            entryId, tenantId, employeeId, storeId, confidence,
+            salesTransactionId, grossAmount, awardedAt, disputeWindowHours, points);
+        entry.Status = status;
+        entry.AppealStatus = appealStatus;
+        entry.DisputeReason = disputeReason;
+        entry.DisputedAt = disputedAt;
+        entry.DecidedBy = decidedBy;
+        entry.DecidedAt = decidedAt;
+        entry.DecisionReason = decisionReason;
+        return entry;
     }
 
     public Guid Id { get; }

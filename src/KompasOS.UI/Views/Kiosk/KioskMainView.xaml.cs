@@ -22,7 +22,17 @@ public partial class KioskMainView : UserControl
         _clock = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromSeconds(1) };
         _clock.Tick += (_, _) => UpdateClock();
 
-        Loaded += (_, _) => { UpdateClock(); _clock.Start(); };
+        Loaded += (_, _) =>
+        {
+            UpdateClock();
+            _clock.Start();
+
+            // `Loaded += async (…)` YAZILMIR — o, gizli `async void`-dir və tutulmamış
+            // istisna birbaşa `App.xaml.cs`-ə çıxıb prosesi öldürür (K-10/K-11 naxışı).
+            // `LoadAsync` özü tam guard-lıdır (bax `KioskViewModel.RunGuardedAsync`) və
+            // heç vaxt istisna sızdırmır, ona görə burada «atəşlə-unut» təhlükəsizdir.
+            _ = vm.LoadAsync();
+        };
         Unloaded += (_, _) => _clock.Stop();
     }
 

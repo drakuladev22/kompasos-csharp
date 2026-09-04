@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using KompasOS.Core.Application.Tasks;
 using KompasOS.Core.Domain;
 using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Tasks;
 using KompasOS.Core.Interfaces;
 using IServerClock = KompasOS.Core.UseCases.IServerClock;
@@ -18,7 +19,14 @@ using Xunit;
 namespace KompasOS.Core.Tests;
 
 /// <summary>SPEC bölmə 6 — <see cref="TaskWorkflowUseCase"/> invariantları:
-/// yalnız assignee sübut göndərə bilər, self-review qadağası, planlayıcı BİR DƏFƏ eskalasiya edir.</summary>
+/// yalnız assignee sübut göndərə bilər, self-review qadağası, planlayıcı BİR DƏFƏ eskalasiya edir.
+/// <para>
+/// Bu fayl AXIN məntiqini yoxlayır, səlahiyyət qapısını yox — ona görə aktor həmişə
+/// səlahiyyətlidir (<see cref="AlwaysAllowPermissions"/>). Qapının özü
+/// <c>TaskAssignmentPermissionTests</c>-dədir; naxış <c>AttendanceApprovalUseCase</c>
+/// testlərindəki K-20 ayrımının eynisidir.
+/// </para>
+/// </summary>
 public class TaskWorkflowUseCaseTests
 {
     private static readonly Guid Tenant = new("11111111-1111-1111-1111-111111111111");
@@ -26,8 +34,12 @@ public class TaskWorkflowUseCaseTests
     private static readonly Guid Manager = new("33333333-3333-3333-3333-333333333333");
     private static readonly Guid Reviewer = new("44444444-4444-4444-4444-444444444444");
     private static readonly Guid Outsider = new("55555555-5555-5555-5555-555555555555");
+    private static readonly Guid Store = new("66666666-6666-6666-6666-666666666666");
     private static readonly DateTimeOffset T0 = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset Deadline = new(2026, 3, 5, 9, 0, 0, TimeSpan.Zero);
+
+    /// <summary>HR/CEO kəsimi — <c>storeId</c> optional olan yeganə hal.</summary>
+    private static StoreScope Scope => StoreScope.AllStores(TenantScope.ForTests(Tenant));
 
     // ─────────────────────────── ASSIGN ─────────────────────────── //
 
@@ -36,7 +48,7 @@ public class TaskWorkflowUseCaseTests
     {
         var repo = new Repo();
         var uc = MakeUc(repo);
-        var r = await uc.AssignAsync(Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
+        var r = await uc.AssignAsync(Scope, Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
         Assert.Equal(TaskWorkflowOutcome.Ok, r.Outcome);
         Assert.Equal(TaskStatus.Open, r.Task!.Status);
     }
@@ -45,7 +57,7 @@ public class TaskWorkflowUseCaseTests
     public async Task Assign_Invalid_Deadline_Blocked()
     {
         var uc = MakeUc(new Repo());
-        var r = await uc.AssignAsync(Tenant, "başlıq", Assignee, Manager, deadline: T0);
+        var r = await uc.AssignAsync(Scope, Tenant, "başlıq", Assignee, Manager, deadline: T0);
         Assert.Equal(TaskWorkflowOutcome.InvalidInput, r.Outcome);
     }
 
@@ -53,7 +65,7 @@ public class TaskWorkflowUseCaseTests
     public async Task SelfCorrection_Uses_EmployeeSelfCorrection_Source()
     {
         var uc = MakeUc(new Repo());
-        var r = await uc.RequestSelfCorrectionAsync(Tenant, "öz düzəlişim", Assignee, Deadline);
+        var r = await uc.RequestSelfCorrectionAsync(Scope, Tenant, "öz düzəlişim", Assignee, Deadline, storeId: Store);
         Assert.Equal(TaskWorkflowOutcome.Ok, r.Outcome);
         Assert.Equal(TaskSource.EmployeeSelfCorrection, r.Task!.Source);
         Assert.Equal(Assignee, r.Task.AssignedBy);   // özü
@@ -66,9 +78,9 @@ public class TaskWorkflowUseCaseTests
     {
         var repo = new Repo();
         var uc = MakeUc(repo);
-        var assigned = await uc.AssignAsync(Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
+        var assigned = await uc.AssignAsync(Scope, Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
 
-        var r = await uc.SubmitEvidenceAsync(Tenant, assigned.Task!.Id, Outsider, new[] { "url" });
+        var r = await uc.SubmitEvidenceAsync(Scope, Tenant, assigned.Task!.Id, Outsider, new[] { "url" });
         Assert.Equal(TaskWorkflowOutcome.Unauthorized, r.Outcome);
     }
 
@@ -77,9 +89,9 @@ public class TaskWorkflowUseCaseTests
     {
         var repo = new Repo();
         var uc = MakeUc(repo);
-        var assigned = await uc.AssignAsync(Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
+        var assigned = await uc.AssignAsync(Scope, Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
 
-        var r = await uc.SubmitEvidenceAsync(Tenant, assigned.Task!.Id, Assignee, new[] { "http://ev/1" });
+        var r = await uc.SubmitEvidenceAsync(Scope, Tenant, assigned.Task!.Id, Assignee, new[] { "http://ev/1" });
         Assert.Equal(TaskWorkflowOutcome.Ok, r.Outcome);
         Assert.Equal(TaskStatus.EvidenceSubmitted, r.Task!.Status);
     }
@@ -92,10 +104,10 @@ public class TaskWorkflowUseCaseTests
         // Self-correction case-də assignee=assignedBy; approve edən özü olsa qadağa işə düşür.
         var repo = new Repo();
         var uc = MakeUc(repo);
-        var made = await uc.RequestSelfCorrectionAsync(Tenant, "öz düzəlişim", Assignee, Deadline);
-        await uc.SubmitEvidenceAsync(Tenant, made.Task!.Id, Assignee, new[] { "http://ev/1" });
+        var made = await uc.RequestSelfCorrectionAsync(Scope, Tenant, "öz düzəlişim", Assignee, Deadline, storeId: Store);
+        await uc.SubmitEvidenceAsync(Scope, Tenant, made.Task!.Id, Assignee, new[] { "http://ev/1" });
 
-        var r = await uc.ApproveEvidenceAsync(Tenant, made.Task.Id, Assignee);
+        var r = await uc.ApproveEvidenceAsync(Scope, Tenant, made.Task.Id, Assignee);
         Assert.Equal(TaskWorkflowOutcome.InvalidState, r.Outcome);
     }
 
@@ -104,10 +116,10 @@ public class TaskWorkflowUseCaseTests
     {
         var repo = new Repo();
         var uc = MakeUc(repo);
-        var assigned = await uc.AssignAsync(Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
-        await uc.SubmitEvidenceAsync(Tenant, assigned.Task!.Id, Assignee, new[] { "http://ev/1" });
+        var assigned = await uc.AssignAsync(Scope, Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
+        await uc.SubmitEvidenceAsync(Scope, Tenant, assigned.Task!.Id, Assignee, new[] { "http://ev/1" });
 
-        var r = await uc.ApproveEvidenceAsync(Tenant, assigned.Task.Id, Reviewer);
+        var r = await uc.ApproveEvidenceAsync(Scope, Tenant, assigned.Task.Id, Reviewer);
         Assert.Equal(TaskWorkflowOutcome.Ok, r.Outcome);
         Assert.Equal(TaskStatus.Approved, r.Task!.Status);
     }
@@ -117,13 +129,13 @@ public class TaskWorkflowUseCaseTests
     {
         var repo = new Repo();
         var uc = MakeUc(repo);
-        var assigned = await uc.AssignAsync(Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
-        await uc.SubmitEvidenceAsync(Tenant, assigned.Task!.Id, Assignee, new[] { "http://ev/1" });
+        var assigned = await uc.AssignAsync(Scope, Tenant, "başlıq nümunə", Assignee, Manager, Deadline);
+        await uc.SubmitEvidenceAsync(Scope, Tenant, assigned.Task!.Id, Assignee, new[] { "http://ev/1" });
 
-        var shortReason = await uc.RejectEvidenceAsync(Tenant, assigned.Task.Id, Reviewer, "qısa");
+        var shortReason = await uc.RejectEvidenceAsync(Scope, Tenant, assigned.Task.Id, Reviewer, "qısa");
         Assert.Equal(TaskWorkflowOutcome.InvalidState, shortReason.Outcome);
 
-        var ok = await uc.RejectEvidenceAsync(Tenant, assigned.Task.Id, Reviewer, "sənəd düzgün deyil bunu bax");
+        var ok = await uc.RejectEvidenceAsync(Scope, Tenant, assigned.Task.Id, Reviewer, "sənəd düzgün deyil bunu bax");
         Assert.Equal(TaskWorkflowOutcome.Ok, ok.Outcome);
         Assert.Equal(TaskStatus.Rejected, ok.Task!.Status);
     }
@@ -153,7 +165,8 @@ public class TaskWorkflowUseCaseTests
         TimeTrustLevel trust = TimeTrustLevel.ServerVerified, DateTimeOffset? now = null)
     {
         return new TaskWorkflowUseCase(repo,
-            new StaticClock(now ?? T0, trust), new NoopDispatcher(), new NoopAudit());
+            new StaticClock(now ?? T0, trust), new NoopDispatcher(), new NoopAudit(),
+            AlwaysAllowPermissions.Instance, new StoreStaffDirectory());
     }
 
     private sealed class Repo : ITaskRepository

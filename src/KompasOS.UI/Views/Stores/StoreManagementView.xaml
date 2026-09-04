@@ -1,0 +1,242 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Stores.StoreManagementView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ═══ BAŞLIQ ═══ -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Filiallar"
+                           Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                        ToolTip="Siyahını yenilə">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="Yenilə" />
+                    </StackPanel>
+                </Button>
+                <shared:HelpButton TopicKey="stores" Margin="6,0,0,0" />
+            </StackPanel>
+        </Grid>
+
+        <!-- ═══ REDAKTOR PANELİ — «Yeni filial» / «Redaktə» ═══ -->
+        <materialDesign:Card Grid.Row="1"
+                             Margin="16,0,16,12"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
+                             Background="{DynamicResource Bg.Card}"
+                             Visibility="{Binding IsEditorOpen, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="{Binding EditorTitle, Mode=OneWay}"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Margin="0,0,0,10" />
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Kod yalnız YARATMA rejimində redaktə olunur: o, toplu idxal
+                         fayllarının işlətdiyi xarici açardır və dəyişsəydi köhnə kodla
+                         gələn fayl sükutla «filial tapılmadı»-ya düşərdi. -->
+                    <StackPanel Grid.Column="0" Width="160" Margin="0,0,16,0">
+                        <TextBlock Text="Kod"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBox Text="{Binding FormCode, UpdateSourceTrigger=PropertyChanged}"
+                                 IsEnabled="{Binding IsCreateMode}"
+                                 CharacterCasing="Upper"
+                                 MaxLength="32"
+                                 Margin="0,4,0,0"
+                                 ToolTip="BAKI-01 kimi. Yaradıldıqdan sonra dəyişmir." />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Margin="0,0,16,0">
+                        <TextBlock Text="Ad"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBox Text="{Binding FormName, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="120"
+                                 Margin="0,4,0,0" />
+                    </StackPanel>
+
+                    <!-- Brend: SƏRBƏST mətn + mövcud brendlərin təklif siyahısı. Sütun
+                         NOT NULL-dur və heç bir brend kataloqu yoxdur, ona görə tam sərbəst
+                         yazı «Enza Home» / «ENZA HOME» / «Enza  Home» üçlüyünü yaradıb
+                         hesabatların brend qruplaşdırmasını səssizcə parçalayardı. Editable
+                         ComboBox yeni brend açmağa imkan verir, mövcudları isə bir klikdə
+                         eyni yazılışla təkrarlayır. -->
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Brend"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <ComboBox ItemsSource="{Binding BrandSuggestions}"
+                                  Text="{Binding FormBrand, UpdateSourceTrigger=PropertyChanged}"
+                                  IsEditable="True"
+                                  IsTextSearchEnabled="True"
+                                  StaysOpenOnEdit="True"
+                                  Margin="0,4,0,0"
+                                  ToolTip="Mövcud brendi siyahıdan seçin — eyni brendin iki fərqli yazılışı hesabatları parçalayır. Yeni brend üçün sərbəst yaza bilərsiniz." />
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="260" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                        <TextBlock Text="Ünvan"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBox Text="{Binding FormAddress, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,4,0,0" />
+                    </StackPanel>
+
+                    <!-- Qurşaq siyahısı BAZADAN gəlir (pg_timezone_names) — Windows qurşaq
+                         adları Postgres-də tanınmır və səhv dəyər yalnız aylar sonra,
+                         gündəlik tabelin «gün bitdimi» qərarında üzə çıxardı. -->
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="Saat qurşağı"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <ComboBox ItemsSource="{Binding Timezones}"
+                                  SelectedItem="{Binding FormTimezone}"
+                                  IsEditable="True"
+                                  IsTextSearchEnabled="True"
+                                  Margin="0,4,0,0"
+                                  ToolTip="Gündəlik tabelin «gün bitdimi» qərarı bu qurşağa görə verilir." />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Margin="0,0,8,0"
+                            Command="{Binding CancelEditCommand}"
+                            Content="İmtina" />
+                    <Button Style="{StaticResource Button.Primary}"
+                            Command="{Binding SaveCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="ContentSaveOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Yadda saxla" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- ═══ SİYAHI ═══ -->
+        <Grid Grid.Row="2" Margin="{StaticResource Padding.Md}">
+            <DataGrid ItemsSource="{Binding Stores}"
+                      SelectedItem="{Binding SelectedStore}"
+                      IsReadOnly="True"
+                      SelectionMode="Single"
+                      AutoGenerateColumns="False"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
+                      Visibility="{Binding Stores.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Style.Triggers>
+                            <!-- Deaktiv filial GİZLƏNMİR, amma sönük görünür: o, hələ də
+                                 tarixçənin sahibidir. -->
+                            <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                <Setter Property="Opacity" Value="0.55" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Kod" Binding="{Binding Code}" Width="130">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Ad" Binding="{Binding Name}" Width="2*" />
+                    <DataGridTextColumn Header="Brend" Binding="{Binding Brand}" Width="*" />
+                    <DataGridTextColumn Header="Ünvan" Binding="{Binding AddressText}" Width="2*" />
+                    <DataGridTextColumn Header="Saat qurşağı" Binding="{Binding Timezone}" Width="160" />
+                    <DataGridTextColumn Header="Vəziyyət" Binding="{Binding StatusText}" Width="100" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <shared:EmptyState IconKind="StorefrontOutline"
+                               Title="Filial yoxdur"
+                               Message="Şirkət üçün hələ mağaza yaradılmayıb. «Yeni filial» ilə başlayın."
+                               Visibility="{Binding Stores.Count, Converter={StaticResource ZeroToVisibility}}" />
+        </Grid>
+
+        <!-- ═══ ƏMƏLİYYATLAR ═══ -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Margin="16,0,16,0">
+            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Margin="0,0,8,0"
+                    Command="{Binding EditStoreCommand}"
+                    IsEnabled="{Binding HasSelection}"
+                    ToolTip="Seçilmiş filialın adını, brendini, ünvanını və saat qurşağını dəyiş">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="PencilOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Redaktə" />
+                </StackPanel>
+            </Button>
+
+            <Button Style="{StaticResource Button.Danger}"
+                    Margin="0,0,8,0"
+                    Command="{Binding ToggleActiveCommand}"
+                    IsEnabled="{Binding HasSelection}"
+                    ToolTip="Filial silinmir — yalnız sıradan çıxarılır (tarixçə qalır)">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="StoreOffOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="{Binding ToggleActiveText, Mode=OneWay}" />
+                </StackPanel>
+            </Button>
+
+            <Button Style="{StaticResource Button.Primary}"
+                    Command="{Binding NewStoreCommand}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="StorePlusOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Yeni filial" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+
+        <!-- ═══ STATUS ═══ -->
+        <TextBlock Grid.Row="4"
+                   Margin="16,10,16,16"
+                   Text="{Binding StatusMessage, Mode=OneWay}"
+                   TextWrapping="Wrap"
+                   Style="{StaticResource Text.Caption}"
+                   Foreground="{DynamicResource Text.Secondary}" />
+    </Grid>
+</UserControl>

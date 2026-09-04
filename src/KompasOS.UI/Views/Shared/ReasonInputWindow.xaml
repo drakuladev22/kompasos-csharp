@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
-        Width="520" Height="340"
+        Width="520" Height="400"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -13,7 +13,7 @@
         Foreground="{DynamicResource Text.Primary}">
     <!--
       Liquid Glass modal pattern. GlassPanel is used as a sibling background layer
-      (not a wrapper) so that named children (MessageText, ReasonBox, OkButton)
+      (not a wrapper) so that named children (TitleText, MessageText, ReasonBox, OkButton)
       remain in the Window NameScope — GlassPanel's Body ContentPresenter would
       otherwise create a nested NameScope that breaks x:Name.
     -->
@@ -25,20 +25,33 @@
             <glass:GlassPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                               Padding="0" />
             <StackPanel Margin="24">
-                <TextBlock Text="Səbəb daxil edin"
+                <!--
+                  Y-56: başlıq ARTIQ sabit deyil. Əvvəl burada «Səbəb daxil edin» mətni
+                  hardcode idi və çağıranın verdiyi `title` yalnız `Window.Title`-a
+                  yazılırdı — `WindowStyle="None"` səbəbindən o isə HEÇ VAXT görünmür.
+                  Nəticədə 29 fərqli axın (PIN sıfırlama, sənəd nömrəsi, vəzifə kodu…)
+                  eyni yanlış başlıqla açılırdı. İndi mətn `TitleText`-ə yazılır.
+                -->
+                <TextBlock x:Name="TitleText"
                            FontSize="20" FontWeight="SemiBold"
                            Foreground="{DynamicResource Text.Primary}"
-                           Margin="0,0,0,16" />
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,8" />
                 <TextBlock x:Name="MessageText" TextWrapping="Wrap"
                            Foreground="{DynamicResource Text.Secondary}"
                            Margin="0,0,0,12" />
+                <!-- Hint də çağırandan gəlir (Y-56) — «Səbəb» yalnız defoltdur. -->
                 <TextBox x:Name="ReasonBox"
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                         materialDesign:HintAssist.Hint="Səbəb"
-                         AcceptsReturn="True"
                          TextWrapping="Wrap"
-                         Height="80"
+                         VerticalScrollBarVisibility="Auto"
                          TextChanged="ReasonBox_TextChanged" />
+                <TextBlock x:Name="HelperText"
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           Margin="0,6,0,0" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                     <Button Content="Ləğv et" Style="{StaticResource Button.Ghost}"
                             Margin="0,0,8,0" Click="Cancel_Click" />

@@ -1,6 +1,8 @@
-using System;
+﻿using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using KompasOS.Infrastructure.Database;
 using KompasOS.Infrastructure.FaceControl;
@@ -42,13 +44,57 @@ public partial class App : Application
         Directory.CreateDirectory(logDir);
         var configPath = Path.Combine(configDir, "kompasos.config");
 
+        // Fatal safety net — Serilog qurulmamışdan ƏVVƏL qoşulur, çünki XAML/DI init crash-ları
+        // Serilog-a çatmır. XamlParseException varsa fayl/sətir də yazır (əsl root cause fayl).
+        var crashLog = Path.Combine(logDir, "startup-crash.log");
+        void WriteCrash(string prefix, Exception ex)
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.AppendLine($"[{DateTime.UtcNow:o}] {prefix} → {ex.GetType().FullName}: {ex.Message}");
+                for (var cur = ex; cur is not null; cur = cur.InnerException)
+                {
+                    if (cur is System.Windows.Markup.XamlParseException xpe)
+                        sb.AppendLine($"  XAML: {xpe.BaseUri} line {xpe.LineNumber} col {xpe.LinePosition}");
+                    if (cur is System.Windows.Markup.XamlParseException || !ReferenceEquals(cur, ex))
+                        sb.AppendLine($"  → {cur.GetType().FullName}: {cur.Message}");
+                }
+                sb.AppendLine(ex.ToString());
+                sb.AppendLine(new string('-', 60));
+                File.AppendAllText(crashLog, sb.ToString());
+            }
+            catch (Exception logEx)
+            {
+                // Senior review #35 fix: səssiz catch əvəzinə Trace/EventLog-a düş
+                // ki, developer DebugView / Event Viewer ilə ən azı fərqli mənbədə görə bilsin.
+                System.Diagnostics.Trace.WriteLine($"[KompasOS.CrashWriter] {logEx}");
+            }
+        }
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex) WriteCrash("AppDomain.UnhandledException", ex);
+        };
+        DispatcherUnhandledException += (_, args) =>
+        {
+            WriteCrash("Dispatcher.UnhandledException", args.Exception);
+            args.Handled = false;
+        };
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            WriteCrash("Task.UnobservedException", args.Exception);
+        };
+
         // Diaqnostik: hər açılışda argument-ləri qeyd et.
         try
         {
             var argsLog = Path.Combine(configDir, "startup.log");
             File.AppendAllText(argsLog, $"[{DateTime.UtcNow:o}] args=[{string.Join(", ", e.Args)}]\n");
         }
-        catch { /* ignore */ }
+        catch (Exception logEx)
+        {
+            System.Diagnostics.Trace.WriteLine($"[KompasOS.StartupLog] {logEx}");
+        }
 
         // Bootstrap: `--onboard-config` bayrağı ilə açılanda konfiqurasiyanı env-dən yazır və çıxır.
         // Kredentiallar heç vaxt CLI arqumenti kimi ötürülmür — env-dən oxunur ki, proses siyahısına düşməsin.
@@ -64,6 +110,69 @@ public partial class App : Application
         if (Array.IndexOf(e.Args, "--dump-schema") >= 0)
         {
             RunDumpSchemaMode(configPath).GetAwaiter().GetResult();
+            Shutdown(0);
+            return;
+        }
+
+        // Diaq: `--dump-employees` employees cədvəlindəki cari sətirləri log-a yazır.
+        // Sirlər buraya düşmür — pin_hash `<redacted>` kimi göstərilir, yalnız metadata.
+        if (Array.IndexOf(e.Args, "--dump-employees") >= 0)
+        {
+            RunDumpEmployeesMode(configPath).GetAwaiter().GetResult();
+            Shutdown(0);
+            return;
+        }
+
+        // Bootstrap: `--seed-root` env-dən PIN oxu, Argon2id hash-lə, kompasos.employees-ə
+        // Root roluyla INSERT et. İlk quraşdırma üçün single-shot.
+        // Env dəyişənləri (heç vaxt CLI-də ötürülmür):
+        //   KOMPASOS_SEED_ROOT_PIN         — 4-rəqəmli PIN (məcburi)
+        //   KOMPASOS_SEED_ROOT_FULLNAME    — göstərilən ad (məcburi)
+        //   KOMPASOS_SEED_ROOT_TENANT_ID   — mövcud tenant_id (məcburi əgər sxemada var)
+        if (Array.IndexOf(e.Args, "--seed-root") >= 0)
+        {
+            RunSeedRootMode(configPath).GetAwaiter().GetResult();
+            Shutdown(0);
+            return;
+        }
+
+        // Bootstrap: `--seed-password` env-dən username + password oxu, Argon2id hash-lə,
+        // mövcud işçinin `password_hash` sütununu UPDATE et. Login test etmək üçün.
+        //   KOMPASOS_SEED_PASSWORD_USERNAME — mövcud işçinin username-i (məcburi)
+        //   KOMPASOS_SEED_PASSWORD          — yeni parol (məcburi)
+        //   KOMPASOS_SEED_PASSWORD_TENANT_ID — tenant filter (opsional)
+        if (Array.IndexOf(e.Args, "--seed-password") >= 0)
+        {
+            RunSeedPasswordMode(configPath).GetAwaiter().GetResult();
+            Shutdown(0);
+            return;
+        }
+
+        // Bootstrap: `--provision-tenant` — vendor multi-tenant workflow.
+        // Bir atomic tranzaksiyada YARADIR: lisenziya lövbəri (`kompasos.license_tenants`) +
+        // vendor reyestri (`vendor.tenants`) + store + CEO + (opsional) Root.
+        // Wizard-ı bypass edir — vendor operator PC-də bir neçə müştəri şirkəti idarə etmək üçün.
+        // Env dəyişənləri (heç vaxt CLI-də ötürülmür):
+        //   KOMPASOS_PROVISION_COMPANY_NAME        — tenant/şirkət adı (məcburi)
+        //   KOMPASOS_PROVISION_STORE_CODE          — mağaza kodu (məcburi)
+        //   KOMPASOS_PROVISION_STORE_NAME          — mağaza adı (məcburi)
+        //   KOMPASOS_PROVISION_STORE_BRAND         — brand ID (məcburi)
+        //   KOMPASOS_PROVISION_STORE_ADDRESS       — ünvan (opsional)
+        //   KOMPASOS_PROVISION_CEO_FULLNAME        — CEO «Ad Soyad» (məcburi; ilk boşluqdan bölünür)
+        //   KOMPASOS_PROVISION_CEO_USERNAME        — CEO login username (məcburi; ^[a-z0-9][a-z0-9._-]{2,31}$)
+        //   KOMPASOS_PROVISION_CEO_PASSWORD        — CEO password (məcburi, ≥8 simvol)
+        //   KOMPASOS_PROVISION_CEO_EMAIL           — CEO notification_email (opsional)
+        //   KOMPASOS_PROVISION_CONTACT_EMAIL       — şirkət əlaqə e-poçtu (MƏCBURİ; verilməsə CEO_EMAIL
+        //                                            işlədilir — `license_tenants.company_contact_email`
+        //                                            NOT NULL + e-poçt CHECK)
+        //   KOMPASOS_PROVISION_LICENSE_KEY         — mövcud lisenziya açarı (opsional; yoxdursa yaradılır)
+        //   KOMPASOS_PROVISION_ROOT_PIN            — 4-rəqəm; verilirsə Root də yaradılır (opsional)
+        //   KOMPASOS_PROVISION_ROOT_FULLNAME       — Root «Ad Soyad» (Root varsa məcburi)
+        // `provision-tenant.result` faylına yazır:
+        //   TENANT_ID / STORE_ID / CEO_ID / ROOT_ID / LICENSE_KEY / STATUS=OK|FAILED
+        if (Array.IndexOf(e.Args, "--provision-tenant") >= 0)
+        {
+            RunProvisionTenantMode(configPath).GetAwaiter().GetResult();
             Shutdown(0);
             return;
         }
@@ -97,10 +206,73 @@ public partial class App : Application
                 var machineKey = GetMachineKey();
 
                 // Konfiqurasiya + təhlükəsizlik
-                services.AddSingleton<IConfigManager>(_ => new ConfigManager(configPath, machineKey));
+                // FAZA 6 / K-07: `machineKey` ARTIQ ŞİFRƏLƏMƏ AÇARI DEYİL — yalnız köhnə (v1)
+                // faylı bir dəfə açıb DPAPI-əsaslı v2 formatına köçürmək üçün ötürülür.
+                // Bax `ConfigManager` və `ConfigMasterKey` sənədləri.
+                services.AddSingleton<IConfigManager>(sp => new ConfigManager(
+                    configPath, machineKey, keyFilePath: null,
+                    log: sp.GetService<Microsoft.Extensions.Logging.ILogger<ConfigManager>>()));
+
+                // ═══ Y-15 / Y-20 — MƏRKƏZİ POSTGRES HOVUZU ═══
+                // Əvvəl hər repozitoriya ÖZ `NpgsqlDataSource`-unu qururdu: 91 nöqtə / 55 fayl,
+                // hər biri 100 bağlantıya qədər. Supabase pooler sessiya limiti dolurdu və
+                // növbəti sorğu hovuz taymautuna (15 s) qədər bloklanırdı — «tətbiq get-gedə
+                // yavaşlayır və donur» simptomunun mexanizmi məhz bu idi.
+                //
+                // `For(...)` repozitoriyaların onsuz da işlətdiyi EYNİ nüsxəni qaytarır (o,
+                // `IConfigManager` obyektinə bağlıdır). Bu qeydiyyatın üç məqsədi var:
+                // loglamanı qoşmaq, bağlanmada hovuzu drain etmək, və yeni kodun provayderi
+                // normal DI ilə ala bilməsi.
+                services.AddSingleton<KompasOS.Infrastructure.Database.INpgsqlDataSourceProvider>(sp =>
+                    KompasOS.Infrastructure.Database.NpgsqlDataSourceProvider.For(
+                        sp.GetRequiredService<IConfigManager>(),
+                        sp.GetRequiredService<ILoggerFactory>()));
 
                 // Xarici sistemlər — CSHARP-1 baseline stub-ları. Real impl-lər sonrakı fazalarda əvəz olunur.
                 services.AddSingleton<ISupabaseService, SupabaseService>();
+                // Python `_resolve_startup_route` ekvivalenti — splash-dan sonra SchemaMissing /
+                // SetupWizard / Login / ConfigMissing qərarını verir.
+                services.AddSingleton<IStartupRouteResolver, KompasOS.Infrastructure.Database.PostgresStartupRouteResolver>();
+                // Python `AdminLoginUseCase.login(username, password)` ekvivalenti —
+                // səhər gündəlik ilk giriş üçün account authentication.
+                services.AddSingleton<IPasswordAuthenticator, KompasOS.Infrastructure.Security.Argon2PasswordAuthenticator>();
+                // Python `SessionManagementUseCase` (SEC-011) — token SHA-256, idle/absolute
+                // timeout, issue/validate/touch/revoke. Hazırda RAM impl; Postgres impl
+                // (auth_sessions cədvəli) növbəti iterasiyada — interface eyni qalır.
+                services.AddSingleton<ISessionManager, KompasOS.Infrastructure.Security.InMemorySessionManager>();
+                // SEC-01/SEC-05: kiosk terminal PIN throttle + MachineIdentityHash.
+                services.AddSingleton<IMachineIdentity, KompasOS.Infrastructure.Security.WindowsMachineIdentity>();
+                services.AddSingleton<IPinThrottle, KompasOS.Infrastructure.Security.InMemoryPinThrottle>();
+                // CLAUDE.md data-sync tələbi — offline SQLite buffer (%ProgramData%\KompasOS\offline.db)
+                services.AddSingleton<IOfflineBuffer, KompasOS.Infrastructure.Persistence.SqliteOfflineBuffer>();
+                // Buferi arxa fonda boşaldan servis. Bunsuz `SqliteOfflineBuffer`-ə yazılanlar
+                // HEÇ VAXT sinxronlaşmırdı — `ListPendingAsync`/`MarkSyncedAsync` layihədə heç
+                // yerdən çağırılmırdı, yəni şəbəkə kəsiləndə yazılan davamiyyət hadisələri
+                // şəbəkə qayıtdıqdan sonra da itmiş qalırdı.
+                services.AddHostedService<KompasOS.Infrastructure.Persistence.OfflineBufferDrainService>();
+                // Kiosk terminal PIN authenticator — Python `PinHandshakeUseCase` portu.
+                // Argon2 verify + PinThrottle + MachineIdentity. KioskShellViewModel istifadə edir.
+                services.AddSingleton<IKioskPinAuthenticator, KompasOS.Infrastructure.Security.Argon2KioskPinAuthenticator>();
+                // Python `KompasApplication.start_kiosk()` ekvivalenti — ayrı Frameless
+                // FullScreen KioskWindow yaradıb açır.
+                services.AddTransient<KioskShellViewModel>();
+                services.AddSingleton<IKioskLauncher, KioskLauncher>();
+                // Task #221 mərhələ 4 — kiosk işçi ana ekranının 8 kartını REAL mənbələrdən
+                // doldurur (əvvəl hər işçiyə eyni uydurma «1 cərimə · 25 ₼» göstərilirdi).
+                // Stateless-dir, ona görə singleton; mənbələri IServiceProvider-dən lazım
+                // olduqda çözür ki, qeydiyyatdan keçməmiş port kartda SƏBƏB kimi görünsün.
+                services.AddSingleton<KompasOS.UI.Services.Kiosk.EmployeeHomeDataLoader>();
+                // K-17: işçi ana ekranının YAZMA əməliyyatları (məzuniyyət sorğusu, açıq
+                // növbə götürmə/buraxma, tapşırıq sübutu). Loader oxuyur, bu yazır.
+                services.AddSingleton<KompasOS.UI.Services.Kiosk.IEmployeeSelfServiceActions, KompasOS.UI.Services.Kiosk.EmployeeSelfServiceActions>();
+                // Fail-open InMemory stub — UserManagementUseCase, PerformanceReviewsUseCase,
+                // DashboardLayoutUseCase, BulkOperationsUseCase DI qurulmasını təmin edir.
+                services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeRepository,
+                    KompasOS.Infrastructure.Database.InMemoryEmployeeRepository>();
+                // Vaxt ölçmə — Python attendance_events cədvəlinə yazan Postgres logger
+                // (fail-open: cədvəl yoxdursa app log-a düşür, tətbiq çökmür).
+                services.AddSingleton<KompasOS.Core.Interfaces.IAttendanceEventLogger,
+                    KompasOS.Infrastructure.Database.PostgresAttendanceEventLogger>();
                 services.AddSingleton<IPermissionService, SupabasePermissionService>(); // CSHARP-2: real
                 services.AddSingleton<ISessionService, SessionServiceStub>();
 
@@ -131,6 +303,33 @@ public partial class App : Application
                 // qurur, view Unloaded-də dispose etsin — singleton edilsə handle sızması olar).
                 services.AddTransient<KompasOS.UI.ViewModels.Camera.CameraPickerViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Camera.CameraPickerView>();
+                // Kamera operatorunun TƏSDİQ NÖVBƏSİ — 3 addımlı icazə axınının 3-cü addımı.
+                // Bu ekrandan əvvəl `LeaveVerificationUseCase` DI-da mövcud idi, lakin HEÇ BİR
+                // UI onu çağırmırdı — yəni gecikmə cəriməsi real istifadəçi tərəfindən
+                // yaradıla bilmirdi (bax ViewModel başlığı).
+                services.AddTransient<KompasOS.UI.ViewModels.Camera.LeaveVerificationQueueViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Camera.LeaveVerificationQueueView>();
+
+                // Gündəlik tabel — Mağaza Menecerinin ƏSAS gündəlik işi.
+                // Aqreqat (`DailyAttendanceSheet`) və portları mövcud idi, lakin ARADA heç nə
+                // yox idi: nə repo, nə use case, nə ekran. Sistem tabeli modelləşdirir, amma
+                // heç vaxt YARATMIRDI.
+                services.AddSingleton<KompasOS.Core.Interfaces.IDailyAttendanceSheetRepository,
+                    KompasOS.Infrastructure.Database.SupabaseDailyAttendanceSheetRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IAttendanceFactProvider,
+                    KompasOS.Infrastructure.Database.SupabaseAttendanceFactProvider>();
+                services.AddSingleton<KompasOS.Core.UseCases.DailyAttendanceSheetUseCase>();
+                services.AddTransient<KompasOS.UI.ViewModels.Attendance.DailyAttendanceSheetViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Attendance.DailyAttendanceSheetView>();
+
+                // Filial (mağaza) reyestri — mağaza YALNIZ ilk-açılış sihirbazında yaradıla
+                // bilirdi; quraşdırmadan sonra yeni filial açmaq üçün nə port, nə use case,
+                // nə də ekran vardı (bazaya əl ilə INSERT tələb olunurdu).
+                services.AddSingleton<KompasOS.Core.Interfaces.IStoreRepository,
+                    KompasOS.Infrastructure.Database.SupabaseStoreRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.StoreManagementUseCase>();
+                services.AddTransient<KompasOS.UI.ViewModels.Stores.StoreManagementViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Stores.StoreManagementView>();
 
                 // CSHARP-3: PIN + 2FA + audit real impl-ləri
                 services.AddSingleton<IPinHasher, KompasOS.Infrastructure.Security.Argon2PinHasher>();
@@ -140,45 +339,225 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.PinAuthUseCase>();
                 services.AddSingleton<IAuthService, AuthServiceStub>();
 
+                // ─────────────────────────────────────────────────────────────────
+                // İcazə (leave) + illik məzuniyyət + növbə planlaması.
+                //
+                // QEYD: `ILeaveRequestRepository` və `IAnnualLeaveRepository` üçün
+                // layihədə HEÇ BİR impl yox idi, ona görə `LeaveVerificationUseCase`
+                // (cərimə yaradan 3-addımlı ƏSAS axın) və `AnnualLeaveUseCase` DI-yə
+                // ümumiyyətlə qeydiyyatdan keçə bilmirdi — yəni tətbiqdə əlçatan deyildi.
+                // ARTIQ Postgres-ə bağlıdır (aşağıya bax) — RAM impl-ləri testlərdə qalır.
+                // ─────────────────────────────────────────────────────────────────
+                // SWAP: `leave_requests` CLAUDE.md-də AÇIQ AUDİT-KRİTİKdir — RAM-da saxlanması
+                // 3-addımlı icazə axınının (cərimə mənbəyi) hər restartda itməsi demək idi.
+                services.AddSingleton<KompasOS.Core.Interfaces.ILeaveRequestRepository,
+                    KompasOS.Infrastructure.Database.SupabaseLeaveRequestRepository>();
+                // SWAP: illik məzuniyyət balansı — RAM defoltu (21 gün) hər açılışda sıfırlanırdı,
+                // yəni işçi eyni günləri təkrar-təkrar xərcləyə bilirdi.
+                services.AddSingleton<KompasOS.Core.Interfaces.IAnnualLeaveRepository,
+                    KompasOS.Infrastructure.Database.SupabaseAnnualLeaveRepository>();
+                services.AddSingleton<KompasOS.Core.Application.Leaves.LeaveVerificationUseCase>();
+                services.AddSingleton<KompasOS.Core.Application.AnnualLeave.AnnualLeaveUseCase>();
+
+                // Növbə planlaması + dəyişmə (Python `shift_scheduling.py` portu).
+                // `ShiftSwapUseCase`-ə `planning` MÜTLƏQ ötürülməlidir — əks halda təsdiq
+                // matrisi yeniləmir (bölmə 3 qaydası) və audit `swap.approve.matrix_skipped` yazır.
+                // SWAP: Shift Matrix planı — RAM-da olması hər açılışda bütün növbə cədvəlinin
+                // itməsi demək idi (gecikmə hesablanması plana bağlıdır).
+                services.AddSingleton<KompasOS.Core.Application.Shifts.IShiftPlanningRepository,
+                    KompasOS.Infrastructure.Database.SupabaseShiftPlanningRepository>();
+                // SWAP: növbə dəyişmə sorğuları — təsdiq/rədd qərarı audit izi tələb edir.
+                services.AddSingleton<KompasOS.Core.Interfaces.IShiftSwapRepository,
+                    KompasOS.Infrastructure.Database.SupabaseShiftSwapRepository>();
+                services.AddSingleton<KompasOS.Core.Application.Shifts.IShiftConflictNotifier,
+                    KompasOS.Infrastructure.Database.InMemoryShiftConflictNotifier>();
+                services.AddSingleton<KompasOS.Core.Application.Shifts.IWorkModeScheduleReader,
+                    KompasOS.Infrastructure.Database.InMemoryWorkModeScheduleReader>();
+                services.AddSingleton<KompasOS.Core.Application.Shifts.IShiftSwapNotifier,
+                    KompasOS.Infrastructure.Database.InMemoryShiftSwapNotifier>();
+                services.AddSingleton<KompasOS.Core.Application.Shifts.IFeatureModuleToggles,
+                    KompasOS.Infrastructure.Database.InMemoryFeatureModuleToggles>();
+                services.AddSingleton<KompasOS.Core.Application.Shifts.ShiftPlanningUseCase>();
+                services.AddSingleton<KompasOS.Core.Application.Shifts.ShiftSwapUseCase>();
+
+                // Dual-control deadlock guard (Python `dual_control_guard.py` portu).
+                // Dual-control tələb edən icazə flag-inin SONUNCU sahibi silindikdə sistem
+                // "deadlock"-a düşür (heç kim heç nəyi təsdiq edə bilmir). Guard bloklamır —
+                // XƏBƏRDARLIQ verir və audit/security event yazır (tenant qurulmasının ilk
+                // anında təsdiqçi olmur, sərt bloklama quraşdırmanı mümkünsüz edərdi).
+                services.AddSingleton<KompasOS.Core.UseCases.IFlagHolderCounter,
+                    KompasOS.Infrastructure.Database.InMemoryFlagHolderCounter>();
+                services.AddSingleton<KompasOS.Core.UseCases.IDeadlockGuardNotifier,
+                    KompasOS.Infrastructure.Database.InMemoryDeadlockGuardNotifier>();
+                services.AddSingleton<KompasOS.Core.UseCases.ISecurityEventRecorder,
+                    KompasOS.Infrastructure.Database.InMemorySecurityEventRecorder>();
+                services.AddSingleton<KompasOS.Core.UseCases.DualControlDeadlockGuardUseCase>();
+
+                // Fövqəladə giriş (break-glass) — bütün adminlər kilidlənəndə yeganə yol.
+                // ƏVVƏL: `IBreakGlassRepository`-nin produksiya implementasiyası YOX idi
+                // (yalnız iki test double-ı) və `BreakGlassUseCase` DI-da ümumiyyətlə
+                // qeydiyyatdan keçməmişdi — yəni CLAUDE.md-də sadalanan bu mexanizm tam
+                // işləməz vəziyyətdə idi. İndi hər ikisi qoşulub.
+                services.AddSingleton<KompasOS.Core.Interfaces.IBreakGlassRepository,
+                                      KompasOS.Infrastructure.Database.SupabaseBreakGlassRepository>();
+                services.AddSingleton<KompasOS.Core.Application.BreakGlass.BreakGlassUseCase>();
+
                 // Faza 10.2: SystemLimits portu — DB-dən oxu + DefaultLimits fallback + 60s keş.
                 services.AddSingleton<KompasOS.Core.Domain.Policies.ISystemLimits, KompasOS.Infrastructure.Database.SupabaseSystemLimits>();
+
+                // FAZA 6 / K-08 — real NTP qatı. Bunlar olmadan `SystemClock` lokal OS saatını
+                // «server vaxtı» kimi qaytarırdı və bütün `TimeTrustLevel.Untrusted` qapıları
+                // ölü kod idi (cərimə operatorun dəyişdirə bildiyi saat üzərində hesablanırdı).
+                services.AddSingleton<KompasOS.Infrastructure.Timekeeping.SntpClient>();
+                services.AddSingleton<KompasOS.Infrastructure.Timekeeping.NtpTimeSource>();
+                services.AddSingleton<KompasOS.Infrastructure.Timekeeping.INtpTimeSource>(
+                    sp => sp.GetRequiredService<KompasOS.Infrastructure.Timekeeping.NtpTimeSource>());
+                services.AddHostedService<KompasOS.Infrastructure.Timekeeping.NtpSyncWorker>();
 
                 // CSHARP-4: iş axını use-case-ləri (attendance store hələ Supabase-ə bağlanmayıb — CSHARP-5 və ya sonrasında)
                 services.AddSingleton<KompasOS.Core.UseCases.IServerClock, KompasOS.Infrastructure.Database.SystemClock>();
 
                 // CSHARP-5: report exporter
                 services.AddSingleton<KompasOS.Core.UseCases.IReportExporter, KompasOS.Infrastructure.Database.ClosedXmlReportExporter>();
+                // Aylıq hüquqi hesabatlar (FAYL 1 davamiyyət / FAYL 2 premiya-cərimə).
+                // `IReportExporter`-dən AYRIDIR: o, reflection ilə ixtiyari cədvəl yazır,
+                // bu isə sabit sütun müqaviləsi olan sənəd yazır (bax sinif başlığı).
+                services.AddSingleton<KompasOS.Core.Interfaces.IMonthlyReportWriter, KompasOS.Infrastructure.Reporting.ClosedXmlMonthlyReportWriter>();
+                // Aylıq hesabatın FAKT mənbəyi. Yazıcıdan AYRI portdur: yazıcı sətirləri
+                // fayla çevirir, bu isə sətirlərin RƏQƏMLƏRİNİ SQL aqreqatından oxuyur —
+                // ikisi birləşsəydi hesabat məntiqi canlı Postgres olmadan test edilə bilməzdi.
+                // Singleton: sinif `NpgsqlDataSource`-u və cədvəl-mövcudluğu keşini bir dəfə
+                // qurur (SupabaseFineRepository ilə eyni naxış); transient hər ekran açılışında
+                // yeni bağlantı hovuzu yaradardı.
+                services.AddSingleton<KompasOS.Core.Interfaces.IMonthlyReportFactsProvider, KompasOS.Infrastructure.Database.SupabaseMonthlyReportFactsProvider>();
 
-                // CSHARP-4/5/6/V2: in-memory store fallback-ları (real Supabase impl-ləri sonrakı iterasiyada)
-                services.AddSingleton<KompasOS.Core.UseCases.IAttendanceStore, KompasOS.Infrastructure.Database.InMemoryAttendanceStore>();
+                // CSHARP-4/5/6/V2: store portları — bir qismi artıq Supabase-ə keçirilib.
+                // SWAP: Morning Check-in (`attendance_records`) — davamiyyət audit-kritikdir,
+                // RAM-da saxlanması gün ərzindəki bütün təsdiqlərin restartda itməsi idi.
+                services.AddSingleton<KompasOS.Core.UseCases.IAttendanceStore, KompasOS.Infrastructure.Database.SupabaseAttendanceStore>();
                 services.AddSingleton<KompasOS.Core.UseCases.IPermissionFlowStore, KompasOS.Infrastructure.Database.InMemoryPermissionFlowStore>();
+                // InMemory QALIR: `IShiftStore` (növbə başlat/bitir + handoff qeydi) üçün canlı
+                // sxemada UYĞUN CƏDVƏL YOXDUR — `shift_assignments` PLAN cədvəlidir və
+                // `chk_shift_mode` iş rejimi olmadan sətir yazmağa icazə vermir. Bax hesabat.
                 services.AddSingleton<KompasOS.Core.UseCases.IShiftStore, KompasOS.Infrastructure.Database.InMemoryShiftStore>();
-                services.AddSingleton<KompasOS.Core.UseCases.IFineRuleStore, KompasOS.Infrastructure.Database.InMemoryFineRuleStore>();
-                services.AddSingleton<KompasOS.Core.UseCases.IEmployeeSalaryStore, KompasOS.Infrastructure.Database.InMemoryEmployeeSalaryStore>();
-                services.AddSingleton<KompasOS.Core.UseCases.IAttendanceQueryStore, KompasOS.Infrastructure.Database.InMemoryAttendanceQueryStore>();
-                services.AddSingleton<KompasOS.Core.UseCases.IDeviceStore, KompasOS.Infrastructure.Database.InMemoryDeviceStore>();
-                services.AddSingleton<KompasOS.Core.UseCases.IEmbeddingStore, KompasOS.Infrastructure.Database.InMemoryEmbeddingStore>();
+                // SİLİNDİ: `IFineRuleStore` + `IEmployeeSalaryStore` qeydiyyatları.
+                // Bu portlar `FineCalculationUseCase` (maaşın faizi) modelinə aid idi;
+                // model nə Python-da, nə canlı sxemdə mövcud deyildi və production
+                // çağıranı yox idi — bax `InMemoryStores.cs`-dəki izah.
+                // Cərimə növü kataloqu: `FineTypeCatalogItem` + `SupabaseCatalogRepository`.
+                // Avtomatik gecikmə cəriməsi: `LatenessFinePolicy`.
+
+                // SWAP: aylıq davamiyyət hesabatı — RAM impl HƏMİŞƏ boş siyahı qaytarırdı.
+                services.AddSingleton<KompasOS.Core.UseCases.IAttendanceQueryStore, KompasOS.Infrastructure.Database.SupabaseAttendanceQueryStore>();
+                // SWAP: `registered_devices` — lisenziya cihaz limiti RAM sayğacı ilə hər
+                // restartda sıfırlanırdı, yəni limit faktiki olaraq tətbiq olunmurdu.
+                services.AddSingleton<KompasOS.Core.UseCases.IDeviceStore, KompasOS.Infrastructure.Database.SupabaseDeviceStore>();
+                // SWAP: üz vektorları `employees.face_embedding`-dən oxunur — RAM impl boş
+                // enumerable qaytarırdı, yəni dublikat-üz aşkarlanması heç vaxt işləmirdi.
+                services.AddSingleton<KompasOS.Core.UseCases.IEmbeddingStore, KompasOS.Infrastructure.Database.SupabaseEmbeddingStore>();
                 services.AddSingleton<KompasOS.Core.UseCases.IBehaviorStore, KompasOS.Infrastructure.Database.InMemoryBehaviorStore>();
                 services.AddSingleton<KompasOS.Core.UseCases.IAppVersionStore, KompasOS.Infrastructure.Database.InMemoryAppVersionStore>();
 
-                // Faza 10.3: Domain aqreqatı portları (Fine → in-memory; real Supabase impl-i sonrakı iterasiyada).
-                services.AddSingleton<KompasOS.Core.Interfaces.IFineRepository, KompasOS.Infrastructure.Database.InMemoryFineRepository>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IDomainEventDispatcher, KompasOS.Infrastructure.Database.LoggingDomainEventDispatcher>();
+                // Faza 10.3: Domain aqreqatı portları.
+                // SWAP (InMemory → Supabase): cərimə AUDIT-KRİTİK datadır (CLAUDE.md) — RAM-da
+                // saxlanması proqram bağlananda bütün cərimələrin itməsi demək idi.
+                services.AddSingleton<KompasOS.Core.Interfaces.IFineRepository, KompasOS.Infrastructure.Database.SupabaseFineRepository>();
+                // Y-30 — cərimə NƏŞRİNDƏN ƏVVƏLKİ saxlama qapıları.
+                //
+                // ⚠ BU İKİ SƏTİR OLMADAN düzəliş HƏRƏKƏTSİZDİR: `FineReviewUseCase` portları
+                // opsional qəbul edir və `null` = köhnə davranış (dərhal nəşr). Yəni kod
+                // yazılmış, testlər yaşıl, istehsalatda isə sübutsuz pul kəsintisi davam edərdi.
+                //
+                // «Yükləndi» şərti İKİ sütunun BİRLİKDƏ təsdiqidir: `evidence_upload_status`
+                // TƏK BAŞINA kifayət etmir, çünki onun DB defoltu `'SYNCED'`-dir və cərimə
+                // INSERT-i həmin sütunu yazmır — yəni şəkli hələ diskdə olan sətir də bazada
+                // «sinxronlaşmış» görünür. `evidence_drive_file_id` isə YALNIZ baytlar Drive-a
+                // getdikdən sonra doldurulur, ona görə müsbət sübutdur.
+                services.AddSingleton<KompasOS.Core.UseCases.IFineEvidenceSyncReader,
+                    KompasOS.Infrastructure.Database.SupabaseFineEvidenceSyncReader>();
+                services.AddSingleton<KompasOS.Core.UseCases.IFineReviewEmployeeStatusReader,
+                    KompasOS.Infrastructure.Database.SupabaseFineReviewEmployeeStatusReader>();
+
+                // ─────────────────────────────────────────────────────────────
+                // KİOSK «İŞÇİ ANA EKRANI» — 8 kartın MƏNBƏYİ.
+                //
+                // Bu altı port üçün əvvəl YALNIZ test double-ları vardı və heç biri DI-də
+                // qeydiyyatdan keçmirdi: nəticədə kiosk kartları ya boş qalır, ya da (daha
+                // pisi) uydurma rəqəm göstərirdi. `EmployeeHomeDataLoader` hər kartı ayrıca
+                // try/catch ilə yükləyir, ona görə birinin çatışmazlığı qalanını boş qoymur —
+                // amma port qeydiyyatdan keçməsə kart SƏBƏBLƏ birlikdə boş görünür.
+                //
+                // Hamısı Singleton: hər sinif `NpgsqlDataSource`-u bir dəfə qurur
+                // (SupabaseFineRepository ilə eyni naxış); transient hər PIN girişində yeni
+                // bağlantı hovuzu yaradardı.
+                // ─────────────────────────────────────────────────────────────
+                // «Filial köçürmə sorğusu» kartı + EmployeeTransferUseCase.
+                services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeTransferRepository,
+                    KompasOS.Infrastructure.Database.SupabaseEmployeeTransferRepository>();
+                // «Açıq növbələr» kartı. `TryClaimAsync` şərti UPDATE-dir — «ilk basan qazanır»
+                // yarışının qapağı DB sətrindədir, tətbiq tərəfində deyil.
+                services.AddSingleton<KompasOS.Core.Interfaces.IOpenShiftRepository,
+                    KompasOS.Infrastructure.Database.SupabaseOpenShiftRepository>();
+                // «Elanlar» kartı — `AnnouncementUseCase` store-scoping və görünmə pəncərəsini
+                // İKİNCİ qat kimi domendə də tətbiq edir (SQL-dəki süzgəc silinmir).
+                services.AddSingleton<KompasOS.Core.Interfaces.IAnnouncementRepository,
+                    KompasOS.Infrastructure.Database.SupabaseAnnouncementRepository>();
+                services.AddSingleton<KompasOS.Core.Application.Announcements.AnnouncementUseCase>();
+                // «Yaxınlaşan günlər» — ad günləri. Mənbə `kompasos.employees.date_of_birth`-dir,
+                // ayrıca cədvəl YOXDUR. `AnnouncementUseCase` bu portu OPSİONAL qəbul edir: elanlar
+                // onsuz da işləyir, sadəcə ad günü bölməsi səbəbi mətn kimi göstərir.
+                services.AddSingleton<KompasOS.Core.Interfaces.IBirthdayDirectory,
+                    KompasOS.Infrastructure.Database.SupabaseBirthdayDirectory>();
+                // Başlıqdakı zəng — `kompasos.notifications` cədvəlinin oxu yolu. Bu portdan
+                // əvvəl düymə tamamilə dekorativ idi (`UnreadCount` sabit 0).
+                services.AddSingleton<KompasOS.Core.Interfaces.INotificationInbox,
+                    KompasOS.Infrastructure.Database.SupabaseNotificationInbox>();
+                // «Tapşırıqlar» kartı — `ListOpenForAssigneeAsync` YALNIZ işçinin öz sətirlərini
+                // qaytarır (başqasının tapşırığını göstərmək məlumat sızmasıdır).
+                services.AddSingleton<KompasOS.Core.Interfaces.ITaskRepository,
+                    KompasOS.Infrastructure.Database.SupabaseTaskRepository>();
+                // «Xal Balansım» kartı — `GetCardSummaryAsync` TƏK aqreqat sorğudur
+                // (ledger cəmi + bloklanmış mükafat xalları + kataloq), N+1 yoxdur.
+                services.AddSingleton<KompasOS.Core.Interfaces.IPointsEntryRepository,
+                    KompasOS.Infrastructure.Database.SupabasePointsEntryRepository>();
+                // «Növbə təhvili qeydləri» kartı. Görünmə pəncərəsi SQL-də DEYİL, oxu anında
+                // tətbiq olunur — Root həddi dəyişəndə köhnə qeydlər dərhal ona tabe olsun.
+                services.AddSingleton<KompasOS.Core.Interfaces.IShiftHandoffNoteRepository,
+                    KompasOS.Infrastructure.Database.SupabaseShiftHandoffNoteRepository>();
+                // K-17 qalığı: qeydlərin YAZILMASI və qəbulu. Görünmə pəncərəsi + «öz qeydim
+                // deyil» süzgəci də buradadır — əvvəl `EmployeeHomeDataLoader`-də idi, yəni
+                // yazma yolu gələndə eyni qayda iki yerdə yaşayacaqdı.
+                services.AddSingleton<KompasOS.Core.UseCases.ShiftHandoffUseCase>();
+
+                // Qeyd: IDomainEventDispatcher burada YOX, aşağıda bir dəfə register olunur
+                // (InProcessDomainEventDispatcher). Əvvəl burada LoggingDomainEventDispatcher
+                // də vardı — DI "sonuncu qalib" davranışına söykənən gizli dublikat idi.
 
                 // ─────────────────────────────────────────────────────────────────
                 // Wave 1 + Wave 2a — autonomous parity port (24 UC + ~30 interface)
-                // Default: in-memory impl (DI dərhal boot olsun deyə). Real Supabase
-                // impl-lər Infrastructure/Database/Supabase*.cs-də mövcuddur —
-                // production-a keçəndə hər sətri swap et.
+                // Bu bloklar ARTIQ Supabase impl-lərinə keçirilib (əvvəl in-memory idi və
+                // proqram bağlananda bütün data itirdi). InMemory* siniflər SİLİNMİR —
+                // testlərdə fake kimi işlədilir.
                 // ─────────────────────────────────────────────────────────────────
 
                 // HR/Users cluster (7 UC + 4 interface)
-                services.AddSingleton<KompasOS.Core.Interfaces.IPositionRepository, KompasOS.Infrastructure.Database.InMemoryPositionRepository>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeDocumentRepository, KompasOS.Infrastructure.Database.InMemoryEmployeeDocumentRepository>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IStaffingPatternRepository, KompasOS.Infrastructure.Database.InMemoryStaffingPatternRepository>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IStaffingHistoryProvider, KompasOS.Infrastructure.Database.InMemoryStaffingHistoryProvider>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IBackupCatalog, KompasOS.Infrastructure.Database.InMemoryBackupCatalog>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IBackupOperations, KompasOS.Infrastructure.Database.InMemoryBackupOperations>();
+                // SWAP: vəzifə/ştat cədvəli tenant konfiqurasiyasıdır — davamlı olmalıdır.
+                services.AddSingleton<KompasOS.Core.Interfaces.IPositionRepository, KompasOS.Infrastructure.Database.SupabasePositionRepository>();
+                // SWAP: işçi sənədləri (müqavilə, tibbi arayış) — RAM-da saxlanması compliance pozuntusu idi.
+                services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeDocumentRepository, KompasOS.Infrastructure.Database.SupabaseEmployeeDocumentRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IStaffingPatternRepository, KompasOS.Infrastructure.Database.SupabaseStaffingPatternRepository>();
+                // SWAP: ştat tarixçəsi yalnız DB-dən mənalıdır — RAM impl həmişə boş qaytarırdı.
+                services.AddSingleton<KompasOS.Core.Interfaces.IStaffingHistoryProvider, KompasOS.Infrastructure.Database.SupabaseStaffingHistoryProvider>();
+                // SWAP: backup kataloqu/əməliyyatları — real nüsxə metadatası DB-də saxlanılır.
+                services.AddSingleton<KompasOS.Core.Interfaces.IBackupCatalog, KompasOS.Infrastructure.Database.SupabaseBackupCatalog>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IBackupOperations, KompasOS.Infrastructure.Database.SupabaseBackupOperations>();
+                // Toplu maaş dəyişikliyi portu — canlı sxemdə maaş/kompensasiya CƏDVƏLİ YOXDUR
+                // (schema-snapshot.json ilə yoxlandı; Python tərəfdə də belə axın olmayıb).
+                // Adapter çağırılanda AÇIQ NotSupportedException atır — beləcə `Transfer` və
+                // `RoleChange` toplu əməliyyatları işləyir, `SalaryChange` isə səbəbi ilə rədd olur.
+                // Cədvəl miqrasiya ilə gələndə bu sətir real Supabase adapteri ilə əvəz edilməlidir.
+                services.AddSingleton<KompasOS.Core.Application.Employees.IEmployeeCompensationStore,
+                    KompasOS.Infrastructure.Database.UnavailableEmployeeCompensationStore>();
                 services.AddSingleton<KompasOS.Core.Application.Employees.BulkOperationsUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.UserManagementUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.EmployeeProfileUseCase>();
@@ -189,26 +568,49 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.BackupAccessUseCase>();
 
                 // Integration/Config cluster (7 UC + 13 interface + SecretCipher + 3 Erp testers)
-                services.AddSingleton<KompasOS.Infrastructure.Security.SecretCipher>();
-                services.AddSingleton<KompasOS.Core.Interfaces.ITelegramConfigRepository, KompasOS.Infrastructure.Database.InMemoryTelegramConfigRepository>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IPluginRegistry, KompasOS.Infrastructure.Database.InMemoryPluginRegistry>();
+                // DÜZƏLİŞ: əvvəl `AddSingleton<SecretCipher>()` idi, lakin sinifin YEGANƏ
+                // konstruktoru `string keyFilePath` alır — konteyner `string`-i həll edə bilmir və
+                // ilk resolve-da `InvalidOperationException` atılırdı. Qüsur gizli qalmışdı, çünki
+                // SecretCipher yalnız lazy şəkildə (Telegram repo-su açılanda) istənilirdi.
+                // `Default()` DPAPI ilə qorunan `%PROGRAMDATA%\KompasOS\kompasos.secret.key`-i qurur.
+                services.AddSingleton(_ => KompasOS.Infrastructure.Security.SecretCipher.Default());
+                // SWAP: Telegram bot token-i şifrələnmiş şəkildə DB-də qalmalıdır (SecretCipher ilə).
+                // Telegram konfiqurasiyası İKİ port verir: domenə MASKALI
+                // (`ITelegramConfigRepository`), şlüzə isə DEŞİFRƏ olunmuş token
+                // (`ITelegramCredentialsSource`). Hər ikisi EYNİ nüsxədən gəlməlidir —
+                // ayrı-ayrı qeydiyyat iki Npgsql data source və iki keş demək olardı
+                // (Y-15 sayğacını da artırardı).
+                services.AddSingleton<KompasOS.Infrastructure.Database.SupabaseTelegramConfigRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.ITelegramConfigRepository>(sp =>
+                    sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseTelegramConfigRepository>());
+                services.AddSingleton<KompasOS.Infrastructure.Integrations.ITelegramCredentialsSource>(sp =>
+                    sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseTelegramConfigRepository>());
+                // SWAP: quraşdırılmış plugin siyahısı — restart-dan sonra da qalmalıdır.
+                services.AddSingleton<KompasOS.Core.Interfaces.IPluginRegistry, KompasOS.Infrastructure.Database.SupabasePluginRegistry>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IPluginSignatureVerifier, KompasOS.Infrastructure.Database.InMemoryPluginSignatureVerifier>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IErpServerRepository, KompasOS.Infrastructure.Database.InMemoryErpServerRepository>();
+                // SWAP: `erp_servers` çoxserverli 1C konnektorunun MƏNBƏYİDİR — RAM-da olması
+                // hər açılışda bütün ERP server konfiqurasiyalarının itməsi demək idi.
+                services.AddSingleton<KompasOS.Core.Interfaces.IErpServerRepository, KompasOS.Infrastructure.Database.SupabaseErpServerRepository>();
                 services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.HttpOneCConnectionTester>();
                 services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.ComOneCConnectionTester>();
                 services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.FileExchangeConnectionTester>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IErpConnectionTester, KompasOS.Infrastructure.Integrations.OneC.ErpConnectionTester>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IWebhookRepository, KompasOS.Infrastructure.Database.InMemoryWebhookRepository>();
-                services.AddSingleton<KompasOS.Core.Interfaces.ITenantBrandingRepository, KompasOS.Infrastructure.Database.InMemoryTenantBrandingRepository>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IFirstRunEmployeeWriter, KompasOS.Infrastructure.Database.InMemoryFirstRunEmployeeWriter>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IFirstRunStoreWriter, KompasOS.Infrastructure.Database.InMemoryFirstRunStoreWriter>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IFirstRunPositionLookup, KompasOS.Infrastructure.Database.InMemoryFirstRunPositionLookup>();
-                services.AddSingleton<KompasOS.Core.Interfaces.ITenantProvisioning, KompasOS.Infrastructure.Database.InMemoryTenantProvisioning>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IDbEndpointRepository, KompasOS.Infrastructure.Database.InMemoryDbEndpointRepository>();
+                // SWAP: webhook endpoint-ləri + şifrələnmiş secret — konfiqurasiya datasıdır.
+                services.AddSingleton<KompasOS.Core.Interfaces.IWebhookRepository, KompasOS.Infrastructure.Database.SupabaseWebhookRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.ITenantBrandingRepository, KompasOS.Infrastructure.Database.SupabaseTenantBrandingRepository>();
+                // SWAP: ilk quraşdırma sihirbazı — RAM-a yazsa, sihirbaz bitəndə tenant BOŞ qalırdı.
+                services.AddSingleton<KompasOS.Core.Interfaces.IFirstRunEmployeeWriter, KompasOS.Infrastructure.Database.SupabaseFirstRunEmployeeWriter>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IFirstRunStoreWriter, KompasOS.Infrastructure.Database.SupabaseFirstRunStoreWriter>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IFirstRunPositionLookup, KompasOS.Infrastructure.Database.SupabaseFirstRunPositionLookup>();
+                services.AddSingleton<KompasOS.Core.Interfaces.ITenantProvisioning, KompasOS.Infrastructure.Database.SupabaseTenantProvisioning>();
+                // SWAP: DB switcher (Cloud ↔ Private) — endpoint, read-only rejim, offline bufer
+                // boşaltma və `db_migration_events` audit izi HAMISI real DB-də olmalıdır; RAM impl
+                // keçidin pre-flight yoxlamalarını mənasız edirdi (bax CLAUDE.md DB switcher tələbi).
+                services.AddSingleton<KompasOS.Core.Interfaces.IDbEndpointRepository, KompasOS.Infrastructure.Database.SupabaseDbEndpointRepository>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IDatabaseMigrator, KompasOS.Infrastructure.Database.InMemoryDatabaseMigrator>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IReadOnlyModeController, KompasOS.Infrastructure.Database.InMemoryReadOnlyModeController>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IOfflineBufferDrain, KompasOS.Infrastructure.Database.InMemoryOfflineBufferDrain>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IMigrationEventLog, KompasOS.Infrastructure.Database.InMemoryMigrationEventLog>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IReadOnlyModeController, KompasOS.Infrastructure.Database.SupabaseReadOnlyModeController>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IOfflineBufferDrain, KompasOS.Infrastructure.Database.SupabaseOfflineBufferDrain>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IMigrationEventLog, KompasOS.Infrastructure.Database.SupabaseMigrationEventLog>();
                 // Qeyd: port-int UC-ləri Application/{Feature}/ alt-namespace-lərində
                 services.AddSingleton<KompasOS.Core.Application.Notifications.TelegramConfigUseCase>();
                 services.AddSingleton<KompasOS.Core.Application.Plugins.PluginManagementUseCase>();
@@ -222,23 +624,37 @@ public partial class App : Application
                 // Qeyd: bu interface-lər UseCase faylının yanındadır (CLAUDE.md-nin
                 // "UseCase-lə bağlı struktur qaytarırsa use-case faylının yanında" qaydası)
                 // → namespace `KompasOS.Core.UseCases`, `Interfaces` DEYİL.
-                services.AddSingleton<KompasOS.Core.UseCases.ICatalogRepository, KompasOS.Infrastructure.Database.InMemoryCatalogRepository>();
-                services.AddSingleton<KompasOS.Core.UseCases.ICampaignPeriodRepository, KompasOS.Infrastructure.Database.InMemoryCampaignPeriodRepository>();
-                services.AddSingleton<KompasOS.Core.UseCases.IPosThresholdRepository, KompasOS.Infrastructure.Database.InMemoryPosThresholdRepository>();
-                services.AddSingleton<KompasOS.Core.UseCases.IPosThresholdRoleLookup, KompasOS.Infrastructure.Database.InMemoryPosThresholdRoleLookup>();
-                services.AddSingleton<KompasOS.Core.UseCases.ISalesReviewQueueRepository, KompasOS.Infrastructure.Database.InMemorySalesReviewQueueRepository>();
-                services.AddSingleton<KompasOS.Core.UseCases.ISalesPointsAdjuster, KompasOS.Infrastructure.Database.InMemorySalesPointsAdjuster>();
-                services.AddSingleton<KompasOS.Core.UseCases.ISyncConflictRepository, KompasOS.Infrastructure.Database.InMemorySyncConflictRepository>();
-                services.AddSingleton<KompasOS.Core.UseCases.IFineBatchQueries, KompasOS.Infrastructure.Database.InMemoryFineBatchQueries>();
-                services.AddSingleton<KompasOS.Core.UseCases.IOvertimeLogRepository, KompasOS.Infrastructure.Database.InMemoryOvertimeLogRepository>();
-                services.AddSingleton<KompasOS.Core.UseCases.IWorkedHoursProvider, KompasOS.Infrastructure.Database.InMemoryWorkedHoursProvider>();
+                // SWAP: kataloq/kampaniya/POS həddi — hamısı tenant konfiqurasiya datasıdır.
+                services.AddSingleton<KompasOS.Core.UseCases.ICatalogRepository, KompasOS.Infrastructure.Database.SupabaseCatalogRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.ICampaignPeriodRepository, KompasOS.Infrastructure.Database.SupabaseCampaignPeriodRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IPosThresholdRepository, KompasOS.Infrastructure.Database.SupabasePosThresholdRepository>();
+                // SWAP: rol axtarışı — RAM impl həqiqi işçi rollarını görmürdü (səhv icazə qərarı riski).
+                services.AddSingleton<KompasOS.Core.UseCases.IPosThresholdRoleLookup, KompasOS.Infrastructure.Database.SupabasePosThresholdRoleLookup>();
+                // SWAP: satış baxış növbəsi — təsdiq/rədd qərarları audit izi tələb edir.
+                services.AddSingleton<KompasOS.Core.UseCases.ISalesReviewQueueRepository, KompasOS.Infrastructure.Database.SupabaseSalesReviewQueueRepository>();
+                // SWAP: xal köçürməsi `points_ledger`-ə yazılır (köhnə sətir REVERSED + yeni sətir,
+                // bir tranzaksiyada). RAM impl yalnız növbəyə yığırdı — yəni yenidən-təyinat
+                // işçinin balansına HEÇ VAXT təsir etmirdi.
+                services.AddSingleton<KompasOS.Core.UseCases.ISalesPointsAdjuster, KompasOS.Infrastructure.Database.SupabaseSalesPointsAdjuster>();
+                // SWAP: sinxronizasiya konfliktləri — CONFLICT sətirləri HR_Admin əl ilə həll edənə
+                // qədər saxlanmalıdır; RAM-da olması konfliktin sükutla itməsi demək idi (CLAUDE.md).
+                services.AddSingleton<KompasOS.Core.UseCases.ISyncConflictRepository, KompasOS.Infrastructure.Database.SupabaseSyncConflictRepository>();
+                // SWAP: cərimə batch sorğuları — cərimə datası ilə eyni mənbədən oxunmalıdır.
+                services.AddSingleton<KompasOS.Core.UseCases.IFineBatchQueries, KompasOS.Infrastructure.Database.SupabaseFineBatchQueries>();
+                // SWAP: əlavə iş saatları — əmək haqqı hesablamasının girişidir, itməməlidir.
+                services.AddSingleton<KompasOS.Core.UseCases.IOvertimeLogRepository, KompasOS.Infrastructure.Database.SupabaseOvertimeLogRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IWorkedHoursProvider, KompasOS.Infrastructure.Database.SupabaseWorkedHoursProvider>();
                 services.AddSingleton<KompasOS.Core.UseCases.IOvertimeNotifier, KompasOS.Infrastructure.Notifications.LogOvertimeNotifier>();
-                services.AddSingleton<KompasOS.Core.UseCases.ISentReminderLog, KompasOS.Infrastructure.Database.InMemorySentReminderLog>();
+                // SWAP: göndərilmiş xatırlatma jurnalı — RAM-da olması restart-dan sonra EYNİ
+                // xatırlatmanın təkrar göndərilməsi demək idi (idempotentlik pozulurdu).
+                services.AddSingleton<KompasOS.Core.UseCases.ISentReminderLog, KompasOS.Infrastructure.Database.SupabaseSentReminderLog>();
                 services.AddSingleton<KompasOS.Core.UseCases.IReminderSender, KompasOS.Infrastructure.Notifications.LogReminderSender>();
-                services.AddSingleton<KompasOS.Core.UseCases.IExecutiveDigestRepository, KompasOS.Infrastructure.Database.InMemoryExecutiveDigestRepository>();
-                services.AddSingleton<KompasOS.Core.UseCases.IDigestMetricProvider, KompasOS.Infrastructure.Database.InMemoryDigestMetricProvider>();
+                // SWAP: digest abunəlikləri + metrikləri — metriklər yalnız real DB-dən mənalıdır.
+                services.AddSingleton<KompasOS.Core.UseCases.IExecutiveDigestRepository, KompasOS.Infrastructure.Database.SupabaseExecutiveDigestRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.IDigestMetricProvider, KompasOS.Infrastructure.Database.SupabaseDigestMetricProvider>();
                 services.AddSingleton<KompasOS.Core.UseCases.IDigestNotifier, KompasOS.Infrastructure.Notifications.LogDigestNotifier>();
-                services.AddSingleton<KompasOS.Core.UseCases.IBenchmarkMetricProvider, KompasOS.Infrastructure.Database.InMemoryBenchmarkMetricProvider>();
+                // SWAP: mağazalararası benchmark — RAM impl uydurma rəqəm qaytarırdı.
+                services.AddSingleton<KompasOS.Core.UseCases.IBenchmarkMetricProvider, KompasOS.Infrastructure.Database.SupabaseBenchmarkMetricProvider>();
                 services.AddSingleton<KompasOS.Core.UseCases.CatalogManagementUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.CampaignPeriodsUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.PosThresholdUseCase>();
@@ -257,9 +673,15 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.PermissionApprovalUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.ReturnConfirmationUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.ShiftUseCase>();
-                services.AddSingleton<KompasOS.Core.UseCases.FineCalculationUseCase>();
+                // `FineCalculationUseCase` SİLİNDİ — bax yuxarıdakı izah (ölü model).
                 services.AddSingleton<KompasOS.Core.UseCases.FineIssuanceUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FineReviewUseCase>();
+                // K-18 — cərimə etirazı axını. Repozitoriya canlı `kompasos.fine_appeals`
+                // cədvəlinə yazır (yeni DDL YOXDUR); use case həm işçinin göndərmə yolunu,
+                // həm HR-ın qərar yolunu təmin edir və icazə qapıları ORADADIR.
+                services.AddSingleton<KompasOS.Core.Interfaces.IFineAppealRepository,
+                    KompasOS.Infrastructure.Database.SupabaseFineAppealRepository>();
+                services.AddSingleton<KompasOS.Core.UseCases.FineAppealUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.AttendanceReportUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.DeviceRegistrationUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FraudDetectionUseCase>();
@@ -275,9 +697,31 @@ public partial class App : Application
 
                 // CSHARP-6: Root Control (sistema_limits)
                 services.AddSingleton<IRootControlService, KompasOS.Infrastructure.Database.SupabaseRootControlService>();
+                // Root Control şirkət seçicisi: `system_limits` per-tenant olduğu üçün ekran
+                // hansı şirkətə yazacağını istifadəçidən soruşur (bax IRootControlTenantDirectory).
+                services.AddSingleton<KompasOS.Core.Interfaces.IRootControlTenantDirectory,
+                                      KompasOS.Infrastructure.Database.SupabaseRootControlTenantDirectory>();
 
                 // CSHARP-7: inteqrasiyalar
+                // Y-37: tənzimlənməmiş `AddHttpClient()` HƏR klientə 100 saniyəlik defolt
+                // taymaut verirdi və bu, heç bir yerdə görünmürdü. Nəticə: 10 asılı webhook
+                // dispatch-i ~1000 saniyə bloklayır; 80 MB installer zəif kanalda HƏMİŞƏ
+                // 100-cü saniyədə kəsilirdi, yəni avtomatik yeniləmə heç vaxt tamamlanmırdı.
+                //
+                // Buradakı dəyərlər SON TAVANdır. Faktiki per-sorğu həddi Infrastructure
+                // tərəfdə `system_limits`-dən oxunur (TELEGRAM_/ERP_/DRIVE_/UPDATE_*),
+                // yəni Root onları dəyişdirə bilir.
                 services.AddHttpClient();
+                // Adsız (defolt) klient — `HttpClient`-i birbaşa inject edən yerlər.
+                services.AddHttpClient(Microsoft.Extensions.Options.Options.DefaultName,
+                    c => c.Timeout = TimeSpan.FromSeconds(30));
+                services.AddHttpClient("telegram", c => c.Timeout = TimeSpan.FromSeconds(60));
+                services.AddHttpClient("webhook", c => c.Timeout = TimeSpan.FromSeconds(30));
+                // Yeniləmə klientində taymaut YOXDUR: 80 MB fayl istənilən həddi aşa bilər.
+                // `AutoUpdateService` `ResponseHeadersRead` + `UPDATE_DOWNLOAD_TIMEOUT_SECONDS`
+                // ilə özü məhdudlaşdırır — burada sabit hədd qoysaq, o hədd yükləmənin
+                // ORTASINDA kəsilməyə çevrilərdi.
+                services.AddHttpClient("update", c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
                 services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.HttpOneCConnector>();
                 services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.ComOneCConnector>();
                 services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.FileExchangeConnector>();
@@ -285,13 +729,21 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.Interfaces.ITelegramSupportBot>(sp =>
                     new KompasOS.Infrastructure.Integrations.TelegramSupportBot(
                         sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("telegram"),
-                        sp.GetRequiredService<IRootControlService>(),
+                        sp.GetRequiredService<KompasOS.Infrastructure.Integrations.ITelegramCredentialsSource>(),
+                        // Konfiqurasiya PER-TENANT-dır (`telegram_config.tenant_id`). Sessiyanın
+                        // tenant-i olmadan göndərmə baş tutmur — mesaj səhv şirkətin chat-ına
+                        // düşməməlidir.
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IAmbientTenantContext>(),
+                        sp.GetRequiredService<KompasOS.Core.Domain.Policies.ISystemLimits>(),
                         sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Integrations.TelegramSupportBot>>()));
                 services.AddSingleton<KompasOS.Core.Interfaces.IWebhookRegistry>(sp =>
                     new KompasOS.Infrastructure.Integrations.WebhookRegistryService(
                         sp.GetRequiredService<IConfigManager>(),
                         sp.GetRequiredService<KompasOS.Core.UseCases.IAuditLog>(),
                         sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("webhook"),
+                        // Faza 6: webhook oxusu tenant-scoped-dur — sessiyanın tenant-i olmadan
+                        // endpoint siyahısı oxunmur (cross-tenant sızma qapısı bağlandı).
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IAmbientTenantContext>(),
                         sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Integrations.WebhookRegistryService>>()));
 
                 // UI xidmətləri
@@ -309,6 +761,13 @@ public partial class App : Application
                 // Cari aktor (real admin-tier login qoşulanadək paylaşılan placeholder — bax ICurrentActorContext).
                 services.AddSingleton<KompasOS.UI.Services.ICurrentActorContext, KompasOS.UI.Services.CurrentActorContext>();
 
+                // ───────────────────────── Google Drive inteqrasiyası ─────────────────────────
+                // Qeydiyyat `DriveServiceRegistration`-dadır ki, `DriveDependencyInjectionTests`
+                // MƏHZ istehsalat konfiqurasiyasını yoxlaya bilsin (sətirlər burada qalsaydı,
+                // test onların surətini yoxlayardı və ikisi sükutla ayrıla bilərdi).
+                // Ön şərtlər yuxarıda qeydiyyatdadır: IConfigManager, SecretCipher, ICurrentActorContext.
+                services.AddDriveIntegration();
+
                 // ViewModels — Transient (hər view yeni ViewModel götürür)
                 services.AddTransient<MainWindowViewModel>();
                 services.AddSingleton<ShellViewModel>();
@@ -320,6 +779,15 @@ public partial class App : Application
                 services.AddSingleton<AnalyticsViewModel>();
                 services.AddSingleton<EmployeesListViewModel>();
                 services.AddSingleton<FinesReviewViewModel>();
+
+                // «Yeni işçi» modalı — port + launcher + forma ViewModel-i.
+                // Forma ViewModel-i TRANSIENT: modal ikinci dəfə açılanda əvvəlki sahələr
+                // (ad, seçilmiş vəzifə, köhnə xəta mətni) qalmamalıdır.
+                services.AddSingleton<KompasOS.UI.Services.Employees.IEmployeeFormPort,
+                    KompasOS.UI.Services.Employees.EmployeeFormPort>();
+                services.AddSingleton<KompasOS.UI.Services.Employees.IEmployeeFormLauncher,
+                    KompasOS.UI.Views.Employees.EmployeeEditWindowLauncher>();
+                services.AddTransient<KompasOS.UI.ViewModels.Employees.EmployeeEditViewModel>();
 
                 // Wave 2b — 15 yeni view + ViewModel (3 cluster: HR/Users, Integration/Config, POS/Ops/Analytics)
                 services.AddSingleton<KompasOS.UI.ViewModels.Users.UserManagementViewModel>();
@@ -337,6 +805,20 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.SyncConflicts.SyncConflictsViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Fines.FineManagementViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Campaigns.CampaignPeriodsViewModel>();
+                // ⚠ `TaskWorkflowUseCase` QEYDİYYATI ÇATIŞMIRDI — və bu, tapşırıq
+                // ekranlarından ƏVVƏLKİ boşluqdur: `EmployeeSelfServiceActions` (yuxarıda
+                // singleton) onu konstruktorda tələb edir, yəni işçinin kiosk self-service
+                // axını çağırılan anda konteyner `InvalidOperationException` atırdı.
+                // Açılışda görünmürdü, çünki resolve TƏNBƏLdir — səhv yalnız o yol
+                // işlədiləndə üzə çıxırdı.
+                services.AddSingleton<KompasOS.Core.Application.Tasks.TaskWorkflowUseCase>();
+
+                services.AddSingleton<KompasOS.UI.ViewModels.Tasks.TaskBoardViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Tasks.TaskReviewViewModel>();
+                services.AddSingleton<KompasOS.UI.Views.Tasks.TaskBoardView>();
+                services.AddSingleton<KompasOS.UI.Views.Tasks.TaskReviewView>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Announcements.AnnouncementsViewModel>();
+                services.AddSingleton<KompasOS.UI.Views.Announcements.AnnouncementsView>();
                 services.AddSingleton<KompasOS.UI.Views.Users.UserManagementView>();
                 services.AddSingleton<KompasOS.UI.Views.Positions.PositionManagementView>();
                 services.AddSingleton<KompasOS.UI.Views.Profile.EmployeeProfileView>();
@@ -411,7 +893,23 @@ public partial class App : Application
 
                 // Wave 4 — auto-update mexanizmi
                 services.AddSingleton<KompasOS.Core.Interfaces.IUpdateManifestStore, KompasOS.Infrastructure.Updates.InMemoryUpdateManifestStore>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IAutoUpdateService, KompasOS.Infrastructure.Updates.AutoUpdateService>();
+                // Yeniləmə servisi ADLANDIRILMIŞ «update» klientini alır: adsız klientin
+                // 30 saniyəlik həddi 80 MB installer üçün yararsızdır. Servis yükləməni
+                // `ResponseHeadersRead` ilə axın kimi oxuyur və öz taymautunu tətbiq edir.
+                services.AddSingleton<KompasOS.Core.Interfaces.IAutoUpdateService>(sp =>
+                    new KompasOS.Infrastructure.Updates.AutoUpdateService(
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IUpdateManifestStore>(),
+                        sp.GetRequiredService<IRootControlService>(),
+                        sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("update"),
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Updates.AutoUpdateService>>(),
+                        // ⚠ `GetService` DEYİL, `GetRequiredService`. Konstruktor parametri
+                        // opsionaldır (test və erkən-boot yolu servisi limitsiz qurur), lakin
+                        // İSTEHSALAT qeydiyyatı onu MƏCBURİ tələb etməlidir: `ISystemLimits`
+                        // qeydiyyatı bir gün silinsə və ya yeri dəyişsə, `GetService` sükutla
+                        // `null` verər və `UPDATE_*` açarları yenidən ölü qalar — yəni indicə
+                        // düzəltdiyimiz Y-41 səssizcə geri dönər. `GetRequiredService` isə
+                        // həmin an, konteyner qurulanda partlayır.
+                        sp.GetRequiredService<KompasOS.Core.Domain.Policies.ISystemLimits>()));
 
                 // Wave 4 — qalan UI stub-lar (yalnız ui-remaining LocalAdapters — data agent yazmadı)
                 services.AddSingleton<KompasOS.UI.LocalAdapters.ISupportInboxSource, KompasOS.UI.LocalAdapters.InMemorySupportInboxSource>();
@@ -432,6 +930,11 @@ public partial class App : Application
                 services.AddTransient<KompasOS.UI.Views.Digest.ExecutiveDigestConfigView>();
                 services.AddTransient<KompasOS.UI.Views.Benchmarks.MultiStoreBenchmarkView>();
                 services.AddTransient<KompasOS.UI.Views.Plugins.PluginInstallWizard>();
+
+                // Aylıq Hesabatlar — ReportingUseCase-in istifadəçi qapısı (SPEC bölmə 6).
+                // Transient: hər açılışda dövr/mağaza seçimi təmiz başlasın.
+                services.AddTransient<KompasOS.UI.ViewModels.Reports.MonthlyReportsViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Reports.MonthlyReportsView>();
 
                 // Bento demo — Faza 8 komponent kitabxanası vizual sınağı.
                 services.AddTransient<KompasOS.UI.Views.Shared.BentoDemoView>();
@@ -465,6 +968,13 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.Interfaces.IVendorTelemetryRepository, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryTelemetryRepository>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IVendorLicenseClient, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryLicenseClient>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IMasterAuthGuard, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryMasterAuthGuard>();
+                // Uzaq (vendor tərəfli) audit yolu — REAL, append-only `vendor.vendor_audit_logs`.
+                // Bu port qeydiyyatsız qaldığı üçün MasterLicensePanelUseCase həll olunmurdu və
+                // Master panelinin DÖRD ekranı (Tenant siyahısı, Telemetriya, Update broadcast,
+                // Kill-switch sihirbazı) açılan an `InvalidOperationException` ilə düşürdü.
+                // InMemory DEYİL: audit izinin proses bağlananda itməsi qəbuledilməzdir.
+                services.AddSingleton<KompasOS.Core.Application.Vendor.IVendorAuditLog,
+                    KompasOS.Infrastructure.Database.SupabaseVendorAuditLog>();
 
                 // Views (UI-1..UI-6): hamısı real
                 services.AddSingleton<KompasOS.UI.Views.Login.LoginView>();
@@ -480,11 +990,7 @@ public partial class App : Application
                 services.AddSingleton<MainWindow>();
 
                 // Runtime tema keçidi (light/dark/system) — %APPDATA%/KompasOS/settings.json ilə davamlı.
-                services.AddSingleton<KompasOS.Infrastructure.Preferences.IThemeSettingsStore,
-                    KompasOS.Infrastructure.Preferences.FileThemeSettingsStore>();
-                services.AddSingleton<IThemeService, ThemeService>();
-
-                // Runtime tema keçidi (light/dark/system) — %APPDATA%/KompasOS/settings.json ilə davamlı.
+                // (Əvvəl bu blok təsadüfən iki dəfə yazılmışdı — dublikat silindi.)
                 services.AddSingleton<KompasOS.Infrastructure.Preferences.IThemeSettingsStore,
                     KompasOS.Infrastructure.Preferences.FileThemeSettingsStore>();
                 services.AddSingleton<IThemeService, ThemeService>();
@@ -495,6 +1001,11 @@ public partial class App : Application
         _logger = _host.Services.GetRequiredService<ILogger<App>>();
         _logger.LogInformation("KompasOS UI başladıldı. Config: {ConfigPath}", configPath);
 
+        // Hovuz provayderi İLK DB sorğusundan ƏVVƏL resolve olunur ki, loglama qoşulsun.
+        // Əks halda ilk `DB_POOL_OPENED` / `DB_POOL_SWITCHED` hadisəsi `NullLogger`-ə düşər və
+        // hovuz keçidi jurnalda görünməz — yəni DB switch-in uğursuzluğu səssiz qalar.
+        _ = _host.Services.GetRequiredService<KompasOS.Infrastructure.Database.INpgsqlDataSourceProvider>();
+
         // Liquid Glass komponentləri singleton PerformanceMonitor-u static locator vasitəsilə
         // əlçatan edir (UserControl-lar DI-a çıxışı olmadıqları üçün).
         KompasOS.UI.Controls.LiquidGlass.LiquidGlassRuntime.PerformanceMonitor =
@@ -503,6 +1014,7 @@ public partial class App : Application
         // Saxlanmış istifadəçi tema seçimini (Light/Dark/System) UI-a tətbiq et.
         // App.xaml default olaraq Dark palitrasını mərcek edir — burada seçim
         // fərqli olarsa, MergedDictionary və MDIX BaseTheme sinxronu ilə swap olunur.
+        // (Əvvəl bu blok təsadüfən iki dəfə çağırılırdı — dublikat silindi.)
         try
         {
             _host.Services.GetRequiredService<IThemeService>().Apply();
@@ -512,75 +1024,24 @@ public partial class App : Application
             _logger.LogWarning(ex, "İlkin tema tətbiqi uğursuz oldu — Dark defoltu qalır.");
         }
 
-        // Saxlanmış istifadəçi tema seçimini (Light/Dark/System) UI-a tətbiq et.
-        // App.xaml default olaraq Dark palitrasını mərcek edir — burada seçim
-        // fərqli olarsa, MergedDictionary və MDIX BaseTheme sinxronu ilə swap olunur.
-        try
-        {
-            _host.Services.GetRequiredService<IThemeService>().Apply();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "İlkin tema tətbiqi uğursuz oldu — Dark defoltu qalır.");
-        }
-
-        // Route qeydiyyat + defolt view.
+        // ─────────────────────────────────────────────────────────────────────
+        // Route qeydiyyat + icazə policy-ləri.
+        //
+        // TƏHLÜKƏSİZLİK FIX: əvvəl HƏR route 2-arqumentli Register() ilə qeyd olunurdu,
+        // bu isə NavigationService-də hamısına `AuthenticatedOnly` verir. Nəticədə
+        // istənilən authenticated aktor (Seller belə) "root", "db-switch", "audit",
+        // "dev-console" route-larına keçə bilirdi və `IsRouteVisible` onlar üçün true
+        // qaytarırdı — CLAUDE.md-nin "görmək = səlahiyyət" qaydasının birbaşa pozuntusu.
+        // İndi hər həssas route öz policy-si ilə qeyd olunur.
+        // ─────────────────────────────────────────────────────────────────────
         var nav = (NavigationService)_host.Services.GetRequiredService<INavigationService>();
-        nav.Register("login", typeof(KompasOS.UI.Views.Login.LoginView));
-        nav.Register("kiosk", typeof(KompasOS.UI.Views.Kiosk.KioskMainView));
-        nav.Register("admin", typeof(KompasOS.UI.Views.Admin.AdminDashboardView));
-        nav.Register("root", typeof(KompasOS.UI.Views.RootControl.RootControlCenterView));
-        nav.Register("recovery", typeof(KompasOS.UI.Views.Recovery.RecoveryView));
-        nav.Register("analytics", typeof(KompasOS.UI.Views.Analytics.AnalyticsView));
-        nav.Register("employees", typeof(KompasOS.UI.Views.Employees.EmployeesListView));
-        nav.Register("fines-review", typeof(KompasOS.UI.Views.Fines.FinesReviewView));
 
-        // Wave 2b — 15 yeni ekran (HR/Users, Integration/Config, POS/Ops/Analytics)
-        nav.Register("users", typeof(KompasOS.UI.Views.Users.UserManagementView));
-        nav.Register("positions", typeof(KompasOS.UI.Views.Positions.PositionManagementView));
-        nav.Register("profile", typeof(KompasOS.UI.Views.Profile.EmployeeProfileView));
-        nav.Register("documents", typeof(KompasOS.UI.Views.Documents.EmployeeDocumentsView));
-        nav.Register("backup", typeof(KompasOS.UI.Views.Backup.BackupAccessView));
-        nav.Register("erp", typeof(KompasOS.UI.Views.Erp.ErpConnectionView));
-        nav.Register("telegram", typeof(KompasOS.UI.Views.Telegram.TelegramConfigView));
-        nav.Register("webhooks", typeof(KompasOS.UI.Views.Webhooks.WebhookRegistryView));
-        nav.Register("plugins", typeof(KompasOS.UI.Views.Plugins.PluginManagementView));
-        nav.Register("db-switch", typeof(KompasOS.UI.Views.DbSwitch.DbSwitchView));
-        nav.Register("catalog", typeof(KompasOS.UI.Views.Catalog.CatalogManagementView));
-        nav.Register("sales-review", typeof(KompasOS.UI.Views.SalesReview.SalesReviewQueueView));
-        nav.Register("sync-conflicts", typeof(KompasOS.UI.Views.SyncConflicts.SyncConflictsView));
-        nav.Register("fine-management", typeof(KompasOS.UI.Views.Fines.FineManagementView));
-        nav.Register("campaigns", typeof(KompasOS.UI.Views.Campaigns.CampaignPeriodsView));
 
-        // Wave 3 — 6 yeni view route
-        nav.Register("branding", typeof(KompasOS.UI.Views.Branding.TenantBrandingView));
-        nav.Register("onboarding", typeof(KompasOS.UI.Views.Onboarding.FirstRunSetupWizard));
-        nav.Register("staffing", typeof(KompasOS.UI.Views.Staffing.StaffingPatternView));
-        nav.Register("compliance", typeof(KompasOS.UI.Views.Compliance.DocumentComplianceView));
-        nav.Register("overtime", typeof(KompasOS.UI.Views.Overtime.OvertimeTrackingView));
-        nav.Register("pos-thresholds", typeof(KompasOS.UI.Views.PosThresholds.PosThresholdView));
-
-        // Wave 4 — 7 yeni route
-        nav.Register("audit", typeof(KompasOS.UI.Views.Audit.AuditLogViewerView));
-        nav.Register("support-inbox", typeof(KompasOS.UI.Views.Support.SupportInboxView));
-        nav.Register("dev-console", typeof(KompasOS.UI.Views.Developer.DeveloperConsoleView));
-        nav.Register("dashboard-builder", typeof(KompasOS.UI.Views.Dashboard.DashboardBuilderView));
-        nav.Register("digest-config", typeof(KompasOS.UI.Views.Digest.ExecutiveDigestConfigView));
-        nav.Register("benchmark", typeof(KompasOS.UI.Views.Benchmarks.MultiStoreBenchmarkView));
-        nav.Register("plugin-wizard", typeof(KompasOS.UI.Views.Plugins.PluginInstallWizard));
-
-        // Kamera picker — sistem tənzimləmə səviyyəsi (bax ShellViewModel gating).
-        nav.Register("camera-picker", typeof(KompasOS.UI.Views.Camera.CameraPickerView));
-
-        // Bento demo — Faza 8 komponent kitabxanası vizual sınağı (sidebar-a bağlanmır;
-        // design-matrix agent hansı ekranların Bento istifadə edəcəyinə qərar verir).
-        nav.Register("bento-demo", typeof(KompasOS.UI.Views.Shared.BentoDemoView));
-
-        // Liquid Glass demo — Faza 8 glass komponent kitabxanası vizual sınağı (sidebar-a bağlanmır).
-        nav.Register("glass-demo", typeof(KompasOS.UI.Views.Shared.GlassDemoView));
-
-        // Haulix Shell demo — Faza 8 shell + status badges kitabxanası vizual sınağı (sidebar-a bağlanmır).
-        nav.Register("haulix-demo", typeof(KompasOS.UI.Views.Shared.HaulixDemoView));
+        // Cədvəl `ProductionRoutePolicies.All`-dadır — burada deyil. Səbəb: menyu ilə
+        // marşrutun uyğunluğunu yoxlayan test `App`-i işə sala bilmir, ona görə siyasətlər
+        // oradan oxunan yerdə saxlanılır. Bu dövr o cədvəlin YEGANƏ istehsalat istifadəçisidir.
+        foreach (var r in ProductionRoutePolicies.All)
+            nav.Register(r.Route, r.ViewType, r.Policy);
 
         // Splash: MainWindow render olana qədər brend loqosu göstərilir.
         // Capture rejimində splash lazım deyil (avtomat skrinşotlar).
@@ -603,6 +1064,8 @@ public partial class App : Application
 
         var main = _host.Services.GetRequiredService<MainWindow>();
         main.DataContext = _host.Services.GetRequiredService<ShellViewModel>();
+        WireNotificationInbox(main);
+        WireCompanyPicker(main);
         // MainWindow ilk dəfə paint olunanda splash-ı fade-out et.
         if (splash is not null)
         {
@@ -617,16 +1080,54 @@ public partial class App : Application
         // Auth gate: hazırda IsAuthenticated həmişə false başlanır (dev-mode CS0618 obsolete ilə
         // qeyd olunub) — production build-də bu qorunmuş qərar qalır. Login ekranı bütün
         // digər routate-lara girişi bloklayır (NavigationService auth guard-ı).
-        // Lisenziya yoxlaması: hazırda bu mərhələdə eksplisit blok yoxdur — LicenseStatus UC
-        // hazırda cache-ə görə hazırlanır və hər fərdi use-case daxildə blok edir. Auth gate
-        // bunun üzərindəki əlavə qatdır; lisenziya-səviyyəsi UI blokunu ayrı bir prompt-da
-        // əlavə edəcəyik (təqdimat qatının siyahısında).
         var actor = _host.Services.GetRequiredService<ICurrentActorContext>();
         var snackbar = _host.Services.GetRequiredService<MaterialDesignThemes.Wpf.SnackbarMessageQueue>();
+
+        // Python `_resolve_startup_route` ekvivalenti — SchemaMissing / SetupWizard /
+        // ConfigMissing / Login yollarına branch edir (app.py:768 `_route_after_splash`).
+        // Route yoxlaması fon sapında aparılır ki, splash-dan sonra donma olmasın —
+        // ilkin ekran default Login-dir, route gələndə lazımsa dəyişdirilir.
         if (!actor.IsAuthenticated)
         {
             nav.NavigateTo("login");
         }
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                var resolver = _host.Services.GetRequiredService<IStartupRouteResolver>();
+                var route = await resolver.ResolveAsync().ConfigureAwait(false);
+                _logger.LogInformation("Startup route resolved: {Route}", route);
+                if (route == StartupRoute.Login) return;
+
+                var d = System.Windows.Application.Current?.Dispatcher;
+                if (d is null) return;
+                await d.InvokeAsync(() =>
+                {
+                    switch (route)
+                    {
+                        case StartupRoute.SetupWizard:
+                            // Tenant-də ROOT/CEO admin yoxdur — FirstRunSetupWizard aç.
+                            snackbar.Enqueue("İlk quraşdırma tələb olunur — sihirbaz açılır.");
+                            nav.NavigateTo("onboarding");
+                            break;
+                        case StartupRoute.SchemaMissing:
+                            // Cədvəllər yoxdur (42P01) — sihirbaz da işləyə bilməz.
+                            // İstifadəçi Recovery-yə keçib DSN-i yoxlaya bilər.
+                            snackbar.Enqueue("Baza sxemi tətbiq olunmayıb — quraşdırıcı ilə əlaqə saxla. Ctrl+Shift+K bərpa üçün.");
+                            _logger.LogError("Startup: SCHEMA_MISSING — recovery-ə düşür.");
+                            break;
+                        case StartupRoute.ConfigMissing:
+                            snackbar.Enqueue("Konfiqurasiya faylı yoxdur — Ctrl+Shift+K ilə bərpa ekranını aç.");
+                            break;
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Startup route yoxlaması uğursuz — Login-də qalırıq.");
+            }
+        });
 
         // Config yoxdursa istifadəçini xəbərdar et — MainWindow açıq qalır ki, Ctrl+Shift+K
         // ilə Recovery ekranına keçmək mümkün olsun. Bloklamırıq.
@@ -641,6 +1142,27 @@ public partial class App : Application
         {
             _ = CaptureAllViewsAsync(main, nav, _captureMode);
         }
+
+        // Fon: PIN hash pepper-ini BİR DƏFƏ yüklə (SEC-005).
+        // Auth bug #1: əvvəl Argon2PinHasher pepper-i lazy, sinxron `.GetAwaiter().GetResult()`
+        // ilə yükləyirdi — yəni ilk PIN yoxlaması UI thread-i bloklaya bilirdi (Python-era
+        // freeze bug sinfi). İndi yükləmə yalnız buradan, async olaraq baş verir; yüklənməyibsə
+        // Verify aydın istisna atır və səbəb log-da görünür.
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await _host.Services.GetRequiredService<IPinHasher>()
+                    .PreloadAsync().ConfigureAwait(false);
+                _logger.LogInformation("PIN hash pepper yükləndi (SEC-005).");
+            }
+            catch (Exception ex)
+            {
+                // Bloklamırıq: config hələ yoxdursa (onboarding) bu normaldır. PIN axını
+                // pepper olmadan onsuz da aydın istisna ilə dayanacaq.
+                _logger.LogWarning(ex, "PIN pepper preload uğursuz — PIN girişi config gələnə qədər işləməyəcək.");
+            }
+        });
 
         // Fon: Supabase HealthCheck (SPEC FAZA 5 tələbi — real bağlantı sınağı).
         // Uğursuz olsa, snackbar-la xəbərdar et — offline buffer dizayn qaydasıdır, bloklamırıq.
@@ -670,9 +1192,37 @@ public partial class App : Application
         base.OnStartup(e);
     }
 
+    /// <summary>
+    /// Bağlanma müddəti. Arxa fon servisləri (sübut yükləmə növbəsi, offline bufer drenajı)
+    /// cari dövrəni bitirmək üçün vaxt alır; sonsuz gözləmə isə proqramı «bağlanmır»
+    /// vəziyyətində saxlayardı.
+    /// </summary>
+    private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
+
     protected override void OnExit(ExitEventArgs e)
     {
         _logger?.LogInformation("KompasOS UI dayandırılır.");
+
+        // BUG FIX: əvvəl yalnız `_host?.Dispose()` çağırılırdı. `IHost.Dispose()` hosted
+        // servislərin `StopAsync`-ini İCRA ETMİR — yəni `EvidenceUploadDrainService` və
+        // `OfflineBufferDrainService` dayandırma siqnalını HEÇ VAXT almırdı: dövrələri
+        // proses ölənə qədər davam edir, yarımçıq DB/şəbəkə əməliyyatları isə təmiz
+        // ləğv əvəzinə kobud kəsilirdi (yazılmaqda olan sətir yarımçıq qala bilər).
+        //
+        // İndi əvvəlcə nizamlı dayandırma, sonra Dispose. Timeout məcburidir: bir servis
+        // ilişsə proqram bağlanmayıb prosesdə qalardı — istifadəçi üçün bu, «pəncərə
+        // bağlandı, proqram hələ işləyir» kimi görünür.
+        try
+        {
+            if (_host is not null)
+                _host.StopAsync(ShutdownTimeout).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            // Bağlanma xətası proqramın çıxışını bloklamamalıdır — loglanır və davam edilir.
+            _logger?.LogWarning(ex, "Arxa fon servisləri nizamlı dayandırıla bilmədi.");
+        }
+
         _host?.Dispose();
         Log.CloseAndFlush();
         base.OnExit(e);
@@ -696,6 +1246,9 @@ public partial class App : Application
         try
         {
             var pgDsn = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_PG_DSN");
+            var tenantIdRaw = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_TENANT_ID");
+            System.Guid? tenantId = null;
+            if (!string.IsNullOrWhiteSpace(tenantIdRaw) && System.Guid.TryParse(tenantIdRaw, out var t)) tenantId = t;
             var supaUrl = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_SUPABASE_URL");
             var supaAnon = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_SUPABASE_ANON");
             var deviceUuid = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_DEVICE_UUID");
@@ -705,22 +1258,69 @@ public partial class App : Application
             lines.Add($"SUPABASE_URL qeyd olunub: {!string.IsNullOrWhiteSpace(supaUrl)}");
             lines.Add($"SUPABASE_ANON qeyd olunub: {!string.IsNullOrWhiteSpace(supaAnon)}");
 
-            if (string.IsNullOrWhiteSpace(pgDsn) && (string.IsNullOrWhiteSpace(supaUrl) || string.IsNullOrWhiteSpace(supaAnon)))
+            var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+            // Mövcud config varsa TenantId/HashPepper kimi əlavə sahələri qoruyaq —
+            // yalnız DSN + Supabase açarları yenilənsin. Bu, tenant re-onboarding-in
+            // istənilməyən yerlərdə tenant kilidini itirməsinin qarşısını alır.
+            Core.Interfaces.KompasConfig? existing = null;
+            try { existing = mgr.LoadAsync().GetAwaiter().GetResult(); }
+            catch { /* köhnə format və ya zədəli — sıfırdan yazacağıq */ }
+
+            // ─────────────────────────────────────────────────────────────────────
+            // BUG FIX: bu yoxlama MÖVCUD config-i nəzərə almırdı və `mgr.LoadAsync()`-dan
+            // ƏVVƏL işləyirdi. Nəticədə «config artıq var, mən yalnız TenantId-i təyin
+            // etmək istəyirəm» ssenarisi MÜMKÜNSÜZ idi: əmr «heç bir açar dəsti təqdim
+            // olunmayıb» deyib dayanırdı, halbuki aşağıdakı kod DSN-i onsuz da
+            // `existing?.PostgresDsn`-dən götürür. Yəni rejim öz sənədləşdirdiyi
+            // «mövcudu qoru» davranışına çata bilmirdi.
+            //
+            // İndi qapı YALNIZ həqiqətən heç nə olmayanda bağlanır: nə yeni açar, nə də
+            // istifadəyə yararlı köhnə config.
+            // ─────────────────────────────────────────────────────────────────────
+            var hasNewKeys = !string.IsNullOrWhiteSpace(pgDsn)
+                             || (!string.IsNullOrWhiteSpace(supaUrl) && !string.IsNullOrWhiteSpace(supaAnon));
+            var hasUsableExisting = !string.IsNullOrWhiteSpace(existing?.PostgresDsn)
+                                    || (!string.IsNullOrWhiteSpace(existing?.TenantSupabaseUrl)
+                                        && !string.IsNullOrWhiteSpace(existing?.TenantSupabaseAnonKey));
+
+            if (!hasNewKeys && !hasUsableExisting)
             {
-                lines.Add("XETA: heç bir açar dəsti təqdim olunmayıb.");
+                lines.Add("XETA: heç bir açar dəsti təqdim olunmayıb və mövcud config-də də yararlı açar yoxdur.");
                 return;
             }
 
-            var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+            if (!hasNewKeys)
+                lines.Add("Yeni açar verilmədi — mövcud config-in DSN/Supabase dəyərləri SAXLANILIR, " +
+                          "yalnız verilmiş sahələr (məs. TenantId) yenilənir.");
+
             var config = new Core.Interfaces.KompasConfig(
-                PostgresDsn: string.IsNullOrWhiteSpace(pgDsn) ? null : pgDsn,
-                TenantSupabaseUrl: string.IsNullOrWhiteSpace(supaUrl) ? null : supaUrl,
-                TenantSupabaseAnonKey: string.IsNullOrWhiteSpace(supaAnon) ? null : supaAnon,
-                VendorSupabaseUrl: null,
-                VendorSupabaseAnonKey: null,
-                DeviceUuid: deviceUuid);
+                PostgresDsn: string.IsNullOrWhiteSpace(pgDsn) ? existing?.PostgresDsn : pgDsn,
+                TenantSupabaseUrl: string.IsNullOrWhiteSpace(supaUrl) ? existing?.TenantSupabaseUrl : supaUrl,
+                TenantSupabaseAnonKey: string.IsNullOrWhiteSpace(supaAnon) ? existing?.TenantSupabaseAnonKey : supaAnon,
+                VendorSupabaseUrl: existing?.VendorSupabaseUrl,
+                VendorSupabaseAnonKey: existing?.VendorSupabaseAnonKey,
+                DeviceUuid: !string.IsNullOrWhiteSpace(deviceUuid) ? deviceUuid : (existing?.DeviceUuid ?? System.Guid.NewGuid().ToString()),
+                HashPepper: existing?.HashPepper,
+                HashPepperPrevious: existing?.HashPepperPrevious,
+                TenantId: tenantId ?? existing?.TenantId);
             mgr.SaveAsync(config).GetAwaiter().GetResult();
-            lines.Add($"Config yazıldı: {configPath}");
+            lines.Add($"Config yazıldı: {configPath} (TenantId={(config.TenantId?.ToString() ?? "yox")})");
+
+            // TenantId olmadan yazılmış config TEXNİKİ olaraq etibarlıdır (DSN var, DB açılır),
+            // LAKİN bu quraşdırmada HEÇ KİM login edə bilmir: `Argon2PasswordAuthenticator`
+            // tenant təyin edilməyibsə cross-tenant giriş riskinə görə hər girişi fail-closed
+            // rədd edir. Bu, əvvəl heç yerdə deyilmirdi və istifadəçi «parolum düz idi, niyə
+            // girmir?» sualı ilə qalırdı. İndi log-da AÇIQ yazılır.
+            if (config.TenantId is null)
+            {
+                lines.Add("XƏBƏRDARLIQ: TenantId TƏYİN EDİLMƏYİB — bu config ilə HEÇ BİR hesab login ola bilməz.");
+                lines.Add("  Səbəb: login sorğusu `WHERE tenant_id = @t` şəklindədir; @t boş olduqda giriş rədd edilir.");
+                lines.Add("  Düzəliş: KOMPASOS_ONBOARD_TENANT_ID mühit dəyişəni ilə yenidən işə salın, məsələn:");
+                lines.Add("    $env:KOMPASOS_ONBOARD_TENANT_ID = \"<tenant-uuid>\"");
+                lines.Add("    & KompasOS.UI.exe --onboard-config");
+                lines.Add("  Mövcud tenant-ları görmək üçün: KompasOS.UI.exe --dump-employees");
+                lines.Add("  (Proqram bu halda Login əvəzinə Sazlama Sihirbazına yönləndirir.)");
+            }
         }
         catch (Exception ex)
         {
@@ -729,7 +1329,7 @@ public partial class App : Application
         }
         finally
         {
-            try { File.WriteAllLines(diagPath, lines); } catch { /* diaqnostikanın özü sınırsa dayanma */ }
+            try { File.WriteAllLines(diagPath, lines); } catch (Exception logEx) { System.Diagnostics.Trace.WriteLine($"[KompasOS.OnboardLog] {logEx}"); }
         }
     }
 
@@ -780,6 +1380,54 @@ public partial class App : Application
                 "SELECT table_schema || '.' || table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY 1");
             diag.Add($"cədvəl sayı: {((System.Collections.Generic.List<string>)snapshot["tables"]!).Count}");
 
+            // Sütunlar — `kompasos` və `vendor` sxemaları üçün TAM tərif.
+            // Bunsuz repository yazarkən sütun adları/tipləri təxmin edilməli olurdu;
+            // indi sxem faktiki mənbədir. Sirr YOXDUR — yalnız metadata (ad, tip, nullable).
+            snapshot["columns"] = await ReadDictListAsync(conn, @"
+                SELECT table_schema, table_name, column_name, data_type,
+                       is_nullable, column_default, ordinal_position
+                FROM information_schema.columns
+                WHERE table_schema IN ('kompasos','vendor')
+                ORDER BY table_schema, table_name, ordinal_position");
+            diag.Add($"sütun cərgə: {((System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object?>>)snapshot["columns"]!).Count}");
+
+            // Primary key / unique məhdudiyyətlər — idempotentlik açarları və upsert üçün.
+            snapshot["constraints"] = await ReadDictListAsync(conn, @"
+                SELECT tc.table_schema, tc.table_name, tc.constraint_name, tc.constraint_type,
+                       kcu.column_name, kcu.ordinal_position
+                FROM information_schema.table_constraints tc
+                JOIN information_schema.key_column_usage kcu
+                  ON kcu.constraint_name = tc.constraint_name
+                 AND kcu.table_schema = tc.table_schema
+                WHERE tc.table_schema IN ('kompasos','vendor')
+                  AND tc.constraint_type IN ('PRIMARY KEY','UNIQUE','FOREIGN KEY')
+                ORDER BY tc.table_schema, tc.table_name, tc.constraint_name, kcu.ordinal_position");
+            diag.Add($"məhdudiyyət cərgə: {((System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object?>>)snapshot["constraints"]!).Count}");
+
+            // İndekslər — UNIQUE indeks çox vaxt CONSTRAINT kimi deyil, birbaşa indeks kimi
+            // yaradılır və `table_constraints`-də görünmür. İdempotentlik açarlarının
+            // həqiqətən qorunub-qorunmadığını yalnız buradan bilmək olar.
+            snapshot["indexes"] = await ReadDictListAsync(conn, @"
+                SELECT schemaname AS schema_name, tablename AS table_name,
+                       indexname AS index_name, indexdef AS definition
+                FROM pg_indexes
+                WHERE schemaname IN ('kompasos','vendor')
+                ORDER BY schemaname, tablename, indexname");
+            diag.Add($"indeks cərgə: {((System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object?>>)snapshot["indexes"]!).Count}");
+
+            // CHECK məhdudiyyətləri — domen invariantlarının DB tərəfdə də qorunub
+            // qorunmadığını göstərir (CLAUDE.md: ikitərəfli müdafiə).
+            snapshot["checks"] = await ReadDictListAsync(conn, @"
+                SELECT n.nspname AS schema_name, t.relname AS table_name,
+                       c.conname AS constraint_name,
+                       pg_get_constraintdef(c.oid) AS definition
+                FROM pg_constraint c
+                JOIN pg_class t ON t.oid = c.conrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                WHERE c.contype = 'c' AND n.nspname IN ('kompasos','vendor')
+                ORDER BY n.nspname, t.relname, c.conname");
+            diag.Add($"check cərgə: {((System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object?>>)snapshot["checks"]!).Count}");
+
             // Cari istifadəçi + rol məlumatı
             snapshot["current_user"] = await ReadScalarAsync(conn, "SELECT current_user");
             snapshot["current_schemas"] = await ReadListAsync(conn, "SELECT unnest(current_schemas(true))");
@@ -788,6 +1436,22 @@ public partial class App : Application
             // Enum tipləri (biznes enum-larının SPEC ilə üst-üstə düşməsi üçün)
             snapshot["enums"] = await ReadListAsync(conn,
                 "SELECT t.typname FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE t.typcategory='E' AND n.nspname='public' ORDER BY t.typname");
+
+            // Enum DƏYƏRLƏRİ (`kompasos` + `vendor` + `public`). Sütun tipi `USER-DEFINED`
+            // görünəndə hansı sətirlərin qəbul edildiyini bilmək ŞƏRTDİR — əks halda
+            // `'X'::kompasos.<enum>` cast-ı runtime-da 22P02 ilə çökür. Sirr yoxdur.
+            snapshot["enum_values"] = await ReadDictListAsync(conn, @"
+                SELECT n.nspname AS schema_name,
+                       t.typname  AS enum_name,
+                       e.enumlabel AS value,
+                       e.enumsortorder AS sort_order
+                FROM pg_type t
+                JOIN pg_namespace n ON n.oid = t.typnamespace
+                JOIN pg_enum e ON e.enumtypid = t.oid
+                WHERE t.typcategory = 'E'
+                  AND n.nspname IN ('kompasos','vendor','public')
+                ORDER BY n.nspname, t.typname, e.enumsortorder");
+            diag.Add($"enum dəyər cərgə: {((System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object?>>)snapshot["enum_values"]!).Count}");
 
             // permission_flags — 64 can_* flag üçün mənbə-həqiqət (kompasos sxemasında)
             snapshot["permission_flags"] = await ReadDictListAsync(conn,
@@ -815,8 +1479,696 @@ public partial class App : Application
         }
         finally
         {
-            try { File.WriteAllLines(diagPath, diag); } catch { /* ignore */ }
+            try { File.WriteAllLines(diagPath, diag); } catch (Exception logEx) { System.Diagnostics.Trace.WriteLine($"[KompasOS.DiagLog] {logEx}"); }
         }
+    }
+
+    /// <summary>
+    /// `--dump-employees` rejimi: kompasos.employees cədvəlində olan sətirləri sadə mətn
+    /// log-a yazır (pin_hash HEÇ VAXT görünmür — `<redacted>` ilə əvəz olunur).
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunDumpEmployeesMode(string configPath)
+    {
+        var diagPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "employees-dump.log");
+        var diag = new System.Collections.Generic.List<string> { $"[dump-employees {DateTime.UtcNow:o}] başladı" };
+        try
+        {
+            var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+            var cfg = await mgr.LoadAsync().ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) { diag.Add("Config və ya PostgresDsn yoxdur."); return; }
+
+            // ─────────────────────────────────────────────────────────────────────
+            // ƏN VACİB SƏTİR: bu quraşdırma HANSI tenant-ə bağlıdır.
+            // Login sorğusu `WHERE username = @u AND e.tenant_id = @t` şəklindədir və
+            // `@t` MƏHZ bu dəyərdir. Config-in tenant-i işçinin tenant-i ilə uyğun
+            // gəlmirsə, hesab bazada mövcud olsa BELƏ login «tapılmadı» qaytarır —
+            // dump isə bütün tenant-lərin işçilərini göstərdiyi üçün hər şey sağlam
+            // görünürdü. Uyğunsuzluq aşağıda AÇIQ yazılır.
+            // ─────────────────────────────────────────────────────────────────────
+            diag.Add($"config.TenantId = {(cfg.TenantId is Guid ct ? ct.ToString() : "(NULL — login bütün hesabları rədd edəcək)")}");
+            diag.Add($"config.HashPepper təyin edilib: {!string.IsNullOrEmpty(cfg.HashPepper)}");
+
+            var connStr = Infrastructure.Database.DsnConverter.ToNpgsql(cfg.PostgresDsn!);
+            await using var conn = new Npgsql.NpgsqlConnection(connStr);
+            await conn.OpenAsync().ConfigureAwait(false);
+            diag.Add("Postgres qoşuldu.");
+
+            // Sütunları kəşf et
+            var cols = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using (var c = new Npgsql.NpgsqlCommand(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema='kompasos' AND table_name='employees'", conn))
+            await using (var r = await c.ExecuteReaderAsync().ConfigureAwait(false))
+                while (await r.ReadAsync().ConfigureAwait(false)) cols.Add(r.GetString(0));
+            diag.Add($"employees sütunları ({cols.Count}): {string.Join(", ", cols)}");
+
+            var nameCol = cols.Contains("full_name") ? "full_name"
+                : cols.Contains("display_name") ? "display_name"
+                : cols.Contains("name") ? "name"
+                : cols.Contains("username") ? "username" : "id::text";
+            var activeCol = cols.Contains("is_active") ? "e.is_active::text" : "NULL::text";
+            var tenantCol = cols.Contains("tenant_id") ? "e.tenant_id::text" : "NULL::text";
+            var hasPinCol = cols.Contains("pin_hash") ? "(e.pin_hash IS NOT NULL)::text" : "NULL::text";
+
+            // ─────────────────────────────────────────────────────────────────────
+            // DİAQNOSTİKA DÜZƏLİŞİ — bu dump «niyə login olmuram?» sualına cavab
+            // VERMİRDİ və iki kor nöqtəsi vardı:
+            //
+            //  1) ROL həmişə «?» çıxırdı. Səbəb: rol sütunu `employees`-də AXTARILIRDI,
+            //     halbuki orada belə sütun YOXDUR — rol `positions` cədvəlindədir.
+            //     İndi login-in ÖZ ifadəsi (`PositionSchemaResolver`) və eyni
+            //     `LEFT JOIN positions` istifadə olunur, yəni dump login-in gördüyünü
+            //     göstərir, başqa bir şeyi yox.
+            //
+            //  2) PAROL sahəsi ümumiyyətlə göstərilmirdi, yalnız `pin_set`. Login isə
+            //     `password_hash` ilə doğrulayır (`Argon2PasswordAuthenticator`), PIN
+            //     yalnız kiosk yoludur. Yəni PIN-i olan, parolu OLMAYAN hesab dump-da
+            //     tam sağlam görünürdü, login ekranında isə heç vaxt keçmirdi.
+            // ─────────────────────────────────────────────────────────────────────
+            var hasPasswordCol = cols.Contains("password_hash")
+                ? "(e.password_hash IS NOT NULL AND length(trim(e.password_hash)) > 0)::text"
+                : "NULL::text";
+
+            string roleExpr;
+            try
+            {
+                // Login ilə EYNİ mənbə — iki ayrı rol həlli məntiqi saxlamaq, dump-ın
+                // login-dən fərqli cavab verməsi deməkdir.
+                roleExpr = await KompasOS.Infrastructure.Database.PositionSchemaResolver
+                    .GetRoleColumnExpressionAsync(conn).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                roleExpr = "NULL::text";
+                diag.Add($"DİQQƏT: rol sütunu həll edilmədi ({ex.GetType().Name}: {ex.Message}) — " +
+                         "login də eyni problemi yaşayacaq və hamını SELLER sayacaq.");
+            }
+
+            await using (var c = new Npgsql.NpgsqlCommand(
+                $@"SELECT e.id, COALESCE(e.{nameCol}, e.id::text), {roleExpr}, {activeCol},
+                          {tenantCol}, {hasPinCol}, {hasPasswordCol}
+                     FROM kompasos.employees e
+                     LEFT JOIN kompasos.positions p ON p.id = e.position_id
+                    ORDER BY 2 LIMIT 100", conn))
+            await using (var r = await c.ExecuteReaderAsync().ConfigureAwait(false))
+            {
+                var count = 0;
+                while (await r.ReadAsync().ConfigureAwait(false))
+                {
+                    count++;
+                    diag.Add(
+                        $"  {count,3}. id={r.GetGuid(0)} | name={r.GetString(1)} " +
+                        $"| role={(r.IsDBNull(2) ? "?" : r.GetString(2))} " +
+                        $"| active={(r.IsDBNull(3) ? "?" : r.GetString(3))} " +
+                        $"| tenant={(r.IsDBNull(4) ? "?" : r.GetString(4))} " +
+                        $"| pin_set={(r.IsDBNull(5) ? "?" : r.GetString(5))} " +
+                        $"| password_set={(r.IsDBNull(6) ? "?" : r.GetString(6))}");
+                }
+                diag.Add($"cəmi: {count}");
+                diag.Add("QEYD: Login ekranı `password_set=True` tələb edir. `pin_set=True` " +
+                         "yalnız kiosk PIN yoludur — parolsuz hesab login ekranından KEÇMİR " +
+                         "(`--seed-password` ilə parol təyin edin).");
+                diag.Add("QEYD: Login YALNIZ `tenant = config.TenantId` olan sətirləri görür — " +
+                         "yuxarıdakı `config.TenantId` sətri ilə müqayisə edin.");
+            }
+
+            // Distinct tenant_id-lər (root seed üçün lazımdır)
+            if (cols.Contains("tenant_id"))
+            {
+                await using var c = new Npgsql.NpgsqlCommand(
+                    "SELECT DISTINCT tenant_id FROM kompasos.employees WHERE tenant_id IS NOT NULL LIMIT 10", conn);
+                await using var r = await c.ExecuteReaderAsync().ConfigureAwait(false);
+                var t = new System.Collections.Generic.List<string>();
+                while (await r.ReadAsync().ConfigureAwait(false)) t.Add(r.GetGuid(0).ToString());
+                diag.Add($"mövcud tenant_id-lər: {(t.Count == 0 ? "(yox — tenants cədvəlinə bax)" : string.Join(", ", t))}");
+
+                // BUG FIX: `r` (yuxarıdakı oxucu) burada HƏLƏ AÇIQ idi və eyni bağlantıda
+                // ikinci əmr işə salınırdı → `NpgsqlOperationInProgressException`, yəni
+                // `tenants` sətirləri HEÇ VAXT göstərilmirdi (log-da «tenants oxunmadı»
+                // yazılırdı və səbəb anlaşılmırdı). Oxucu indi əvvəlcə bağlanır.
+                await r.DisposeAsync().ConfigureAwait(false);
+
+                // tenants cədvəli `vendor` sxemindədir — `kompasos`-da DEYİL (əvvəlki versiya
+                // burada 42P01 alırdı). `tenant_id` VƏ `id` AYRI sütunlardır — scope üçün
+                // lazım olan `tenant_id`-dir, `id` sətrin öz açarıdır.
+                try
+                {
+                    await using var c2 = new Npgsql.NpgsqlCommand(
+                        Infrastructure.Database.SupabaseRootControlTenantDirectory.ListSql, conn);
+                    await using var r2 = await c2.ExecuteReaderAsync().ConfigureAwait(false);
+                    var tt = new System.Collections.Generic.List<string>();
+                    while (await r2.ReadAsync().ConfigureAwait(false))
+                        tt.Add($"{r2.GetGuid(0)} «{r2.GetString(1)}» ({r2.GetString(2)})");
+                    diag.Add($"vendor.tenants sətirləri: {(tt.Count == 0 ? "(boş)" : string.Join(" | ", tt))}");
+                }
+                catch (Exception ex) { diag.Add($"tenants oxunmadı: {ex.GetType().Name}: {ex.Message}"); }
+            }
+
+            // `positions` sətirləri — rolun HANSI sütunda və HANSI formatda saxlandığını
+            // göstərir. `PositionSchemaResolver` səhv sütun axtarsa hamı SELLER olur və
+            // bu, ekranda «bölmələr açılmır» kimi görünür; log-da isə səbəb görünmürdü.
+            try
+            {
+                var pcols = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                await using (var pc = new Npgsql.NpgsqlCommand(
+                    "SELECT column_name FROM information_schema.columns WHERE table_schema='kompasos' AND table_name='positions'", conn))
+                await using (var pr = await pc.ExecuteReaderAsync().ConfigureAwait(false))
+                    while (await pr.ReadAsync().ConfigureAwait(false)) pcols.Add(pr.GetString(0));
+                diag.Add($"positions sütunları ({pcols.Count}): {string.Join(", ", pcols)}");
+
+                var codeCol = pcols.Contains("code") ? "code"
+                    : pcols.Contains("role_code") ? "role_code"
+                    : pcols.Contains("role") ? "role" : null;
+                var titleCol = pcols.Contains("name_az") ? "name_az"
+                    : pcols.Contains("title") ? "title"
+                    : pcols.Contains("name") ? "name" : null;
+
+                if (codeCol is null)
+                {
+                    diag.Add("positions: rol kodu sütunu TAPILMADI — hər kəs SELLER olacaq.");
+                }
+                else
+                {
+                    await using var pc2 = new Npgsql.NpgsqlCommand(
+                        $"SELECT {codeCol}, {titleCol ?? "NULL::text"}, tenant_id::text, COUNT(*) OVER () " +
+                        "FROM kompasos.positions ORDER BY 1 LIMIT 40", conn);
+                    await using var pr2 = await pc2.ExecuteReaderAsync().ConfigureAwait(false);
+                    var n = 0;
+                    while (await pr2.ReadAsync().ConfigureAwait(false))
+                    {
+                        n++;
+                        diag.Add($"  pos {n,3}. {codeCol}={(pr2.IsDBNull(0) ? "(null)" : pr2.GetString(0))} " +
+                                 $"| ad={(pr2.IsDBNull(1) ? "(null)" : pr2.GetString(1))} " +
+                                 $"| tenant={(pr2.IsDBNull(2) ? "(null)" : pr2.GetString(2))}");
+                    }
+                    diag.Add($"positions cəmi göstərilən: {n}");
+                }
+            }
+            catch (Exception ex) { diag.Add($"positions oxunmadı: {ex.GetType().Name}: {ex.Message}"); }
+
+            // ─────────────────────────────────────────────────────────────────────
+            // İCAZƏ AÇARLARININ SƏTİR-SƏTİR UZLAŞMASI
+            //
+            // `PermissionCatalog` C# tərəfdəki 64 açarı saxlayır; runtime yoxlaması isə
+            // `v_effective_permissions.flag_code = @k` şəklindədir. Bir açar bazada
+            // FƏRQLİ yazılıbsa (və ya ümumiyyətlə yoxdursa) sorğu sadəcə BOŞ qayıdır —
+            // yəni həmin icazə HEÇ VAXT verilmir, LAKİN heç bir xəta da görünmür.
+            // Bu, ən çətin aşkarlanan səhv növüdür, ona görə diaqnostikada açıq sayılır.
+            // ─────────────────────────────────────────────────────────────────────
+            try
+            {
+                var dbCodes = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+                await using (var fc = new Npgsql.NpgsqlCommand(
+                    "SELECT code FROM kompasos.permission_flags", conn))
+                await using (var fr = await fc.ExecuteReaderAsync().ConfigureAwait(false))
+                    while (await fr.ReadAsync().ConfigureAwait(false)) dbCodes.Add(fr.GetString(0));
+
+                var catalogKeys = new System.Collections.Generic.HashSet<string>(
+                    Enum.GetValues<Core.Domain.Auth.Permission>()
+                        .Select(Core.Domain.Auth.PermissionCatalog.DbKey),
+                    StringComparer.Ordinal);
+
+                var missingInDb = catalogKeys.Except(dbCodes).OrderBy(x => x, StringComparer.Ordinal).ToList();
+                var extraInDb = dbCodes.Except(catalogKeys).OrderBy(x => x, StringComparer.Ordinal).ToList();
+
+                diag.Add($"permission_flags: DB-də {dbCodes.Count}, kataloqda {catalogKeys.Count}.");
+                diag.Add(missingInDb.Count == 0
+                    ? "  ✓ Kataloqdakı hər açar DB-də var."
+                    : $"  ✗ DB-də OLMAYAN kataloq açarları ({missingInDb.Count}) — bu icazələr HEÇ VAXT verilməyəcək: {string.Join(", ", missingInDb)}");
+                diag.Add(extraInDb.Count == 0
+                    ? "  ✓ DB-də artıq açar yoxdur."
+                    : $"  ⚠ Kataloqda OLMAYAN DB açarları ({extraInDb.Count}) — kod onları oxumur: {string.Join(", ", extraInDb)}");
+            }
+            catch (Exception ex) { diag.Add($"permission_flags müqayisəsi alınmadı: {ex.GetType().Name}: {ex.Message}"); }
+        }
+        catch (Exception ex) { diag.Add($"XETA: {ex.GetType().Name}: {ex.Message}"); }
+        finally { try { File.WriteAllLines(diagPath, diag); } catch { } }
+    }
+
+    /// <summary>
+    /// `--seed-root` rejimi: env-dən PIN + FullName + TenantId oxuyub Root işçini INSERT edir.
+    /// Argon2id hash pepper-i mövcud konfiqurasiyadan götürür (Argon2PinHasher ilə eyni yol).
+    /// PIN CLI arqumenti kimi ötürülmür — proses siyahısına düşməsin.
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunSeedRootMode(string configPath)
+    {
+        var diagPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "seed-root.log");
+        var diag = new System.Collections.Generic.List<string> { $"[seed-root {DateTime.UtcNow:o}] başladı" };
+        try
+        {
+            var pin = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_PIN");
+            var fullName = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_FULLNAME");
+            var tenantIdStr = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_TENANT_ID");
+
+            if (string.IsNullOrWhiteSpace(pin) || pin.Length != 4 || !pin.All(char.IsDigit))
+            { diag.Add("XETA: KOMPASOS_SEED_ROOT_PIN 4 rəqəm olmalıdır."); return; }
+            if (string.IsNullOrWhiteSpace(fullName))
+            { diag.Add("XETA: KOMPASOS_SEED_ROOT_FULLNAME lazımdır."); return; }
+
+            var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+            var cfg = await mgr.LoadAsync().ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) { diag.Add("XETA: config yoxdur."); return; }
+
+            var pepper = cfg.HashPepper ?? string.Empty;
+            var pinHash = Isopoh.Cryptography.Argon2.Argon2.Hash(
+                pin + pepper, timeCost: 3, memoryCost: 65536, parallelism: 1,
+                type: Isopoh.Cryptography.Argon2.Argon2Type.HybridAddressing);
+            diag.Add($"pin_hash yaradıldı (Argon2id, pepper_len={pepper.Length}).");
+
+            var connStr = Infrastructure.Database.DsnConverter.ToNpgsql(cfg.PostgresDsn!);
+            await using var conn = new Npgsql.NpgsqlConnection(connStr);
+            await conn.OpenAsync().ConfigureAwait(false);
+
+            // Sütunları kəşf et — insert yalnız mövcud sütunları hədəflə
+            var cols = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using (var c = new Npgsql.NpgsqlCommand(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema='kompasos' AND table_name='employees'", conn))
+            await using (var r = await c.ExecuteReaderAsync().ConfigureAwait(false))
+                while (await r.ReadAsync().ConfigureAwait(false)) cols.Add(r.GetString(0));
+
+            var username = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_USERNAME") ?? "root";
+
+            // UPSERT: eyni username + tenant mövcuddursa yalnız pin_hash + failed_attempts sıfırla.
+            if (cols.Contains("username"))
+            {
+                await using var chk = new Npgsql.NpgsqlCommand(
+                    "SELECT id FROM kompasos.employees WHERE username = @u"
+                    + (cols.Contains("tenant_id") ? " AND tenant_id = @t" : ""), conn);
+                chk.Parameters.Add("@u", NpgsqlTypes.NpgsqlDbType.Text).Value = username;
+                if (cols.Contains("tenant_id")) chk.Parameters.Add("@t", NpgsqlTypes.NpgsqlDbType.Uuid).Value = Guid.Parse(tenantIdStr!);
+                var existing = await chk.ExecuteScalarAsync().ConfigureAwait(false);
+                if (existing is Guid existingId)
+                {
+                    await using var upd = new Npgsql.NpgsqlCommand(
+                        "UPDATE kompasos.employees SET pin_hash=@h"
+                        + (cols.Contains("pin_failed_attempts") ? ", pin_failed_attempts=0" : "")
+                        + (cols.Contains("pin_locked_until") ? ", pin_locked_until=NULL" : "")
+                        + (cols.Contains("is_active") ? ", is_active=TRUE" : "")
+                        + (cols.Contains("updated_at") ? ", updated_at=NOW()" : "")
+                        + " WHERE id=@id", conn);
+                    upd.Parameters.Add("@h", NpgsqlTypes.NpgsqlDbType.Text).Value = pinHash;
+                    upd.Parameters.Add("@id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = existingId;
+                    var uprows = await upd.ExecuteNonQueryAsync().ConfigureAwait(false);
+                    diag.Add($"UPDATE: mövcud '{username}' (id={existingId}) PIN yeniləndi ({uprows} sətir).");
+                    return;
+                }
+            }
+
+            var newId = Guid.NewGuid();
+            var insertCols = new System.Collections.Generic.List<string>();
+            var insertVals = new System.Collections.Generic.List<string>();
+            var cmd = new Npgsql.NpgsqlCommand();
+
+            void AddColIf(string col, string paramName, NpgsqlTypes.NpgsqlDbType type, object value)
+            {
+                if (!cols.Contains(col)) return;
+                insertCols.Add(col);
+                insertVals.Add(paramName);
+                cmd.Parameters.Add(paramName, type).Value = value;
+            }
+
+            AddColIf("id", "@id", NpgsqlTypes.NpgsqlDbType.Uuid, newId);
+            if (cols.Contains("tenant_id"))
+            {
+                if (string.IsNullOrWhiteSpace(tenantIdStr) || !Guid.TryParse(tenantIdStr, out var tid))
+                { diag.Add("XETA: sxemada tenant_id var — KOMPASOS_SEED_ROOT_TENANT_ID Guid ver."); return; }
+                AddColIf("tenant_id", "@tenantId", NpgsqlTypes.NpgsqlDbType.Uuid, tid);
+            }
+            // Ad
+            var nameCol = cols.Contains("full_name") ? "full_name"
+                : cols.Contains("display_name") ? "display_name"
+                : cols.Contains("name") ? "name" : null;
+            if (nameCol is not null) AddColIf(nameCol, "@name", NpgsqlTypes.NpgsqlDbType.Text, fullName);
+            if (cols.Contains("username")) AddColIf("username", "@username", NpgsqlTypes.NpgsqlDbType.Text, "root");
+            // Rol
+            var roleCol = cols.Contains("role") ? "role"
+                : cols.Contains("role_code") ? "role_code"
+                : cols.Contains("system_role") ? "system_role" : null;
+            if (roleCol is not null) AddColIf(roleCol, "@role", NpgsqlTypes.NpgsqlDbType.Text, "ROOT");
+            if (cols.Contains("position")) AddColIf("position", "@pos", NpgsqlTypes.NpgsqlDbType.Text, "Root Administrator");
+            if (cols.Contains("is_active")) AddColIf("is_active", "@active", NpgsqlTypes.NpgsqlDbType.Boolean, true);
+            AddColIf("pin_hash", "@pinHash", NpgsqlTypes.NpgsqlDbType.Text, pinHash);
+            if (cols.Contains("failed_pin_attempts")) AddColIf("failed_pin_attempts", "@attempts", NpgsqlTypes.NpgsqlDbType.Integer, 0);
+            if (cols.Contains("created_at")) AddColIf("created_at", "@created", NpgsqlTypes.NpgsqlDbType.TimestampTz, DateTimeOffset.UtcNow);
+            if (cols.Contains("updated_at")) AddColIf("updated_at", "@updated", NpgsqlTypes.NpgsqlDbType.TimestampTz, DateTimeOffset.UtcNow);
+
+            cmd.Connection = conn;
+            cmd.CommandText = $"INSERT INTO kompasos.employees ({string.Join(", ", insertCols)}) VALUES ({string.Join(", ", insertVals)})";
+            diag.Add($"SQL: INSERT INTO kompasos.employees ({string.Join(", ", insertCols)}) VALUES (…{insertVals.Count} parametr)");
+
+            var rows = await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+            diag.Add($"UĞUR: {rows} sətir əlavə olundu, id={newId}, role=ROOT, name={fullName}.");
+        }
+        catch (Exception ex) { diag.Add($"XETA: {ex.GetType().Name}: {ex.Message}"); }
+        finally { try { File.WriteAllLines(diagPath, diag); } catch { } }
+    }
+
+    /// <summary>
+    /// `--seed-password` rejimi: mövcud işçinin `password_hash` sütununu Argon2id + pepper
+    /// ilə UPDATE edir. Login (username+parol) test etmək üçün. `must_change_password`
+    /// avtomatik `false`-a düşür (test axını üçün).
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunSeedPasswordMode(string configPath)
+    {
+        var diagPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "seed-password.log");
+        var diag = new System.Collections.Generic.List<string> { $"[seed-password {DateTime.UtcNow:o}] başladı" };
+        try
+        {
+            var username = Environment.GetEnvironmentVariable("KOMPASOS_SEED_PASSWORD_USERNAME");
+            var password = Environment.GetEnvironmentVariable("KOMPASOS_SEED_PASSWORD");
+            var tenantRaw = Environment.GetEnvironmentVariable("KOMPASOS_SEED_PASSWORD_TENANT_ID");
+
+            if (string.IsNullOrWhiteSpace(username)) { diag.Add("XETA: KOMPASOS_SEED_PASSWORD_USERNAME lazımdır."); return; }
+            if (string.IsNullOrEmpty(password) || password.Length < 4) { diag.Add("XETA: KOMPASOS_SEED_PASSWORD ən azı 4 simvol olmalıdır."); return; }
+
+            var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+            var cfg = await mgr.LoadAsync().ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) { diag.Add("XETA: config yoxdur."); return; }
+
+            var pepper = cfg.HashPepper ?? string.Empty;
+            var hash = Isopoh.Cryptography.Argon2.Argon2.Hash(
+                password + pepper, timeCost: 3, memoryCost: 65536, parallelism: 1,
+                type: Isopoh.Cryptography.Argon2.Argon2Type.HybridAddressing);
+            diag.Add($"password_hash yaradıldı (Argon2id, pepper_len={pepper.Length}).");
+
+            var connStr = Infrastructure.Database.DsnConverter.ToNpgsql(cfg.PostgresDsn!);
+            await using var conn = new Npgsql.NpgsqlConnection(connStr);
+            await conn.OpenAsync().ConfigureAwait(false);
+
+            Guid? tenantId = null;
+            if (!string.IsNullOrWhiteSpace(tenantRaw) && Guid.TryParse(tenantRaw, out var t)) tenantId = t;
+
+            await using var cmd = new Npgsql.NpgsqlCommand(
+                "UPDATE kompasos.employees " +
+                "SET password_hash=@h, must_change_password=FALSE, updated_at=NOW() " +
+                "WHERE LOWER(username)=LOWER(@u) " +
+                "AND (@t::uuid IS NULL OR tenant_id=@t) " +
+                "AND is_active=TRUE", conn);
+            cmd.Parameters.Add("@h", NpgsqlTypes.NpgsqlDbType.Text).Value = hash;
+            cmd.Parameters.Add("@u", NpgsqlTypes.NpgsqlDbType.Text).Value = username;
+            cmd.Parameters.Add("@t", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantId is Guid tt ? tt : (object)DBNull.Value;
+
+            var rows = await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+            if (rows == 0) diag.Add($"XƏBƏRDARLIQ: '{username}' username-li aktiv işçi tapılmadı — heç bir sətir yenilənmədi.");
+            else diag.Add($"UĞUR: '{username}' üçün password_hash yeniləndi ({rows} sətir).");
+        }
+        catch (Exception ex) { diag.Add($"XETA: {ex.GetType().Name}: {ex.Message}"); }
+        finally { try { File.WriteAllLines(diagPath, diag); } catch { } }
+    }
+
+    /// <summary>
+    /// `--provision-tenant` rejimi: vendor multi-tenant workflow. Bir atomic
+    /// tranzaksiyada YARADIR: lisenziya lövbəri + vendor reyestri + store + CEO + (opsional) Root.
+    /// Wizard-ı bypass edir — vendor operator PC-də bir neçə müştəri şirkəti
+    /// idarə etmək üçün. Env kontraktı üçün bax `App.xaml.cs`-də args check bloku.
+    /// Nəticə `provision-tenant.result` faylına KEY=VALUE formatında yazılır.
+    ///
+    /// <para>
+    /// <b>Sxem qeydi:</b> tenant reyestri <c>vendor.tenants</c>-dır — <c>kompasos.tenants</c>
+    /// MÖVCUD DEYİL (əvvəlki versiya oraya INSERT edib <c>42P01</c> ilə dayanırdı). Sütun
+    /// adları <c>schema-snapshot.json</c>-dan götürülüb və
+    /// <see cref="Infrastructure.Database.TenantProvisioningSql"/>-də sabitdir; əvvəlki
+    /// «sütun varsa əlavə et» adaptiv qurma çıxarılıb, çünki səhv ad sükutla atlanır və
+    /// NOT NULL sütun INSERT-dən düşəndə səbəbi anlaşılmayan <c>23502</c> verirdi.
+    /// </para>
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunProvisionTenantMode(string configPath)
+    {
+        var diagPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "provision-tenant.log");
+        var diag = new System.Collections.Generic.List<string> { $"[provision-tenant {DateTime.UtcNow:o}] başladı" };
+        var status = "FAILED";
+        Guid? tenantId = null, storeId = null, ceoId = null, rootId = null;
+        var licenseKey = "n/a";
+        try
+        {
+            // ─── Env oxu + validation ────────────────────────────────────────
+            string? Env(string k) => Environment.GetEnvironmentVariable(k);
+            var company = Env("KOMPASOS_PROVISION_COMPANY_NAME");
+            var storeCode = Env("KOMPASOS_PROVISION_STORE_CODE");
+            var storeName = Env("KOMPASOS_PROVISION_STORE_NAME");
+            var storeBrand = Env("KOMPASOS_PROVISION_STORE_BRAND");
+            var storeAddress = Env("KOMPASOS_PROVISION_STORE_ADDRESS") ?? string.Empty;
+            var ceoFullName = Env("KOMPASOS_PROVISION_CEO_FULLNAME");
+            var ceoUsername = Env("KOMPASOS_PROVISION_CEO_USERNAME");
+            var ceoPassword = Env("KOMPASOS_PROVISION_CEO_PASSWORD");
+            var ceoEmail = Env("KOMPASOS_PROVISION_CEO_EMAIL");
+            var contactEmail = Env("KOMPASOS_PROVISION_CONTACT_EMAIL");
+            var licenseKeyEnv = Env("KOMPASOS_PROVISION_LICENSE_KEY");
+            var rootPin = Env("KOMPASOS_PROVISION_ROOT_PIN");
+            var rootFullName = Env("KOMPASOS_PROVISION_ROOT_FULLNAME");
+
+            void Fail(string msg) { diag.Add("XETA: " + msg); Console.Error.WriteLine("ERROR: " + msg); }
+            if (string.IsNullOrWhiteSpace(company)) { Fail("KOMPASOS_PROVISION_COMPANY_NAME lazımdır."); return; }
+            if (string.IsNullOrWhiteSpace(storeCode)) { Fail("KOMPASOS_PROVISION_STORE_CODE lazımdır."); return; }
+            if (string.IsNullOrWhiteSpace(storeName)) { Fail("KOMPASOS_PROVISION_STORE_NAME lazımdır."); return; }
+            if (string.IsNullOrWhiteSpace(storeBrand)) { Fail("KOMPASOS_PROVISION_STORE_BRAND lazımdır."); return; }
+            if (string.IsNullOrWhiteSpace(ceoFullName)) { Fail("KOMPASOS_PROVISION_CEO_FULLNAME lazımdır."); return; }
+            if (string.IsNullOrWhiteSpace(ceoUsername)) { Fail("KOMPASOS_PROVISION_CEO_USERNAME lazımdır."); return; }
+            if (string.IsNullOrWhiteSpace(ceoPassword) || ceoPassword!.Length < 8) { Fail("KOMPASOS_PROVISION_CEO_PASSWORD ən azı 8 simvol."); return; }
+
+            // `chk_employee_username` DB CHECK-i: ^[a-z0-9][a-z0-9._-]{2,31}$. Burada
+            // yoxlamasaq tranzaksiyanın ORTASINDA `23514` alardıq və operator səbəbi görməzdi.
+            if (!Infrastructure.Database.TenantProvisioningSql.IsValidUsername(ceoUsername))
+            { Fail($"KOMPASOS_PROVISION_CEO_USERNAME formatı yanlışdır ('{ceoUsername}') — 3-32 simvol, hərf/rəqəmlə başlamalı, yalnız a-z 0-9 . _ - ."); return; }
+
+            // `kompasos.license_tenants.company_contact_email` NOT NULL-dur və e-poçt
+            // CHECK-i var — ona görə əlaqə e-poçtu MƏCBURİDİR (CEO e-poçtuna düşür).
+            if (string.IsNullOrWhiteSpace(contactEmail)) contactEmail = ceoEmail;
+            if (!Infrastructure.Database.TenantProvisioningSql.IsValidEmail(contactEmail))
+            { Fail("KOMPASOS_PROVISION_CONTACT_EMAIL (və ya CEO_EMAIL) düzgün e-poçt olmalıdır — lisenziya sətri onsuz yaradıla bilmir."); return; }
+
+            // Boş və ya formatı pozuq CEO e-poçtu `chk_employee_notification_email`-i pozardı —
+            // belə halda sütun NULL qalır (nullable), amma logda görünür.
+            if (!string.IsNullOrWhiteSpace(ceoEmail) && !Infrastructure.Database.TenantProvisioningSql.IsValidEmail(ceoEmail))
+            { diag.Add($"XƏBƏRDARLIQ: CEO e-poçtu ('{ceoEmail}') formatı yanlışdır — notification_email NULL yazılacaq."); ceoEmail = null; }
+
+            var makeRoot = !string.IsNullOrWhiteSpace(rootPin);
+            if (makeRoot)
+            {
+                if (rootPin!.Length != 4 || !rootPin.All(char.IsDigit)) { Fail("KOMPASOS_PROVISION_ROOT_PIN 4 rəqəm olmalıdır."); return; }
+                if (string.IsNullOrWhiteSpace(rootFullName)) { Fail("KOMPASOS_PROVISION_ROOT_FULLNAME lazımdır (Root PIN verilibsə)."); return; }
+            }
+
+            // Lisenziya açarı: operator əvvəlcədən verə bilər (mövcud müqavilə açarı);
+            // verməyibsə yaradılır və `provision-tenant.result`-a AÇIQ yazılır ki, itməsin.
+            licenseKey = string.IsNullOrWhiteSpace(licenseKeyEnv)
+                ? Infrastructure.Database.TenantProvisioningSql.GenerateLicenseKey()
+                : licenseKeyEnv!.Trim();
+            diag.Add($"lisenziya açarı: {(string.IsNullOrWhiteSpace(licenseKeyEnv) ? "yaradıldı" : "env-dən götürüldü")}.");
+
+            // ─── Config + connection ─────────────────────────────────────────
+            var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+            var cfg = await mgr.LoadAsync().ConfigureAwait(false);
+            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) { Fail("config yoxdur — əvvəlcə --onboard-config işlədin."); return; }
+
+            var pepper = cfg.HashPepper ?? string.Empty;
+            var ceoPwHash = Isopoh.Cryptography.Argon2.Argon2.Hash(
+                ceoPassword + pepper, timeCost: 3, memoryCost: 65536, parallelism: 1,
+                type: Isopoh.Cryptography.Argon2.Argon2Type.HybridAddressing);
+            string? rootPinHash = makeRoot
+                ? Isopoh.Cryptography.Argon2.Argon2.Hash(
+                    rootPin + pepper, timeCost: 3, memoryCost: 65536, parallelism: 1,
+                    type: Isopoh.Cryptography.Argon2.Argon2Type.HybridAddressing)
+                : null;
+            diag.Add($"hash-lər hazırlandı (Argon2id, pepper_len={pepper.Length}, makeRoot={makeRoot}).");
+
+            var connStr = Infrastructure.Database.DsnConverter.ToNpgsql(cfg.PostgresDsn!);
+            await using var conn = new Npgsql.NpgsqlConnection(connStr);
+            await conn.OpenAsync().ConfigureAwait(false);
+
+            // ─── Lövbər cədvəlini KATALOQDAN oxu (təxmin etmə) ───────────────
+            // `stores.tenant_id` / `employees.tenant_id` FK-ları hansı cədvələ baxır?
+            // Onu yaratmadan store/employee INSERT-i `23503` ilə düşərdi.
+            async System.Threading.Tasks.Task<string?> TenantFkTargetAsync(string table)
+            {
+                await using var c = new Npgsql.NpgsqlCommand(
+                    Infrastructure.Database.TenantProvisioningSql.SelectTenantFkTargetSql, conn);
+                c.Parameters.Add("@table", NpgsqlTypes.NpgsqlDbType.Text).Value = table;
+                var v = await c.ExecuteScalarAsync().ConfigureAwait(false);
+                return v as string;
+            }
+
+            var empAnchor = await TenantFkTargetAsync("kompasos.employees").ConfigureAwait(false);
+            var storeAnchor = await TenantFkTargetAsync("kompasos.stores").ConfigureAwait(false);
+            diag.Add($"tenant_id FK hədəfi: employees→{empAnchor ?? "(FK yoxdur)"}, stores→{storeAnchor ?? "(FK yoxdur)"}");
+
+            var anchorTable = Infrastructure.Database.TenantProvisioningSql.TenantAnchorTable;
+            // HƏR İKİ FK gözlənilən lövbərə baxmalıdır. Biri fərqli cədvələ baxsaydı və biz
+            // sükutla davam etsəydik, INSERT `23503` ilə düşər, səbəb isə logda görünməzdi.
+            foreach (var (table, target) in new[] { ("employees", empAnchor), ("stores", storeAnchor) })
+            {
+                if (target is not null && !string.Equals(target, anchorTable, StringComparison.OrdinalIgnoreCase))
+                {
+                    Fail($"kompasos.{table}.tenant_id FK gözlənilməyən cədvələ baxır: {target} " +
+                         $"(gözlənilirdi {anchorTable}). Sxem dəyişib — provisioning kodu yenilənməlidir.");
+                    return;
+                }
+            }
+            var needAnchorRow = empAnchor is not null || storeAnchor is not null;
+
+            // ─── Tranzaksiya: hamısı və ya heç biri ──────────────────────────
+            await using var tx = await conn.BeginTransactionAsync().ConfigureAwait(false);
+
+            tenantId = Guid.NewGuid();
+            var vendorRowId = Guid.NewGuid();   // vendor.tenants.id (PK) — tenant_id-dən AYRIDIR
+
+            // 1) Lisenziya lövbəri. Per-tenant `positions` seed-i buna bağlıdır
+            //    (bax FirstRunSetupUseCase §«TENANT SƏTRİ ROLLARDAN ƏVVƏL»), ona görə
+            //    position axtarışından ƏVVƏL yazılır.
+            if (needAnchorRow)
+            {
+                await using var aCmd = new Npgsql.NpgsqlCommand(
+                    Infrastructure.Database.TenantProvisioningSql.InsertLicenseTenantSql, conn, tx);
+                aCmd.Parameters.Add("@tenant_id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantId.Value;
+                aCmd.Parameters.Add("@tenant_name", NpgsqlTypes.NpgsqlDbType.Text).Value = company!;
+                aCmd.Parameters.Add("@license_key_hash", NpgsqlTypes.NpgsqlDbType.Text).Value =
+                    Infrastructure.Database.TenantProvisioningSql.HashLicenseKey(licenseKey);
+                aCmd.Parameters.Add("@contact_email", NpgsqlTypes.NpgsqlDbType.Text).Value = contactEmail!;
+                await aCmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+                diag.Add($"{anchorTable} lövbəri yaradıldı: tenant_id={tenantId}");
+            }
+
+            // 2) Vendor reyestri — `vendor.tenants` (status defolta: 'ODENIS_GOZLENILIR').
+            await using (var tCmd = new Npgsql.NpgsqlCommand(
+                Infrastructure.Database.TenantProvisioningSql.InsertVendorTenantSql, conn, tx))
+            {
+                tCmd.Parameters.Add("@id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = vendorRowId;
+                tCmd.Parameters.Add("@tenant_id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantId.Value;
+                tCmd.Parameters.Add("@company_name", NpgsqlTypes.NpgsqlDbType.Text).Value = company!;
+                tCmd.Parameters.Add("@license_key", NpgsqlTypes.NpgsqlDbType.Text).Value = licenseKey;
+                tCmd.Parameters.Add("@contact_email", NpgsqlTypes.NpgsqlDbType.Text).Value = contactEmail!;
+                await tCmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+            }
+            diag.Add($"vendor.tenants yaradıldı: id={vendorRowId} tenant_id={tenantId} company_name='{company}'");
+
+            // 3) Rol sətirləri — sxemdə rol `employees.role` DEYİL, `positions.code` üzərindədir.
+            async System.Threading.Tasks.Task<Guid?> PositionIdAsync(string code)
+            {
+                await using var c = new Npgsql.NpgsqlCommand(
+                    Infrastructure.Database.TenantProvisioningSql.SelectPositionIdByCodeSql, conn, tx);
+                c.Parameters.Add("@code", NpgsqlTypes.NpgsqlDbType.Text).Value = code;
+                c.Parameters.Add("@tenant_id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantId!.Value;
+                var v = await c.ExecuteScalarAsync().ConfigureAwait(false);
+                return v is Guid g ? g : (Guid?)null;
+            }
+
+            var ceoPositionId = await PositionIdAsync("CEO").ConfigureAwait(false);
+            if (ceoPositionId is null)
+            { Fail("kompasos.positions-da 'CEO' kodu tapılmadı (nə tenant-ə məxsus, nə qlobal) — rol seed-i yoxdur."); return; }
+            Guid? rootPositionId = null;
+            if (makeRoot)
+            {
+                rootPositionId = await PositionIdAsync("ROOT").ConfigureAwait(false);
+                if (rootPositionId is null)
+                { Fail("kompasos.positions-da 'ROOT' kodu tapılmadı — Root hesabı yaradıla bilmir."); return; }
+            }
+            diag.Add($"position_id-lər: CEO={ceoPositionId}, ROOT={(rootPositionId?.ToString() ?? "n/a")}");
+
+            // 4) stores INSERT
+            storeId = Guid.NewGuid();
+            await using (var sCmd = new Npgsql.NpgsqlCommand(
+                Infrastructure.Database.TenantProvisioningSql.InsertStoreSql, conn, tx))
+            {
+                sCmd.Parameters.Add("@id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = storeId.Value;
+                sCmd.Parameters.Add("@tenant_id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantId.Value;
+                sCmd.Parameters.Add("@code", NpgsqlTypes.NpgsqlDbType.Text).Value = storeCode!;
+                sCmd.Parameters.Add("@name", NpgsqlTypes.NpgsqlDbType.Text).Value = storeName!;
+                sCmd.Parameters.Add("@brand", NpgsqlTypes.NpgsqlDbType.Text).Value = storeBrand!;
+                sCmd.Parameters.Add("@address", NpgsqlTypes.NpgsqlDbType.Text).Value = storeAddress;
+                await sCmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+            }
+            diag.Add($"store yaradıldı: id={storeId} code='{storeCode}' name='{storeName}'");
+
+            // 5) CEO INSERT. `store_id` NULL — CEO bütün şəbəkəyə baxır; bir mağazaya
+            //    bağlansaydı hesabatlar sükutla məhdudlaşardı (FirstRunSetupUseCase ilə eyni qərar).
+            var (ceoFirst, ceoLast) = Infrastructure.Database.TenantProvisioningSql.SplitFullName(ceoFullName);
+            ceoId = await InsertEmployeeAsync(conn, tx, tenantId.Value, ceoPositionId.Value, null,
+                ceoFirst, ceoLast, ceoUsername!, ceoPwHash, null, ceoEmail, "CEO", diag);
+
+            // 6) (opsional) Root INSERT — parolsuz, yalnız PIN (`chk_employee_auth` ödənir).
+            if (makeRoot)
+            {
+                var (rootFirst, rootLast) = Infrastructure.Database.TenantProvisioningSql.SplitFullName(rootFullName);
+                rootId = await InsertEmployeeAsync(conn, tx, tenantId.Value, rootPositionId!.Value, null,
+                    rootFirst, rootLast, "root", null, rootPinHash, null, "ROOT", diag);
+            }
+
+            await tx.CommitAsync().ConfigureAwait(false);
+            status = "OK";
+            diag.Add("COMMIT — provisioning uğurludur.");
+        }
+        catch (Exception ex)
+        {
+            diag.Add($"XETA: {ex.GetType().Name}: {ex.Message}");
+            Console.Error.WriteLine($"ERROR: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            // DİQQƏT: bu WinExe-dir (WPF) — konsol bağlanmayıb, ona görə `Console.Out`
+            // çağıran PowerShell prosesi tərəfindən TUTULMUR. Nəticə struktur fayla yazılır;
+            // `provision-tenant.ps1` onu oxuyur. (`--seed-root` da eyni səbəbdən log faylı
+            // istifadə edir.)
+            var resultPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "provision-tenant.result");
+            try
+            {
+                File.WriteAllLines(resultPath, new[]
+                {
+                    "TENANT_ID=" + (tenantId?.ToString() ?? "n/a"),
+                    "STORE_ID="  + (storeId?.ToString()  ?? "n/a"),
+                    "CEO_ID="    + (ceoId?.ToString()    ?? "n/a"),
+                    "ROOT_ID="   + (rootId?.ToString()   ?? "n/a"),
+                    // Açar YALNIZ uğurda göstərilir — uğursuzluqda DB-də sətir yoxdur,
+                    // yəni yazılmamış açarı operatora vermək yanlış olardı.
+                    "LICENSE_KEY=" + (status == "OK" ? licenseKey : "n/a"),
+                    "STATUS="    + status,
+                });
+            }
+            catch (Exception ioEx) { diag.Add($"XETA(result yazısı): {ioEx.Message}"); }
+            try { File.WriteAllLines(diagPath, diag); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// `--provision-tenant` üçün işçi INSERT-i. Sabit formalıdır — sütun adları
+    /// <see cref="Infrastructure.Database.TenantProvisioningSql.InsertEmployeeSql"/>-də
+    /// snapshot-a görə kilidlənib.
+    /// <para>
+    /// Əvvəlki adaptiv variant <c>full_name</c>/<c>role</c>/<c>position</c>/<c>email</c>
+    /// axtarırdı — SXEMDƏ BELƏ SÜTUNLAR YOXDUR (ad <c>first_name</c>+<c>last_name</c>,
+    /// rol <c>position_id</c>, e-poçt <c>notification_email</c>). Sütun tapılmadıqda
+    /// sükutla atlandığı üçün NOT NULL <c>first_name</c>/<c>last_name</c>/<c>position_id</c>
+    /// INSERT-dən düşürdü və <c>23502</c> alınırdı.
+    /// </para>
+    /// <c>roleLabel</c> yalnız log üçündür — rol DB-də <c>position_id</c> ilə təyin olunur.
+    /// </summary>
+    private static async System.Threading.Tasks.Task<Guid> InsertEmployeeAsync(
+        Npgsql.NpgsqlConnection conn, Npgsql.NpgsqlTransaction tx,
+        Guid tenantId, Guid positionId, Guid? storeId,
+        string firstName, string lastName, string username,
+        string? passwordHash, string? pinHash, string? notificationEmail,
+        string roleLabel,
+        System.Collections.Generic.List<string> diag)
+    {
+        var id = Guid.NewGuid();
+        await using var cmd = new Npgsql.NpgsqlCommand(
+            Infrastructure.Database.TenantProvisioningSql.InsertEmployeeSql, conn, tx);
+
+        cmd.Parameters.Add("@id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = id;
+        cmd.Parameters.Add("@tenant_id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@position_id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = positionId;
+        cmd.Parameters.Add("@store_id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = (object?)storeId ?? DBNull.Value;
+        cmd.Parameters.Add("@first_name", NpgsqlTypes.NpgsqlDbType.Text).Value = firstName;
+        cmd.Parameters.Add("@last_name", NpgsqlTypes.NpgsqlDbType.Text).Value = lastName;
+        cmd.Parameters.Add("@username", NpgsqlTypes.NpgsqlDbType.Text).Value = username;
+        cmd.Parameters.Add("@notification_email", NpgsqlTypes.NpgsqlDbType.Text).Value =
+            string.IsNullOrWhiteSpace(notificationEmail) ? DBNull.Value : notificationEmail;
+        cmd.Parameters.Add("@password_hash", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)passwordHash ?? DBNull.Value;
+        cmd.Parameters.Add("@pin_hash", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)pinHash ?? DBNull.Value;
+        // İlk hesabı operator özü təyin edir — məcburi dəyişmə tələb olunmur.
+        cmd.Parameters.Add("@must_change_password", NpgsqlTypes.NpgsqlDbType.Boolean).Value = false;
+
+        await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+        diag.Add($"{roleLabel} yaradıldı: id={id} username='{username}' ad='{firstName} {lastName}' position_id={positionId}");
+        return id;
     }
 
     private static async System.Threading.Tasks.Task<string?> ReadScalarAsync(Npgsql.NpgsqlConnection conn, string sql)
@@ -861,27 +2213,198 @@ public partial class App : Application
         return list;
     }
 
+    /// <summary>
+    /// Başlıqdakı zəng düyməsini SAXLANILMIŞ bildirişlərə bağlayır.
+    ///
+    /// <para>
+    /// <b>Niyə burada, <c>AppHeader</c>-in içində deyil:</b> <c>AppHeader</c> saf görünüş
+    /// komponentidir və nə <c>INotificationInbox</c>-u, nə də sessiya aktorunu tanıyır.
+    /// Bağlantı kompozisiya kökündə qurulur — komponent Shell-dən kənarda da işlək qalır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Siyahı hər açılışda YENİDƏN oxunur</b> (deleqat, hazır siyahı deyil): istifadəçi
+    /// məhz yeni bildiriş gözlədiyi üçün zəngə basır; keşlənmiş siyahı «bildiriş yoxdur»
+    /// yazarkən qutuda əslində bildiriş olardı.
+    /// </para>
+    ///
+    /// <para>
+    /// Autentifikasiya olunmayıb və ya Root (cross-tenant) sessiyadırsa BOŞ siyahı qaytarılır:
+    /// bildirişlər bir şirkətin sənədidir, Root scope ilə sorğu qadağandır.
+    /// </para>
+    /// </summary>
+    private void WireNotificationInbox(MainWindow main)
+    {
+        var header = main.FindName("AppHeader") as KompasOS.UI.Controls.HaulixShell.AppHeader;
+        if (header is null)
+        {
+            _logger?.LogWarning("AppHeader tapılmadı — bildiriş qutusu bağlanmadı.");
+            return;
+        }
+
+        var actor = _host!.Services.GetRequiredService<ICurrentActorContext>();
+        var inbox = _host.Services.GetRequiredService<KompasOS.Core.Interfaces.INotificationInbox>();
+
+        header.NotificationSource = async ct =>
+        {
+            if (!actor.IsAuthenticated) return System.Array.Empty<object>();
+
+            var scope = actor.CurrentScope;
+            if (scope.IsRoot) return System.Array.Empty<object>();
+
+            var rows = await inbox.ListRecentAsync(scope, actor.ActorId, NotificationInboxLimit, ct)
+                .ConfigureAwait(false);
+            return rows.Cast<object>().ToList();
+        };
+    }
+
+    /// <summary>
+    /// Başlıqdakı ŞİRKƏT seçicisini vendor tenant reyestrinə bağlayır.
+    ///
+    /// <para>
+    /// Seçici YALNIZ vendor Root sessiyasında görünür. Adi istifadəçinin seçəcəyi şirkət
+    /// yoxdur və <c>SetActingTenant</c> onun üçün istisna atır — yəni element göstərilsəydi
+    /// tək edə biləcəyi şey xəta vermək olardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Tuple → record köçürməsi ŞƏRTDİR:</b> <see cref="IRootControlTenantDirectory"/>
+    /// <c>ValueTuple</c> qaytarır, onun üzvləri isə FIELD-dir. WPF binding field-ləri
+    /// GÖRMÜR — birbaşa bind etsək siyahı sükutla BOŞ görünərdi (portun öz sənədində də
+    /// yazılıb).
+    /// </para>
+    /// </summary>
+    private void WireCompanyPicker(MainWindow main)
+    {
+        var header = main.FindName("AppHeader") as KompasOS.UI.Controls.HaulixShell.AppHeader;
+        if (header is null)
+        {
+            _logger?.LogWarning("AppHeader tapılmadı — şirkət seçicisi bağlanmadı.");
+            return;
+        }
+
+        var actor = _host!.Services.GetRequiredService<ICurrentActorContext>();
+        var directory = _host.Services.GetRequiredService<KompasOS.Core.Interfaces.IRootControlTenantDirectory>();
+
+        // Siyahı popup HƏR açılanda yenidən oxunur: vendor yeni müştəri şirkəti əlavə edərsə
+        // onu dərhal görməlidir. Açılışda bir dəfə oxusaydıq, yeni şirkət yalnız proqram
+        // yenidən başladıldıqdan sonra görünərdi.
+        header.CompanySource = async ct =>
+        {
+            var rows = await directory.ListAsync(ct).ConfigureAwait(false);
+            return rows
+                .Select(r => new KompasOS.UI.Controls.HaulixShell.CompanyOption(
+                    r.TenantId, r.CompanyName, r.Status))
+                .ToList();
+        };
+
+        header.CompanySelected += (_, option) =>
+        {
+            try
+            {
+                actor.SetActingTenant(option?.TenantId);
+            }
+            catch (Exception ex)
+            {
+                // UI HƏQİQƏTİ göstərməlidir: seçim tətbiq olunmayıbsa düymə də seçilmiş
+                // görünməməlidir, əks halda istifadəçi başqa şirkətlə işlədiyini sanar.
+                _logger?.LogError(ex, "Şirkət seçimi tətbiq olunmadı.");
+                header.SelectedCompany = null;
+            }
+        };
+
+        // Görünmə və təmizlənmə. Login/çıxış şirkət seçimini sıfırlayır — seçici də ilkin
+        // vəziyyətə qayıtmalıdır, yoxsa ekranda köhnə şirkətin adı qalar.
+        void Sync()
+        {
+            var isRoot = actor.IsAuthenticated && actor.CurrentScope.IsRoot;
+            header.IsCompanyPickerVisible = isRoot;
+            if (!isRoot)
+            {
+                header.SelectedCompany = null;
+                header.Companies = null;
+            }
+        }
+
+        actor.AuthChanged += (_, _) =>
+        {
+            var d = System.Windows.Application.Current?.Dispatcher;
+            if (d is null || d.CheckAccess()) Sync();
+            else d.BeginInvoke(new Action(Sync));
+        };
+        Sync();
+    }
+
+    /// <summary>
+    /// Dropdown-da göstərilən maksimum bildiriş sayı. Qutu ARXİV deyil — son bildirişləri
+    /// göstərir; tam tarixçə üçün ayrıca ekran lazımdır.
+    /// </summary>
+    private const int NotificationInboxLimit = 20;
+
     private async System.Threading.Tasks.Task CaptureAllViewsAsync(MainWindow main, NavigationService nav, string outDir)
     {
-        var routes = new[] { "login", "kiosk", "admin", "analytics", "root", "recovery" };
-        // İlk render tam olsun deyə pəncərənin Layout Updated hadisəsini gözlə.
+        var actor = _host!.Services.GetRequiredService<ICurrentActorContext>();
+
+        // Əvvəl UNAUTH route-lar — AppHeader/AppSidebar/AppStatusBar gizli olsun deyə.
+        var preAuthRoutes = new[] { "login", "recovery", "onboarding" };
+        await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
+        foreach (var route in preAuthRoutes)
+        {
+            try
+            {
+                await main.Dispatcher.InvokeAsync(() => nav.NavigateTo(route));
+                await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(1200));
+                await main.Dispatcher.InvokeAsync(() => CaptureWindowToPng(main, System.IO.Path.Combine(outDir, $"{route}.png")));
+                _logger?.LogInformation("Captured (pre-auth): {Route}", route);
+            }
+            catch (Exception ex) { _logger?.LogError(ex, "Capture uğursuz: {Route}", route); }
+        }
+
+        // İndi auth stub — qalan route-lar üçün ROOT actor set olunur.
+        // Bu YALNIZ --capture-screens rejimidir; digər axınlarda mövcud login qapısı işləyir.
+        var tenantScope = KompasOS.Core.Domain.Auth.TenantScope.Root;
+        actor.SetAuthenticatedActor(
+            Guid.NewGuid(),
+            KompasOS.Core.Domain.Auth.SystemRole.Root,
+            tenantScope,
+            KompasOS.Core.Domain.Auth.StoreScope.AllStores(tenantScope));
+
+        var routes = new[]
+        {
+            // Root/admin
+            "admin", "analytics", "root",
+            // HR/Users
+            "users", "positions", "profile", "documents", "employees", "backup", "stores",
+            // Ops/POS
+            "catalog", "sales-review", "sync-conflicts", "fine-management", "fines-review", "campaigns",
+            "announcements", "tasks", "task-review",
+            // Integration
+            "erp", "telegram", "webhooks", "plugins", "db-switch",
+            // Wave 3
+            "branding", "staffing", "compliance", "overtime", "pos-thresholds",
+            // Wave 4
+            "audit", "support-inbox", "dev-console", "dashboard-builder", "digest-config", "benchmark", "plugin-wizard",
+            "monthly-reports", "leave-verification", "daily-attendance",
+            // Kiosk (MainWindow-un daxilində — ayrı KioskWindow deyil)
+            "kiosk", "camera-picker",
+        };
+
         await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
         foreach (var route in routes)
         {
             try
             {
-                nav.NavigateTo(route);
-                // Async yüklənən view-lar üçün (LoginViewModel.InitializeAsync və s.) 1.5 sn gözlə.
-                await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(1500));
+                await main.Dispatcher.InvokeAsync(() => nav.NavigateTo(route));
+                await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(1200));
                 await main.Dispatcher.InvokeAsync(() => CaptureWindowToPng(main, System.IO.Path.Combine(outDir, $"{route}.png")));
+                _logger?.LogInformation("Captured: {Route}", route);
             }
             catch (Exception ex)
             {
                 _logger?.LogError(ex, "Capture uğursuz: {Route}", route);
             }
         }
-        // 3 saniyə gözlə, sonra çıx (istifadəçi PNG-ləri açsın).
-        await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
+        await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(1));
         await main.Dispatcher.InvokeAsync(() => Shutdown(0));
     }
 

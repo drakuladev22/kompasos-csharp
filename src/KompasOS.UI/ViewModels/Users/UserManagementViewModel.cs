@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -46,13 +46,40 @@ public partial class UserManagementViewModel : ObservableObject
 
     public ObservableCollection<EmployeeRow> Employees { get; } = new();
 
+    /// <summary>
+    /// Y-18 — axtarış yazılarkən paralel yükləmələr yaranır (hər hərf bir yükləmə).
+    /// Siyahını YALNIZ sonuncu sorğunun nəticəsi doldura bilər; əks halda operator «abc»
+    /// görür, siyahıda isə «a»-nın nəticəsi qalır və PIN sıfırlama SƏHV işçiyə düşür.
+    /// </summary>
+    private readonly LoadGeneration _loads = new();
+
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private EmployeeRow? _selectedEmployee;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
-    /// <summary>SPEC: real ICurrentActorContext.TenantId gələnədək müvəqqəti debug scope.</summary>
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public UserManagementViewModel(
         IEmployeeDirectory directory,
@@ -72,14 +99,22 @@ public partial class UserManagementViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
+        var load = _loads.Begin();
         try
         {
             IsBusy = true;
             StatusMessage = "İşçilər yüklənir…";
+            // Süzgəc mətni SORĞUDAN ƏVVƏL götürülür — gözləmə müddətində dəyişsə, nəticəni
+            // onsuz da köhnəlmiş sayacağıq, amma sətirləri qarışıq meyarla süzməyək.
+            var search = SearchText?.Trim();
             var list = await _directory.ListActiveAsync(_actor.CurrentScope);
 
+            // Y-18: bütün `await`-lərdən SONRA, kolleksiyaya toxunmazdan ƏVVƏL.
+            // `Clear()`-i yuxarı qaldırsaydıq, iki yükləmə növbə ilə təmizləyib növbə ilə
+            // doldurar və siyahıda DUBLİKAT sətirlər qalardı.
+            if (load.IsStale) return;
+
             Employees.Clear();
-            var search = SearchText?.Trim();
             foreach (var s in list)
             {
                 if (!string.IsNullOrEmpty(search)
@@ -92,9 +127,10 @@ public partial class UserManagementViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "İşçi siyahısı yüklənmədi");
-            StatusMessage = "Xəta: log-a baxın.";
+            // Köhnəlmiş sorğunun xətası aktual yükləmənin statusunu əzməməlidir.
+            if (!load.IsStale) StatusMessage = "Xəta: log-a baxın.";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 
     partial void OnSearchTextChanged(string value) => _ = LoadAsync();
@@ -104,22 +140,31 @@ public partial class UserManagementViewModel : ObservableObject
 
     /// <summary>Defence-in-depth: sidebar süzgəci pozulsa belə düymələr işlənmir.</summary>
     private bool CanManage() =>
-        PermissionCatalog.DefaultsByRole[_actor.ActorRole].Contains(Permission.CanManageEmployees);
+        _actor.HasPermission(Permission.CanManageEmployees);
 
+    /// <summary>
+    /// Y-57 — yeni PIN <see cref="SecretInputWindow"/>-dan, MASKALI şəkildə alınır.
+    /// Əvvəl ümumi <see cref="ReasonInputWindow"/> işlədilirdi: PIN HR-in ekranında açıq
+    /// mətnlə dayanırdı və yeganə yoxlama «uzunluq ≥ 4» idi, yəni «abcd» qəbul olunurdu —
+    /// kiosk PIN-pad-ı isə yalnız rəqəm göndərir və işçi terminala girə bilmirdi.
+    /// Rəqəm/uzunluq qaydası <c>PinPolicy</c>-dəndir.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ResetPin(EmployeeRow row)
     {
         if (row is null) return;
-        var pin = ReasonInputWindow.Prompt(
+        var pin = SecretInputWindow.PromptPin(
             "PIN sıfırla",
-            $"«{row.FullName}» üçün yeni 4 rəqəmli PIN daxil edin. İşçi ilk girişdə dəyişməli olacaq.",
-            minLength: 4);
+            $"«{row.FullName}» üçün yeni kiosk PIN-i. İşçi ilk girişdə dəyişməli olacaq.");
         if (pin is null) return;
 
         try
         {
             IsBusy = true;
             var actor = SynthActor();
+            // Auth #1 fix-i Hash-dən sinxron config yükləməsini çıxardı — pepper açılışda
+            // yüklənir, amma sihirbazdan sonra config gec gələ bilər. Idempotent preload.
+            await _hasher.PreloadAsync();
             var hash = _hasher.Hash(pin);
             await _users.ResetPinAsync(ScopeTenantId, actor, row.Id, hash);
             StatusMessage = $"PIN sıfırlandı: {row.FullName}.";
@@ -132,16 +177,18 @@ public partial class UserManagementViewModel : ObservableObject
     private async Task ResetPassword(EmployeeRow row)
     {
         if (row is null) return;
-        var pw = ReasonInputWindow.Prompt(
+        // Y-57 — bax `ResetPin`. Mürəkkəblik qaydası `PasswordPolicy`-dəndir; əvvəlki
+        // «uzunluq ≥ 8» yoxlaması «12345678» kimi şifrəni qəbul edirdi.
+        var pw = SecretInputWindow.PromptPassword(
             "Şifrə sıfırla",
-            $"«{row.FullName}» üçün yeni müvəqqəti şifrə. İşçi ilk girişdə dəyişməli olacaq.",
-            minLength: 8);
+            $"«{row.FullName}» üçün yeni müvəqqəti şifrə. İşçi ilk girişdə dəyişməli olacaq.");
         if (pw is null) return;
 
         try
         {
             IsBusy = true;
             var actor = SynthActor();
+            await _hasher.PreloadAsync();
             var hash = _hasher.Hash(pw);
             await _users.ResetPasswordAsync(ScopeTenantId, actor, row.Id, hash);
             StatusMessage = $"Şifrə sıfırlandı: {row.FullName}.";
@@ -214,10 +261,13 @@ public partial class UserManagementViewModel : ObservableObject
             return;
         }
 
+        // Y-56 — bu, SƏBƏB deyil, ROL KODUdur: hint və tək-sətir rejimi açıq verilir.
         var picked = ReasonInputWindow.Prompt(
             "Vəzifə dəyişdir",
             $"Yeni rol kodu daxil edin. Yol verilənlər: {string.Join(", ", candidates)}",
-            minLength: 3);
+            minLength: 3,
+            hint: "Rol kodu",
+            multiline: false);
         if (picked is null) return;
 
         if (!Enum.TryParse<SystemRole>(picked.Trim(), true, out var target)

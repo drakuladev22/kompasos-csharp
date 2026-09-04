@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -59,8 +59,28 @@ public partial class DbSwitchViewModel : ObservableObject
     /// <summary>Read-only kilidi vaxtı və ya iş görülərkən Execute düyməsi bloklanır.</summary>
     public bool CanExecuteSwitch => !IsBusy && !IsReadOnlyLocked;
 
-    /// <summary>Real ICurrentActorContext.TenantId gələnədək müvəqqəti debug scope.</summary>
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public DbSwitchViewModel(
         IDbEndpointRepository endpoints, IReadOnlyModeController readOnly,
@@ -197,7 +217,9 @@ public partial class DbSwitchViewModel : ObservableObject
             var reason = KompasOS.UI.Views.Shared.ReasonInputWindow.Prompt(
                 "İkinci təsdiq",
                 "Bu əməliyyat bütün istifadəçiləri müvəqqəti bloklayacaq. Davam etmək üçün «TƏSDİQ EDİRƏM» yazın (minimum 10 simvol):",
-                minLength: 10);
+                minLength: 10,
+                hint: "TƏSDİQ EDİRƏM",
+                multiline: false);
             if (reason is null) return;
             if (!reason.Contains("TƏSDİQ", StringComparison.OrdinalIgnoreCase))
             {

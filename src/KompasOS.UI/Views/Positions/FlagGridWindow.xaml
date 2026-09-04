@@ -1,4 +1,4 @@
-<Window x:Class="KompasOS.UI.Views.Positions.FlagGridWindow"
+﻿<Window x:Class="KompasOS.UI.Views.Positions.FlagGridWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -33,16 +33,11 @@
                 <TextBlock x:Name="TitleText"
                            Style="{StaticResource Text.PageTitle}"
                            Foreground="{DynamicResource Text.Primary}" />
-                <TextBlock Text="Discord-tərzi flag toggle-ları. Hardlock indikatorları struktur qadağaları göstərir — bunları UI-də açmaq mümkün deyil (dəyişiklik dörd qatda bloklanır)."
-                           Style="{StaticResource Text.Caption}"
-                           Foreground="{DynamicResource Text.Secondary}"
-                           TextWrapping="Wrap"
-                           Margin="0,4,0,0" />
             </StackPanel>
 
             <TabControl x:Name="Tabs"
                         Grid.Row="1"
-                        Style="{StaticResource MaterialDesignFilledTabControl}"
+                        Style="{StaticResource MaterialDesignTabControl}"
                         ItemsSource="{Binding Categories}"
                         SelectedIndex="0">
                 <TabControl.ItemTemplate>
@@ -87,7 +82,7 @@
                                                 </Grid.ColumnDefinitions>
 
                                                 <ToggleButton Grid.Column="0"
-                                                              Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                                              Style="{StaticResource ToggleSwitch.Square}"
                                                               IsChecked="{Binding IsGranted}"
                                                               IsEnabled="{Binding IsEditable}"
                                                               ToolTip="{Binding DisabledReason}"
@@ -115,11 +110,11 @@
                                                         <StackPanel Orientation="Horizontal">
                                                             <materialDesign:PackIcon Kind="{Binding HardlockIcon}"
                                                                                      Width="14" Height="14"
-                                                                                     Foreground="White"
+                                                                                     Foreground="{DynamicResource Text.OnSolid}"
                                                                                      VerticalAlignment="Center"
                                                                                      Margin="0,0,4,0" />
                                                             <TextBlock Text="{Binding HardlockLabel}"
-                                                                       Foreground="White"
+                                                                       Foreground="{DynamicResource Text.OnSolid}"
                                                                        FontSize="{StaticResource Font.Size.Xs}"
                                                                        FontWeight="SemiBold"
                                                                        VerticalAlignment="Center" />
@@ -131,7 +126,7 @@
                                                             Margin="6,0,0,0"
                                                             Visibility="{Binding CameraOnlyBadgeVisibility}">
                                                         <TextBlock Text="Kamera-only"
-                                                                   Foreground="White"
+                                                                   Foreground="{DynamicResource Text.OnSolid}"
                                                                    FontSize="{StaticResource Font.Size.Xs}"
                                                                    FontWeight="SemiBold" />
                                                     </Border>

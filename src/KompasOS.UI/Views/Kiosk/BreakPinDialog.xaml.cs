@@ -1,0 +1,141 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+
+namespace KompasOS.UI.Views.Kiosk;
+
+/// <summary>
+/// Fasilə (BreakStart) və qayıdış (BreakEnd) üçün modal PIN dialoq.
+///
+/// <see cref="Mode"/>:
+///   - BreakStart — istifadəçi fasiləyə çıxır; PIN düz olsa attendance_events-ə BREAK_START
+///     yazılır, dialoq bağlanır və lock overlay açıq qalır
+///   - BreakEnd — istifadəçi qayıdır; PIN düz olsa BREAK_END yazılır və home ekran bərpa olur
+///
+/// Owner window Ctrl+Shift+Q qısayolu ilə mağaza menecerinin override-i alır (kod BreakPinDialog
+/// tərəfindən blocked deyil — Owner-in InputBindings qatı işləyir).
+/// </summary>
+public partial class BreakPinDialog : Window
+{
+    /// <summary>Yoxlayıcı — daxil edilmiş PIN düzgündürsə <c>true</c> qaytarır.</summary>
+    public Func<string, bool>? VerifyPin { get; set; }
+
+    /// <summary>Uğurlu təsdiqdən sonra əldə edilmiş PIN — bəzi hallarda audit-ə lazımdır.</summary>
+    public string? ConfirmedPin { get; private set; }
+
+    public BreakPinDialogMode Mode { get; }
+
+    private const int MaxPinLen = 4;
+    private string _pin = string.Empty;
+    private int _attempts;
+    private const int MaxAttempts = 3;
+
+    public BreakPinDialog(BreakPinDialogMode mode, string title, string subtitle, bool allowCancel)
+    {
+        InitializeComponent();
+        Mode = mode;
+        TitleText.Text = title;
+        SubtitleText.Text = subtitle;
+        CancelButton.Visibility = allowCancel ? Visibility.Visible : Visibility.Collapsed;
+        KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
+    }
+
+    private void Digit_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pin.Length >= MaxPinLen) return;
+        _pin += (string)((Button)sender).Tag;
+        RefreshDots();
+        if (_pin.Length == MaxPinLen) TrySubmit();
+    }
+
+    private void Backspace_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pin.Length == 0) return;
+        _pin = _pin[..^1];
+        RefreshDots();
+    }
+
+    private void Clear_Click(object sender, RoutedEventArgs e)
+    {
+        _pin = string.Empty;
+        RefreshDots();
+        ErrorText.Text = string.Empty;
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e)
+    {
+        DialogResult = false;
+        Close();
+    }
+
+    private void TrySubmit()
+    {
+        var verify = VerifyPin;
+        if (verify is null) { ErrorText.Text = "PIN yoxlayıcı təyin olunmayıb."; return; }
+
+        if (verify(_pin))
+        {
+            ConfirmedPin = _pin;
+            DialogResult = true;
+            Close();
+            return;
+        }
+
+        _attempts++;
+        ErrorText.Text = _attempts >= MaxAttempts
+            ? "PIN səhvdir — mağaza menecerinə müraciət et."
+            : $"PIN səhvdir. Yenidən cəhd et. ({MaxAttempts - _attempts} qalıb)";
+        _pin = string.Empty;
+        RefreshDots();
+    }
+
+    private void RefreshDots()
+    {
+        PinDots.Text = new string('●', _pin.Length) + new string('○', MaxPinLen - _pin.Length);
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        // Klaviatura ilə daxiletmə (fiziki keyboard və numpad)
+        if (e.Key is >= Key.D0 and <= Key.D9)
+        {
+            AppendDigit((e.Key - Key.D0).ToString());
+            e.Handled = true;
+        }
+        else if (e.Key is >= Key.NumPad0 and <= Key.NumPad9)
+        {
+            AppendDigit((e.Key - Key.NumPad0).ToString());
+            e.Handled = true;
+        }
+        else if (e.Key is Key.Back)
+        {
+            Backspace_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (e.Key is Key.Escape && CancelButton.Visibility == Visibility.Visible)
+        {
+            Cancel_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else
+        {
+            base.OnPreviewKeyDown(e);
+        }
+    }
+
+    private void AppendDigit(string digit)
+    {
+        if (_pin.Length >= MaxPinLen) return;
+        _pin += digit;
+        RefreshDots();
+        if (_pin.Length == MaxPinLen) TrySubmit();
+    }
+}
+
+public enum BreakPinDialogMode
+{
+    BreakStart,
+    BreakEnd,
+    Logout,
+}

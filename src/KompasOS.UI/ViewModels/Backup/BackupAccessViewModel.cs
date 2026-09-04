@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using System.Windows;
@@ -38,8 +38,28 @@ public partial class BackupAccessViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
-    /// <summary>SPEC: real ICurrentActorContext.TenantId gələnədək müvəqqəti debug scope.</summary>
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     /// <summary>Bərpa hədəf DSN — hazırda ekrandan alınmır (planlaşdırılan gizli parametr).
     /// In-memory operations impl-i onu istifadə etmir; real Postgres impl-i lazım olduqda
@@ -91,7 +111,7 @@ public partial class BackupAccessViewModel : ObservableObject
 
     private bool CanManage() =>
         (_actor.ActorRole == SystemRole.Root || _actor.ActorRole == SystemRole.Ceo)
-        && PermissionCatalog.DefaultsByRole[_actor.ActorRole].Contains(Permission.CanManageBackups);
+        && _actor.HasPermission(Permission.CanManageBackups);
 
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CreateNow()
@@ -143,12 +163,14 @@ public partial class BackupAccessViewModel : ObservableObject
     private Employee SynthActor()
     {
         var position = Position.CreateSystemRole(_actor.ActorRole);
+        // hasPin: true — Employee ctor "hasPin, VEYA username+hasPassword" invariantını
+        // sxematik təmin edir; UI transient synth actor real DB-yə yazılmır.
         return new Employee(
             employeeId: _actor.ActorId,
             tenantId: ScopeTenantId,
             position: position,
             name: new EmployeeName("Aktor", "Sessiya"),
-            hasPassword: true);
+            hasPin: true);
     }
 
     private void Warn(Exception ex, string title)

@@ -64,6 +64,39 @@ public sealed class EmployeeTransferRequest : AggregateRoot
             requestId, tenantId, employeeId, fromStoreId, toStoreId, cleaned, createdAt));
     }
 
+    /// <summary>
+    /// DB sətrindən BƏRPA (hidrasiya) — <c>ShiftSwapRequest.Reconstitute</c> ilə eyni naxış.
+    /// <para>
+    /// <b>Qərar metodlarından KEÇMİR:</b> <see cref="Approve"/>/<see cref="Reject"/>/<see cref="Withdraw"/>
+    /// hər çağırışda <c>TransferDecidedEvent</c> yazır və «artıq qərar alıb» yoxlamasına ilişərdi.
+    /// Bundan başqa <see cref="Reject"/> səbəbin ən azı 10 simvol olmasını tələb edir — köhnə
+    /// yazıcının qoyduğu qısa səbəb bütün kartı çökdürərdi. Konstruktorun yazdığı
+    /// <c>TransferRequestedEvent</c> <see cref="AggregateRoot.DiscardEvents"/> ilə atılır: bərpa
+    /// «yeni sorğu göndərildi» demək deyil.
+    /// </para>
+    /// <para>
+    /// <b>Konstruktorun yoxlamaları QALIR</b> (səbəb uzunluğu, mənbə≠hədəf) — hər ikisinin DB
+    /// tərəfində CHECK qarşılığı var (<c>employee_transfer_requests_reason_check</c>,
+    /// <c>chk_transfer_different_store</c>), yəni bu yoldan keçən sətir onsuz da qaydaya uyğundur.
+    /// </para>
+    /// </summary>
+    public static EmployeeTransferRequest Reconstitute(
+        Guid requestId, Guid tenantId, Guid employeeId,
+        Guid fromStoreId, Guid toStoreId, string reason, Guid requestedBy,
+        DateTimeOffset createdAt, DateOnly? effectiveDate,
+        TransferStatus status, Guid? decidedBy, string? decisionReason, DateTimeOffset? decidedAt)
+    {
+        var request = new EmployeeTransferRequest(
+            requestId, tenantId, employeeId, fromStoreId, toStoreId,
+            reason, requestedBy, createdAt, effectiveDate);
+        request.DiscardEvents();
+        request.Status = status;
+        request.DecidedBy = decidedBy;
+        request.DecisionReason = decisionReason;
+        request.DecidedAt = decidedAt;
+        return request;
+    }
+
     public Guid Id { get; }
     public Guid TenantId { get; }
     public Guid EmployeeId { get; }

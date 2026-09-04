@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Admin.AdminDashboardView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Admin.AdminDashboardView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -8,22 +8,28 @@
              Background="{DynamicResource Bg.Content}">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
         <StackPanel>
+            <!-- Loqo AppHeader-də tək qalır (istifadəçinin geri-fikri: view-ın içərisində
+                 təkrar loqo dublikatdır). Başlıq mətn kifayətdir. -->
             <DockPanel Margin="0,0,0,16">
                 <shared:HelpButton DockPanel.Dock="Right" TopicKey="admin" VerticalAlignment="Top" />
-                <Image DockPanel.Dock="Left"
-                       Source="{DynamicResource Brand.Logo.Source.Small}"
-                       Width="40" Height="40"
-                       Margin="0,0,16,0"
-                       VerticalAlignment="Center"
-                       RenderOptions.BitmapScalingMode="HighQuality"
-                       Stretch="Uniform"
-                       Opacity="0.9" />
                 <StackPanel>
                     <TextBlock Text="Admin Panel" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
-                    <TextBlock Text="Sistemin cari vəziyyəti və sürətli əməliyyatlar."
-                               Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0" />
                 </StackPanel>
             </DockPanel>
+
+            <!-- Yükləmə xətası GÖRÜNƏN mətndir: əvvəl istisna heç yerə çıxmır, prosesi
+                 öldürürdü (K-12). Log kifayət deyil — istifadəçi nə baş verdiyini bilməlidir. -->
+            <Border Background="{DynamicResource State.DangerBg}"
+                    CornerRadius="8" Padding="12" Margin="0,0,0,16"
+                    Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="AlertCircleOutline" VerticalAlignment="Center"
+                                             Foreground="{DynamicResource State.Danger}" Margin="0,0,8,0" />
+                    <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource Text.Primary}" />
+                </StackPanel>
+            </Border>
 
             <!-- Bento KPI mozaikası — 6-sütunlu şəbəkə. DB health kartı Wide, stat kartları Small. -->
             <bento:BentoGrid Columns="6" Gap="12" bento:BentoAnimations.Attach="True">
@@ -33,7 +39,11 @@
                                  Title="Verilənlər bazası"
                                  Icon="Database">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <haulix:StatusBadge Kind="Aktiv" Label="Online" VerticalAlignment="Center" />
+                        <!-- Nişan REAL health nəticəsindən gəlir; əvvəl sabit «Online» yazılıb
+                             «✗ DB» mesajının YANINDA dayanırdı (UI#20). -->
+                        <haulix:StatusBadge Kind="{Binding DbHealthKind}"
+                                            Label="{Binding DbHealthLabel}"
+                                            VerticalAlignment="Center" />
                         <TextBlock Text="{Binding DbHealthMessage, FallbackValue='DB yoxlanılır…'}"
                                    Margin="12,0,0,0" VerticalAlignment="Center"
                                    FontFamily="{StaticResource Font.Mono}"
@@ -46,22 +56,34 @@
                                  Title="Sürətli keçidlər"
                                  Icon="RocketLaunchOutline">
                     <WrapPanel>
+                        <!-- Y-52: «görmək = səlahiyyət». Düymə əvvəl qapısız render olunurdu,
+                             marşrut isə RootOnly-dir — Admin/HR/CEO düyməni görüb klikləyir və
+                             izahsız rədd alırdı. `Visibility` işlədilir, `IsEnabled` YOX:
+                             boz düymə də mövcud səlahiyyət səthini sızdırır. -->
                         <Button Style="{StaticResource Button.Primary}"
                                 Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                 CommandParameter="root"
+                                Visibility="{Binding CanOpenRootControl, Converter={StaticResource BoolToVisibility}}"
                                 Margin="0,0,8,8">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="Cog" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <TextBlock Text="Root Control" FontWeight="SemiBold" />
                             </StackPanel>
                         </Button>
+                        <!-- Kiosk-ı başlat: mağaza terminalını tam-ekran mode-a keçirir.
+                             Yalnız Store Manager və yuxarı — bax AdminDashboardViewModel.CanStartKiosk.
+                             Y-58: qapı `Visibility`-dədir, `IsEnabled`-də YOX — boz düymə də
+                             «bu sistemdə kiosk rejimi var və mənə qadağandır» faktını sızdırır. -->
                         <Button Style="{StaticResource MaterialDesignOutlinedButton}"
-                                Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                CommandParameter="kiosk"
+                                Foreground="{DynamicResource Text.Primary}"
+                                Command="{Binding StartKioskCommand}"
+                                Visibility="{Binding CanStartKiosk, Converter={StaticResource BoolToVisibility}}"
+                                ToolTip="Kiosk rejimini başlat — tam ekran, çərçivəsiz. Bağlamaq üçün Ctrl+Shift+Q."
                                 Margin="0,0,8,8">
                             <StackPanel Orientation="Horizontal">
-                                <materialDesign:PackIcon Kind="AccountCircleOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <TextBlock Text="İşçi Ekranı" />
+                                <materialDesign:PackIcon Kind="MonitorDashboard" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                         Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock Text="Kiosk-ı başlat" Foreground="{DynamicResource Text.Primary}" />
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource Button.Ghost}"
@@ -91,12 +113,10 @@
                                              Icon="{Binding IconKind}">
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Value}"
-                                               FontSize="30" FontWeight="SemiBold"
+                                               FontSize="32" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Text.Primary}" />
-                                    <haulix:TrendBadge Direction="Flat"
-                                                       Percent="0"
-                                                       HorizontalAlignment="Left"
-                                                       Margin="0,4,0,0" />
+                                    <!-- TrendBadge hardcoded "→ 0.0%" placeholder-i silindi;
+                                         real vaxt-seriyalı metrikalər UseCase-dən gələndə geri qoyulacaq. -->
                                 </StackPanel>
                             </bento:BentoCard>
                         </DataTemplate>

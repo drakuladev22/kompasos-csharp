@@ -85,6 +85,9 @@ public sealed class JobRunnerUseCase
     public async Task<SchedulerRunReport> RunDueAsync(
         Guid tenantId, bool includeHeavy, CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         var settings = await _limits.LoadAsync(tenantId, ct).ConfigureAwait(false);
         var nightlyHour = Math.Min(23, Math.Max(0, settings.NightlyHour));
@@ -104,7 +107,7 @@ public sealed class JobRunnerUseCase
         {
             await _audit.WriteAsync(
                 $"scheduled_jobs.executed:{report.Executed}:{report.Succeeded}:" +
-                $"{report.FailedJobs.Count}:{_instanceId}", subjectId: null, TenantScope.Root, ct).ConfigureAwait(false);
+                $"{report.FailedJobs.Count}:{_instanceId}", subjectId: null, auditScope, ct).ConfigureAwait(false);
         }
         return report;
     }

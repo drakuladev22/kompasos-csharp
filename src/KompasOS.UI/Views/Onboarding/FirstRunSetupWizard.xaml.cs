@@ -1,6 +1,7 @@
-using System.Windows;
-using System.Windows.Controls;
+using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.Onboarding;
+using System.Windows.Controls;
+using System.Windows;
 
 namespace KompasOS.UI.Views.Onboarding;
 
@@ -13,7 +14,7 @@ public partial class FirstRunSetupWizard : UserControl
         InitializeComponent();
         _vm = vm;
         DataContext = vm;
-        Loaded += async (_, _) => await vm.LoadAsync();
+        this.LoadWhenAttached(() => vm.LoadAsync());
     }
 
     private void ExecutivePasswordBox_PasswordChanged(object sender, RoutedEventArgs e)

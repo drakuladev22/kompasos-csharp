@@ -1,5 +1,6 @@
-using System.Windows.Controls;
+using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.Backup;
+using System.Windows.Controls;
 
 namespace KompasOS.UI.Views.Backup;
 
@@ -9,6 +10,6 @@ public partial class BackupAccessView : UserControl
     {
         InitializeComponent();
         DataContext = vm;
-        Loaded += async (_, _) => await vm.LoadAsync();
+        this.LoadWhenAttached(() => vm.LoadAsync());
     }
 }

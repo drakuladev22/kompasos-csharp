@@ -47,7 +47,7 @@ public sealed class PermissionRequestUseCase
         actorStoreScope.Assert(employeeStoreId, "leave.step1.request");
 
         var id = await _store.CreateAsync(new LeaveRequest(Guid.NewGuid(), employeeId, reason, plannedReturn, note, LeaveStatus.PendingApproval), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("leave.step1.requested", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("leave.step1.requested", employeeId, actorStoreScope.Tenant, ct).ConfigureAwait(false);
         return id;
     }
 
@@ -102,7 +102,7 @@ public sealed class PermissionApprovalUseCase
         actorStoreScope.Assert(requestStoreId, "leave.step2.approve");
 
         var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Approved, approverId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? "leave.step2.approved" : "leave.step2.approve_failed", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "leave.step2.approved" : "leave.step2.approve_failed", approverId, actorStoreScope.Tenant, ct).ConfigureAwait(false);
         return ok;
     }
 
@@ -120,7 +120,7 @@ public sealed class PermissionApprovalUseCase
 
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 10) return false;
         var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Rejected, approverId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? "leave.step2.rejected" : "leave.step2.reject_failed", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "leave.step2.rejected" : "leave.step2.reject_failed", approverId, actorStoreScope.Tenant, ct).ConfigureAwait(false);
         return ok;
     }
 
@@ -188,7 +188,7 @@ public sealed class ReturnConfirmationUseCase
         actorStoreScope.Assert(returnStoreId, "return.confirm");
 
         var ok = await _store.SetStatusAsync(requestId, LeaveStatus.Returned, confirmerId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? "leave.step3.returned" : "leave.step3.confirm_failed", confirmerId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "leave.step3.returned" : "leave.step3.confirm_failed", confirmerId, actorStoreScope.Tenant, ct).ConfigureAwait(false);
         return ok;
     }
 

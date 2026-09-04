@@ -69,7 +69,7 @@ public sealed class MultiStoreBenchmarkUseCase
         Guid tenantId, Guid actorId, BenchmarkMetric metric,
         DateTimeOffset? now, CancellationToken ct)
     {
-        var moment = await RequireAsync(actorId, now, ct).ConfigureAwait(false);
+        var moment = await RequireAsync(TenantScope.Create(tenantId), actorId, now, ct).ConfigureAwait(false);
         var (currentStart, currentEnd) = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime));
         var (prevStart, prevEnd) = MonthBounds(ShiftMonths(currentStart, -1));
 
@@ -120,7 +120,7 @@ public sealed class MultiStoreBenchmarkUseCase
         Guid tenantId, Guid actorId, BenchmarkMetric metric, Guid storeId,
         DateTimeOffset? now, CancellationToken ct)
     {
-        var moment = await RequireAsync(actorId, now, ct).ConfigureAwait(false);
+        var moment = await RequireAsync(TenantScope.Create(tenantId), actorId, now, ct).ConfigureAwait(false);
         var scope = TenantScope.Create(tenantId);
         var (start, end) = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime));
         var stores = await _provider.ActiveStoresAsync(scope, ct).ConfigureAwait(false);
@@ -158,7 +158,7 @@ public sealed class MultiStoreBenchmarkUseCase
         Guid? storeId, int months,
         DateTimeOffset? now, CancellationToken ct)
     {
-        var moment = await RequireAsync(actorId, now, ct).ConfigureAwait(false);
+        var moment = await RequireAsync(TenantScope.Create(tenantId), actorId, now, ct).ConfigureAwait(false);
         if (months < 1) months = 1;
         var scope = TenantScope.Create(tenantId);
 
@@ -214,7 +214,7 @@ public sealed class MultiStoreBenchmarkUseCase
         double sigmaMultiplier,
         DateTimeOffset? now, CancellationToken ct)
     {
-        var moment = await RequireAsync(actorId, now, ct).ConfigureAwait(false);
+        var moment = await RequireAsync(TenantScope.Create(tenantId), actorId, now, ct).ConfigureAwait(false);
         var scope = TenantScope.Create(tenantId);
         var (start, end) = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime));
         var stores = await _provider.ActiveStoresAsync(scope, ct).ConfigureAwait(false);
@@ -293,12 +293,14 @@ public sealed class MultiStoreBenchmarkUseCase
         return new DateOnly(year, month, 1);
     }
 
-    private async Task<DateTimeOffset> RequireAsync(Guid actorId, DateTimeOffset? now, CancellationToken ct)
+    // Wave 7 audit tenant izolyasiyası: çağıran metodda tenant əlçatandır — auditScope param kimi ötürülür
+    // (əvvəl köməkçi metod Root yazırdı və rədd/permission-denied sətrləri tenant_id NULL düşürdü).
+    private async Task<DateTimeOffset> RequireAsync(TenantScope auditScope, Guid actorId, DateTimeOffset? now, CancellationToken ct)
     {
         var moment = now ?? (await _clock.NowAsync(ct).ConfigureAwait(false)).ServerTime;
         if (!await _permissions.HasPermissionAsync(TenantScope.Root, actorId, Permission.CanExportReports, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("benchmark.view.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("benchmark.view.denied", actorId, auditScope, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("«can_export_reports» səlahiyyəti yoxdur.");
         }
         return moment;

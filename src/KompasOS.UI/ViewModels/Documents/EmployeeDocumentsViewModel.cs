@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -42,12 +42,41 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
     public ObservableCollection<DocumentRow> Documents { get; } = new();
     public ObservableCollection<DocumentRow> Expiring { get; } = new();
 
+    /// <summary>Y-18 — ekranın ümumi yüklənməsi (işçi siyahısı + müddəti bitənlər).</summary>
+    private readonly LoadGeneration _screenLoads = new();
+
+    /// <summary>
+    /// Y-18 — seçilmiş işçinin SƏNƏDLƏRİ. Ayrı sayğac: seçim sürətlə dəyişəndə gec qayıdan
+    /// köhnə sorğu başqa işçinin sənədlərini cari işçinin adı altında göstərərdi.
+    /// </summary>
+    private readonly LoadGeneration _documentLoads = new();
+
     [ObservableProperty] private EmployeeChoice? _selectedEmployee;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
-    /// <summary>SPEC: real ICurrentActorContext.TenantId gələnədək müvəqqəti debug scope.</summary>
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public EmployeeDocumentsViewModel(
         IEmployeeDirectory directory,
@@ -65,17 +94,24 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
+        var load = _screenLoads.Begin();
         try
         {
             IsBusy = true;
             StatusMessage = "İşçilər və müddəti bitən sənədlər yüklənir…";
 
+            // Y-18: hər İKİ sorğu əvvəlcə tamamlanır, kolleksiyalar yalnız bundan sonra
+            // dəyişdirilir. Şirkət keçidi (Root başlıqdan) ekranı yenidən yükləyir —
+            // köhnə şirkətin sətirləri yeni siyahıya qarışmamalıdır.
             var list = await _directory.ListActiveAsync(_actor.CurrentScope);
+            var expiring = await _docs.ListExpiringAsync(ScopeTenantId, ExpiryWindowDays);
+
+            if (load.IsStale) return;
+
             Employees.Clear();
             foreach (var s in list.OrderBy(s => s.FullName))
                 Employees.Add(new EmployeeChoice(s.Id, s.FullName));
 
-            var expiring = await _docs.ListExpiringAsync(ScopeTenantId, ExpiryWindowDays);
             Expiring.Clear();
             foreach (var d in expiring.OrderBy(d => d.ExpiryDate))
                 Expiring.Add(new DocumentRow(d));
@@ -88,9 +124,9 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Sənəd siyahısı yüklənmədi");
-            StatusMessage = "Xəta: log-a baxın.";
+            if (!load.IsStale) StatusMessage = "Xəta: log-a baxın.";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 
     partial void OnSelectedEmployeeChanged(EmployeeChoice? value) => _ = LoadDocumentsAsync();
@@ -101,41 +137,58 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadDocumentsAsync()
     {
-        Documents.Clear();
-        if (SelectedEmployee is null) return;
+        var load = _documentLoads.Begin();
+
+        var employee = SelectedEmployee;
+        if (employee is null)
+        {
+            Documents.Clear();
+            return;
+        }
         try
         {
             IsBusy = true;
-            var list = await _repo.ListForEmployeeAsync(_actor.CurrentScope, SelectedEmployee.Id);
+            var list = await _repo.ListForEmployeeAsync(_actor.CurrentScope, employee.Id);
+
+            // Y-18: seçim dəyişibsə bu sənədlər BAŞQA işçiyə aiddir. `Clear()` da buradadır —
+            // yuxarıda olsaydı iki yükləmə növbə ilə təmizləyib dublikat sətir yaradardı.
+            if (load.IsStale) return;
+
+            Documents.Clear();
             foreach (var d in list.OrderByDescending(d => d.IsActive).ThenBy(d => d.DocType))
                 Documents.Add(new DocumentRow(d));
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "İşçi sənədləri yüklənmədi");
-            StatusMessage = "Xəta: log-a baxın.";
+            if (!load.IsStale) StatusMessage = "Xəta: log-a baxın.";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 
     private bool CanManage() =>
-        PermissionCatalog.DefaultsByRole[_actor.ActorRole].Contains(Permission.CanManageEmployees);
+        _actor.HasPermission(Permission.CanManageEmployees);
 
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task AddDocument()
     {
         if (SelectedEmployee is null) return;
 
+        // Y-56 — bunlar SƏBƏB deyil: hər sahə öz hintini və tək-sətir rejimini alır.
         var type = ReasonInputWindow.Prompt(
             "Sənəd növü",
             "Növ kodu (MUQAVILE, SAGLAMLIQ, SERTIFIKAT, ...). Yaradılışdan sonra dəyişmir.",
-            EmployeeDocument.MinDocTypeLength);
+            EmployeeDocument.MinDocTypeLength,
+            hint: "Növ kodu",
+            multiline: false);
         if (type is null) return;
 
         var number = ReasonInputWindow.Prompt(
             "Sənəd nömrəsi",
             "Sənəd nömrəsi (istəyə bağlı, boş qoyulur olur — «-» yazın atmaq üçün).",
-            minLength: 1);
+            minLength: 1,
+            hint: "Sənəd nömrəsi",
+            multiline: false);
 
         try
         {
@@ -202,12 +255,14 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
     private Employee SynthActor()
     {
         var position = Position.CreateSystemRole(_actor.ActorRole);
+        // hasPin: true — Employee ctor "hasPin, VEYA username+hasPassword" invariantını
+        // sxematik təmin edir; UI transient synth actor real DB-yə yazılmır.
         return new Employee(
             employeeId: _actor.ActorId,
             tenantId: ScopeTenantId,
             position: position,
             name: new EmployeeName("Aktor", "Sessiya"),
-            hasPassword: true);
+            hasPin: true);
     }
 
     private void Warn(Exception ex, string title)

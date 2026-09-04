@@ -1,10 +1,12 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Overtime;
+using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Interfaces;
 
 namespace KompasOS.Core.UseCases;
@@ -27,9 +29,34 @@ namespace KompasOS.Core.UseCases;
 /// </summary>
 public sealed class OvertimeTrackingUseCase
 {
-    public const decimal DefaultDailyNormHours = 8m;
-    public const decimal DefaultWeeklyNormHours = 40m;
-    public const decimal DefaultNotifyThresholdHours = 2m;
+    // ─────────────────────────────────────────────────────────────────────────
+    // Y-33 — NORMALAR SİNİF SABİTİ DEYİL, ROOT PARAMETRİDİR.
+    //
+    // Əvvəl bu üç dəyər sinif sabiti idi və `ISystemLimits` asılılığı ÜMUMİYYƏTLƏ yox
+    // idi: Root gündəlik normanı 7 saata endirəndə (qısaldılmış iş günü) kod hələ də
+    // 8-dən sayırdı və HƏR İŞÇİDƏ GÜNDƏ 1 SAAT AŞIM İTİRDİ.
+    //
+    // Fallback dəyərləri artıq `DefaultLimits` cədvəlindən oxunur — əvvəl buradakı
+    // `DefaultNotifyThresholdHours = 2m` həmin cədvəldəki `1.00` ilə ZİDD idi, yəni
+    // «defolt» sualının iki cavabı var idi. Vahid mənbə: `DefaultLimits`
+    // (o da Python `policies.py` DEFAULT_LIMITS-dən generasiya olunur).
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Fallback — <c>DefaultLimits[OVERTIME_DAILY_NORM_HOURS]</c> (8.00).</summary>
+    public static readonly decimal DefaultDailyNormHours =
+        FallbackHours(SystemLimitKey.OvertimeDailyNormHours, 8m);
+
+    /// <summary>Fallback — <c>DefaultLimits[OVERTIME_WEEKLY_NORM_HOURS]</c> (40.00).</summary>
+    public static readonly decimal DefaultWeeklyNormHours =
+        FallbackHours(SystemLimitKey.OvertimeWeeklyNormHours, 40m);
+
+    /// <summary>Fallback — <c>DefaultLimits[OVERTIME_NOTIFY_THRESHOLD_HOURS]</c> (1.00).</summary>
+    public static readonly decimal DefaultNotifyThresholdHours =
+        FallbackHours(SystemLimitKey.OvertimeNotifyThresholdHours, 1m);
+
+    private static decimal FallbackHours(SystemLimitKey key, decimal hardFallback) =>
+        decimal.TryParse(DefaultLimits.Get(key), NumberStyles.Number, CultureInfo.InvariantCulture, out var v)
+            ? v : hardFallback;
 
     private readonly IOvertimeLogRepository _log;
     private readonly IWorkedHoursProvider _worked;
@@ -37,14 +64,30 @@ public sealed class OvertimeTrackingUseCase
     private readonly IPermissionService _permissions;
     private readonly IServerClock _clock;
     private readonly IAuditLog _audit;
+    private readonly ISystemLimits _limits;
 
+    /// <param name="limits">
+    /// <b>Y-33 — MƏCBURİDİR:</b> gündəlik/həftəlik norma və bildiriş həddi Root
+    /// parametrləridir (<c>OVERTIME_*</c>). Opsional asılılıq «parametr təyin etdim, heç nə
+    /// dəyişmədi» halını sükutla saxlayardı — bu isə birbaşa ödənilməyən aşım saatı deməkdir.
+    /// </param>
     public OvertimeTrackingUseCase(
         IOvertimeLogRepository log, IWorkedHoursProvider worked,
         IOvertimeNotifier notifier, IPermissionService permissions,
-        IServerClock clock, IAuditLog audit)
+        IServerClock clock, IAuditLog audit, ISystemLimits limits)
     {
         _log = log; _worked = worked; _notifier = notifier;
         _permissions = permissions; _clock = clock; _audit = audit;
+        _limits = limits ?? throw new ArgumentNullException(nameof(limits));
+    }
+
+    /// <summary>Müsbət Root dəyəri, əks halda fallback. Sıfır/mənfi norma bütün iş vaxtını
+    /// «aşım» sayardı — qüsurlu sətir hesabatı uydurma məbləğlə doldurmamalıdır.</summary>
+    private async Task<decimal> LimitHoursAsync(
+        TenantScope scope, SystemLimitKey key, decimal fallback, CancellationToken ct)
+    {
+        var value = await _limits.GetDecimalAsync(scope, key, ct).ConfigureAwait(false);
+        return value > 0m ? value : fallback;
     }
 
     /// <summary>Bir mağazanın bir günü üçün aşımı hesablayır və UPSERT edir.
@@ -57,9 +100,15 @@ public sealed class OvertimeTrackingUseCase
         decimal? notifyThresholdHours = null,
         CancellationToken ct = default)
     {
-        var dailyNorm = dailyNormHours ?? DefaultDailyNormHours;
-        var weeklyNorm = weeklyNormHours ?? DefaultWeeklyNormHours;
-        var threshold = notifyThresholdHours ?? DefaultNotifyThresholdHours;
+        // Y-33: açıq parametr yalnız ÇAĞIRANIN qəsdən verdiyi dəyərdir (məs. yenidən
+        // hesablama/simulyasiya); verilmirsə tenant-ın Root parametri oxunur.
+        var scope = TenantScope.Create(tenantId);
+        var dailyNorm = dailyNormHours
+            ?? await LimitHoursAsync(scope, SystemLimitKey.OvertimeDailyNormHours, DefaultDailyNormHours, ct).ConfigureAwait(false);
+        var weeklyNorm = weeklyNormHours
+            ?? await LimitHoursAsync(scope, SystemLimitKey.OvertimeWeeklyNormHours, DefaultWeeklyNormHours, ct).ConfigureAwait(false);
+        var threshold = notifyThresholdHours
+            ?? await LimitHoursAsync(scope, SystemLimitKey.OvertimeNotifyThresholdHours, DefaultNotifyThresholdHours, ct).ConfigureAwait(false);
         var (weekStart, weekEnd) = IsoWeekBounds(workDate);
 
         var records = new List<OvertimeRecord>();
@@ -91,9 +140,12 @@ public sealed class OvertimeTrackingUseCase
         Guid tenantId, Guid actorId, DateOnly start, DateOnly end,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanViewEmployeeReports, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("overtime.view.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("overtime.view.denied", actorId, auditScope, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("«can_view_employee_reports» səlahiyyəti yoxdur.");
         }
         if (end < start) (start, end) = (end, start);

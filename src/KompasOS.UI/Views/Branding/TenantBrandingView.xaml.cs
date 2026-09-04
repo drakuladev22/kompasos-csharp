@@ -1,5 +1,6 @@
-using System.Windows.Controls;
+using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.Branding;
+using System.Windows.Controls;
 
 namespace KompasOS.UI.Views.Branding;
 
@@ -9,6 +10,6 @@ public partial class TenantBrandingView : UserControl
     {
         InitializeComponent();
         DataContext = vm;
-        Loaded += async (_, _) => await vm.LoadAsync();
+        this.LoadWhenAttached(() => vm.LoadAsync());
     }
 }

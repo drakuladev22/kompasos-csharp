@@ -54,9 +54,12 @@ public sealed class PluginManagementUseCase
         Guid tenantId, Guid actorId, string packagePath, PluginManifest manifest, string signatureHex,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManagePlugins, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("plugin.install.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("plugin.install.denied", actorId, auditScope, ct).ConfigureAwait(false);
             return new PluginResult(PluginOutcome.NotAuthorized, null);
         }
 
@@ -68,7 +71,7 @@ public sealed class PluginManagementUseCase
         if (!verification.Verified)
         {
             // İMZA RƏDD EDİLİRSƏ SƏTİR YARANMIR — etibarsız paketin yolu bazaya düşmür.
-            await _audit.WriteAsync("plugin.install.signature_rejected", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("plugin.install.signature_rejected", actorId, auditScope, ct).ConfigureAwait(false);
             return new PluginResult(PluginOutcome.SignatureRejected, null);
         }
 
@@ -81,13 +84,13 @@ public sealed class PluginManagementUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("plugin.install.invalid", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("plugin.install.invalid", actorId, auditScope, ct).ConfigureAwait(false);
             return new PluginResult(PluginOutcome.InvalidInput, null);
         }
 
         await _registry.SaveAsync(TenantScope.Create(tenantId), plugin, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(plugin.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("plugin.installed", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("plugin.installed", actorId, auditScope, ct).ConfigureAwait(false);
         return new PluginResult(PluginOutcome.Ok, plugin);
     }
 
@@ -112,7 +115,7 @@ public sealed class PluginManagementUseCase
 
         // Soft-delete YOX (Python izahı): plugin = kod parçası, tarixi sətirlərə istinad etmir.
         await _registry.RemoveAsync(scope, pluginId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("plugin.removed", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("plugin.removed", actorId, scope, ct).ConfigureAwait(false);
         return new PluginResult(PluginOutcome.Ok, plugin);
     }
 
@@ -135,7 +138,7 @@ public sealed class PluginManagementUseCase
 
         await _registry.SaveAsync(scope, plugin, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(plugin.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync(approve ? "plugin.approved" : "plugin.disabled", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(approve ? "plugin.approved" : "plugin.disabled", actorId, scope, ct).ConfigureAwait(false);
         return new PluginResult(PluginOutcome.Ok, plugin);
     }
 }

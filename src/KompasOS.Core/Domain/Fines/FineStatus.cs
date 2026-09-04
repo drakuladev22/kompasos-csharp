@@ -3,14 +3,31 @@ using System.Collections.Generic;
 namespace KompasOS.Core.Domain.Fines;
 
 /// <summary>
-/// Cərimə mənbəyi — SPEC bölmə 4 (İKİ MƏNBƏ).
-/// <para><see cref="AutoDelay"/> — 3-STEP axınından avtomatik (gecikmə düsturu).</para>
+/// Cərimə mənbəyi — SPEC bölmə 4.
+/// <para><see cref="AutoDelay"/> — 3-STEP axınından avtomatik (FASİLƏDƏN gecikmə düsturu).</para>
 /// <para><see cref="ManualCamera"/> — Kamera Operatorunun müşahidəsi (foto sübutu MƏCBURİ).</para>
+/// <para><see cref="AutoLateArrival"/> — İŞƏ gecikmə (davamiyyət təsdiqindən avtomatik).</para>
 /// </summary>
 public enum FineSource
 {
     AutoDelay = 0,
     ManualCamera = 1,
+
+    /// <summary>
+    /// İŞƏ gecikmə cəriməsi — <c>attendance_records.late_minutes</c> üzərindən
+    /// <see cref="KompasOS.Core.Domain.Policies.LatenessFinePolicy"/> ilə hesablanır və
+    /// davamiyyət sətrinə (<see cref="Fine.AttendanceRecordId"/>) bağlanır.
+    /// <para>
+    /// <b>Niyə <see cref="AutoDelay"/>-dən AYRI mənbə:</b> ikisi FƏRQLİ hadisələrdir və
+    /// fərqli Root dərəcələri ilə idarə olunur (fasilə: <c>DELAY_FINE_*</c>, işə gecikmə:
+    /// <c>LATE_ARRIVAL_FINE_*</c>). Eyni mənbə kodu altında birləşdirilsəydi hesabatda
+    /// «bu pul niyə kəsildi?» sualı cavabsız qalardı və ikiqat cərimə qapağı (hər mənbənin
+    /// ÖZ qismən unikal indeksi var) işləməzdi. DB tərəfdə
+    /// <c>kompasos.fine_source</c> enum-unda <c>AUTO_LATE_ARRIVAL</c> dəyəri —
+    /// bax <c>installer/migrations/001-late-arrival-fine.sql</c>.
+    /// </para>
+    /// </summary>
+    AutoLateArrival = 2,
 }
 
 /// <summary>

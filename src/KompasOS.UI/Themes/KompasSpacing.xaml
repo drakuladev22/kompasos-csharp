@@ -62,13 +62,24 @@
     <CornerRadius x:Key="Radius.Md">8</CornerRadius>
     <CornerRadius x:Key="Radius.Lg">12</CornerRadius>
 
-    <!-- Maketin öz pilləsi (Python design_reference redizaynı): badge < control < cell < panel < modal. -->
-    <CornerRadius x:Key="Radius.Badge">5</CornerRadius>
-    <CornerRadius x:Key="Radius.Control">10</CornerRadius>
-    <CornerRadius x:Key="Radius.Cell">12</CornerRadius>
-    <CornerRadius x:Key="Radius.Panel">14</CornerRadius>
-    <CornerRadius x:Key="Radius.Modal">16</CornerRadius>
-    <CornerRadius x:Key="Radius.Pill">999</CornerRadius>
+    <!--
+        Maketin öz pilləsi: badge < control < cell < panel < modal.
+        Kartlar «böyük radius» — panel 20, modal 24, cell 16, control 12.
+
+        ⚠ `Radius.Pill` ARTIQ HƏB DEYİL (8 px yumşaq künc).
+        İstifadəçi tələbi: «proqramda oval heçnə görməyim, ovalları yığışdır».
+        Açar ADI QƏSDƏN saxlanılıb — 26 view ona istinad edir; adı dəyişsək
+        hamısını əl ilə redaktə etmək lazım gələrdi və bir istinad unudulsa
+        ekran runtime-da XamlParseException verərdi. Dəyəri burada dəyişmək
+        bütün chip/badge/nişanları bir anda kvadrat-yumşaq edir.
+        `Radius.Badge` eyni səbəbdən 6-dır.
+    -->
+    <CornerRadius x:Key="Radius.Badge">6</CornerRadius>
+    <CornerRadius x:Key="Radius.Control">12</CornerRadius>
+    <CornerRadius x:Key="Radius.Cell">16</CornerRadius>
+    <CornerRadius x:Key="Radius.Panel">20</CornerRadius>
+    <CornerRadius x:Key="Radius.Modal">24</CornerRadius>
+    <CornerRadius x:Key="Radius.Pill">8</CornerRadius>
 
     <!--
         Radius Double-lar — MaterialDesignThemes `Card.UniformCornerRadius`
@@ -76,10 +87,10 @@
         Bulk-tokenizasiya üçün yaradılıb (Wave 13): bütün view-larda hardcoded
         `UniformCornerRadius="10|12|14|16"` bu double-lara istinad edir.
     -->
-    <system:Double x:Key="Radius.Control.Value">10</system:Double>
-    <system:Double x:Key="Radius.Cell.Value">12</system:Double>
-    <system:Double x:Key="Radius.Panel.Value">14</system:Double>
-    <system:Double x:Key="Radius.Modal.Value">16</system:Double>
+    <system:Double x:Key="Radius.Control.Value">12</system:Double>
+    <system:Double x:Key="Radius.Cell.Value">16</system:Double>
+    <system:Double x:Key="Radius.Panel.Value">20</system:Double>
+    <system:Double x:Key="Radius.Modal.Value">24</system:Double>
 
     <!-- =========================== BORDER / FOKUS =========================== -->
     <system:Double x:Key="Border.Width">1</system:Double>

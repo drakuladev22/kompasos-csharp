@@ -44,11 +44,22 @@ public sealed class FaceVerificationService
 
     public async Task<FaceGateResult> VerifyAsync(Guid employeeId, FaceGatePoint point, CancellationToken cancellationToken = default)
     {
-        // Modellər yoxdursa möhtəşəm deqradasiya
+        // TƏHLÜKƏSİZLİK FIX: əvvəl burada `NotApplicable` qaytarılırdı və
+        // `FaceControlUseCase.AllowsOperation` onu İCAZƏ sayırdı. Nəticədə
+        // `arcface_r100.onnx` faylının adını dəyişmək (və ya modelin yüklənməməsi)
+        // üz nəzarətini BÜTÖVLÜKDƏ söndürürdü — heç bir xəbərdarlıq olmadan.
+        //
+        // `NotApplicable` semantikası "bu işçiyə üz nəzarəti tətbiq olunmur"
+        // (enrollment yoxdur — aşağıda) deməkdir; model yüklənməməsi isə SİSTEM
+        // NASAZLIĞIDIR və fail-closed olmalıdır.
         if (!_encoder.IsReady)
         {
             await _audit.WriteAsync($"face.{point}.models_unavailable", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
-            return new FaceGateResult(FaceGateOutcome.NotApplicable, 0, "FaceEncoder modelləri yoxdur.");
+            _log.LogCritical(
+                "FACE_MODELS_UNAVAILABLE point={Point} employee={Emp} — ONNX modelləri yüklənməyib; " +
+                "üz nəzarəti fail-closed rejimdədir (giriş bloklanır). Assets/models qovluğunu yoxla.",
+                point, employeeId);
+            return new FaceGateResult(FaceGateOutcome.Blocked, 0, "Üz tanıma modelləri əlçatan deyil — giriş bloklandı.");
         }
 
         // Bənd 15: cari face_locked_until yoxlanır

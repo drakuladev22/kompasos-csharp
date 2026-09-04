@@ -39,7 +39,7 @@ public sealed class CatalogManagementUseCase
         var scope = TenantScope.Create(entry.TenantId);
         await RequireAsync(scope, actorId, Permission.CanManageWorkModes, "catalog.work_mode.save", ct).ConfigureAwait(false);
         await _repo.SaveWorkModeAsync(scope, entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.work_mode.saved:{entry.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.work_mode.saved:{entry.Id}", actorId, scope, ct).ConfigureAwait(false);
         return entry;
     }
 
@@ -51,7 +51,7 @@ public sealed class CatalogManagementUseCase
         await RequireAsync(scope, actorId, Permission.CanManageWorkModes, "catalog.work_mode.deactivate", ct).ConfigureAwait(false);
         entry.Deactivate();
         await _repo.SaveWorkModeAsync(scope, entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.work_mode.deactivated:{workModeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.work_mode.deactivated:{workModeId}", actorId, scope, ct).ConfigureAwait(false);
     }
 
     /// <summary>Növbə matrisi üçün — yalnız aktivlər, səlahiyyət tələb olunmur (seçir, dəyişmir).</summary>
@@ -74,7 +74,7 @@ public sealed class CatalogManagementUseCase
         await _repo.SaveFineTypeAsync(scope, entry, ct).ConfigureAwait(false);
         // Qiymət dəyişikliyi keçmiş cərimələri ETKİLƏMİR, LAKİN GƏLƏCƏK cərimələrin məbləğini
         // təyin edir — auditdə kim/nə vaxt/nəyə qaldırdığı görünməlidir (anti-fraud).
-        await _audit.WriteAsync($"catalog.fine_type.saved:{entry.Id}:{entry.StandardAmount.ToDbString()}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.fine_type.saved:{entry.Id}:{entry.StandardAmount.ToDbString()}", actorId, scope, ct).ConfigureAwait(false);
         return entry;
     }
 
@@ -86,7 +86,7 @@ public sealed class CatalogManagementUseCase
         await RequireAsync(scope, actorId, Permission.CanManageFineTypes, "catalog.fine_type.deactivate", ct).ConfigureAwait(false);
         entry.Deactivate();
         await _repo.SaveFineTypeAsync(scope, entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.fine_type.deactivated:{fineTypeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.fine_type.deactivated:{fineTypeId}", actorId, scope, ct).ConfigureAwait(false);
     }
 
     /// <summary>Kamera Operatorunun cərimə ekranındakı açılan siyahı — səlahiyyət yoxlanmır
@@ -108,7 +108,7 @@ public sealed class CatalogManagementUseCase
         var scope = TenantScope.Create(entry.TenantId);
         await RequireAsync(scope, actorId, Permission.CanManageLeaveTypes, "catalog.leave_type.save", ct).ConfigureAwait(false);
         await _repo.SaveLeaveTypeAsync(scope, entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.leave_type.saved:{entry.Id}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.leave_type.saved:{entry.Id}", actorId, scope, ct).ConfigureAwait(false);
         return entry;
     }
 
@@ -120,7 +120,7 @@ public sealed class CatalogManagementUseCase
         await RequireAsync(scope, actorId, Permission.CanManageLeaveTypes, "catalog.leave_type.deactivate", ct).ConfigureAwait(false);
         entry.Deactivate();
         await _repo.SaveLeaveTypeAsync(scope, entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"catalog.leave_type.deactivated:{leaveTypeId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"catalog.leave_type.deactivated:{leaveTypeId}", actorId, scope, ct).ConfigureAwait(false);
     }
 
     public Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesForSelectionAsync(Guid tenantId, CancellationToken ct = default) =>
@@ -136,7 +136,7 @@ public sealed class CatalogManagementUseCase
     private async Task RequireAsync(TenantScope scope, Guid actorId, Permission perm, string auditKey, CancellationToken ct)
     {
         if (await _permissions.HasPermissionAsync(scope, actorId, perm, ct).ConfigureAwait(false)) return;
-        await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, scope, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException($"«{perm}» səlahiyyəti yoxdur.");
     }
 }

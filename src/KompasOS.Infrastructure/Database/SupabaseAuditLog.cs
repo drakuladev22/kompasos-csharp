@@ -27,13 +27,83 @@ namespace KompasOS.Infrastructure.Database;
 /// Obsolete warning verir — bu qol <see cref="TenantScope.Root"/> ilə "tenant_id NULL"
 /// (vendor/master audit yazısı) semantikasına düşür.
 /// </para>
+///
+/// <para>
+/// <b>FAZA 6 / K-01 — SXEM SÜRÜŞMƏSİ DÜZƏLDİLDİ.</b> INSERT əvvəl
+/// <c>(action, subject_id, tenant_id)</c> yazırdı; canlı sxemdə (schema-snapshot.json)
+/// <c>subject_id</c> ADLI SÜTUN YOXDUR. Nəticə: HƏR audit yazısı Postgres <c>42703</c>
+/// ilə düşürdü və bu sinif istisnanı QƏSDƏN yuxarı buraxdığı üçün onu çağıran hər
+/// use case (icazə dəyişikliyi, DB switch, manual override) geri qayıdırdı — yəni
+/// CLAUDE.md-nin «hər manual override, DB switch və etiraz qərarı dəyişməz audit
+/// jurnalına yazılır» qırmızı xətti həm audit, həm də əməliyyat tərəfindən pozulurdu.
+/// </para>
+///
+/// <para>
+/// Təsdiqlənmiş canlı sxem (<c>kompasos.audit_logs</c>, 16 sütun):
+/// <code>
+///   id bigint NOT NULL DEFAULT nextval(...)      -- PK
+///   tenant_id      uuid NULL
+///   occurred_at    timestamptz NOT NULL DEFAULT now()   -- server saatı, klient göndərmir
+///   actor_id       uuid NULL
+///   actor_role     text NULL
+///   action         text NOT NULL
+///   entity_type    text NOT NULL          -- ⚠ NOT NULL, DEFAULT YOXDUR
+///   entity_id      uuid NULL
+///   before_state / after_state  jsonb NULL
+///   reason / correlation_id / ip_address / machine_name / app_version  NULL
+///   sync_status    kompasos.sync_status NOT NULL DEFAULT 'SYNCED'
+/// </code>
+/// </para>
+///
+/// <para>
+/// <b><c>subjectId</c> niyə <c>actor_id</c>-yə düşür, <c>entity_id</c>-yə YOX.</b> Bütün
+/// çağırış yerləri (<c>UserManagementUseCase:86</c> — <c>actor.Id</c>,
+/// <c>BackupAccessUseCase:83</c> — <c>actor.Id</c>, <c>ErpConnectionUseCase:106</c> —
+/// <c>actorId</c>, <c>PinAuthUseCase:149</c> — autentifikasiya olunan işçi) portun
+/// <c>subjectId</c> parametrinə ƏMƏLİYYATI EDƏNİ ötürür, əməliyyatın hədəfini yox.
+/// Dəyəri <c>entity_id</c>-yə yazsaydıq audit sətri «kim etdi» sualına heç vaxt cavab
+/// verməzdi və üstəlik hədəfi SƏHV göstərərdi. <c>entity_id</c> NULL qalır — port
+/// müqaviləsi hədəfi daşımır və uydurma dəyər immutable sətirdə düzəldilə bilməz.
+/// </para>
+///
+/// <para>
+/// <b><c>entity_type</c> necə doldurulur.</b> Sütun NOT NULL-dur və DEFAULT-u yoxdur, ona
+/// görə dəyər MƏCBURİDİR. Layihədəki bütün action sabitləri <c>&lt;entity&gt;.&lt;fel&gt;.&lt;detal&gt;</c>
+/// formasındadır (<c>employee.created</c>, <c>erp.server.added</c>, <c>db_switch.started</c>) —
+/// birinci seqment məhz varlıq növüdür və <see cref="EntityTypeFromAction"/> onu determinist
+/// çıxarır. Nöqtəsiz action üçün action-ın özü yazılır: heç nə uydurulmur, məlumat itmir.
+/// </para>
 /// </summary>
 public sealed class SupabaseAuditLog : IAuditLog
 {
+    /// <summary>
+    /// Yeganə yazı sorğusu — APPEND-ONLY. Test bunu kilidləyir (cədvəl + sütun adları,
+    /// <c>occurred_at</c>-ın server saatı olması, <c>subject_id</c>-nin geri qayıtmaması).
+    /// <para>
+    /// <c>occurred_at</c> qəsdən göndərilmir: DB tərəfdəki <c>enforce_server_created_at</c>
+    /// trigger-i və sütun DEFAULT-u server saatını qoyur — klient saatı manipulyasiya edilə
+    /// bilər (CLAUDE.md: cərimə hesablaması VERİFİKASİYA OLUNMUŞ vaxta bağlıdır).
+    /// </para>
+    /// </summary>
+    public const string InsertSql =
+        "INSERT INTO kompasos.audit_logs (action, entity_type, actor_id, tenant_id) " +
+        "VALUES (@a, @et, @actor, @t)";
+
+    /// <summary>
+    /// <c>entity_type</c> (NOT NULL) üçün determinist dəyər — action sətrinin birinci
+    /// nöqtə-seqmenti. Public-dir ki, test «uydurma sabit yazılmır» invariantını yoxlaya bilsin.
+    /// </summary>
+    public static string EntityTypeFromAction(string action)
+    {
+        if (string.IsNullOrWhiteSpace(action))
+            throw new ArgumentException("Audit sətri üçün `action` boş ola bilməz.", nameof(action));
+        var trimmed = action.Trim();
+        var dot = trimmed.IndexOf('.');
+        return dot > 0 ? trimmed[..dot] : trimmed;
+    }
+
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseAuditLog> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public SupabaseAuditLog(IConfigManager config, ILogger<SupabaseAuditLog> log)
     {
@@ -60,9 +130,10 @@ public sealed class SupabaseAuditLog : IAuditLog
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null)
         {
-            // Bootstrap: config yoxdur → yalnız Serilog-a. İstifadəçi əməliyyatları
-            // üçün DB gəldiyi anda bu yol GEDIR, aşağıdakı DB yazı qolu işlədir.
-            _log.LogInformation("audit(bootstrap): {Action} → {Subject} (tenant={Tenant})",
+            // Senior review #32 fix: Bootstrap-da audit yalnız Serilog-a düşür (DB yoxdur).
+            // Əvvəllər INFORMATION səviyyəsi idi — istifadəçi hətta audit gap-i görmürdü.
+            // İndi WARNING + explicit gap marker ki, compliance report-larda göründüsün.
+            _log.LogWarning("AUDIT_GAP_BOOTSTRAP: {Action} → {Subject} tenant={Tenant} — DB yoxdur, event yalnız Serilog-da",
                 action, subjectId, tenantScope.IsRoot ? "root" : tenantScope.TenantId.ToString());
             return;
         }
@@ -76,27 +147,34 @@ public sealed class SupabaseAuditLog : IAuditLog
 
         // Konfiqurasiya var — istisna geriyə buraxılır (use case rollback etsin).
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand(
-            "INSERT INTO kompasos.audit_logs (action, subject_id, tenant_id) VALUES (@a, @s, @t)", conn);
-        cmd.Parameters.AddWithValue("@a", action);
-        var subjectParam = cmd.Parameters.Add("@s", NpgsqlTypes.NpgsqlDbType.Uuid);
-        subjectParam.Value = (object?)subjectId ?? DBNull.Value;
+        await using var cmd = new NpgsqlCommand(InsertSql, conn);
+        cmd.Parameters.Add("@a", NpgsqlTypes.NpgsqlDbType.Text).Value = action;
+        cmd.Parameters.Add("@et", NpgsqlTypes.NpgsqlDbType.Text).Value = EntityTypeFromAction(action);
+        cmd.Parameters.Add("@actor", NpgsqlTypes.NpgsqlDbType.Uuid).Value = (object?)subjectId ?? DBNull.Value;
         cmd.Parameters.Add("@t", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantValue;
-        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UndefinedColumn
+                                                       or PostgresErrorCodes.UndefinedTable)
+        {
+            // Sxem dreyfi audit izini görünməz şəkildə öldürməməlidir — səbəb mesajda
+            // ADLA yazılır ki, növbəti dəfə `42703` sirr olaraq qalmasın.
+            throw new InvalidOperationException(
+                "`kompasos.audit_logs` gözlənilən sütun dəstinə (action, entity_type, actor_id, tenant_id) "
+                + "malik deyil və ya cədvəl yoxdur — sxem gözlənilən versiyada deyil. Audit-siz əməliyyat qadağandır.", ex);
+        }
     }
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _gate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 }

@@ -67,6 +67,9 @@ public sealed class OffboardingChecklistUseCase
         IEnumerable<OffboardingChecklistItem> items,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new OffboardingResult(OffboardingOutcome.UntrustedClock, null);
@@ -82,7 +85,7 @@ public sealed class OffboardingChecklistUseCase
             createdAt: now, updatedAt: now, items: items);
 
         await _repo.SaveAsync(checklist, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("offboarding.created", initiatedBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("offboarding.created", initiatedBy, auditScope, ct).ConfigureAwait(false);
         return new OffboardingResult(OffboardingOutcome.Ok, checklist);
     }
 
@@ -146,6 +149,9 @@ public sealed class OffboardingChecklistUseCase
         Guid tenantId, Guid checklistId, Guid completedBy,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new OffboardingResult(OffboardingOutcome.UntrustedClock, null);
@@ -156,7 +162,7 @@ public sealed class OffboardingChecklistUseCase
         try { checklist.Complete(completedBy, now); }
         catch (ChecklistNotCompletableException)
         {
-            await _audit.WriteAsync("offboarding.complete.blocked", completedBy, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("offboarding.complete.blocked", completedBy, auditScope, ct).ConfigureAwait(false);
             return new OffboardingResult(OffboardingOutcome.BlockingItemsRemain, checklist);
         }
         catch (InvalidOperationException)
@@ -165,7 +171,7 @@ public sealed class OffboardingChecklistUseCase
         }
 
         await _repo.SaveAsync(checklist, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("offboarding.completed", completedBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("offboarding.completed", completedBy, auditScope, ct).ConfigureAwait(false);
         return new OffboardingResult(OffboardingOutcome.Ok, checklist);
     }
 }

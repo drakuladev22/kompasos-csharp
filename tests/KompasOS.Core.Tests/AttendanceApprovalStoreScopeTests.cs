@@ -25,7 +25,7 @@ public class AttendanceApprovalStoreScopeTests
     {
         var attendance = new FakeAttendanceStore();
         var audit = new CountingAuditLog();
-        var uc = new AttendanceApprovalUseCase(attendance, audit);
+        var uc = AttendanceApprovalTestFactory.Build(attendance, audit);
         var scope = StoreScope.ForStores(TenantScope.ForTests(Tenant), new[] { ManagerStore });
 
         var ok = await uc.ApproveAsync(scope, ManagerStore, AttendanceId, Operator);
@@ -40,7 +40,7 @@ public class AttendanceApprovalStoreScopeTests
     {
         var attendance = new FakeAttendanceStore();
         var audit = new CountingAuditLog();
-        var uc = new AttendanceApprovalUseCase(attendance, audit);
+        var uc = AttendanceApprovalTestFactory.Build(attendance, audit);
         var scope = StoreScope.ForStores(TenantScope.ForTests(Tenant), new[] { ManagerStore });
 
         var ex = await Assert.ThrowsAsync<StoreScopeViolationException>(() =>
@@ -60,7 +60,7 @@ public class AttendanceApprovalStoreScopeTests
     {
         var attendance = new FakeAttendanceStore();
         var audit = new CountingAuditLog();
-        var uc = new AttendanceApprovalUseCase(attendance, audit);
+        var uc = AttendanceApprovalTestFactory.Build(attendance, audit);
         var scope = StoreScope.AllStores(TenantScope.ForTests(Tenant));
 
         // HR_Admin öz tenant-ında hər mağazanı təsdiq edə bilər
@@ -73,7 +73,7 @@ public class AttendanceApprovalStoreScopeTests
     {
         var attendance = new FakeAttendanceStore();
         var audit = new CountingAuditLog();
-        var uc = new AttendanceApprovalUseCase(attendance, audit);
+        var uc = AttendanceApprovalTestFactory.Build(attendance, audit);
         var scope = StoreScope.SingleStore(TenantScope.ForTests(Tenant), ManagerStore);
 
         await Assert.ThrowsAsync<StoreScopeViolationException>(() =>
@@ -90,10 +90,12 @@ public class AttendanceApprovalStoreScopeTests
         public Task<Guid> CreatePendingAsync(Guid employeeId, DateTimeOffset serverTime, CancellationToken cancellationToken = default)
             => Task.FromResult(Guid.NewGuid());
 
-        public Task<bool> VerifyAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default)
+        // Bu sinif YALNIZ mağaza sərhədini yoxlayır — gecikmə qəsdən `false`-dur ki,
+        // cərimə addımı işə düşməsin (o, `AttendanceApprovalLateArrivalFineTests`-dədir).
+        public Task<AttendanceVerifyResult> VerifyAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default)
         {
             VerifyCalls++;
-            return Task.FromResult(true);
+            return Task.FromResult(new AttendanceVerifyResult(true, Tenant, Guid.NewGuid(), ManagerStore, false, 0));
         }
 
         public Task<bool> RejectAsync(Guid attendanceId, Guid rejectedByOperatorId, string reason, CancellationToken cancellationToken = default)
@@ -101,6 +103,9 @@ public class AttendanceApprovalStoreScopeTests
             RejectCalls++;
             return Task.FromResult(true);
         }
+
+        public Task<bool> RevertVerificationAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default)
+            => Task.FromResult(true);
     }
 
     private sealed class CountingAuditLog : IAuditLog

@@ -82,6 +82,9 @@ public class AnnouncementStoreScopeTests
         public Task<IReadOnlyList<Announcement>> ListActiveAsync(Guid tenantId, Guid? storeId, DateTimeOffset now, int visibilityDays, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Announcement>>(Array.Empty<Announcement>());
         public Task SaveAsync(Announcement a, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<Announcement>> ListForManagementAsync(Guid tenantId, int limit, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Announcement>>(Array.Empty<Announcement>());
+        public Task<bool> SupportsDateRangeAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
     private sealed class FakeClock : IServerClock

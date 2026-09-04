@@ -6,20 +6,24 @@
         KompasOS shared brand palette.
 
         Python mənbə: src/presentation/theme/tokens.py (BRAND_* sabitləri).
-        Bu fayl temadan asılı OLMAYAN rəngləri saxlayır — loqo, brend işarəsi
-        və Navigation aktiv həbi (hər iki temada eynidir).
+        Bu fayl BAZA (fallback) qiymətləri saxlayır. DİQQƏT: `Brand.Amber*` və
+        `Nav.Active*` açarları HƏR İKİ tema lüğətində yenidən təyin olunub və
+        tema lüğəti sonra merge edildiyi üçün ORADAKI qiymət qalib gəlir —
+        səbəb: hər ikisi mətn/ikon forequndu kimi işlənir və işıqlı temada
+        tünd variant lazımdır. Buradakı qiymətlər yalnız tema lüğəti heç
+        yüklənməyibsə istifadə olunur.
 
         Ad-uyğunluq (Python → C#):
           BRAND_NAVY        → Brand.NavyColor  / Brand.Navy
-          BRAND_AMBER       → Brand.AmberColor / Brand.Amber
+          BRAND_AMBER       → Brand.AmberColor / Brand.Amber  (redizayn: artıq LAYM)
           BRAND_TEAL_LIGHT  → Brand.Teal.LightColor  / Brand.Teal.Light   (loqonun tünd fondakı işarəsi)
           BRAND_TEAL_DARK   → Brand.Teal.DarkColor   / Brand.Teal.Dark    (loqonun açıq fondakı işarəsi)
-          color-nav-active-bg (hər iki temada #2E3440) → Nav.ActiveBg
     -->
 
-    <!-- =================== BRAND (temadan asılı deyil) =================== -->
+    <!-- =================== BRAND =================== -->
     <Color x:Key="Brand.NavyColor">#FF0B1D3A</Color>
-    <Color x:Key="Brand.AmberColor">#FFF5A623</Color>
+    <!-- Tarixi ad, yeni qiymət: referansın tək aksenti parlaq laymdır. -->
+    <Color x:Key="Brand.AmberColor">#FFDFFF4F</Color>
     <Color x:Key="Brand.Teal.LightColor">#FF2DD4BF</Color>
     <Color x:Key="Brand.Teal.DarkColor">#FF134E4A</Color>
 
@@ -31,9 +35,10 @@
     <!-- Legacy adı — köhnə view-lar `Brand.Mint`-ə istinad edir; təmizlənənə qədər alias saxlanılır. -->
     <SolidColorBrush x:Key="Brand.Mint" Color="{StaticResource Brand.Teal.LightColor}" />
 
-    <!-- =================== NAVIGATION (tema arası eyni) =================== -->
-    <!-- Python: `color-nav-active-bg` HƏR İKİ palitrada #2E3440 (neytral qrafit). -->
-    <Color x:Key="Nav.ActiveBgColor">#FF2E3440</Color>
+    <!-- =================== NAVIGATION (fallback; tema override edir) =================== -->
+    <!-- Referans: aktiv nav elementi AĞ dolu dairədir, içindəki ikon tünd.
+         Dark → #FFFFFF, Light → #141414 (bax KompasColors.*.xaml). -->
+    <Color x:Key="Nav.ActiveBgColor">#FFFFFFFF</Color>
     <SolidColorBrush x:Key="Nav.ActiveBg" Color="{StaticResource Nav.ActiveBgColor}" />
 
 </ResourceDictionary>

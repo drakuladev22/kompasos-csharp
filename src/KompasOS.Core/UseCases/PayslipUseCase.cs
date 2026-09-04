@@ -39,18 +39,20 @@ public sealed class PayslipUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
         actorStoreScope.Assert(employeeStoreId, "payslip.render");
-        return await RenderMonthlyInternalAsync(employeeId, year, month, ct).ConfigureAwait(false);
+        return await RenderMonthlyInternalAsync(actorStoreScope.Tenant, employeeId, year, month, ct).ConfigureAwait(false);
     }
 
     [Obsolete("Wave 12 D6: StoreScope overload istifadə et — payslip mağaza sərhədi assertion tələb olunur.")]
     public Task<byte[]> RenderMonthlyAsync(Guid employeeId, int year, int month, CancellationToken ct = default) =>
-        RenderMonthlyInternalAsync(employeeId, year, month, ct);
+        RenderMonthlyInternalAsync(TenantScope.Root, employeeId, year, month, ct);
 
-    private async Task<byte[]> RenderMonthlyInternalAsync(Guid employeeId, int year, int month, CancellationToken ct)
+    // Wave 7 audit tenant izolyasiyası: StoreScope overload-u üzərindən real tenant əlçatandır
+    // (auditScope = actorStoreScope.Tenant). Köhnə [Obsolete] qəbul tenant daşımadığı üçün Root qalır.
+    private async Task<byte[]> RenderMonthlyInternalAsync(TenantScope auditScope, Guid employeeId, int year, int month, CancellationToken ct)
     {
         var data = await _data.GetMonthlyAsync(employeeId, year, month, ct).ConfigureAwait(false);
         var pdf = await _renderer.RenderAsync(data, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"payslip.rendered:{year}-{month:D2}", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"payslip.rendered:{year}-{month:D2}", employeeId, auditScope, ct).ConfigureAwait(false);
         return pdf;
     }
 }

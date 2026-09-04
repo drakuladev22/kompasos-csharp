@@ -75,7 +75,9 @@ public sealed class AntiSpoofingService : IDisposable
     private static DenseTensor<float> PreprocessForMiniFasNet(CameraFrame frame)
     {
         using var bgra = new Mat(frame.Height, frame.Width, MatType.CV_8UC4);
-        System.Runtime.InteropServices.Marshal.Copy(frame.Bgra, 0, bgra.Data, frame.Bgra.Length);
+        // Bax FaceEncoder-dəki eyni qeyd: native bufer ölçüsü qədər köçürülür,
+        // `frame.Bgra.Length` deyil — əks halda native heap pozuntusu baş verir.
+        System.Runtime.InteropServices.Marshal.Copy(frame.Bgra, 0, bgra.Data, frame.ExpectedByteCount);
         using var bgr = new Mat();
         Cv2.CvtColor(bgra, bgr, ColorConversionCodes.BGRA2BGR);
 
@@ -102,26 +104,44 @@ public sealed class AntiSpoofingService : IDisposable
 
     private static double ExtractRealProbability(float[] logits)
     {
-        // Silent-Face-Anti-Spoofing çıxışı adətən [fake, real]; softmax tətbiq et.
+        // TƏHLÜKƏSİZLİK FIX: əvvəl softmax YALNIZ logits[0] və logits[1] üzərində
+        // hesablanırdı. MiniFASNet modelləri 3 sinifli olur ([fake, real, spoof2]) və
+        // üçüncü sinif məxrəcə daxil edilmədikdə nəticə şişirdilir:
+        // [0.5, 2.0, 3.0] → düzgün P(real)=0.254 (rədd), köhnə kod 0.817 (QƏBUL).
+        // İndi məxrəc bütün siniflər üzərindən hesablanır.
         if (logits.Length < 2) return 0.0;
-        double max = logits[0], other = logits[1];
-        if (other > max) max = other;
-        var e0 = Math.Exp(logits[0] - max);
-        var e1 = Math.Exp(logits[1] - max);
-        var sum = e0 + e1;
-        return e1 / (sum + 1e-9); // real sinif indeksi 1
+
+        var max = logits[0];
+        for (var i = 1; i < logits.Length; i++)
+            if (logits[i] > max) max = logits[i];
+
+        double sum = 0;
+        for (var i = 0; i < logits.Length; i++)
+            sum += Math.Exp(logits[i] - max);
+
+        var real = Math.Exp(logits[1] - max); // real sinif indeksi 1
+        return real / (sum + 1e-9);
     }
 
     /// <summary>
-    /// Çoxlu-kadr birləşməsi (SPEC bənd 12 — "photo attack"-a qarşı). Ən azı 3 kadrın orta balı
-    /// <see cref="Core.Domain.Auth.FaceControlPolicy.MinLivenessScore"/>-dan yüksək olmalıdır.
+    /// Çoxlu-kadr birləşməsi (SPEC bənd 12 — "photo attack"-a qarşı).
+    /// <para>
+    /// <b>TƏHLÜKƏSİZLİK FIX:</b> əvvəl kadrların ORTALAMASI götürülürdü. Bu, photo
+    /// attack-ı məhz keçirirdi: hücumçu ilk kadrda hədəfin fotosunu (0.30), sonrakı
+    /// iki kadrda öz canlı üzünü (0.99, 0.99) göstərir → ortalama 0.76 > 0.75 həddi
+    /// keçir. İndi ƏN AŞAĞI bal götürülür — hər kadr müstəqil olaraq canlı olmalıdır.
+    /// </para>
     /// </summary>
     public double ScoreSequence(System.Collections.Generic.IReadOnlyList<CameraFrame> frames)
     {
         if (frames.Count == 0 || !IsReady) return 0.0;
-        double sum = 0;
-        foreach (var f in frames) sum += ScoreFrame(f);
-        return sum / frames.Count;
+        var min = double.MaxValue;
+        foreach (var f in frames)
+        {
+            var s = ScoreFrame(f);
+            if (s < min) min = s;
+        }
+        return min;
     }
 
     public void Dispose()

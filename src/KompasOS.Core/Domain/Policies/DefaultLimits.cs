@@ -30,7 +30,16 @@ public static class DefaultLimits
         [SystemLimitKey.LeaveAllowanceSource] = "LEAVE_TYPE",
         [SystemLimitKey.LeaveAllowanceFixedMinutes] = "0",
         [SystemLimitKey.AnnualLeaveCountsAsWorkedDay] = "1",
+        // Gecikmə cərimələri — HƏR İKİSİ defolt 0.00 (BR-002: təyin edilməmiş dərəcə ilə
+        // avtomatik pul kəsmək hüquqi riskdir). Root Control-dan təyin edilən kimi işə düşür.
         [SystemLimitKey.DelayFineRatePerMinute] = "0.00",
+        [SystemLimitKey.DelayFineMaxPerIncident] = "0.00",
+        [SystemLimitKey.LateArrivalFineRatePerMinute] = "0.00",
+        [SystemLimitKey.LateArrivalFineMaxPerIncident] = "0.00",
+        // Sahibkar payı — defolt 0: bölünmə YOXDUR. Root Control-dan (məs. 70) təyin
+        // edilən kimi «Premiya və Cərimə» hesabatının J/K/L sütunları dolur.
+        // Bu dəyər cərimənin ÖZ məbləğini dəyişmir (bax SystemLimitKey şərhi).
+        [SystemLimitKey.FineOwnerSharePercent] = "0",
         [SystemLimitKey.ExceptionPageSize] = "200",
         [SystemLimitKey.ExceptionMaxFindingsPerRule] = "500",
         [SystemLimitKey.ExceptionNotifyMinSeverity] = "HIGH",

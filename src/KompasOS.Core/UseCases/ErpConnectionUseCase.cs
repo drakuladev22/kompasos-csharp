@@ -60,9 +60,12 @@ public sealed class ErpConnectionUseCase
         string host, int port, string infobase, string username, SecretHandle password,
         int syncIntervalSeconds, CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("erp.create.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("erp.create.denied", actorId, auditScope, ct).ConfigureAwait(false);
             return new ErpServerResult(ErpOutcome.NotAuthorized, null, null);
         }
 
@@ -79,7 +82,7 @@ public sealed class ErpConnectionUseCase
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
         {
-            await _audit.WriteAsync("erp.create.invalid", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("erp.create.invalid", actorId, auditScope, ct).ConfigureAwait(false);
             return new ErpServerResult(ErpOutcome.InvalidInput, null, null);
         }
 
@@ -87,20 +90,20 @@ public sealed class ErpConnectionUseCase
         var test = await _tester.TestAsync(server, ct).ConfigureAwait(false);
         if (!test.Ok)
         {
-            await _audit.WriteAsync("erp.create.test_failed", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("erp.create.test_failed", actorId, auditScope, ct).ConfigureAwait(false);
             return new ErpServerResult(ErpOutcome.TestFailed, server, test);
         }
 
         try { server.Activate(actorId, now); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("erp.create.not_activatable", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("erp.create.not_activatable", actorId, auditScope, ct).ConfigureAwait(false);
             return new ErpServerResult(ErpOutcome.NotActivatable, server, test);
         }
 
         await _repo.SaveAsync(TenantScope.Create(tenantId), server, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(server.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("erp.server.added", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("erp.server.added", actorId, auditScope, ct).ConfigureAwait(false);
         return new ErpServerResult(ErpOutcome.Ok, server, test);
     }
 
@@ -110,6 +113,9 @@ public sealed class ErpConnectionUseCase
         string host, int port, string infobase, string username, SecretHandle password,
         int syncIntervalSeconds, CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
             return new ErpServerResult(ErpOutcome.NotAuthorized, null, null);
 
@@ -133,7 +139,7 @@ public sealed class ErpConnectionUseCase
         var test = await _tester.TestAsync(server, ct).ConfigureAwait(false);
         if (!test.Ok)
         {
-            await _audit.WriteAsync("erp.update.test_failed", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("erp.update.test_failed", actorId, auditScope, ct).ConfigureAwait(false);
             return new ErpServerResult(ErpOutcome.TestFailed, server, test);
         }
 
@@ -146,7 +152,7 @@ public sealed class ErpConnectionUseCase
         await _repo.BackupAsync(TenantScope.Create(tenantId), serverId, ct).ConfigureAwait(false);
         await _repo.SaveAsync(TenantScope.Create(tenantId), server, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(server.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("erp.server.updated", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("erp.server.updated", actorId, auditScope, ct).ConfigureAwait(false);
         return new ErpServerResult(ErpOutcome.Ok, server, test);
     }
 
@@ -154,6 +160,9 @@ public sealed class ErpConnectionUseCase
     public async Task<ErpServerResult> RollbackAsync(
         Guid tenantId, Guid actorId, Guid serverId, CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageErpServers, ct).ConfigureAwait(false))
             return new ErpServerResult(ErpOutcome.NotAuthorized, null, null);
 
@@ -164,11 +173,11 @@ public sealed class ErpConnectionUseCase
         var restored = await _repo.RestoreLastBackupAsync(TenantScope.Create(tenantId), serverId, actorId, now, ct).ConfigureAwait(false);
         if (restored is null)
         {
-            await _audit.WriteAsync("erp.rollback.no_backup", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("erp.rollback.no_backup", actorId, auditScope, ct).ConfigureAwait(false);
             return new ErpServerResult(ErpOutcome.NotFound, null, null);
         }
         // Geri qaytarma səbəbi audit sətrində qalır (Python izahı: dokumentdə deyil, sətirin özündə).
-        await _audit.WriteAsync("erp.server.rolled_back", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("erp.server.rolled_back", actorId, auditScope, ct).ConfigureAwait(false);
         return new ErpServerResult(ErpOutcome.Ok, restored, null);
     }
 }

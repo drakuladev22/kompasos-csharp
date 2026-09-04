@@ -60,7 +60,8 @@ public partial class AuditLogViewerViewModel : ObservableObject
     {
         try
         {
-            var actions = await _useCase.AvailableActionsAsync(_actor.ActorId);
+            // Y-05: tenant-siz overload BLOKLANIB — aktorun cari scope-u ötürülür.
+            var actions = await _useCase.AvailableActionsAsync(_actor.CurrentScope, _actor.ActorId);
             AvailableActions.Clear();
             AvailableActions.Add(string.Empty);
             foreach (var a in actions) AvailableActions.Add(a);
@@ -109,7 +110,7 @@ public partial class AuditLogViewerViewModel : ObservableObject
                 Limit: Math.Max(10, Math.Min(500, PageSize)),
                 Offset: PageIndex * Math.Max(10, Math.Min(500, PageSize)));
 
-            var result = await _useCase.SearchAsync(_actor.ActorId, filter);
+            var result = await _useCase.SearchAsync(_actor.CurrentScope, _actor.ActorId, filter);
             Rows.Clear();
             switch (result.Outcome)
             {

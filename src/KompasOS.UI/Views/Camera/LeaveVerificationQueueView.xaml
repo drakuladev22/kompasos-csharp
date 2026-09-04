@@ -1,0 +1,271 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Camera.LeaveVerificationQueueView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <!-- K-16: cüt nəzarət bölməsi — yalnız gözləyən düzəliş olduqda yer tutur. -->
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ═══ BAŞLIQ ═══ -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Qayıdış Təsdiqi"
+                           Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                        ToolTip="Növbəni yenilə">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="Yenilə" />
+                    </StackPanel>
+                </Button>
+                <shared:HelpButton TopicKey="leave-verification" Margin="6,0,0,0" />
+            </StackPanel>
+        </Grid>
+
+        <!-- ═══ SONUNCU NƏTİCƏ — cərimə yaranıbsa məbləği burada görünür ═══ -->
+        <materialDesign:Card Grid.Row="1"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
+                             Background="{DynamicResource Bg.Card}"
+                             Visibility="{Binding LastOutcome, Converter={StaticResource StringNotEmptyToVisibility}}">
+            <StackPanel Orientation="Horizontal">
+                <materialDesign:PackIcon Kind="CheckCircleOutline"
+                                         VerticalAlignment="Center"
+                                         Margin="0,0,10,0"
+                                         Foreground="{DynamicResource State.Success}" />
+                <TextBlock Text="{Binding LastOutcome, Mode=OneWay}"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource Text.Primary}" />
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- ═══ K-16: CÜT NƏZARƏT — ikinci təsdiq gözləyən vaxt düzəlişləri ═══
+             «Görmək = səlahiyyət»: `PendingOverrides` YALNIZ `can_approve_dual_control_override`
+             flag-i olan aktor üçün doldurulur (bax ViewModel.LoadAsync) — flag yoxdursa bu
+             bölmə heç bir sətir almır və ümumiyyətlə yer tutmur. -->
+        <materialDesign:Card Grid.Row="2"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
+                             Background="{DynamicResource Bg.Card}"
+                             BorderBrush="{DynamicResource State.Warning}"
+                             BorderThickness="1"
+                             Visibility="{Binding PendingOverrides.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <materialDesign:PackIcon Kind="ShieldAccountOutline"
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,8,0"
+                                             Foreground="{DynamicResource State.Warning}" />
+                    <TextBlock Text="Cüt nəzarət — ikinci təsdiq gözləyir"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource Text.Primary}" />
+                </StackPanel>
+                <TextBlock Text="30 dəqiqədən böyük vaxt düzəlişi ikinci şəxsin təsdiqi olmadan QÜVVƏYƏ MİNMİR. Düzəlişi tətbiq edən operator onu özü təsdiqləyə bilməz — təsdiqləyən öz PIN-ini daxil edir."
+                           Style="{StaticResource Text.Caption}"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,0,0,10" />
+
+                <ItemsControl ItemsSource="{Binding PendingOverrides}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="12,10"
+                                    Margin="0,0,0,6"
+                                    CornerRadius="{StaticResource Radius.Md}"
+                                    Background="{DynamicResource Bg.Surface}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding EmployeeName, Mode=OneWay}"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Text.Primary}" />
+                                        <TextBlock Style="{StaticResource Text.Caption}"
+                                                   Foreground="{DynamicResource Text.Secondary}"
+                                                   Margin="0,2,0,0">
+                                            <Run Text="Yeni vaxt: " /><Run Text="{Binding OverrideTargetText, Mode=OneWay}" />
+                                            <Run Text=" · Fərq: " /><Run Text="{Binding OverrideDeltaText, Mode=OneWay}" />
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding OverrideReason, Mode=OneWay}"
+                                                   Style="{StaticResource Text.Caption}"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Text.Muted}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                BorderBrush="{DynamicResource State.Danger}"
+                                                Foreground="{DynamicResource State.Danger}"
+                                                Margin="0,0,8,0"
+                                                ToolTip="Düzəlişi rədd et — orijinal vaxt qüvvədə qalır"
+                                                Command="{Binding DataContext.RejectOverrideCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <materialDesign:PackIcon Kind="Close" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <TextBlock Text="Rədd et" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Style="{StaticResource Button.Primary}"
+                                                ToolTip="İkinci şəxs kimi təsdiqlə (PIN tələb olunur)"
+                                                Command="{Binding DataContext.ApproveOverrideCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <materialDesign:PackIcon Kind="ShieldCheckOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <TextBlock Text="Təsdiqlə" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- ═══ NÖVBƏ ═══
+             YALNIZ `can_verify_returns` daşıyan aktor üçün. Cüt nəzarət üçün gələn HR_Admin
+             bu bölməni GÖRMÜR — o, qayıdış təsdiqi vermir (kamera-only flag, anti-fraud). -->
+        <Grid Grid.Row="3" Margin="{StaticResource Padding.Md}"
+              Visibility="{Binding CanVerify, Converter={StaticResource BoolToVisibility}}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <materialDesign:Card Padding="{StaticResource Padding.Md}"
+                                                 UniformCornerRadius="{StaticResource Radius.Control.Value}"
+                                                 Background="{DynamicResource Bg.Card}"
+                                                 Margin="0,0,0,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- İşçi + vaxtlar -->
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding EmployeeName, Mode=OneWay}"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Text.Primary}" />
+                                        <TextBlock Style="{StaticResource Text.Caption}"
+                                                   Foreground="{DynamicResource Text.Secondary}"
+                                                   Margin="0,2,0,0">
+                                            <Run Text="Çıxış: " /><Run Text="{Binding RequestedText, Mode=OneWay}" />
+                                            <Run Text=" · İcazə: " /><Run Text="{Binding AllowanceText, Mode=OneWay}" />
+                                            <Run Text=" · «Qayıtdım»: " /><Run Text="{Binding ClaimedText, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </StackPanel>
+
+                                    <!-- Keçən vaxt — YALNIZ məlumat üçün, cərimə bundan hesablanmır -->
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0">
+                                        <TextBlock Text="{Binding ElapsedText, Mode=OneWay}"
+                                                   FontFamily="{StaticResource Font.Mono}"
+                                                   FontWeight="SemiBold"
+                                                   HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource Text.Primary}" />
+                                        <TextBlock Text="keçib"
+                                                   Style="{StaticResource Text.Caption}"
+                                                   HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource Text.Secondary}" />
+                                    </StackPanel>
+
+                                    <!-- Status — eskalasiya olunmuş sətir diqqət tələb edir -->
+                                    <Border Grid.Column="2"
+                                            Padding="10,4"
+                                            CornerRadius="{StaticResource Radius.Pill}"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,12,0">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEscalated}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource State.Warning}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding StatusAz, Mode=OneWay}"
+                                                   Foreground="{DynamicResource Text.OnSolid}"
+                                                   FontSize="{StaticResource Font.Size.Xs}"
+                                                   FontWeight="SemiBold" />
+                                    </Border>
+
+                                    <!-- Əməliyyatlar -->
+                                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <!-- Vaxt düzəlişi AYRI səlahiyyət tələb edir; düymə yoxdursa
+                                             operator sərbəst vaxt təyin edə bilmir (anti-fraud). -->
+                                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                Margin="0,0,8,0"
+                                                ToolTip="Faktiki qayıdış vaxtını düzəlt (səbəb məcburidir, auditə yazılır)"
+                                                Visibility="{Binding DataContext.CanOverrideTime, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"
+                                                Command="{Binding DataContext.OverrideTimeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <materialDesign:PackIcon Kind="ClockEditOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <TextBlock Text="Vaxtı düzəlt" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+
+                                        <Button Style="{StaticResource Button.Primary}"
+                                                Command="{Binding DataContext.VerifyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <materialDesign:PackIcon Kind="CheckBold" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <TextBlock Text="Təsdiqlə" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </materialDesign:Card>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <shared:EmptyState IconKind="ClockCheckOutline"
+                               Title="Təsdiq gözləyən yoxdur"
+                               Message="İşçi kioskda «Qayıtdım» düyməsini basanda sətir burada görünəcək."
+                               Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
+        </Grid>
+
+        <!-- ═══ STATUS ═══ -->
+        <TextBlock Grid.Row="4"
+                   Margin="{StaticResource Padding.Md}"
+                   Text="{Binding StatusMessage, Mode=OneWay}"
+                   TextWrapping="Wrap"
+                   Style="{StaticResource Text.Caption}"
+                   Foreground="{DynamicResource Text.Secondary}" />
+    </Grid>
+</UserControl>

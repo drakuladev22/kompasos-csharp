@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+
+  <!--
+    KompasOS tətbiq manifesti.
+
+    NİYƏ LAZIMDIR: manifesti olmayan .exe Windows üçün "natamam qurulmuş" görünür —
+    bu, SmartScreen/Smart App Control reputasiya qiymətləndirməsində və antivirus
+    evristikasında MƏNFİ siqnaldır. Manifest özü imzanı əvəz etmir, lakin proqramın
+    nə tələb etdiyini AÇIQ bildirir və "naməlum davranış" ehtimalını azaldır.
+  -->
+
+  <assemblyIdentity version="1.0.0.0"
+                    name="KompasOS.UI"
+                    type="win32" />
+
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <!--
+          asInvoker — proqram ADİ istifadəçi hüquqları ilə işləyir.
+          Administrator tələb etmək burada həm lazımsız, həm ZƏRƏRLİDİR:
+            • bütün yazı yerləri quraşdırma zamanı hazırlanır
+              (`%ProgramData%\KompasOS` qovluqları `users-modify` icazəsi ilə yaradılır),
+            • runtime-da yüksəldilmiş hüquq tələb edən .exe antivirus evristikası üçün
+              güclü mənfi siqnaldır və hər açılışda UAC pəncərəsi çıxarardı.
+          Quraşdırıcı (Setup.exe) ayrıca admin tələb edir — bu, normaldır.
+        -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <compatibility xmlns="urn:schemas-microsoft-com:compat.v1">
+    <application>
+      <!--
+        Dəstəklənən Windows versiyaları AÇIQ elan olunur. Elan edilməsə Windows
+        proqramı "Vista dövründən qalma" kimi qiymətləndirir və bəzi uyğunluq
+        shim-lərini işə salır.
+      -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" /> <!-- Windows 10 / 11 -->
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}" /> <!-- Windows 8.1 -->
+    </application>
+  </compatibility>
+
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <!--
+        DPI: WPF-in öz per-monitor v2 dəstəyi ilə uzlaşır — kiosk terminallarında
+        və fərqli DPI-li ekranlarda bulanıq render olmasın.
+      -->
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+
+      <!-- UTF-8 kod səhifəsi: Azərbaycan hərfləri (ə, ş, ğ, ı, ö, ü, ç) native
+           API çağırışlarında və fayl yollarında korlanmasın. -->
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+
+      <!-- Uzun yol dəstəyi — %ProgramData% altındakı dərin log/backup qovluqları üçün. -->
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+
+</assembly>

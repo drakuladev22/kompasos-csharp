@@ -33,8 +33,6 @@ public sealed class SupabaseSystemLimits : ISystemLimits
 
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseSystemLimits> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _initGate = new(1, 1);
 
     // Wave 7: keş açarı (tenantId, key) cütünə çevrildi — əks halda iki tenant-ın eyni açar üçün
     // fərqli dəyərləri bir-birinin üzərinə düşərdi. Root scope üçün Guid.Empty sentinel istifadə
@@ -153,21 +151,16 @@ public sealed class SupabaseSystemLimits : ISystemLimits
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken cancellationToken)
     {
-        if (_source is not null) return _source;
-        await _initGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(cancellationToken).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn))
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
             {
                 _log.LogWarning("Postgres DSN yoxdur — SystemLimits yalnız DefaultLimits-dən oxuyacaq.");
                 return null;
             }
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _initGate.Release(); }
+        return src;
     }
 
     /// <summary>

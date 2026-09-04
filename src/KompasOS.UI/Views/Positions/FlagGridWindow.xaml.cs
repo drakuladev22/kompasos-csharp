@@ -26,6 +26,9 @@ public partial class FlagGridWindow : Window
     private readonly Position _actorPosition;
     private readonly HashSet<Permission> _initial;
 
+    /// <summary>Y-17 — yadda saxlama təkrar-giriş qapısı (yalnız UI thread-dən oxunur/yazılır).</summary>
+    private bool _saving;
+
     public ObservableCollection<FlagCategory> Categories { get; } = new();
 
     public bool ChangesApplied { get; private set; }
@@ -54,7 +57,7 @@ public partial class FlagGridWindow : Window
 
         BuildCategories(target);
         DataContext = this;
-        Owner = Application.Current?.MainWindow;
+        KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
     }
 
     /// <summary>Modal göstərir; heç bir dəyişiklik tətbiq olunmasa <c>false</c> qaytarır.</summary>
@@ -126,15 +129,29 @@ public partial class FlagGridWindow : Window
                 editable = false;
                 disabledReason = "ROOT/CEO hardlock — Admin və aşağı aça bilməz.";
             }
+            // K-05: qapı üç AYRI qaydadan ibarətdir (domendəki `PermissionGuard.CanGrant` ilə
+            // eyni sıra). Əvvəl hər iki şərt `IsCameraOnly`-yə baxırdı və `ExcludesCameraRole`
+            // qaydası UI-da ÜMUMİYYƏTLƏ yox idi — nəticədə grid kamera operatoru üçün
+            // `can_publish_fines` xanasını REDAKTƏ EDİLƏ BİLƏN göstərirdi.
+            if (editable && desc.IsAntiFraud && isStoreTierTarget)
+            {
+                editable = false;
+                disabledReason = "Struktur qadağa (anti-fraud) — mağaza-pilləli rolda bu flag ola bilməz.";
+            }
+            if (editable && desc.ExcludesCameraRole && isCameraTypeTarget)
+            {
+                editable = false;
+                disabledReason = "Struktur qadağa (SEC-001) — cəriməni YARADAN onu TƏSDİQ edə bilməz.";
+            }
             if (editable && desc.IsCameraOnly && !isCameraTypeTarget)
             {
                 editable = false;
-                disabledReason = "Struktur qadağa (anti-fraud) — kamera-only flag yalnız kamera-tipli rolda.";
+                disabledReason = "Struktur qadağa (anti-fraud) — bu flag yalnız kamera-tipli rolda.";
             }
-            if (editable && desc.IsCameraOnly && isStoreTierTarget)
+            if (editable && desc.Permission == Permission.CanApproveDualControlOverride && isCameraTypeTarget)
             {
                 editable = false;
-                disabledReason = "Struktur qadağa (anti-fraud) — mağaza-pilləli rolda kamera-only flag ola bilməz.";
+                disabledReason = "Struktur qadağa (SEC-001) — operator öz override-ını özü təsdiqləyə bilməz.";
             }
 
             Categories[categoryIdx].Flags.Add(new FlagRow(desc, isGranted, editable, disabledReason));
@@ -152,8 +169,51 @@ public partial class FlagGridWindow : Window
         return groups.Length - 1;
     }
 
+    /// <summary>
+    /// Y-17 — <b>hadisə handler-i tam guard-lıdır.</b>
+    ///
+    /// <para>
+    /// Əvvəl bu metod <c>async void</c> idi və YALNIZ <c>try/finally</c> daşıyırdı: daxili
+    /// <c>catch</c> ancaq <c>GrantFlagAsync</c>/<c>RevokeFlagAsync</c> çağırışlarını əhatə
+    /// edirdi. <c>DialogResult</c> setter-i (pəncərə <c>ShowDialog</c> ilə açılmayıbsa
+    /// <see cref="InvalidOperationException"/> atır) və <c>MessageBox.Show</c> həmin
+    /// müdafiədən KƏNARDA qalırdı. <c>async void</c>-dən sızan istisna isə birbaşa
+    /// <c>DispatcherUnhandledException</c>-a çıxır və prosesi öldürür — operatorun yadda
+    /// saxlamamış icazə dəyişiklikləri itir. İcazə matrisi məhz yadda saxlama anında
+    /// çökməməli olan ekrandır.
+    /// </para>
+    ///
+    /// <para>
+    /// İndi <c>async void</c> yalnız NAZİK qabıqdır: bütün iş <see cref="SaveAsync"/>-dədir
+    /// və heç bir yol istisna sızdırmır.
+    /// </para>
+    /// </summary>
     private async void Save_Click(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await SaveAsync();
+        }
+        catch (Exception ex)
+        {
+            // Bura normalda ÇATILMIR — `SaveAsync` özü tam guard-lıdır. Bu, son sipərdir:
+            // burada bir istisna sızsa proses ölərdi.
+            System.Diagnostics.Trace.WriteLine($"[FlagGridWindow.Save_Click] {ex}");
+            TrySetStatus("Yadda saxlama gözlənilmədən dayandı — dəyişikliklər tətbiq olunmaya bilər.");
+        }
+    }
+
+    /// <summary>
+    /// Yadda saxlamanın ƏSL gövdəsi. Hər addım — flag yazılışı, dialoq nəticəsinin təyini,
+    /// xəbərdarlıq pəncərəsi — ayrıca tutulur.
+    /// </summary>
+    private async Task SaveAsync()
+    {
+        // Təkrar-giriş qapısı: `IsEnabled = false` UI thread-də sinxron işləyir, lakin
+        // pəncərə klaviatura ilə də (Enter) işə salına bilər — bayraq daha etibarlıdır.
+        if (_saving) return;
+        _saving = true;
+
         SaveButton.IsEnabled = false;
         StatusText.Text = "Yazılır…";
         try
@@ -197,20 +257,50 @@ public partial class FlagGridWindow : Window
             StatusText.Text = $"Tətbiq olundu: +{added} / −{removed}. Uğursuz: {failed}.";
             if (failed == 0)
             {
-                DialogResult = ChangesApplied;
+                TryCloseWithResult(ChangesApplied);
                 return;
             }
-            MessageBox.Show(string.Join(Environment.NewLine, errors),
-                "Bəzi dəyişikliklər uğursuz oldu",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            try
+            {
+                MessageBox.Show(string.Join(Environment.NewLine, errors),
+                    "Bəzi dəyişikliklər uğursuz oldu",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                // Dialoq göstərilə bilmədi (məsələn shutdown gedir) — nəticə onsuz da
+                // `StatusText`-dədir; bunun üçün prosesi öldürmək olmaz.
+                System.Diagnostics.Trace.WriteLine($"[FlagGridWindow.Save errors dialog] {ex}");
+            }
         }
         finally
         {
+            _saving = false;
             SaveButton.IsEnabled = true;
         }
     }
 
-    private void Close_Click(object sender, RoutedEventArgs e) => DialogResult = ChangesApplied;
+    /// <summary>
+    /// <c>DialogResult</c> setter-i pəncərə <c>ShowDialog</c> ilə açılmayıbsa istisna atır.
+    /// Y-17: bu, əvvəl guard-sız idi və <c>async void</c> yolu ilə prosesi öldürürdü.
+    /// </summary>
+    private void TryCloseWithResult(bool result)
+    {
+        try { DialogResult = result; }
+        catch (InvalidOperationException ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"[FlagGridWindow.DialogResult] {ex}");
+            try { Close(); } catch { /* pəncərə artıq bağlanıb */ }
+        }
+    }
+
+    /// <summary>Pəncərə artıq bağlanıbsa status yazısı da mövcud olmaya bilər.</summary>
+    private void TrySetStatus(string text)
+    {
+        try { StatusText.Text = text; } catch { /* vizual ağac söküldü */ }
+    }
+
+    private void Close_Click(object sender, RoutedEventArgs e) => TryCloseWithResult(ChangesApplied);
 }
 
 public sealed class FlagCategory
@@ -232,7 +322,9 @@ public sealed class FlagRow : System.ComponentModel.INotifyPropertyChanged
         DbKey = descriptor.DbKey;
         DisplayName = descriptor.DescriptionAz;
         Hardlock = descriptor.Hardlock;
-        IsCameraOnly = descriptor.IsCameraOnly;
+        // K-05: nişan artıq «anti-fraud» mənasını daşıyır — grid-də qırmızı işarə
+        // ÜÇ qaydanın hər hansı biri tətbiq olunanda görünməlidir, yalnız birində yox.
+        IsCameraOnly = descriptor.IsAntiFraud;
         _isGranted = isGranted;
         IsEditable = isEditable;
         DisabledReason = disabledReason;

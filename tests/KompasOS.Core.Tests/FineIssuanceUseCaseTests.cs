@@ -37,7 +37,7 @@ public class FineIssuanceUseCaseTests
     {
         var repo = new InMemoryFineRepo();
         var events = new CapturingDispatcher();
-        var uc = new FineIssuanceUseCase(repo, events, new FakeClock(), new NoopAudit());
+        var uc = new FineIssuanceUseCase(repo, events, new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
 
         var fine = await uc.IssueAutoDelayAsync(
             Tenant, Emp, Store, Leave, new Money(15m), IdemA);
@@ -54,7 +54,7 @@ public class FineIssuanceUseCaseTests
         // D7 audit tapıntısı: ikiqat GUI klikinin nəticəsi tək cərimə olmalıdır.
         var repo = new InMemoryFineRepo();
         var events = new CapturingDispatcher();
-        var uc = new FineIssuanceUseCase(repo, events, new FakeClock(), new NoopAudit());
+        var uc = new FineIssuanceUseCase(repo, events, new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
 
         var first = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, Leave, new Money(15m), IdemA);
         var second = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, Leave, new Money(15m), IdemA);
@@ -69,7 +69,7 @@ public class FineIssuanceUseCaseTests
     public async Task IssueAutoDelay_Distinct_IdempotencyKeys_Yield_Two_Fines()
     {
         var repo = new InMemoryFineRepo();
-        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit());
+        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
 
         var a = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, Leave, new Money(15m), IdemA);
         var b = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, Leave, new Money(20m), IdemB);
@@ -84,7 +84,7 @@ public class FineIssuanceUseCaseTests
     public async Task IssueManual_Creates_Full_Fine_With_Evidence_And_Operator()
     {
         var repo = new InMemoryFineRepo();
-        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit());
+        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
 
         var fine = await uc.IssueManualAsync(
             Tenant, Emp, Store, Op, FineType, new Money(50m),
@@ -102,7 +102,7 @@ public class FineIssuanceUseCaseTests
     {
         // Aqreqat qadağası UseCase səviyyəsindən buraxılır (bir yerdən susdurulmur).
         var uc = new FineIssuanceUseCase(new InMemoryFineRepo(), new CapturingDispatcher(),
-            new FakeClock(), new NoopAudit());
+            new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
         await Assert.ThrowsAsync<DomainRuleException>(() => uc.IssueManualAsync(
             Tenant, Emp, Store, Op, FineType, new Money(50m),
             photoEvidenceUrl: "",
@@ -116,7 +116,7 @@ public class FineIssuanceUseCaseTests
         var fixedNow = new DateTimeOffset(2026, 3, 15, 8, 30, 0, TimeSpan.Zero);
         var clock = new FakeClock(fixedNow);
         var uc = new FineIssuanceUseCase(new InMemoryFineRepo(), new CapturingDispatcher(),
-            clock, new NoopAudit());
+            clock, new NoopAudit(), AlwaysAllowPermissions.Instance);
 
         var fine = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, Leave, new Money(15m), IdemA);
         Assert.Equal(fixedNow, fine.IssuedAt);

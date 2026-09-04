@@ -274,9 +274,9 @@
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock FontWeight="SemiBold"
                                                            Foreground="{DynamicResource Text.Primary}">
-                                                    <Run Text="{Binding FirstName}" />
+                                                    <Run Text="{Binding FirstName, Mode=OneWay}" />
                                                     <Run Text=" " />
-                                                    <Run Text="{Binding LastName}" />
+                                                    <Run Text="{Binding LastName, Mode=OneWay}" />
                                                 </TextBlock>
                                                 <TextBlock Style="{StaticResource Text.Caption}"
                                                            Foreground="{DynamicResource Text.Secondary}"
@@ -309,7 +309,7 @@
                                    TextWrapping="Wrap"
                                    Margin="0,0,0,12" />
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                            <ToggleButton Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                            <ToggleButton Style="{StaticResource ToggleSwitch.Square}"
                                           IsChecked="{Binding ProvisionTenant}"
                                           Margin="0,0,8,0" />
                             <TextBlock Text="Tenant sətrini bu quraşdırma yaratsın"

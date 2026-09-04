@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using KompasOS.Core.Domain.Auth;
+
+namespace KompasOS.UI.Services;
+
+/// <summary>
+/// Marşrut → ekran → icazə siyasəti cədvəli — İSTEHSALAT qeydiyyatının YEGANƏ mənbəyi.
+///
+/// <para>
+/// Əvvəl bu cədvəl <c>App.xaml.cs</c>-in içində 47 ayrıca <c>nav.Register(...)</c> çağırışı
+/// kimi yaşayırdı və oradan oxumaq mümkün deyildi: <c>App</c> yalnız real WPF tətbiqi
+/// başlayanda işə düşür. Nəticədə menyu ilə marşrutun uyğunluğunu (Y-53/Y-54) yoxlayan test
+/// siyasətləri ÖZÜ üçün təkrar yazmalı olurdu — belə test istehsalatı yox, öz nüsxəsini
+/// yoxlayır və iki siyahı bir-birindən sürüşəndə SUSUR.
+/// </para>
+///
+/// <para>
+/// İndi cədvəl buradadır: <c>App.xaml.cs</c> onu dövr edərək qeyd edir, test isə eyni cədvəli
+/// oxuyub ekran tiplərini stub ilə əvəz edir. Siyasət dəyişdikdə hər ikisi eyni anda dəyişir,
+/// sürüşmə struktur olaraq mümkün deyil.
+/// </para>
+///
+/// <para>
+/// <b>TƏHLÜKƏSİZLİK:</b> siyasəti buraxılmış marşrut <c>NavigationService</c>-də
+/// <c>AuthenticatedOnly</c> alır, yəni İSTƏNİLƏN giriş etmiş işçiyə açılır. Yeni marşrut
+/// əlavə edərkən siyasəti həmişə açıq yaz — "hələlik boş qoyum" susmaqla icazə verməkdir.
+/// </para>
+/// </summary>
+public static class ProductionRoutePolicies
+{
+    /// <summary>Bir marşrutun tam qeydiyyatı: ünvan, ekran tipi və giriş qapısı.</summary>
+    public sealed record RouteRegistration(string Route, Type ViewType, RouteAccessPolicy Policy);
+
+    /// <summary>
+    /// Tətbiqin bütün marşrutları. Sıra əhəmiyyətsizdir — <c>NavigationService</c> lüğətdir.
+    /// </summary>
+    public static IReadOnlyList<RouteRegistration> All { get; } = new RouteRegistration[]
+    {
+        // ── Pre-auth / hər kəsə açıq ─────────────────────────────────────────
+        new("login", typeof(Views.Login.LoginView), RouteAccessPolicy.PreAuth),
+        new("recovery", typeof(Views.Recovery.RecoveryView), RouteAccessPolicy.PreAuth),
+        new("onboarding", typeof(Views.Onboarding.FirstRunSetupWizard), RouteAccessPolicy.PreAuth),
+
+        // ── Hər authenticated işçi üçün ──────────────────────────────────────
+        new("kiosk", typeof(Views.Kiosk.KioskMainView), RouteAccessPolicy.AuthenticatedOnly),
+        new("profile", typeof(Views.Profile.EmployeeProfileView), RouteAccessPolicy.AuthenticatedOnly),
+
+        // Elanlar — bayram aralığı və sərbəst bildiriş YARATMA ekranı. Oxu tərəfi (işçinin
+        // öz səhifəsindəki elan kartı) icazəsizdir; yalnız YARATMA/deaktiv bu bayraq arxasındadır.
+        new("announcements", typeof(Views.Announcements.AnnouncementsView),
+            RouteAccessPolicy.AnyOf(Permission.CanBroadcastAnnouncements)),
+
+        // Tapşırıqlar. Lövhəni GÖRMƏK (`can_view_employee_reports`) ilə tapşırıq YARATMAQ
+        // (`can_assign_tasks`) AYRI səlahiyyətlərdir, ona görə route hər ikisini qəbul edir:
+        // yalnız yaratma bayrağı olan adam ekrana girib «Yeni tapşırıq» düyməsini görür,
+        // başqalarının iş lövhəsi isə ona GÖSTƏRİLMİR.
+        new("tasks", typeof(Views.Tasks.TaskBoardView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewEmployeeReports, Permission.CanAssignTasks)),
+        new("task-review", typeof(Views.Tasks.TaskReviewView),
+            RouteAccessPolicy.AnyOf(Permission.CanApproveTaskEvidence)),
+
+        // ── Root-a xas — CEO belə girə bilməz ────────────────────────────────
+        new("root", typeof(Views.RootControl.RootControlCenterView), RouteAccessPolicy.RootOnly()),
+        new("dev-console", typeof(Views.Developer.DeveloperConsoleView), RouteAccessPolicy.RootOnly()),
+
+        // ── Root + CEO ───────────────────────────────────────────────────────
+        new("branding", typeof(Views.Branding.TenantBrandingView), RouteAccessPolicy.RootCeo()),
+
+        // ── İdarəetmə panelləri — icazə flag-ı tələb edir ────────────────────
+        new("admin", typeof(Views.Admin.AdminDashboardView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewSystemHealth, Permission.CanViewEmployeeReports)),
+        new("analytics", typeof(Views.Analytics.AnalyticsView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewEmployeeReports, Permission.CanExportReports)),
+        new("employees", typeof(Views.Employees.EmployeesListView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageEmployees, Permission.CanViewEmployeeReports)),
+        new("fines-review", typeof(Views.Fines.FinesReviewView),
+            RouteAccessPolicy.AnyOf(Permission.CanApproveLeaveAppeal, Permission.CanPublishFines)),
+
+        // ── Wave 2b — HR/Users, Integration/Config, POS/Ops/Analytics ───────
+        new("users", typeof(Views.Users.UserManagementView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageEmployees, Permission.CanControlUserPermissions)),
+        new("positions", typeof(Views.Positions.PositionManagementView),
+            RouteAccessPolicy.AnyOf(Permission.CanManagePositions)),
+        new("documents", typeof(Views.Documents.EmployeeDocumentsView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageEmployeeDocuments)),
+        new("backup", typeof(Views.Backup.BackupAccessView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageBackups)),
+        new("erp", typeof(Views.Erp.ErpConnectionView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageErpConnections, Permission.CanManageErpServers)),
+        new("telegram", typeof(Views.Telegram.TelegramConfigView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageTelegramConfig)),
+        new("webhooks", typeof(Views.Webhooks.WebhookRegistryView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageWebhooks)),
+        new("plugins", typeof(Views.Plugins.PluginManagementView),
+            RouteAccessPolicy.AnyOf(Permission.CanManagePlugins)),
+        new("plugin-wizard", typeof(Views.Plugins.PluginInstallWizard),
+            RouteAccessPolicy.AnyOf(Permission.CanManagePlugins)),
+        new("db-switch", typeof(Views.DbSwitch.DbSwitchView),
+            RouteAccessPolicy.AnyOf(Permission.CanSwitchDb)),
+
+        // Y-53 DÜZƏLİŞİ MARŞRUTDA, MENYUDA DEYİL. Ekran İŞ REJİMİ / CƏRİMƏ NÖVÜ / İCAZƏ
+        // NÖVÜ kataloqlarını idarə edir; `can_manage_sales_points` isə satış xallarına aiddir
+        // və bura yanlışlıqla düşüb. Menyu üç doğru bayrağa baxırdı, yəni uyğunsuzluğun
+        // səhv tərəfi marşrut idi. İndi hər ikisi eyni üç bayrağı qəbul edir.
+        new("catalog", typeof(Views.Catalog.CatalogManagementView),
+            RouteAccessPolicy.AnyOf(
+                Permission.CanManageWorkModes,
+                Permission.CanManageFineTypes,
+                Permission.CanManageLeaveTypes)),
+
+        new("sales-review", typeof(Views.SalesReview.SalesReviewQueueView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageSalesPoints)),
+        new("sync-conflicts", typeof(Views.SyncConflicts.SyncConflictsView),
+            RouteAccessPolicy.AnyOf(Permission.CanResolveSyncConflicts)),
+        new("fine-management", typeof(Views.Fines.FineManagementView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageFineTypes, Permission.CanPublishFines)),
+        new("campaigns", typeof(Views.Campaigns.CampaignPeriodsView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageCampaignPeriods)),
+
+        // ── Wave 3 ───────────────────────────────────────────────────────────
+        new("staffing", typeof(Views.Staffing.StaffingPatternView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageEmployees, Permission.CanViewEmployeeReports)),
+        new("compliance", typeof(Views.Compliance.DocumentComplianceView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageEmployeeDocuments)),
+        new("overtime", typeof(Views.Overtime.OvertimeTrackingView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageShifts, Permission.CanViewEmployeeReports)),
+        new("pos-thresholds", typeof(Views.PosThresholds.PosThresholdView),
+            RouteAccessPolicy.AnyOf(Permission.CanManagePosThresholds)),
+
+        // ── Wave 4 ───────────────────────────────────────────────────────────
+        new("audit", typeof(Views.Audit.AuditLogViewerView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewAuditLogs)),
+        new("support-inbox", typeof(Views.Support.SupportInboxView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewTechnicalSupport)),
+        new("dashboard-builder", typeof(Views.Dashboard.DashboardBuilderView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewDashboardBuilder, Permission.CanEditDashboardWidgets)),
+        new("digest-config", typeof(Views.Digest.ExecutiveDigestConfigView),
+            RouteAccessPolicy.AnyOf(Permission.CanConfigureExecutiveDigest)),
+        new("benchmark", typeof(Views.Benchmarks.MultiStoreBenchmarkView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewEmployeeReports, Permission.CanExportReports)),
+
+        // Aylıq Hesabatlar — TƏK flag: `can_export_reports`. `CanViewEmployeeReports` QƏSDƏN
+        // əlavə edilmir; bu ekran fayl ÇIXARIR (və cəriməni «ixrac olundu» işarələyir),
+        // sadəcə hesabata baxmır.
+        new("monthly-reports", typeof(Views.Reports.MonthlyReportsView),
+            RouteAccessPolicy.AnyOf(Permission.CanExportReports)),
+
+        // Kamera picker — cihaz idarəetməsi
+        new("camera-picker", typeof(Views.Camera.CameraPickerView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageDevices)),
+
+        // Qayıdış təsdiqi — kamera operatorunun əsas iş yeri.
+        // K-16: `CanApproveDualControlOverride` DƏ qəbul edilir. `can_verify_returns`
+        // kamera-only, `can_approve_dual_control_override` isə HR_Admin flag-ıdır və
+        // anti-fraud qaydasına görə eyni adamda toplana bilmir — yalnız kamera flag-ı
+        // tələb edilsəydi, 30+ dəqiqəlik vaxt düzəlişini təsdiqləyə biləcək YEGANƏ rol
+        // bu ekrana ümumiyyətlə girə bilməzdi.
+        new("leave-verification", typeof(Views.Camera.LeaveVerificationQueueView),
+            RouteAccessPolicy.AnyOf(Permission.CanVerifyReturns, Permission.CanApproveDualControlOverride)),
+
+        // Gündəlik tabel — Mağaza Menecerinin əsas gündəlik işi.
+        new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
+            RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
+
+        // Filial reyestri. Kataloqda mağaza üçün ayrıca flag YOXDUR; `can_manage_positions`
+        // seçilib — o, təşkilat skeletini quran ROOT_CEO hardlock-lu flag-dir, yəni HR_Admin
+        // və ya Mağaza Menecerinə deleqasiya oluna bilmir (menecer öz filialının qurşağını
+        // sürüşdürüb gecikmə hesablamasını dəyişə bilməməlidir). Əsaslandırma:
+        // `StoreManagementUseCase` sinif başlığı.
+        new("stores", typeof(Views.Stores.StoreManagementView),
+            RouteAccessPolicy.AnyOf(Permission.CanManagePositions)),
+
+        // ── Faza 8 dizayn demo-ları — yalnız Root (son istifadəçiyə görünməməlidir) ──
+        new("bento-demo", typeof(Views.Shared.BentoDemoView), RouteAccessPolicy.RootOnly()),
+        new("glass-demo", typeof(Views.Shared.GlassDemoView), RouteAccessPolicy.RootOnly()),
+        new("haulix-demo", typeof(Views.Shared.HaulixDemoView), RouteAccessPolicy.RootOnly()),
+    };
+}

@@ -1,4 +1,4 @@
-#pragma warning disable CS0618
+﻿#pragma warning disable CS0618
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -120,11 +120,15 @@ public class FineReviewUseCaseTests
 
     private static FineReviewUseCase MakeUc(
         InMemoryFineRepo repo, FakePermissions? permissions = null,
-        FakeClock? clock = null, CapturingDispatcher? dispatcher = null)
+        FakeClock? clock = null, CapturingDispatcher? dispatcher = null,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null,
+        IFineEvidenceSyncReader? evidenceSync = null,
+        IFineReviewEmployeeStatusReader? employees = null)
     {
         return new FineReviewUseCase(
             repo, permissions ?? new FakePermissions(allowed: true),
-            clock ?? new FakeClock(), dispatcher ?? new CapturingDispatcher(), new NoopAudit());
+            clock ?? new FakeClock(), dispatcher ?? new CapturingDispatcher(), new NoopAudit(),
+            limits ?? new TunableSystemLimits(), evidenceSync, employees);
     }
 
     private sealed class InMemoryFineRepo : IFineRepository

@@ -26,8 +26,41 @@ public sealed class SecretCipher
 {
     private const byte FormatVersion = 1;
     private const int KeySize = 32;
+
+    /// <summary>
+    /// Master açar keşi — <b>YOL ÜZRƏ</b> açarlanır.
+    ///
+    /// <para>
+    /// <b>BUG FIX:</b> əvvəl keş sadə <c>static byte[]? _cachedKey</c> idi, açar yolu
+    /// (<see cref="_keyFilePath"/>) isə NÜSXƏYƏ aid. Yəni fərqli açar faylı ilə qurulmuş iki
+    /// <see cref="SecretCipher"/> eyni keşlənmiş açarı paylaşırdı: hansı nüsxə birinci
+    /// yüklədisə, ikincisi öz faylına HEÇ BAXMADAN onun açarını işlədirdi
+    /// (<c>LoadOrCreateKey</c> ilk sətirdə keşi qaytarırdı).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Nə vaxt partlayırdı:</b> (a) açar rotasiyası — köhnə və yeni açar eyni anda
+    /// mövcud olanda sirr YANLIŞ açarla deşifrə edilməyə çalışılır; (b) test qaçışı —
+    /// müvəqqəti açar faylı ilə qurulmuş nüsxə istehsalat keşini zəhərləyir (və ya əksinə),
+    /// nəticədə real sirrlər oxunmaz görünür. Tətbiqdə faktiki olaraq bir yol var
+    /// (<see cref="Default"/>), ona görə qüsur LATENT idi — lakin şifrələmə açarında
+    /// «hazırda təsadüfən işləyir» qəbuledilməz əsasdır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Keş niyə <c>static</c> QALIR:</b> yaratma yarışına qarşı. İki nüsxə eyni anda
+    /// «fayl yoxdur» görüb hər biri təzə açar yazsaydı, ikincisi birincini ÜSTÜNDƏN YAZARDI
+    /// və birinci açarla şifrələnmiş sirrlər əbədi oxunmaz qalardı. Aşağıdakı TƏK qıfıl
+    /// (yola görə deyil, ümumi) məhz bunu bloklayır — açar yaratma nadir hadisədir, qıfılı
+    /// zolaqlamağın mənası yoxdur.
+    /// </para>
+    /// </summary>
     private static readonly object KeyLoadLock = new();
-    private static byte[]? _cachedKey;
+
+    /// <remarks>Windows fayl yolları böyük/kiçik hərfə həssas deyil — eyni fayla iki fərqli
+    /// yazılışla müraciət iki ayrı açar kimi keşlənməməlidir.</remarks>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> KeyCache =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private readonly string _keyFilePath;
 
@@ -88,30 +121,107 @@ public sealed class SecretCipher
         return Encoding.UTF8.GetString(plain);
     }
 
+    /// <summary>
+    /// İKİLİ məlumat üçün variant — sübut şəkillərinin lokal spool faylı (Drive yükləmə növbəsi).
+    /// <para>
+    /// <b>Niyə ayrıca metod, <see cref="Encrypt(string)"/> deyil:</b> şəkil megabaytlarla ikili
+    /// baytdır; onu Base64 sətrinə çevirmək faylı ~33% şişirdər və hər oxunuşda iki dəfə köçürmə
+    /// tələb edərdi. Format <see cref="Encrypt(string)"/> ilə EYNİDİR (versiya+nonce+tag+şifrə) —
+    /// yalnız nəticə Base64-ə sarılmır.
+    /// </para>
+    /// <para>
+    /// <b>AAD (<paramref name="context"/>):</b> şifrəli blob KONKRET sətrə bağlanır (məs.
+    /// <c>evidence_upload:{entry_id}</c>). Spool faylı diskdə başqa bir sətrin altına köçürülsə,
+    /// deşifrə mərhələsində uğursuz olur — sükutla «başqa şəklin baytı» Drive-a getmir.
+    /// </para>
+    /// </summary>
+    public byte[] EncryptBytes(byte[] plaintext, string? context = null)
+    {
+        if (plaintext is null) throw new ArgumentNullException(nameof(plaintext));
+        var key = LoadOrCreateKey();
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var cipher = new byte[plaintext.Length];
+        var tag = new byte[16];
+        var aad = context is null ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(context);
+        using (var aes = new AesGcm(key, 16))
+        {
+            aes.Encrypt(nonce, plaintext, cipher, tag, aad);
+        }
+        var blob = new byte[1 + 12 + 16 + cipher.Length];
+        blob[0] = FormatVersion;
+        Array.Copy(nonce, 0, blob, 1, 12);
+        Array.Copy(tag, 0, blob, 13, 16);
+        Array.Copy(cipher, 0, blob, 29, cipher.Length);
+        return blob;
+    }
+
+    /// <summary>
+    /// <see cref="EncryptBytes"/>-in əksi. Açar dəyişibsə və ya <paramref name="context"/> uyğun
+    /// gəlmirsə <see cref="CryptographicException"/> atır — <b>zibil bayt QAYTARILMIR</b>, çünki
+    /// belə bayt Drive-a «sübut şəkli» kimi yüklənərdi.
+    /// </summary>
+    public byte[] DecryptBytes(byte[] blob, string? context = null)
+    {
+        if (blob is null) throw new ArgumentNullException(nameof(blob));
+        if (blob.Length < 1 + 12 + 16)
+            throw new InvalidDataException("Şifrəli spool faylının formatı zədələnib.");
+        if (blob[0] != FormatVersion)
+            throw new InvalidDataException($"Şifrəli spool formatının versiyası uyğunsuzdur: {blob[0]}.");
+
+        var nonce = new byte[12];
+        Array.Copy(blob, 1, nonce, 0, 12);
+        var tag = new byte[16];
+        Array.Copy(blob, 13, tag, 0, 16);
+        var cipher = new byte[blob.Length - 29];
+        Array.Copy(blob, 29, cipher, 0, cipher.Length);
+
+        var key = LoadOrCreateKey();
+        var plain = new byte[cipher.Length];
+        var aad = context is null ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(context);
+        using (var aes = new AesGcm(key, 16))
+        {
+            aes.Decrypt(nonce, cipher, tag, plain, aad);
+        }
+        return plain;
+    }
+
     private byte[] LoadOrCreateKey()
     {
-        if (_cachedKey is not null) return _cachedKey;
+        // Keş açarı NORMALLAŞDIRILMIŞ tam yoldur — nisbi yol və «..\» keçidləri eyni faylı
+        // fərqli sətirlərlə göstərib iki ayrı keş sətri yaratmasın.
+        var cacheKey = Path.GetFullPath(_keyFilePath);
+
+        if (KeyCache.TryGetValue(cacheKey, out var cached)) return cached;
+
         lock (KeyLoadLock)
         {
-            if (_cachedKey is not null) return _cachedKey;
-            if (File.Exists(_keyFilePath))
+            // İkiqat yoxlama: qıfılı gözləyərkən başqa thread yükləmiş ola bilər.
+            if (KeyCache.TryGetValue(cacheKey, out cached)) return cached;
+
+            byte[] key;
+            if (File.Exists(cacheKey))
             {
-                var wrapped = File.ReadAllBytes(_keyFilePath);
+                var wrapped = File.ReadAllBytes(cacheKey);
                 // DPAPI LocalMachine — açar yalnız bu maşında oxuna bilər (kiosk mühiti üçün doğru scope).
-                _cachedKey = System.Security.Cryptography.ProtectedData.Unprotect(
+                key = System.Security.Cryptography.ProtectedData.Unprotect(
                     wrapped, optionalEntropy: null, scope: DataProtectionScope.LocalMachine);
-                if (_cachedKey.Length != KeySize)
+                if (key.Length != KeySize)
                     throw new InvalidDataException("Sirr master açarının uzunluğu uyğunsuzdur.");
-                return _cachedKey;
             }
-            var fresh = RandomNumberGenerator.GetBytes(KeySize);
-            var wrappedFresh = System.Security.Cryptography.ProtectedData.Protect(
-                fresh, optionalEntropy: null, scope: DataProtectionScope.LocalMachine);
-            var dir = Path.GetDirectoryName(_keyFilePath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllBytes(_keyFilePath, wrappedFresh);
-            _cachedKey = fresh;
-            return _cachedKey;
+            else
+            {
+                key = RandomNumberGenerator.GetBytes(KeySize);
+                var wrappedFresh = System.Security.Cryptography.ProtectedData.Protect(
+                    key, optionalEntropy: null, scope: DataProtectionScope.LocalMachine);
+                var dir = Path.GetDirectoryName(cacheKey);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllBytes(cacheKey, wrappedFresh);
+            }
+
+            // Keşə YALNIZ tam uğurdan sonra yazılır — yarımçıq/yararsız açar keşlənsəydi,
+            // sonrakı bütün çağırışlar da eyni səhvi təkrarlayardı.
+            KeyCache[cacheKey] = key;
+            return key;
         }
     }
 }

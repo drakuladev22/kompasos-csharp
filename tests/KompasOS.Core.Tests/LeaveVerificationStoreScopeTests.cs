@@ -107,8 +107,30 @@ public class LeaveVerificationStoreScopeTests
         Assert.Equal(LeaveVerificationOutcome.Ok, r.Outcome);
     }
 
-    private static LeaveVerificationUseCase MakeUc(Repo repo, DateTimeOffset[] times) =>
-        new(repo, new QueueClock(times, TimeTrustLevel.ServerVerified), new NoopDispatcher(), new NoopAudit());
+    private static LeaveVerificationUseCase MakeUc(Repo repo, DateTimeOffset[] times)
+    {
+        var clock = new QueueClock(times, TimeTrustLevel.ServerVerified);
+        return new LeaveVerificationUseCase(
+            repo, clock, new NoopDispatcher(), new NoopAudit(),
+            new KompasOS.Core.UseCases.FineIssuanceUseCase(
+                new StubFineRepo(), new NoopDispatcher(), clock, new NoopAudit(),
+                TestPermissions.AllowAll()),
+            new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
+            // Bu sinif MAĞAZA sərhədini yoxlayır — səlahiyyət qapısı qəsdən açıqdır ki,
+            // scope pozuntusunun icazə yoxlamasından ƏVVƏL atıldığı görünsün.
+            TestPermissions.AllowAll());
+    }
+
+    private sealed class StubFineRepo : IFineRepository
+    {
+        public Task<KompasOS.Core.Domain.Fines.Fine?> GetByIdAsync(Guid id, CancellationToken ct = default)
+            => Task.FromResult<KompasOS.Core.Domain.Fines.Fine?>(null);
+        public Task<KompasOS.Core.Domain.Fines.Fine?> FindByIdempotencyKeyAsync(Guid t, Guid k, CancellationToken ct = default)
+            => Task.FromResult<KompasOS.Core.Domain.Fines.Fine?>(null);
+        public Task<IReadOnlyList<KompasOS.Core.Domain.Fines.Fine>> ListPendingReviewAsync(Guid t, Guid s, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<KompasOS.Core.Domain.Fines.Fine>>(Array.Empty<KompasOS.Core.Domain.Fines.Fine>());
+        public Task SaveAsync(KompasOS.Core.Domain.Fines.Fine f, CancellationToken ct = default) => Task.CompletedTask;
+    }
 
     private sealed class Repo : ILeaveRequestRepository
     {

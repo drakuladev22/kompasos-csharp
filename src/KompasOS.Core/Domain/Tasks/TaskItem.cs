@@ -96,6 +96,70 @@ public sealed class TaskItem : AggregateRoot
         RecordEvent(new TaskAssignedEvent(taskId, tenantId, assigneeId, assignedBy, deadline, createdAt));
     }
 
+    /// <summary>
+    /// HİDRASİYA konstruktoru — YARATMA yoxlamaları TƏTBİQ OLUNMUR.
+    /// <para>
+    /// <b>Niyə ictimai konstruktordan keçmir</b> (<c>ShiftSwapRequest.Reconstitute</c> keçdiyi
+    /// halda): oradakı invariantların hamısının DB tərəfində CHECK qarşılığı var, buradakıların
+    /// isə YOXDUR — <c>kompasos.tasks.title</c> adi <c>text</c>-dir (200 simvol həddi yalnız
+    /// C# tərəfdədir) və <c>deadline &gt; created_at</c> üçün heç bir constraint qoyulmayıb.
+    /// Bərpa həmin yoxlamalara ilişsəydi, köhnə/kənar yazıcının qoyduğu BİR sətir işçinin
+    /// «Tapşırıqlar» kartını tamamilə çökdürərdi — halbuki bu, oxunun deyil, yazmanın qüsurudur.
+    /// Yazma yolu (<see cref="TaskItem(Guid, Guid, string, Guid, Guid, DateTimeOffset, DateTimeOffset, string, TaskPriority, Guid?, bool, TaskSource)"/>)
+    /// bütün yoxlamaları saxlayır.
+    /// </para>
+    /// </summary>
+    private TaskItem(
+        Guid taskId, Guid tenantId, string title, string description,
+        Guid assigneeId, Guid assignedBy, DateTimeOffset deadline, DateTimeOffset createdAt,
+        TaskPriority priority, Guid? storeId, bool requiresEvidence, TaskSource source)
+    {
+        Id = taskId;
+        TenantId = tenantId;
+        Title = title ?? string.Empty;
+        Description = description ?? string.Empty;
+        AssigneeId = assigneeId;
+        AssignedBy = assignedBy;
+        Deadline = deadline;
+        CreatedAt = createdAt;
+        Priority = priority;
+        StoreId = storeId;
+        RequiresEvidence = requiresEvidence;
+        Source = source;
+        Status = TaskStatus.Open;
+        _evidenceUrls = new List<string>();
+    }
+
+    /// <summary>
+    /// DB sətrindən BƏRPA. Vəziyyət metodlarından (<see cref="SubmitEvidence"/>,
+    /// <see cref="Approve"/>, <see cref="Reject"/>) KEÇMİR: onlar hadisə yazır və vəziyyət
+    /// maşınının keçid şərtlərini tələb edir — bərpa isə artıq baş vermiş nəticəni yerinə qoyur.
+    /// Hadisə yaradılmır, ona görə <c>DiscardEvents</c> çağırışına da ehtiyac yoxdur.
+    /// </summary>
+    public static TaskItem Reconstitute(
+        Guid taskId, Guid tenantId, string title, string description,
+        Guid assigneeId, Guid assignedBy, DateTimeOffset deadline, DateTimeOffset createdAt,
+        TaskPriority priority, Guid? storeId, bool requiresEvidence, TaskSource source,
+        TaskStatus status, IEnumerable<string>? evidenceUrls,
+        DateTimeOffset? submittedAt, Guid? reviewedBy, DateTimeOffset? reviewedAt,
+        string? rejectionReason, DateTimeOffset? completedAt, DateTimeOffset? cancelledAt,
+        DateTimeOffset? escalatedAt)
+    {
+        var task = new TaskItem(
+            taskId, tenantId, title, description, assigneeId, assignedBy,
+            deadline, createdAt, priority, storeId, requiresEvidence, source);
+        task.Status = status;
+        if (evidenceUrls is not null) task._evidenceUrls.AddRange(evidenceUrls);
+        task.SubmittedAt = submittedAt;
+        task.ReviewedBy = reviewedBy;
+        task.ReviewedAt = reviewedAt;
+        task.RejectionReason = rejectionReason;
+        task.CompletedAt = completedAt;
+        task.CancelledAt = cancelledAt;
+        task.EscalatedAt = escalatedAt;
+        return task;
+    }
+
     public Guid Id { get; }
     public Guid TenantId { get; }
     public string Title { get; }

@@ -66,15 +66,30 @@ public partial class DeveloperConsoleViewModel : ObservableObject
         _log = log;
     }
 
+    /// <summary>
+    /// Ekranın açılış yükləməsi. <b>İstisna ATMIR</b>: view onu «atəşlə-unut» çağırır
+    /// (gizli <c>async void</c>) — səlahiyyət sorğusu şəbəkə xətası ilə düşsə guard olmadan
+    /// prosesi öldürərdi. Qapı FAIL-CLOSED-dur: xəta halında ekran DATA GƏTİRMİR.
+    /// </summary>
     public async Task LoadAsync()
     {
-        // ROOT ONLY yoxlaması ekran açılışında; qapı Core-dakı hardlock-un UI güzgüsüdür.
-        var canOpen = await _permissions.HasPermissionAsync(_actor.ActorId, Permission.CanManagePlugins);
-        if (!canOpen)
+        try
         {
-            StatusMessage = "İcazə yoxdur — Developer Console yalnız Root üçündür.";
+            // ROOT ONLY yoxlaması ekran açılışında; qapı Core-dakı hardlock-un UI güzgüsüdür.
+            var canOpen = await _permissions.HasPermissionAsync(_actor.ActorId, Permission.CanManagePlugins);
+            if (!canOpen)
+            {
+                StatusMessage = "İcazə yoxdur — Developer Console yalnız Root üçündür.";
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Developer console səlahiyyət yoxlanışı alınmadı");
+            StatusMessage = $"Səlahiyyət yoxlanmadı — ekran bağlıdır: {ex.Message}";
             return;
         }
+
         await RefreshAsync();
     }
 

@@ -31,8 +31,6 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabasePluginRegistry> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _gate = new(1, 1);
     private bool? _tableExists;
 
     public SupabasePluginRegistry(IConfigManager config, ILogger<SupabasePluginRegistry> log)
@@ -41,10 +39,34 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
         _log = log;
     }
 
-    private const string SelectColumns = @"
-        SELECT id, tenant_id, name, version, publisher, capabilities, digest,
-               status, package_path, installed_by, installed_at,
-               last_changed_by, last_changed_at
+    // ─────────────────────────────────────────────────────────────────────────────
+    // FAZA 6 / C-09 — ALTI SÜTUN ADI DÜZƏLDİLDİ.
+    //
+    // Kod `capabilities`, `digest`, `installed_by`, `installed_at`, `last_changed_by`,
+    // `last_changed_at` sütunlarını işlədirdi; canlı `kompasos.plugins`-də (13 sütun)
+    // BUNLARIN HEÇ BİRİ YOXDUR. Doğru dəst: `signature`, `signature_verified`, `manifest`
+    // (jsonb), `approved_by`, `approved_at`, `created_at`, `package_path`.
+    // Nəticə: plugin siyahısı da, quraşdırma da `42703` ilə düşürdü.
+    //
+    // Xəritə:
+    //   Digest            → signature
+    //   LastChangedBy/At  → approved_by / approved_at   (dəyişikliyi edən = təsdiq edən)
+    //   InstalledAtUtc    → created_at
+    //   Capabilities      → manifest->'capabilities'    (canlıda ayrıca text[] sütunu yoxdur)
+    //   InstalledBy       → manifest->>'installed_by'   (sütun yoxdur; manifest jsonb-dir
+    //                        və məhz sərbəst metadata yeridir — dəyər İTMİR)
+    //
+    // `chk_plugin_approved` CHECK-i APPROVED sətirdə `signature_verified AND approved_by
+    // IS NOT NULL` tələb edir; hər ikisi aşağıda açıq şəkildə təmin olunur.
+    // ─────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Oxu sütunları — canlı sxemə kilidlənib (test yoxlayır).</summary>
+    public const string SelectColumns = @"
+        SELECT id, tenant_id, name, version, publisher,
+               COALESCE(manifest->'capabilities', '[]'::jsonb) AS capabilities,
+               signature, status, package_path,
+               manifest->>'installed_by' AS installed_by, created_at,
+               approved_by, approved_at
         FROM kompasos.plugins";
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
@@ -60,7 +82,7 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
-            SelectColumns + " WHERE (@t::uuid IS NULL OR tenant_id = @t) ORDER BY installed_at", session.Connection);
+            SelectColumns + " WHERE (@t::uuid IS NULL OR tenant_id = @t) ORDER BY created_at", session.Connection);
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
             tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -105,36 +127,70 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
 
-        var caps = plugin.Manifest.Capabilities is null
-            ? Array.Empty<string>()
-            : System.Linq.Enumerable.ToArray(plugin.Manifest.Capabilities);
+        // `chk_plugin_approved`: APPROVED sətirdə `approved_by` NULL ola bilməz. Xam `23514`
+        // yerinə oxunaqlı səbəb verilir — kim təsdiqlədiyi bilinmədən plugin təsdiqlənə bilməz.
+        if (plugin.Status == PluginStatus.Approved && plugin.LastChangedBy is null)
+            throw new InvalidOperationException(
+                "Təsdiqlənmiş plugin üçün təsdiq edən aktor məlum olmalıdır "
+                + "(kompasos.plugins.chk_plugin_approved qaydası).");
 
-        await using var cmd = new NpgsqlCommand(@"
-            INSERT INTO kompasos.plugins
-                (id, tenant_id, name, version, publisher, capabilities, digest,
-                 status, package_path, installed_by, installed_at,
-                 last_changed_by, last_changed_at)
-            VALUES
-                (@id, @t, @name, @ver, @pub, @caps, @digest,
-                 @status, @path, @by, @at, @cby, @cat)
-            ON CONFLICT (id) DO UPDATE SET
-                status          = EXCLUDED.status,
-                last_changed_by = EXCLUDED.last_changed_by,
-                last_changed_at = EXCLUDED.last_changed_at", session.Connection);
+        await using var cmd = new NpgsqlCommand(UpsertSql, session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = plugin.Id;
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = plugin.TenantId;
         cmd.Parameters.Add("@name", NpgsqlDbType.Text).Value = plugin.Manifest.Name;
         cmd.Parameters.Add("@ver", NpgsqlDbType.Text).Value = plugin.Manifest.Version;
         cmd.Parameters.Add("@pub", NpgsqlDbType.Text).Value = plugin.Manifest.Publisher;
-        cmd.Parameters.Add("@caps", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = caps;
-        cmd.Parameters.Add("@digest", NpgsqlDbType.Text).Value = plugin.Digest;
+        cmd.Parameters.Add("@manifest", NpgsqlDbType.Jsonb).Value = SerializeManifest(plugin);
+        cmd.Parameters.Add("@sig", NpgsqlDbType.Text).Value = plugin.Digest;
         cmd.Parameters.Add("@status", NpgsqlDbType.Text).Value = StatusToDb(plugin.Status);
         cmd.Parameters.Add("@path", NpgsqlDbType.Text).Value = plugin.PackagePath;
-        cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = plugin.InstalledBy;
-        cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = plugin.InstalledAtUtc;
         AddNullableGuid(cmd, "@cby", plugin.LastChangedBy);
         AddNullableTimestamp(cmd, "@cat", plugin.LastChangedAtUtc);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Yazı sorğusu — canlı sütun dəsti.
+    /// <para>
+    /// <c>signature_verified</c> həmişə <c>TRUE</c> yazılır, çünki <see cref="Plugin"/>
+    /// aqreqatı imzasız (boş <c>Digest</c>) plugin-i ÜMUMİYYƏTLƏ yaratmır — sətir bura
+    /// çatıbsa imza artıq yoxlanılıb. Sütun <c>chk_plugin_approved</c> CHECK-i üçün lazımdır.
+    /// </para>
+    /// <para>
+    /// <c>created_at</c> göndərilmir: DB defoltu (server saatı) TIME-1 qaydasına uyğundur.
+    /// <c>name</c>/<c>version</c> DO UPDATE-də toxunulmur — onlar
+    /// <c>plugins_tenant_id_name_version_key</c> UNIQUE-inin hissəsidir.
+    /// </para>
+    /// </summary>
+    public const string UpsertSql = @"
+        INSERT INTO kompasos.plugins
+            (id, tenant_id, name, version, publisher, manifest, signature,
+             signature_verified, status, package_path, approved_by, approved_at)
+        VALUES
+            (@id, @t, @name, @ver, @pub, @manifest, @sig,
+             TRUE, @status, @path, @cby, @cat)
+        ON CONFLICT (id) DO UPDATE SET
+            publisher   = EXCLUDED.publisher,
+            manifest    = EXCLUDED.manifest,
+            status      = EXCLUDED.status,
+            approved_by = EXCLUDED.approved_by,
+            approved_at = EXCLUDED.approved_at";
+
+    /// <summary>
+    /// <c>manifest</c> jsonb-nin şəkli. Canlı sxemdə <c>capabilities</c> və
+    /// <c>installed_by</c> üçün ayrıca sütun yoxdur — hər ikisi burada saxlanılır ki,
+    /// məlumat itməsin (oxu tərəfi <see cref="SelectColumns"/>-də eyni açarları çıxarır).
+    /// </summary>
+    internal static string SerializeManifest(Plugin plugin)
+    {
+        var caps = plugin.Manifest.Capabilities is null
+            ? Array.Empty<string>()
+            : System.Linq.Enumerable.ToArray(plugin.Manifest.Capabilities);
+        return System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["capabilities"] = caps,
+            ["installed_by"] = plugin.InstalledBy.ToString("D"),
+        });
     }
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
@@ -145,7 +201,9 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
     {
         AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
-        if (src is null) return;
+        // Sükutlu `return` = UI plugin-i siyahıdan silinmiş göstərər, DB-də isə aktiv qalar.
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — plugin silinə bilmədi.");
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
@@ -156,14 +214,24 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    // Ordinal sıra `SelectColumns` ilə bağlıdır:
+    // 0 id · 1 tenant_id · 2 name · 3 version · 4 publisher ·
+    // 5 capabilities (manifest-dən, jsonb massivi) · 6 signature · 7 status · 8 package_path ·
+    // 9 installed_by (manifest-dən, mətn) · 10 created_at · 11 approved_by · 12 approved_at
     private static Plugin Read(NpgsqlDataReader r)
     {
-        var capsRaw = r.IsDBNull(5) ? Array.Empty<string>() : r.GetFieldValue<string[]>(5);
+        var capsRaw = r.IsDBNull(5)
+            ? Array.Empty<string>()
+            : System.Text.Json.JsonSerializer.Deserialize<string[]>(r.GetString(5)) ?? Array.Empty<string>();
         var manifest = new PluginManifest(
             Name: r.GetString(2),
             Version: r.GetString(3),
-            Publisher: r.GetString(4),
+            Publisher: r.IsDBNull(4) ? string.Empty : r.GetString(4),
             Capabilities: capsRaw);
+        // `installed_by` manifest-dədir; köhnə (manifest-siz) sətirlərdə oxunmaya bilər —
+        // belə halda Guid.Empty qalır, çünki domen NOT NULL gözləyir və uydurma id daha pisdir.
+        var installedBy = !r.IsDBNull(9) && Guid.TryParse(r.GetString(9), out var parsed)
+            ? parsed : Guid.Empty;
         return Plugin.Hydrate(
             pluginId: r.GetGuid(0),
             tenantId: r.GetGuid(1),
@@ -171,7 +239,7 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
             digest: r.GetString(6),
             status: StatusFromDb(r.GetString(7)),
             packagePath: r.GetString(8),
-            installedBy: r.GetGuid(9),
+            installedBy: installedBy,
             installedAtUtc: r.GetFieldValue<DateTimeOffset>(10),
             lastChangedBy: r.IsDBNull(11) ? (Guid?)null : r.GetGuid(11),
             lastChangedAtUtc: r.IsDBNull(12) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(12));
@@ -191,6 +259,11 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
         _ => throw new ArgumentOutOfRangeException(nameof(s), s, "Naməlum plugin statusu."),
     };
 
+    /// <remarks>
+    /// Canlı <c>kompasos.plugin_status</c> enum-unda dörd dəyər var; <c>REJECTED</c>-in
+    /// domendə qarşılığı YOXDUR və sükutla <c>Disabled</c>-a çevrilmir — «rədd edilmiş» ilə
+    /// «söndürülmüş» fərqli hallardır (birincisi imza/təhlükəsizlik qərarıdır).
+    /// </remarks>
     private static PluginStatus StatusFromDb(string s) => s switch
     {
         "PENDING_APPROVAL" => PluginStatus.PendingApproval,
@@ -214,17 +287,12 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _gate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 }
 

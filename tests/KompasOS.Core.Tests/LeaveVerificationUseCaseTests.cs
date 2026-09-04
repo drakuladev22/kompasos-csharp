@@ -120,8 +120,12 @@ public class LeaveVerificationUseCaseTests
     public async Task Step3_Explicit_ActualReturnTime_Overrides_Chain()
     {
         var repo = new InMemoryRepo();
+        // Təsdiq vaxtı 120 → 60-a endirildi ki, açıq vaxtla (45) delta 15 dəq olsun,
+        // yəni 30 dəqiqəlik dual-control həddindən AŞAĞI. Əvvəlki 75 dəqiqəlik delta
+        // dual-control bypass-ını sabitləşdirirdi (bax `LeaveRequestTests`-dəki qeyd).
+        // Testin əsl mövzusu — «açıq vaxt zənciri əvəz edir» — dəyişmir.
         var uc = MakeUc(repo: repo,
-            times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) });
+            times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(60) });
         var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Tenant, opened.Request!.Id, Op,
@@ -135,11 +139,32 @@ public class LeaveVerificationUseCaseTests
         TimeTrustLevel trust = TimeTrustLevel.ServerVerified,
         InMemoryRepo? repo = null, DateTimeOffset[]? times = null)
     {
+        var clock = new QueueClock(times ?? new[] { T0 }, trust);
         return new LeaveVerificationUseCase(
             repo ?? new InMemoryRepo(),
-            new QueueClock(times ?? new[] { T0 }, trust),
+            clock,
             new NoopDispatcher(),
-            new NoopAudit());
+            new NoopAudit(),
+            new KompasOS.Core.UseCases.FineIssuanceUseCase(
+                new StubFineRepo(), new NoopDispatcher(), clock, new NoopAudit(),
+                TestPermissions.AllowAll()),
+            // BR-002 defoltu (DELAY_FINE_RATE_PER_MINUTE = 0.00) → pul cəriməsi yaranmır;
+            // bu testlər gecikmə DƏQİQƏLƏRİNİ yoxlayır, cərimə axını FineOnDelay testlərindədir.
+            new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
+            // Səlahiyyət qapısı burada mövzu deyil — onun öz testləri
+            // `LeaveVerificationPermissionGateTests`-dədir.
+            TestPermissions.AllowAll());
+    }
+
+    private sealed class StubFineRepo : IFineRepository
+    {
+        public Task<KompasOS.Core.Domain.Fines.Fine?> GetByIdAsync(Guid id, CancellationToken ct = default)
+            => Task.FromResult<KompasOS.Core.Domain.Fines.Fine?>(null);
+        public Task<KompasOS.Core.Domain.Fines.Fine?> FindByIdempotencyKeyAsync(Guid t, Guid k, CancellationToken ct = default)
+            => Task.FromResult<KompasOS.Core.Domain.Fines.Fine?>(null);
+        public Task<IReadOnlyList<KompasOS.Core.Domain.Fines.Fine>> ListPendingReviewAsync(Guid t, Guid s, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<KompasOS.Core.Domain.Fines.Fine>>(Array.Empty<KompasOS.Core.Domain.Fines.Fine>());
+        public Task SaveAsync(KompasOS.Core.Domain.Fines.Fine f, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class InMemoryRepo : ILeaveRequestRepository

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain;
@@ -34,15 +36,30 @@ public sealed class UserManagementUseCase
     private readonly IServerClock _clock;
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _audit;
+    private readonly DualControlDeadlockGuardUseCase? _deadlockGuard;
 
+    /// <param name="deadlockGuard">
+    /// Y-08 — Dual-Control Deadlock Guard. Python <c>user_management</c> konstruktorunda da
+    /// <c>deadlock_guard</c> parametri var idi; C# portunda guard DI-a qeydiyyatdan keçmiş,
+    /// lakin HEÇ VAXT çağırılmamışdı. Nəticə: Admin
+    /// <c>can_approve_dual_control_override</c>-in SON daşıyıcısını deaktiv edəndə heç bir
+    /// xəbərdarlıq çıxmırdı və gözləyən manual vaxt düzəlişləri / cərimə etirazları / növbə
+    /// dəyişmə sorğuları sonsuza qədər qərarsız qalırdı.
+    /// <para>
+    /// <b>Nullable-dir</b>: guard BLOKLAMIR, xəbərdarlıq verir — onun yoxluğu işçi
+    /// idarəetməsini dayandırmamalıdır (mövcud test/bootstrap çağırışları da dəyişmir).
+    /// </para>
+    /// </param>
     public UserManagementUseCase(
         IEmployeeRepository employees, IServerClock clock,
-        IDomainEventDispatcher events, IAuditLog audit)
+        IDomainEventDispatcher events, IAuditLog audit,
+        DualControlDeadlockGuardUseCase? deadlockGuard = null)
     {
         _employees = employees;
         _clock = clock;
         _events = events;
         _audit = audit;
+        _deadlockGuard = deadlockGuard;
     }
 
     public async Task<Employee> CreateEmployeeAsync(
@@ -50,6 +67,9 @@ public sealed class UserManagementUseCase
         string? initialPasswordHash = null, string? initialPinHash = null,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (draft is null) throw new ArgumentNullException(nameof(draft));
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -74,21 +94,36 @@ public sealed class UserManagementUseCase
             scheduledDeactivationDate: draft.ScheduledDeactivationDate,
             referredByEmployeeId: draft.ReferredByEmployeeId);
 
-        await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
-        if (initialPasswordHash is not null || initialPinHash is not null)
-            await _employees.UpdateCredentialsAsync(
-                employee.Id, initialPasswordHash, initialPinHash,
-                employee.PinSecurity.PepperVersion, ct).ConfigureAwait(false);
+        // Y-11: profil və sirr BİR əməliyyatda yazılır. Əvvəlki `SaveAsync` + `UpdateCredentialsAsync`
+        // ardıcıllığı Postgres-də mümkün deyildi — `chk_employee_auth` CHECK-i sirrsiz INSERT-i
+        // rədd edir (bax IEmployeeRepository.CreateAsync).
+        await _employees.CreateAsync(
+            employee, initialPasswordHash, initialPinHash,
+            employee.PinSecurity.PepperVersion, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(employee.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.created", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.created", actor.Id, auditScope, ct).ConfigureAwait(false);
         return employee;
     }
 
+    /// <summary>
+    /// HR/Admin tərəfindən BAŞQASININ profilinin redaktəsi — ad, bildiriş e-poçtu, mağaza.
+    ///
+    /// <para>
+    /// <b>FOTO PARAMETRİ SİLİNDİ.</b> Metod əvvəl <c>string? profilePhotoUrl</c> qəbul edirdi
+    /// və gövdəsində onu SÜKUTLA ATIRDI (<c>Employee.ProfilePhotoUrl</c> private setter-dir).
+    /// Yəni çağıran «foto yeniləndi» sanır, heç nə yazılmırdı. Səssiz uğursuzluq imzadan
+    /// tamamilə çıxarıldı: foto saxlanması real port tələb edir (fayl storage + URL yazımı)
+    /// və o port yaradılana qədər BELƏ BİR VƏD VERİLMİR.
+    /// </para>
+    /// </summary>
     public async Task<Employee> UpdateProfileAsync(
         Guid tenantId, Employee actor, Guid employeeId, EmployeeName name,
-        string? notificationEmail, Guid? storeId, string? profilePhotoUrl,
+        string? notificationEmail, Guid? storeId,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         RequirePermission(actor, Permission.CanManageEmployees, now);
 
@@ -98,13 +133,65 @@ public sealed class UserManagementUseCase
         employee.ChangeName(name);
         employee.SetNotificationEmail(notificationEmail);
         employee.ChangeStore(storeId);
-        if (profilePhotoUrl is not null)
-        {
-            // Property setter yoxdur — Employee-də başqa API ilə edilməlidir; profil URL yalnız yaradılışda dəyişir.
-        }
 
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.updated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.updated", actor.Id, auditScope, ct).ConfigureAwait(false);
+        return employee;
+    }
+
+    /// <summary>
+    /// İşçinin ÖZ əlaqə məlumatını redaktəsi — bildiriş e-poçtu.
+    ///
+    /// <para>
+    /// <b>NİYƏ AYRI METOD, <see cref="UpdateProfileAsync"/> DEYİL:</b> o metod
+    /// <see cref="Permission.CanManageEmployees"/> tələb edir və bu, doğrudur — başqasının
+    /// profilini dəyişmək HR işidir. Lakin həmin qapı adi işçinin ÖZ e-poçtunu düzəltməsini
+    /// də bloklayırdı: səhv yazılmış ünvana görə aylıq hesabatı heç vaxt almayan işçi onu
+    /// özü düzəldə bilmirdi. Burada icazə bayrağı YOX, KİMLİK yoxlanılır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>AD, MAĞAZA və VƏZİFƏ QƏSDƏN DAXİL DEYİL.</b> İşçi özünü adlandıra bilsəydi, audit
+    /// izindəki ad dəyişər və «kim etdi» sualı şübhəli olardı; mağazanı özü dəyişsəydi
+    /// <see cref="StoreScope"/> əsaslı bütün süzgəclər (cərimə, tabel, hesabat) sürüşərdi.
+    /// Bunlar HR/Admin qərarıdır və <see cref="UpdateProfileAsync"/>-dədir.
+    /// </para>
+    ///
+    /// <para>Audit sətri ayrıca hərəkət kodu ilə yazılır — «işçi özü dəyişdi» ilə
+    /// «HR dəyişdi» sonradan bir-birindən ayırd edilə bilməlidir.</para>
+    /// </summary>
+    /// <exception cref="UnauthorizedAccessException">
+    /// <paramref name="actor"/> ilə <paramref name="employeeId"/> eyni deyilsə.
+    /// </exception>
+    public async Task<Employee> UpdateOwnContactAsync(
+        Guid tenantId, Employee actor, Guid employeeId, string? notificationEmail,
+        CancellationToken ct = default)
+    {
+        if (actor.Id != employeeId)
+        {
+            throw new UnauthorizedAccessException(
+                "Bu yol yalnız öz profiliniz üçündür. Başqasının məlumatını dəyişmək üçün " +
+                "«İstifadəçi İdarəetməsi» ekranı və `can_manage_employees` səlahiyyəti lazımdır.");
+        }
+
+        var auditScope = TenantScope.Create(tenantId);
+        var employee = await Load(tenantId, employeeId, ct).ConfigureAwait(false);
+
+        // Dəyər həqiqətən dəyişməyibsə audit sətri YAZILMIR — məzmunsuz audit sətirləri
+        // izi seyrəldir və «nə vaxt dəyişdi» sualını çətinləşdirir.
+        //
+        // Müqayisə NORMALLAŞDIRILMIŞ dəyərlə aparılır: `SetNotificationEmail` yazarkən
+        // trim edir və boş sətri `null`-a çevirir. Xam giriş ilə saxlanılmış dəyəri
+        // müqayisə etsəydik, «a@b.c» → « a@b.c » kimi görünüşdə fərqli, əslində eyni
+        // dəyər hər dəfə saxta audit sətri yaradardı.
+        var normalized = string.IsNullOrWhiteSpace(notificationEmail) ? null : notificationEmail.Trim();
+        if (string.Equals(employee.NotificationEmail, normalized, StringComparison.Ordinal))
+            return employee;
+
+        employee.SetNotificationEmail(notificationEmail);
+
+        await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.self_contact_updated", actor.Id, auditScope, ct).ConfigureAwait(false);
         return employee;
     }
 
@@ -113,6 +200,9 @@ public sealed class UserManagementUseCase
         Guid tenantId, Employee actor, Guid employeeId, Position newPosition,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         RequirePermission(actor, Permission.CanManageRoles, now);
         AssertMayAssignPosition(actor, newPosition);
@@ -120,11 +210,23 @@ public sealed class UserManagementUseCase
         var employee = await Load(tenantId, employeeId, ct).ConfigureAwait(false);
         AssertMayManage(actor, employee);
 
+        // Y-08 — kritik flagların DƏYİŞİKLİKDƏN ƏVVƏLKİ dəsti. Rol dəyişikliyi anti-fraud
+        // override-larını silir və rol-defoltlarını tamamilə əvəz edir, ona görə «hansı flag
+        // İTİRİLİR» sualına yalnız iki dəstin fərqi cavab verir.
+        var heldBefore = CriticalFlagsHeldBy(employee, now);
+
         var removed = employee.ChangePosition(newPosition);
+
+        // Guard SAXLAMADAN ƏVVƏL çağırılır: aqreqat yaddaşda dəyişib, baza hələ toxunulmayıb —
+        // «dəyişiklik hələ baş verməyib» şərti (CheckBeforeFlagLossAsync sənədi) qorunur.
+        var heldAfter = CriticalFlagsHeldBy(employee, now);
+        await WarnOnDeadlockAsync(
+            auditScope, heldBefore.Where(f => !heldAfter.Contains(f)).ToList(), ct).ConfigureAwait(false);
+
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.position_changed", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.position_changed", actor.Id, auditScope, ct).ConfigureAwait(false);
         if (removed.Count > 0)
-            await _audit.WriteAsync("employee.anti_fraud_overrides_revoked", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("employee.anti_fraud_overrides_revoked", actor.Id, auditScope, ct).ConfigureAwait(false);
         return employee;
     }
 
@@ -136,6 +238,9 @@ public sealed class UserManagementUseCase
         Guid tenantId, Employee actor, Guid employeeId, string newPasswordHash,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (string.IsNullOrWhiteSpace(newPasswordHash))
             throw new ArgumentException("Şifrə hash-i boş ola bilməz.", nameof(newPasswordHash));
 
@@ -149,15 +254,18 @@ public sealed class UserManagementUseCase
         employee.MarkPasswordReset();
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
         await _employees.UpdateCredentialsAsync(
-            employee.Id, newPasswordHash, pinHash: null,
+            auditScope, employee.Id, newPasswordHash, pinHash: null,
             employee.PinSecurity.PepperVersion, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.password_reset", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.password_reset", actor.Id, auditScope, ct).ConfigureAwait(false);
     }
 
     public async Task ResetPinAsync(
         Guid tenantId, Employee actor, Guid employeeId, string newPinHash,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (string.IsNullOrWhiteSpace(newPinHash))
             throw new ArgumentException("PIN hash-i boş ola bilməz.", nameof(newPinHash));
 
@@ -171,15 +279,18 @@ public sealed class UserManagementUseCase
         employee.RegisterSuccessfulPinAttempt(); // lockout təmizlənir
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
         await _employees.UpdateCredentialsAsync(
-            employee.Id, passwordHash: null, pinHash: newPinHash,
+            auditScope, employee.Id, passwordHash: null, pinHash: newPinHash,
             employee.PinSecurity.PepperVersion, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.pin_reset", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.pin_reset", actor.Id, auditScope, ct).ConfigureAwait(false);
     }
 
     public async Task<Employee> DeactivateAsync(
         Guid tenantId, Employee actor, Guid employeeId, string reason,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         RequirePermission(actor, Permission.CanManageEmployees, now);
 
@@ -194,9 +305,13 @@ public sealed class UserManagementUseCase
             throw new InvalidOperationException(
                 "İstifadəçi öz hesabını deaktiv edə bilməz — sistemin son adminini itirmək riski.");
 
+        // Y-08: deaktivasiya işçinin BÜTÜN kritik flaglarını sistemdən çıxarır (deaktiv hesab
+        // aktiv daşıyıcı sayılmır). Guard hələ SAXLAMADAN ƏVVƏL çağırılır.
+        await WarnOnDeadlockAsync(auditScope, CriticalFlagsHeldBy(employee, now), ct).ConfigureAwait(false);
+
         employee.Deactivate();
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.deactivated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.deactivated", actor.Id, auditScope, ct).ConfigureAwait(false);
         return employee;
     }
 
@@ -204,6 +319,9 @@ public sealed class UserManagementUseCase
         Guid tenantId, Employee actor, Guid employeeId, string reason,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
         RequirePermission(actor, Permission.CanManageEmployees, now);
 
@@ -222,8 +340,46 @@ public sealed class UserManagementUseCase
         }
 
         await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee.reactivated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee.reactivated", actor.Id, auditScope, ct).ConfigureAwait(false);
         return employee;
+    }
+
+    // ─────────────────────────── Y-08 deadlock guard ─────────────────────────── //
+
+    /// <summary>
+    /// Subyektin HAZIRDA daşıdığı kritik flaglar (<see cref="DeadlockCriticalFlags.Ordered"/>).
+    /// <para>
+    /// Sual EFFEKTİV icazə ilə verilir (<see cref="Employee.HasPermission"/>) — rol-defoltu tək
+    /// başına oxumaq layihədə artıq bir neçə dəfə edilmiş səhvdir: fərdi <c>DENY</c> görünmür,
+    /// fərdi <c>GRANT</c> isə itir. Kataloqda olmayan flag kodu SÜKUTLA atılmır, sadəcə
+    /// «daşınmır» sayılır: guard-ın işi mövcud flagların örtüyünü ölçməkdir, kataloqu
+    /// doğrulamaq deyil.
+    /// </para>
+    /// </summary>
+    private static IReadOnlyList<string> CriticalFlagsHeldBy(Employee employee, DateTimeOffset now)
+    {
+        var held = new List<string>();
+        foreach (var flag in DeadlockCriticalFlags.Ordered)
+        {
+            if (!PermissionCatalog.TryFromDbKey(flag.FlagCode, out var permission)) continue;
+            if (employee.HasPermission(permission, now)) held.Add(flag.FlagCode);
+        }
+        return held;
+    }
+
+    /// <summary>
+    /// Y-08 — guard-ı çağırır. <b>BLOKLAMIR</b> (guard-ın öz davranış qərarı): xəbərdarlıq
+    /// audit jurnalına və <c>security_events</c>-ə yazılır, əməliyyat davam edir.
+    /// <para>
+    /// <b>İstisna udulmur.</b> Guard-ın uğursuzluğu <c>IAuditLog</c> yazısının uğursuzluğudur
+    /// və o, layihədə fail-closed-dur — «xəbərdarlıq verildi» iddiası izsiz qala bilməz.
+    /// </para>
+    /// </summary>
+    private async Task WarnOnDeadlockAsync(
+        TenantScope scope, IReadOnlyList<string> losingFlags, CancellationToken ct)
+    {
+        if (_deadlockGuard is null || losingFlags.Count == 0) return;
+        await _deadlockGuard.CheckBeforeFlagLossAsync(scope, losingFlags, ct).ConfigureAwait(false);
     }
 
     private async Task<Employee> Load(Guid tenantId, Guid employeeId, CancellationToken ct)

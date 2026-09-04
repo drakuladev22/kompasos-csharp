@@ -25,8 +25,8 @@ public partial class AnalyticsViewModel : ObservableObject
     private readonly ICurrentActorContext _actor;
 
     [ObservableProperty] private ISeries[] _roleSeries = System.Array.Empty<ISeries>();
-    [ObservableProperty] private Axis[] _xAxes = System.Array.Empty<Axis>();
-    [ObservableProperty] private Axis[] _yAxes = System.Array.Empty<Axis>();
+    [ObservableProperty] private Axis[] _xAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
+    [ObservableProperty] private Axis[] _yAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
     [ObservableProperty] private string _summary = string.Empty;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _errorMessage;
@@ -72,7 +72,7 @@ public partial class AnalyticsViewModel : ObservableObject
                 new ColumnSeries<double>
                 {
                     Values = counts,
-                    Fill = new SolidColorPaint(SKColor.Parse("#F5A623")),
+                    Fill = new SolidColorPaint(SKColor.Parse("#DFFF4F")),
                     Name = "Aktiv işçi sayı"
                 }
             };

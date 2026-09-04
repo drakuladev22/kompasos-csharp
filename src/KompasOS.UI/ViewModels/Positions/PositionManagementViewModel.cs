@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -40,7 +40,44 @@ public partial class PositionManagementViewModel : ObservableObject
     [ObservableProperty] private string? _statusMessage;
 
     /// <summary>SPEC: real ICurrentActorContext.TenantId gələnədək müvəqqəti debug scope.</summary>
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    /// <summary>
+    /// Rolların oxunacağı şirkət.
+    ///
+    /// <para>
+    /// <b>QÜSUR DÜZƏLİŞİ:</b> bu sahə <c>Guid.Empty</c> ilə başlayırdı və PRODUKSİYADA HEÇ
+    /// KİM onu təyin etmirdi. Nəticədə <c>TenantScope.Create(Guid.Empty)</c> hər dəfə
+    /// istisna atırdı və ekran «Rol tapılmadı — Xəta: log-a baxın» göstərirdi. Yəni
+    /// vəzifə/icazə matrisi HEÇ VAXT açılmırdı: səbəb isə istifadəçiyə deyilmirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// İndi dəyər aktorun öz scope-undan gəlir. Vendor Root-un konkret şirkəti YOXDUR —
+    /// belə halda ekran boş qalmır, şirkət seçilməli olduğunu AÇIQ deyir (eyni məsələ
+    /// Root Control-da şirkət seçicisi ilə həll olunub).
+    /// </para>
+    /// </summary>
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public PositionManagementViewModel(
         PositionManagementUseCase positions,
@@ -58,6 +95,24 @@ public partial class PositionManagementViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "Rollar yüklənir…";
+
+            // Şirkət konteksti `ActingScope`-dan gəlir (bax `ICurrentActorContext.ActingScope`):
+            // adi sessiyada öz şirkəti, vendor Root sessiyasında isə başlıqdan SEÇİLMİŞ şirkət.
+            //
+            // ⚠ Yoxlama `Guid.Empty` ilə DEYİL, `IsRoot` ilədir. Root sessiyada şirkət
+            // seçilməyibsə `ActingScope` cross-tenant Root qalır və onun `TenantId`-si boş
+            // GUID deyil, Root sentineli olur — köhnə `== Guid.Empty` şərti heç vaxt
+            // tutmaz, sorğu isə repozitoriyada fail-closed istisna ilə dayanardı və
+            // istifadəçi izahsız xəta görərdi.
+            if (_actor.ActingScope.IsRoot)
+            {
+                // Fail-loud, lakin İSTİFADƏÇİ DİLİNDƏ: nə etmək lazım olduğu yazılır.
+                Roles.Clear();
+                StatusMessage = "Vəzifələr hər şirkət üçün ayrıdır — yuxarıdakı «Şirkət» " +
+                                "seçicisindən şirkəti seçin.";
+                return;
+            }
+
             var actor = SynthActor();
             var list = await _positions.ListRolesAsync(ScopeTenantId, actor);
 
@@ -72,7 +127,8 @@ public partial class PositionManagementViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Rol siyahısı yüklənmədi");
-            StatusMessage = "Xəta: log-a baxın.";
+            // «Log-a baxın» istifadəçiyə heç nə demir — səbəb mətni göstərilir.
+            StatusMessage = "Rollar yüklənmədi: " + ex.Message;
         }
         finally { IsBusy = false; }
     }
@@ -82,21 +138,26 @@ public partial class PositionManagementViewModel : ObservableObject
 
     private bool CanManage() =>
         (_actor.ActorRole == SystemRole.Root || _actor.ActorRole == SystemRole.Ceo)
-        && PermissionCatalog.DefaultsByRole[_actor.ActorRole].Contains(Permission.CanManagePositions);
+        && _actor.HasPermission(Permission.CanManagePositions);
 
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CreateRole()
     {
+        // Y-56 — bunlar SƏBƏB deyil: hər sahə öz hintini və tək-sətir rejimini alır.
         var code = ReasonInputWindow.Prompt(
             "Yeni rol kodu",
             "İngilis hərfləri ilə qısa kod (məsələn KASSIR_SR). Sistem rol adları qadağandır.",
-            PositionManagementUseCase.MinRoleNameLength);
+            PositionManagementUseCase.MinRoleNameLength,
+            hint: "Rol kodu",
+            multiline: false);
         if (code is null) return;
 
         var name = ReasonInputWindow.Prompt(
             "Rol adı (AZ)",
             "İstifadəçiyə göstəriləcək ad. 2..80 simvol.",
-            PositionManagementUseCase.MinRoleNameLength);
+            PositionManagementUseCase.MinRoleNameLength,
+            hint: "Rol adı",
+            multiline: false);
         if (name is null) return;
 
         try
@@ -163,12 +224,16 @@ public partial class PositionManagementViewModel : ObservableObject
     private Employee SynthActor()
     {
         var position = Position.CreateSystemRole(_actor.ActorRole);
+        // Employee ctor "ən azı bir autentifikasiya vasitəsi" tələb edir
+        // (hasPin, VEYA username+hasPassword). Synth actor UI transient-dir —
+        // parol/PIN yoxdur, sadəcə səlahiyyət yoxlaması üçün. `hasPin: true`
+        // vermək invariantı sxematik təmin edir (real DB-yə yazılmır).
         return new Employee(
             employeeId: _actor.ActorId,
             tenantId: ScopeTenantId,
             position: position,
             name: new EmployeeName("Aktor", "Sessiya"),
-            hasPassword: true);
+            hasPin: true);
     }
 
     private void Warn(Exception ex, string title)

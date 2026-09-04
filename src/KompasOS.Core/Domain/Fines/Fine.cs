@@ -58,7 +58,8 @@ public sealed class Fine : AggregateRoot
         Guid? leaveRequestId,
         Guid? issuedBy,
         string? photoEvidenceUrl,
-        Guid? idempotencyKey)
+        Guid? idempotencyKey,
+        Guid? attendanceRecordId)
     {
         Id = id;
         TenantId = tenantId;
@@ -74,6 +75,7 @@ public sealed class Fine : AggregateRoot
         IssuedBy = issuedBy;
         PhotoEvidenceUrl = photoEvidenceUrl;
         IdempotencyKey = idempotencyKey;
+        AttendanceRecordId = attendanceRecordId;
         Status = FineStatus.PendingReview;
     }
 
@@ -95,6 +97,18 @@ public sealed class Fine : AggregateRoot
     public Guid? LeaveRequestId { get; }
     public Guid? IssuedBy { get; }
     public string? PhotoEvidenceUrl { get; }
+
+    /// <summary>
+    /// <see cref="FineSource.AutoLateArrival"/> cəriməsinin bağlandığı davamiyyət sətri
+    /// (<c>attendance_records.id</c>). Digər mənbələrdə <c>null</c>-dur.
+    /// <para>
+    /// <b>Niyə <see cref="LeaveRequestId"/>-dən ayrı sahə:</b> işə gecikmə icazə sorğusuna
+    /// DEYİL, davamiyyət qeydinə bağlanır. Bir sütun iki cədvələ FK ola bilmədiyi üçün
+    /// birləşdirmə DB tərəfdə də mümkün deyil — bax
+    /// <c>installer/migrations/001-late-arrival-fine.sql</c>.
+    /// </para>
+    /// </summary>
+    public Guid? AttendanceRecordId { get; }
 
     /// <summary>D7 audit tapıntısı — İKİQAT GÖNDƏRİŞ ZƏMANƏTİNİN DB YARISI.
     /// GUI FORMA AÇILANDA bir dəfə yaradılır (hər klikdə YOX), DB-də qismən
@@ -134,31 +148,44 @@ public sealed class Fine : AggregateRoot
         Guid? leaveRequestId = null,
         Guid? issuedBy = null,
         string? photoEvidenceUrl = null,
-        Guid? idempotencyKey = null)
+        Guid? idempotencyKey = null,
+        Guid? attendanceRecordId = null)
     {
         if (amount.IsNegative)
             throw new DomainRuleException("Cərimə məbləği mənfi ola bilməz.");
 
         // Mənbəyə görə məcburi sahələr (DB CHECK-ləri ilə eyni — CLAUDE.md §5).
-        if (source == FineSource.ManualCamera)
+        // Hər avtomatik mənbə ÖZ mənbə sətrinə bağlanmalıdır: auditdə "bu pul haradan
+        // kəsildi?" sualı sxemadan cavablanmalıdır.
+        switch (source)
         {
-            if (fineTypeId is null)
-                throw new DomainRuleException(
-                    "Manual cərimə üçün Cərimə Növü seçilməlidir — operator sərbəst məbləğ təyin edə bilməz (anti-fraud, bölmə 4).");
-            if (string.IsNullOrWhiteSpace(photoEvidenceUrl))
-                throw new DomainRuleException("Manual cərimə üçün foto sübutu MƏCBURİDİR (bölmə 4).");
-            if (issuedBy is null)
-                throw new DomainRuleException("Manual cərimə üçün operator ID məcburidir.");
-        }
-        else if (leaveRequestId is null)
-        {
-            throw new DomainRuleException("AUTO_DELAY cəriməsi bir icazə sorğusuna bağlanmalıdır.");
+            case FineSource.ManualCamera:
+                if (fineTypeId is null)
+                    throw new DomainRuleException(
+                        "Manual cərimə üçün Cərimə Növü seçilməlidir — operator sərbəst məbləğ təyin edə bilməz (anti-fraud, bölmə 4).");
+                if (string.IsNullOrWhiteSpace(photoEvidenceUrl))
+                    throw new DomainRuleException("Manual cərimə üçün foto sübutu MƏCBURİDİR (bölmə 4).");
+                if (issuedBy is null)
+                    throw new DomainRuleException("Manual cərimə üçün operator ID məcburidir.");
+                break;
+
+            case FineSource.AutoLateArrival:
+                // Yeni mənbə. Mövcud AUTO_DELAY qaydasına TOXUNULMUR — bu, AYRI budaqdır.
+                if (attendanceRecordId is null)
+                    throw new DomainRuleException(
+                        "AUTO_LATE_ARRIVAL cəriməsi bir davamiyyət qeydinə bağlanmalıdır.");
+                break;
+
+            default:
+                if (leaveRequestId is null)
+                    throw new DomainRuleException("AUTO_DELAY cəriməsi bir icazə sorğusuna bağlanmalıdır.");
+                break;
         }
 
         var fine = new Fine(
             fineId, tenantId, employeeId, storeId, source, amount, issuedAt,
             appealWindowHours, fineTypeId, leaveRequestId, issuedBy,
-            photoEvidenceUrl, idempotencyKey);
+            photoEvidenceUrl, idempotencyKey, attendanceRecordId);
 
         fine.RecordEvent(new FineIssuedEvent(fineId, employeeId, storeId, source, amount, tenantId, issuedBy, issuedAt));
         return fine;
@@ -203,12 +230,13 @@ public sealed class Fine : AggregateRoot
         string? reversalReason,
         string? exportedPeriod,
         Guid? reviewBatchId,
-        bool hasOpenAppeal)
+        bool hasOpenAppeal,
+        Guid? attendanceRecordId = null)
     {
         var fine = new Fine(
             id, tenantId, employeeId, storeId, source, amount, issuedAt,
             DefaultAppealWindowHours, fineTypeId, leaveRequestId, issuedBy,
-            photoEvidenceUrl, idempotencyKey)
+            photoEvidenceUrl, idempotencyKey, attendanceRecordId)
         {
             Status = status,
             PublishedAt = publishedAt,

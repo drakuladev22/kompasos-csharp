@@ -9,7 +9,6 @@ namespace KompasOS.UI.Views;
 public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _clock;
-    private const double SidebarAutoCollapseWidth = 900; // bu boydan az → sidebar avtomatik daralır
 
     public MainWindow()
     {
@@ -29,21 +28,10 @@ public partial class MainWindow : Window
             vm.NavigateCommand.Execute("recovery");
     }
 
-    /// <summary>
-    /// Responsive layout: pəncərə dar olanda sidebar avtomatik collapsed
-    /// (yalnız ikon), geniş olanda expanded. Manual toggle-i override etmir —
-    /// istifadəçi son dəfə seçdiyi vəziyyəti saxlayır dedikdə override etməmək lazımdır,
-    /// amma boyun dəyişməsi tərəfi tab-a görə tərs tıqlanır — MinWidth-i yeni "540" tutur.
-    /// </summary>
-    private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (DataContext is ShellViewModel vm)
-        {
-            var shouldExpand = e.NewSize.Width >= SidebarAutoCollapseWidth;
-            if (vm.IsSidebarExpanded != shouldExpand)
-                vm.IsSidebarExpanded = shouldExpand;
-        }
-    }
+    // QEYD — `SizeChanged` ilə avtomatik genişlənmə SİLİNDİ (redizayn).
+    // Yeni dizaynda yan menyu daimi 64 px İKON RELSİDİR; en ≥900 px olanda onu
+    // avtomatik 240 px-ə açmaq relsi hər tam ekranda geri sındırırdı. Genişlənmiş
+    // rejim indi yalnız istifadəçinin öz kliki ilə (relsin altındakı chevron) açılır.
 
     /// <summary>Minimal ICommand adapter — MVVM Toolkit-in RelayCommand-ı kimi.</summary>
     private sealed class RelayCommandProxy : ICommand

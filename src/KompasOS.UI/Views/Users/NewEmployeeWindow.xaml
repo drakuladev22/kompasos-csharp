@@ -1,4 +1,4 @@
-<Window x:Class="KompasOS.UI.Views.Users.NewEmployeeWindow"
+﻿<Window x:Class="KompasOS.UI.Views.Users.NewEmployeeWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -26,11 +26,6 @@
             <TextBlock Text="Yeni işçi qeydiyyatı"
                        Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
-            <TextBlock Text="Sahələrin hamısı server tərəfində yenidən yoxlanılır (defense-in-depth). PIN avto-generasiya olunur və dialoq bağlananda BİR DƏFƏ göstərilir."
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}"
-                       TextWrapping="Wrap"
-                       Margin="0,4,0,16" />
 
             <Grid>
                 <Grid.ColumnDefinitions>

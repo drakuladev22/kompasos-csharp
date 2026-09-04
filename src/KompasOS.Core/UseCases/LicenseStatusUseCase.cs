@@ -51,6 +51,9 @@ public sealed class LicenseStatusUseCase
 
     private async Task<LicenseStatus> ResolveAsync(Guid tenantId, bool forceRefresh, CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         var hasCache = _cache.TryGetValue(tenantId, out var cached);
 
@@ -61,11 +64,11 @@ public sealed class LicenseStatusUseCase
         {
             if (hasCache)
             {
-                await _audit.WriteAsync("license.status.stale_cache_untrusted_clock", null, TenantScope.Root, ct)
+                await _audit.WriteAsync("license.status.stale_cache_untrusted_clock", null, auditScope, ct)
                     .ConfigureAwait(false);
                 return cached!.Status;
             }
-            await _audit.WriteAsync("license.status.untrusted_clock_no_cache", null, TenantScope.Root, ct)
+            await _audit.WriteAsync("license.status.untrusted_clock_no_cache", null, auditScope, ct)
                 .ConfigureAwait(false);
             throw new InvalidOperationException(
                 "Server vaxtı doğrulanmayıb və keşlənmiş lisenziya statusu yoxdur — status hesablana bilmir.");
@@ -74,14 +77,14 @@ public sealed class LicenseStatusUseCase
         var record = await _repo.GetAsync(tenantId, ct).ConfigureAwait(false);
         if (record is null)
         {
-            await _audit.WriteAsync("license.status.not_found", null, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("license.status.not_found", null, auditScope, ct).ConfigureAwait(false);
             throw new InvalidOperationException($"Tenant üçün lisenziya qeydi tapılmadı: {tenantId}");
         }
 
         var status = LicenseStatus.Evaluate(
             tenantId, record.ExpiresAt, record.GraceDays, record.IsBlockedByVendor, now);
         _cache[tenantId] = new CacheEntry(status, now);
-        await _audit.WriteAsync($"license.status.refreshed:{status.State}", null, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"license.status.refreshed:{status.State}", null, auditScope, ct).ConfigureAwait(false);
         return status;
     }
 

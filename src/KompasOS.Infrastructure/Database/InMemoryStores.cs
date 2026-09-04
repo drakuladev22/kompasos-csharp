@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Fines;
 using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
@@ -35,17 +36,46 @@ public sealed class InMemoryAttendanceStore : IAttendanceStore
         return Task.FromResult(id);
     }
 
-    public Task<bool> VerifyAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Supabase impl-i ilə EYNİ idempotentlik şərti: yalnız <c>PENDING_VERIFICATION</c>
+    /// sətri təsdiqlənir, təkrar çağırış <see cref="AttendanceVerifyResult.NotApplied"/> alır.
+    /// <para>
+    /// <b>Gecikmə həmişə <c>false</c>/<c>0</c>-dır:</b> bu fallback növbə cədvəlini bilmir
+    /// (<c>is_late</c> DB tərəfdə növbə başlanğıcı + <c>LATE_TOLERANCE_MINUTES</c> ilə
+    /// hesablanır). Uydurma gecikmə dəyəri yaratmaq offline rejimdə YANLIŞ pul kəsintisi
+    /// demək olardı — ona görə bu impl heç vaxt işə gecikmə cəriməsi tetikləmir.
+    /// </para>
+    /// </summary>
+    public Task<AttendanceVerifyResult> VerifyAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default)
     {
-        if (!_byId.TryGetValue(attendanceId, out var r)) return Task.FromResult(false);
+        if (!_byId.TryGetValue(attendanceId, out var r) || r.Status != "PENDING_VERIFICATION")
+            return Task.FromResult(AttendanceVerifyResult.NotApplied);
+
         _byId[attendanceId] = r with { Status = "VERIFIED", VerifiedBy = verifiedByOperatorId };
-        return Task.FromResult(true);
+        return Task.FromResult(new AttendanceVerifyResult(
+            Ok: true,
+            TenantId: null,
+            EmployeeId: r.EmployeeId,
+            StoreId: null,
+            IsLate: false,
+            LateMinutes: 0));
     }
 
     public Task<bool> RejectAsync(Guid attendanceId, Guid rejectedByOperatorId, string reason, CancellationToken cancellationToken = default)
     {
         if (!_byId.TryGetValue(attendanceId, out var r)) return Task.FromResult(false);
         _byId[attendanceId] = r with { Status = "REJECTED", VerifiedBy = rejectedByOperatorId, RejectReason = reason };
+        return Task.FromResult(true);
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> RevertVerificationAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default)
+    {
+        if (!_byId.TryGetValue(attendanceId, out var r) ||
+            r.Status != "VERIFIED" || r.VerifiedBy != verifiedByOperatorId)
+            return Task.FromResult(false);
+
+        _byId[attendanceId] = r with { Status = "PENDING_VERIFICATION", VerifiedBy = null };
         return Task.FromResult(true);
     }
 
@@ -93,34 +123,24 @@ public sealed class InMemoryShiftStore : IShiftStore
     private sealed record ShiftRecord(Guid Id, Guid EmployeeId, Guid StoreId, DateTimeOffset StartedAt, DateTimeOffset? EndedAt, string? HandoffNote);
 }
 
-/// <summary>
-/// <c>kompasos.fine_types</c>-dan oxuyacaq real impl yerinə in-memory nümunə qaydalar.
-/// SPEC-dəki gerçək dərəcələr Root Control-dən idarə olunur; bu default fallback-lər
-/// istehsalata düşmür — Supabase impl-i onları overrde edir.
-/// </summary>
-public sealed class InMemoryFineRuleStore : IFineRuleStore
-{
-    private static readonly Dictionary<string, FineRule> _rules = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["LATE_10"] = new("LATE_10", 0.5m, DeductFromBonus: false),
-        ["LATE_30"] = new("LATE_30", 1.5m, DeductFromBonus: false),
-        ["NO_FACE"] = new("NO_FACE", 2.0m, DeductFromBonus: true),
-        ["MISSED_SHIFT"] = new("MISSED_SHIFT", 5.0m, DeductFromBonus: true),
-    };
-
-    public Task<FineRule?> GetAsync(string code, CancellationToken cancellationToken = default)
-        => Task.FromResult(_rules.TryGetValue(code, out var r) ? r : null);
-}
-
-/// <summary>
-/// <c>kompasos.employee_salaries</c>-dan oxuyacaq real impl yerinə in-memory.
-/// Real impl aylıq salary + overtime + bonus baseline saxlayacaq.
-/// </summary>
-public sealed class InMemoryEmployeeSalaryStore : IEmployeeSalaryStore
-{
-    public Task<Money> GetMonthlyAsync(Guid employeeId, CancellationToken cancellationToken = default)
-        => Task.FromResult(new Money(1000m)); // default baseline; real impl DB-dən oxuyacaq
-}
+// ─────────────────────────────────────────────────────────────────────────────
+// SİLİNDİ: `InMemoryFineRuleStore` və `InMemoryEmployeeSalaryStore`.
+//
+// Onların implement etdiyi `IFineRuleStore` / `IEmployeeSalaryStore` portları və
+// `FineCalculationUseCase` (maaşın faizi modeli) tamamilə silindi. Səbəb — üç
+// müstəqil sübut:
+//   1. Python mənbəyində `percent_of_salary` SIFIR dəfə keçir; orada
+//      `catalogs.py` sabit `standard_amount: Money` saxlayır.
+//   2. Canlı Supabase sxemində `kompasos.fine_types` sütunları:
+//      (id, tenant_id, name_az, standard_amount, is_active, created_by, created_at)
+//      — nə `code`, nə `percent_of_salary`, nə `deduct_from_bonus` var.
+//      Maaş cədvəli isə sxemdə ÜMUMİYYƏTLƏ mövcud deyil (bu stub 1000 qaytarırdı).
+//   3. `FineCalculationUseCase`-in production çağıranı sıfır idi.
+//
+// Doğru model artıq mövcud və qoşuludur: `FineTypeCatalogItem(StandardAmount)` +
+// `CatalogManagementUseCase` + `SupabaseCatalogRepository`. Avtomatik gecikmə
+// cəriməsi isə `LatenessFinePolicy` (dərəcə × gecikmə dəqiqəsi, hadisə tavanı ilə) hesablanır.
+// ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary><c>kompasos.attendance_records</c>-dan bulk query üçün in-memory (boş).</summary>
 public sealed class InMemoryAttendanceQueryStore : IAttendanceQueryStore
@@ -231,6 +251,33 @@ public sealed class InMemoryFineRepository : IFineRepository
         foreach (var f in _byId.Values)
             if (f.TenantId == tenantId && f.StoreId == storeId && f.Status == FineStatus.PendingReview)
                 list.Add(f);
+        return Task.FromResult<IReadOnlyList<Fine>>(list);
+    }
+
+    /// <summary>
+    /// İşçiyə görünən cərimələr — <see cref="Fine.IsVisibleToEmployee"/> ilə süzülür
+    /// (PENDING_REVIEW xaricdə qalır). Tenant süzgəci Root scope halında atılır,
+    /// Supabase adapteri ilə eyni semantika.
+    /// </summary>
+    public Task<IReadOnlyList<Fine>> ListVisibleForEmployeeAsync(
+        TenantScope tenantScope,
+        Guid employeeId,
+        Guid? storeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tenantScope);
+        var list = new List<Fine>();
+        foreach (var f in _byId.Values)
+        {
+            if (f.EmployeeId != employeeId) continue;
+            if (!f.IsVisibleToEmployee) continue;
+            if (!tenantScope.IsRoot && f.TenantId != tenantScope.TenantId) continue;
+            if (storeId is Guid s && f.StoreId != s) continue;
+            list.Add(f);
+        }
+        // Supabase adapteri `COALESCE(published_at, created_at) DESC` ilə sıralayır — burada
+        // eyni açar yaddaşda təkrarlanır ki, testlər sıralamadan asılı ola bilsin.
+        list.Sort((a, b) => (b.PublishedAt ?? b.IssuedAt).CompareTo(a.PublishedAt ?? a.IssuedAt));
         return Task.FromResult<IReadOnlyList<Fine>>(list);
     }
 

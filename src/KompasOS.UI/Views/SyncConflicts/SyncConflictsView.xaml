@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.SyncConflicts.SyncConflictsView"
+﻿<UserControl x:Class="KompasOS.UI.Views.SyncConflicts.SyncConflictsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -38,10 +38,6 @@
             <StackPanel Grid.Column="0">
                 <TextBlock Text="Sinxronizasiya Konfliktləri" Style="{StaticResource Text.PageTitle}"
                            Foreground="{DynamicResource Text.Primary}" />
-                <TextBlock Text="Offline yazıların bulud versiyası ilə toqquşduğu sətirlər — HR Admin əl ilə həll edir. Store Manager-ə struktur qadağadır. Audit-kritik cədvəllər əvvəldədir."
-                           Style="{StaticResource Text.Caption}"
-                           Foreground="{DynamicResource Text.Secondary}"
-                           Margin="0,4,0,0" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                 <Button Style="{StaticResource MaterialDesignOutlinedButton}"
@@ -229,7 +225,7 @@
                             Margin="0,0,8,0"
                             ToolTip="Yerli (mağaza) versiyanı hədəf sətrə yaz">
                         <StackPanel Orientation="Horizontal">
-                            <materialDesign:PackIcon Kind="LaptopWindows" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <materialDesign:PackIcon Kind="Laptop" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <TextBlock Text="Local qaldı" FontWeight="SemiBold" />
                         </StackPanel>
                     </Button>

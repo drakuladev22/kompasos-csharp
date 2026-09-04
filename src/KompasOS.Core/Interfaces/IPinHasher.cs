@@ -14,4 +14,27 @@ public interface IPinHasher
 
     /// <summary>Hash cari pepper-lə yaradılıb? False qayıdırsa re-hash lazımdır.</summary>
     bool IsUsingCurrentPepper(string hash);
+
+    /// <summary>
+    /// Timing-oracle qorunması: hesab tapılmadıqda (və ya PIN hash-i yoxdursa) çağırılır və
+    /// <see cref="Verify"/> ilə EYNİ CPU işini görür. Nəticə atılır — məqsəd yalnız cavab
+    /// müddətinin bərabərləşdirilməsidir ki, "belə istifadəçi yoxdur" halı vaxta görə
+    /// "PIN səhvdir" halından ayırd edilə bilməsin (user enumeration).
+    /// <para>
+    /// Default impl heç nə etmir — test/in-memory hasher-lər override etməyə məcbur deyil;
+    /// real <c>Argon2PinHasher</c> override edir.
+    /// </para>
+    /// </summary>
+    void VerifyDummy(string pin) { }
+
+    /// <summary>
+    /// Pepper-i (varsa) ASYNC yükləyir. <see cref="Hash"/>/<see cref="Verify"/> sinxron
+    /// olduğuna görə pepper onlardan ƏVVƏL bir dəfə yüklənməlidir — əks halda sinxron metod
+    /// içində sync-over-async blok yaranır və UI thread donur (auth bug #1, Python-era freeze
+    /// sinfi). Açılışda, həmçinin config yenicə yaradılan axınlarda (first-run sihirbazı)
+    /// çağırılır; idempotentdir.
+    /// <para>Default impl no-op — test/in-memory hasher-lər override etməyə məcbur deyil.</para>
+    /// </summary>
+    System.Threading.Tasks.Task PreloadAsync(System.Threading.CancellationToken cancellationToken = default)
+        => System.Threading.Tasks.Task.CompletedTask;
 }

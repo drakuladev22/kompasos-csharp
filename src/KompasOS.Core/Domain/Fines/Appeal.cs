@@ -91,6 +91,43 @@ public sealed class FineAppeal : AggregateRoot
 
     public bool HasDocument => DocumentReference is not null;
 
+    /// <summary>
+    /// DB sətrindən BƏRPA (hidrasiya) — <see cref="Fine.Reconstitute"/> ilə eyni naxış.
+    /// <para>
+    /// <b>Vəziyyət maşınından KEÇMİR:</b> saxlanılmış sətir qərarını artıq alıb.
+    /// <see cref="Approve"/>/<see cref="Reject"/> təkrar icra edilsəydi hər oxunuşda
+    /// «işçi öz etirazına qərar verə bilməz» kimi qaydalar yenidən yoxlanardı və keçmişdə
+    /// yazılmış sətir bugünkü qaydaya görə oxuna bilməzdi. Konstruktor
+    /// <c>emitCreatedEvent: false</c> ilə çağırılır — <see cref="FineAppealSubmittedEvent"/>
+    /// YALNIZ işçi etirazı göndərdiyi anda yayılır, hər oxunuşda yox.
+    /// </para>
+    /// </summary>
+    public static FineAppeal Reconstitute(
+        Guid appealId,
+        Guid tenantId,
+        Guid fineId,
+        Guid employeeId,
+        string reason,
+        DateTimeOffset createdAt,
+        AppealStatus status,
+        Guid? decidedBy,
+        string? decisionNote,
+        DateTimeOffset? decidedAt,
+        ValueObjects.Money? newAmount,
+        string? documentReference)
+    {
+        var appeal = new FineAppeal(
+            appealId, tenantId, fineId, employeeId, reason, createdAt,
+            status, documentReference, emitCreatedEvent: false)
+        {
+            DecidedBy = decidedBy,
+            DecisionNote = decisionNote,
+            DecidedAt = decidedAt,
+            NewAmount = newAmount,
+        };
+        return appeal;
+    }
+
     /// <summary>Yüklənmiş sənədin istinadını yazır — növbə bitdikdə çağırılır (UX-4).
     /// QƏRAR VERİLMİŞ etirazda da icazəlidir — QƏSDƏN: bu, iş qərarı deyil,
     /// infrastruktur tamamlanmasıdır və mübahisə halında sənəd lazım olacaq.</summary>

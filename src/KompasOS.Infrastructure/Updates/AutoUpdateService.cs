@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -37,24 +38,43 @@ public sealed class AutoUpdateService : IAutoUpdateService
     private const string ToggleKey = "auto_update_enabled";
     private const string ManifestTenantKey = "auto_update_tenant_id";
 
+    /// <summary>
+    /// <c>UPDATE_DOWNLOAD_TIMEOUT_SECONDS</c> oxuna bilmədikdə tətbiq olunan dəyər (30 dəqiqə).
+    /// <para>
+    /// <b>Y-37:</b> əvvəl endirmə <c>GetStreamAsync</c> ilə gedirdi, yəni
+    /// <see cref="HttpClient.Timeout"/> (tənzimlənməmiş <c>AddHttpClient()</c> → 100 saniyə)
+    /// BÜTÜN yükləməyə tətbiq olunurdu. ~80 MB installer zəif kanalda HƏMİŞƏ 100-cü saniyədə
+    /// kəsilirdi — yəni yeniləmə heç vaxt tamamlana bilmirdi və səbəb «şəbəkə xətası» kimi
+    /// görünürdü.
+    /// </para>
+    /// </summary>
+    public const double FallbackDownloadTimeoutSeconds = 1800;
+
     private readonly IUpdateManifestStore _manifests;
     private readonly IRootControlService _limits;
+    private readonly ISystemLimits? _typedLimits;
     private readonly HttpClient _http;
     private readonly ILogger<AutoUpdateService> _log;
 
     /// <summary>Fayl formatının özü — Root parametri deyil (CLAUDE.md §5 üçüncü hal).</summary>
     private const string CurrentExeName = "KompasOS.UI.exe";
 
+    /// <param name="typedLimits">
+    /// <c>UPDATE_DOWNLOAD_TIMEOUT_SECONDS</c> mənbəyi. Opsionaldır: verilməsə
+    /// <see cref="FallbackDownloadTimeoutSeconds"/> tətbiq olunur və səbəb loglanır.
+    /// </param>
     public AutoUpdateService(
         IUpdateManifestStore manifests,
         IRootControlService limits,
         HttpClient httpClient,
-        ILogger<AutoUpdateService> log)
+        ILogger<AutoUpdateService> log,
+        ISystemLimits? typedLimits = null)
     {
         _manifests = manifests;
         _limits = limits;
         _http = httpClient;
         _log = log;
+        _typedLimits = typedLimits;
     }
 
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken ct = default)
@@ -112,11 +132,43 @@ public sealed class AutoUpdateService : IAutoUpdateService
         Directory.CreateDirectory(stagingDir);
         var staged = Path.Combine(stagingDir, $"{Path.GetFileNameWithoutExtension(CurrentExeName)}.{update.AvailableVersion}.exe");
 
-        _log.LogInformation("auto_update.download_start version={Version} url={Url}", update.AvailableVersion, update.DownloadUrl);
-        await using (var response = await _http.GetStreamAsync(update.DownloadUrl, ct).ConfigureAwait(false))
-        await using (var file = File.Create(staged))
+        var downloadTimeout = await ReadDownloadTimeoutAsync(ct).ConfigureAwait(false);
+        _log.LogInformation("auto_update.download_start version={Version} url={Url} timeout_seconds={Timeout}",
+            update.AvailableVersion, update.DownloadUrl, downloadTimeout.TotalSeconds);
+
+        // Y-37 — İKİ dəyişiklik birlikdə işləyir:
+        //   1) `ResponseHeadersRead`: gövdə BUFERLƏNMİR, axın kimi diskə yazılır — 80 MB-lıq
+        //      installer üçün `ResponseContentRead` həm yaddaşı doldurur, həm də bütün gövdəni
+        //      tək «sorğu» kimi taymaut altına salır.
+        //   2) Linked CTS: endirmənin ÜMUMİ həddi buradan gəlir və `system_limits`-dən
+        //      tənzimlənə bilir — sabit ədəd zəif kanalda yeniləməni əbədi bloklayırdı.
+        //
+        // ⚠ TAM həll üçün DI tərəfi də lazımdır: `HttpClient.Timeout` (tənzimlənməmiş
+        // `AddHttpClient()` → 100 s) real `SocketsHttpHandler`-də AXINI DA kəsir, çünki
+        // taymaut CTS-i cavab bağlanana qədər yaşayır. Bu servis «update» adlı, taymautsuz
+        // (`Timeout.InfiniteTimeSpan`) klientlə qidalanmalıdır — hədd buradakı CTS-dədir.
+        using var downloadCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        downloadCts.CancelAfter(downloadTimeout);
+        try
         {
-            await response.CopyToAsync(file, ct).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, update.DownloadUrl);
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token)
+                .ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+
+            await using var source = await response.Content.ReadAsStreamAsync(downloadCts.Token).ConfigureAwait(false);
+            await using var file = File.Create(staged);
+            await source.CopyToAsync(file, downloadCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            SafeDelete(staged);
+            _log.LogError("auto_update.download_timeout version={Version} timeout_seconds={Timeout}",
+                update.AvailableVersion, downloadTimeout.TotalSeconds);
+            throw new InvalidOperationException(
+                $"Yeniləmə faylı {downloadTimeout.TotalSeconds:0} saniyə ərzində endirilmədi — " +
+                "kanal zəifdirsə UPDATE_DOWNLOAD_TIMEOUT_SECONDS dəyərini artırın.");
         }
 
         var actualSha = await ComputeSha256Async(staged, ct).ConfigureAwait(false);
@@ -186,6 +238,50 @@ public sealed class AutoUpdateService : IAutoUpdateService
     // Köməkçilər
     // ─────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// <c>UPDATE_DOWNLOAD_TIMEOUT_SECONDS</c>.
+    /// <para>
+    /// <b>Scope niyə Root:</b> yeniləmə siyasəti MAŞIN səviyyəsindədir və bu servisin digər iki
+    /// açarı (<see cref="ToggleKey"/>, <see cref="ManifestTenantKey"/>) da Root scope ilə oxunur.
+    /// <c>system_limits</c> per-tenant olduğu üçün Root oxusu bir sətir qaytarır — dəyər
+    /// şirkətlər arasında fərqlidirsə hansının tətbiq olunduğu determinist deyil; ona görə
+    /// tətbiq olunan dəyər hər endirmədə loglanır.
+    /// </para>
+    /// </summary>
+    private async Task<TimeSpan> ReadDownloadTimeoutAsync(CancellationToken ct)
+    {
+        if (_typedLimits is null)
+        {
+            _log.LogInformation("auto_update.download_timeout_default reason=limits_not_wired seconds={Seconds}",
+                FallbackDownloadTimeoutSeconds);
+            return TimeSpan.FromSeconds(FallbackDownloadTimeoutSeconds);
+        }
+
+        double seconds;
+        try
+        {
+            seconds = (double)await _typedLimits
+                .GetDecimalAsync(TenantScope.Root, SystemLimitKey.UpdateDownloadTimeoutSeconds, ct)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("auto_update.download_timeout_unreadable error={ExType} seconds={Seconds}",
+                ex.GetType().Name, FallbackDownloadTimeoutSeconds);
+            return TimeSpan.FromSeconds(FallbackDownloadTimeoutSeconds);
+        }
+
+        if (seconds > 0) return TimeSpan.FromSeconds(seconds);
+
+        _log.LogWarning("auto_update.download_timeout_invalid value={Value} seconds={Seconds}",
+            seconds, FallbackDownloadTimeoutSeconds);
+        return TimeSpan.FromSeconds(FallbackDownloadTimeoutSeconds);
+    }
+
     private static string GetProgramDataRoot()
     {
         var root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
@@ -200,13 +296,17 @@ public sealed class AutoUpdateService : IAutoUpdateService
 
     private static string GetCurrentVersion()
     {
-        try
-        {
-            var asm = typeof(AutoUpdateService).Assembly;
-            var ver = asm.GetName().Version;
-            return ver?.ToString() ?? "0.0.0.0";
-        }
-        catch { return "0.0.0.0"; }
+        // TƏHLÜKƏSİZLİK FIX: əvvəl `catch { return "0.0.0.0"; }` idi. Cari versiya
+        // "0.0.0.0" olduqda `IsStrictUpgrade` İSTƏNİLƏN manifest versiyasını yüksək
+        // sayır — yəni downgrade qorunması tamamilə söndürülürdü və hücumçu köhnə,
+        // zəiflikli buraxılışı "yeniləmə" kimi qəbul etdirə bilirdi.
+        // İndi fail-closed: versiya oxunmursa istisna yuxarı qalxır və yeniləmə
+        // ümumiyyətlə başlamır.
+        var asm = typeof(AutoUpdateService).Assembly;
+        var ver = asm.GetName().Version
+            ?? throw new InvalidOperationException(
+                "Cari assembly versiyası oxunmadı — downgrade qorunması təmin edilə bilməz, yeniləmə dayandırıldı.");
+        return ver.ToString();
     }
 
     /// <summary>

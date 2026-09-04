@@ -66,9 +66,12 @@ public sealed class WhatsNewUseCase
         IReadOnlyCollection<SystemRole>? targetRoles,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (actorRole != SystemRole.Root)
         {
-            await _audit.WriteAsync("whatsnew.publish.denied_not_root", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("whatsnew.publish.denied_not_root", actorId, auditScope, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("Yalnız Root versiya qeydi nəşr edə bilər.");
         }
 
@@ -82,7 +85,7 @@ public sealed class WhatsNewUseCase
 
         await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(entry.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"whatsnew.published:{entry.VersionLabel}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"whatsnew.published:{entry.VersionLabel}", actorId, auditScope, ct).ConfigureAwait(false);
         return entry;
     }
 
@@ -112,6 +115,9 @@ public sealed class WhatsNewUseCase
     public async Task DismissAsync(
         Guid tenantId, Guid entryId, Guid employeeId, CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             throw new InvalidOperationException("Server vaxtı doğrulanmayıb — rədd əməliyyatı dayandırıldı.");
@@ -123,7 +129,7 @@ public sealed class WhatsNewUseCase
         entry.Dismiss(employeeId, now);
         await _repo.SaveDismissalAsync(tenantId, entryId, employeeId, now, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(entry.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("whatsnew.dismissed", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("whatsnew.dismissed", employeeId, auditScope, ct).ConfigureAwait(false);
     }
 }
 

@@ -1,81 +1,62 @@
+using System;
 using System.Windows.Controls;
 using System.Windows.Input;
 using KompasOS.UI.ViewModels;
 
 namespace KompasOS.UI.Views.Login;
 
+/// <summary>
+/// Python `AdminLoginScreen` (group_a_entry.py) ekvivalenti — username + parol.
+/// PasswordBox.Password DP olmadığı üçün ViewModel-ə əl ilə ötürülür.
+/// </summary>
 public partial class LoginView : UserControl
 {
+    private readonly LoginViewModel _vm;
+
     public LoginView(LoginViewModel vm)
     {
         InitializeComponent();
+        _vm = vm;
         DataContext = vm;
-        Loaded += async (_, _) => await vm.InitializeAsync();
+        Loaded += OnLoaded;
     }
 
-    // Niyə XAML KeyBinding əvəzinə code-behind PreviewKeyDown:
-    // ComboBox (işçi seçimi) fokusda ikən öz type-ahead məntiqi ilə rəqəm
-    // klavişlərini `KeyDown`-da UDA BİLİR — KeyBinding klaviş bubble-lənəndə
-    // tətbiq olunduğu üçün ora çatmır. `PreviewKeyDown` UserControl-dan aşağıya
-    // TUNNEL edir, ona görə ComboBox-dan ƏVVƏL bizim əlimizə çatır.
-    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    private async void OnLoaded(object sender, System.Windows.RoutedEventArgs e)
     {
-        if (DataContext is not LoginViewModel vm) { base.OnPreviewKeyDown(e); return; }
-
-        // Rəqəm (adi sətir və numpad, hər ikisi) → PIN-ə əlavə et.
-        var digit = KeyToDigit(e.Key);
-        if (digit is not null && vm.AppendDigitCommand.CanExecute(digit))
+        try
         {
-            vm.AppendDigitCommand.Execute(digit);
-            e.Handled = true;
-            return;
+            // TƏHLÜKƏSİZLİK FIX: VM.Password təmizlənir, amma PasswordBox öz mətnini
+            // saxlayır (Password DP deyil, binding yoxdur). LoginView + LoginViewModel
+            // singleton olduğu üçün logout-dan sonra login-ə qayıdanda əvvəlki istifadəçinin
+            // parolu qutuda qalır və göndərilə bilirdi. Qutu burada məcburi təmizlənir.
+            PasswordBox.Clear();
+            await _vm.InitializeAsync().ConfigureAwait(true);
+            UsernameBox?.Focus();
         }
-
-        switch (e.Key)
+        catch (Exception ex)
         {
-            case Key.Back:
-            case Key.Delete:
-            case Key.Decimal:            // Numpad-dəki `.` — bəzi klaviaturalarda silmə üçün istifadə olunur
-                if (vm.BackspaceCommand.CanExecute(null))
-                {
-                    vm.BackspaceCommand.Execute(null);
-                    e.Handled = true;
-                }
-                return;
-
-            case Key.Enter:  // Key.Return eyni dəyərdir (6) — ayrıca case olsa CS0152 verir
-                if (vm.SubmitCommand.CanExecute(null))
-                {
-                    vm.SubmitCommand.Execute(null);
-                    e.Handled = true;
-                }
-                return;
-
-            case Key.Escape:
-                if (vm.ClearPinCommand.CanExecute(null))
-                {
-                    vm.ClearPinCommand.Execute(null);
-                    e.Handled = true;
-                }
-                return;
+            // async void — istisna handle olunmasa proses çökür.
+            System.Diagnostics.Trace.WriteLine($"[LoginView.OnLoaded] {ex}");
         }
-
-        base.OnPreviewKeyDown(e);
     }
 
-    // Adi rəqəm sətri (D0-D9) və numpad (NumPad0-NumPad9) — hər ikisi eyni.
-    private static string? KeyToDigit(Key key) => key switch
+    private void PasswordBox_PasswordChanged(object sender, System.Windows.RoutedEventArgs e)
     {
-        Key.D0 or Key.NumPad0 => "0",
-        Key.D1 or Key.NumPad1 => "1",
-        Key.D2 or Key.NumPad2 => "2",
-        Key.D3 or Key.NumPad3 => "3",
-        Key.D4 or Key.NumPad4 => "4",
-        Key.D5 or Key.NumPad5 => "5",
-        Key.D6 or Key.NumPad6 => "6",
-        Key.D7 or Key.NumPad7 => "7",
-        Key.D8 or Key.NumPad8 => "8",
-        Key.D9 or Key.NumPad9 => "9",
-        _ => null,
-    };
+        if (DataContext is LoginViewModel vm && sender is PasswordBox pb)
+            vm.Password = pb.Password;
+    }
+
+    private void PasswordBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        // Enter → submit (IsDefault Button-un işi de var, amma PasswordBox fokusda
+        // olduqda IsDefault bəzən işləmir — bu ekstra qorunmadır).
+        if (e.Key == Key.Enter && DataContext is LoginViewModel vm)
+        {
+            if (vm.SubmitCommand.CanExecute(null))
+            {
+                vm.SubmitCommand.Execute(null);
+                e.Handled = true;
+            }
+        }
+    }
 }

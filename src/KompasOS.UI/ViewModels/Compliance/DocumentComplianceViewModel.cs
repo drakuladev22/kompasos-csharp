@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,10 +25,41 @@ public partial class DocumentComplianceViewModel : ObservableObject
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<DocumentComplianceViewModel> _log;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public ObservableCollection<EmployeeChoice> Employees { get; } = new();
     public ObservableCollection<ComplianceRow> Findings { get; } = new();
+
+    /// <summary>Y-18 — işçi siyahısının nəsil sayğacı.</summary>
+    private readonly LoadGeneration _screenLoads = new();
+
+    /// <summary>
+    /// Y-18 — uyğunluq tapıntıları. İKİ mənbədən tetiklənir (işçi seçimi və xəbərdarlıq
+    /// pəncərəsi), ona görə paralel yükləmə adi haldır. Bloklayıcı sənəd sayı SƏHV işçiyə
+    /// aid görünsə, HR həmin adamı işə buraxmaq/buraxmamaq qərarını səhv verər.
+    /// </summary>
+    private readonly LoadGeneration _findingLoads = new();
 
     [ObservableProperty] private EmployeeChoice? _selectedEmployee;
     [ObservableProperty] private int _expiryWarningDays = DocumentRuleEvaluator.DefaultExpiryWarningDays;
@@ -51,11 +82,15 @@ public partial class DocumentComplianceViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
+        var load = _screenLoads.Begin();
         try
         {
             IsBusy = true;
             StatusMessage = "İşçilər yüklənir…";
             var list = await _directory.ListActiveAsync(_actor.CurrentScope);
+
+            if (load.IsStale) return;
+
             Employees.Clear();
             foreach (var e in list.OrderBy(e => e.FullName))
                 Employees.Add(new EmployeeChoice(e.Id, e.FullName));
@@ -68,9 +103,9 @@ public partial class DocumentComplianceViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "İşçi siyahısı yüklənmədi");
-            StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 
     partial void OnSelectedEmployeeChanged(EmployeeChoice? value) => _ = LoadFindingsAsync();
@@ -86,17 +121,29 @@ public partial class DocumentComplianceViewModel : ObservableObject
 
     private async Task LoadFindingsAsync()
     {
-        Findings.Clear();
-        BlockingCount = 0;
-        ExpiringCount = 0;
-        if (SelectedEmployee is null) return;
+        var load = _findingLoads.Begin();
+
+        var employee = SelectedEmployee;
+        if (employee is null)
+        {
+            Findings.Clear();
+            BlockingCount = 0;
+            ExpiringCount = 0;
+            return;
+        }
 
         try
         {
             IsBusy = true;
-            StatusMessage = $"«{SelectedEmployee.FullName}» üçün sənədlər yoxlanılır…";
+            StatusMessage = $"«{employee.FullName}» üçün sənədlər yoxlanılır…";
             var window = ExpiryWarningDays > 0 ? ExpiryWarningDays : DocumentRuleEvaluator.DefaultExpiryWarningDays;
-            var findings = await _useCase.ReviewAsync(ScopeTenantId, SelectedEmployee.Id, window);
+            var findings = await _useCase.ReviewAsync(ScopeTenantId, employee.Id, window);
+
+            // Y-18: gözləmə müddətində başqa işçi seçilibsə (və ya pəncərə dəyişibsə) bu
+            // tapıntılar BAŞQA adama aiddir — «bloklayıcı sənəd» sayı səhv adla göstərilərdi.
+            if (load.IsStale) return;
+
+            Findings.Clear();
             foreach (var f in findings)
                 Findings.Add(new ComplianceRow(f));
             BlockingCount = Findings.Count(f => f.IsBlocking);
@@ -108,9 +155,9 @@ public partial class DocumentComplianceViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Uyğunluq hesabatı alınmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 }
 

@@ -40,10 +40,12 @@ public sealed class ThemeService : IThemeService
 
     public void Set(ThemeMode mode)
     {
+        _log.LogInformation("THEME_SET requested={Mode} current={Cur} selection={Sel}", mode, _current, _selection);
         _selection = mode;
         try { _store.Save(mode); }
         catch (Exception ex) { _log.LogWarning(ex, "Tema seçimi saxlanıla bilmədi (davam edilir)."); }
-        ApplyInternal(force: false);
+        ApplyInternal(force: true); // Selection eyni olsa da Resolve dəyişə bilər (System → Light/Dark)
+        _log.LogInformation("THEME_APPLIED new={Cur}", _current);
     }
 
     public void Apply() => ApplyInternal(force: true);

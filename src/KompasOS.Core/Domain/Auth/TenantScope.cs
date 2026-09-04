@@ -62,6 +62,27 @@ public sealed record TenantScope
     public static TenantScope Root { get; } = new TenantScope(RootSentinel, isRoot: true);
 
     /// <summary>
+    /// <see cref="Create(Guid)"/>-in istisna ATMAYAN variantı: yararsız ID üçün <c>null</c>.
+    ///
+    /// <para>
+    /// <b>Nə üçün lazımdır:</b> bəzi portlar tarixən xam <c>Guid tenantId</c> daşıyır
+    /// (məs. <c>IPinThrottle</c>) və oradan per-tenant konfiqurasiya oxumaq üçün scope
+    /// qurmaq lazımdır. Belə yerlərdə <c>Guid.Empty</c> və ya Root sentinel-i gəlməsi
+    /// PROQRAM AXINI DAYANDIRMAMALIDIR — o, konfiqurasiya oxusudur, təhlükəsizlik qərarı
+    /// deyil; çağıran <c>null</c> görüb defolt siyasətə düşür.
+    /// </para>
+    /// <para>
+    /// <b>Diqqət:</b> bu metod <see cref="Create(Guid)"/>-i ƏVƏZ ETMİR. Təhlükəsizlik
+    /// qərarı verən yollar (grant/revoke, PIN yoxlaması, repo sorğusu) HƏLƏ DƏ
+    /// <see cref="Create(Guid)"/> istifadə etməli və yararsız ID-də ÇÖKMƏLİDİR.
+    /// </para>
+    /// </summary>
+    public static TenantScope? TryCreate(Guid tenantId)
+        => tenantId == Guid.Empty || tenantId == RootSentinel
+            ? null
+            : new TenantScope(tenantId, isRoot: false);
+
+    /// <summary>
     /// Scope-u gözlənilən tenant ID ilə tutuşdurur. Uyğunsuzluqda
     /// <see cref="TenantMismatchException"/> atılır (fail-closed).
     /// <para>

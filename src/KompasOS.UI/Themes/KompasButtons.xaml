@@ -123,6 +123,80 @@
         </Setter>
     </Style>
 
+    <!--
+        ToggleButton.Secondary — `Button.Secondary` ilə EYNİ görünüş, üstəlik seçili
+        (IsChecked) vəziyyəti.
+
+        NİYƏ ƏLAVƏ EDİLDİ: `DashboardBuilderView` MaterialDesign-in
+        `MaterialDesignOutlinedSecondaryDarkToggleButton` açarına istinad edirdi — belə
+        resurs MÖVCUD DEYİL. Nəticə (canlı log-dan):
+            XamlParseException → Cannot find resource named
+            'MaterialDesignOutlinedSecondaryDarkToggleButton'
+        və «Dashboard Builder» bölməsi ÜMUMİYYƏTLƏ açılmırdı. Yanlış resurs açarı
+        kompilyasiya xətası vermir — yalnız ekran açılanda partlayır.
+
+        Xarici kitabxananın açarına yenidən bağlanmaq əvəzinə layihənin ÖZ dizayn
+        sistemindən istifadə olunur: kitabxana versiyası dəyişəndə açar yenidən itə bilməz.
+
+        `ToggleButton` `Button`-dan törəmir (hər ikisi `ButtonBase`-dəndir), ona görə
+        `BasedOn="{StaticResource Button.Secondary}"` İŞLƏMİR — şablon burada təkrar
+        elan olunur.
+    -->
+    <Style x:Key="ToggleButton.Secondary" TargetType="ToggleButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Border.Strong}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="20,10" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Size.Md}" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="border"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{StaticResource Radius.Control}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          Margin="{TemplateBinding Padding}"
+                                          TextElement.Foreground="{TemplateBinding Foreground}"
+                                          RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- Seçili vəziyyət ƏVVƏLDƏDİR ki, hover/pressed onu üstələyə bilsin —
+                             əks halda açıq popup-da düymə basıldığı görünməzdi. -->
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Bg.Sunken}" />
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Focus.Ring}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Bg.Surface}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Bg.Sunken}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Focus.Ring}" />
+                            <Setter TargetName="border" Property="BorderThickness" Value="2" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="border" Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Ghost: bordersuz, flat. Fg = Text.Primary (Ghost tez-tez ikon-yalnız
          düymələri saxlayır; Secondary çox açıq qalırsa ikon tünd fonda itir). -->
     <Style x:Key="Button.Ghost" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
@@ -133,7 +207,7 @@
     <Style x:Key="Button.Danger" TargetType="Button" BasedOn="{StaticResource Button.Primary}">
         <Setter Property="Background" Value="{DynamicResource State.Danger}" />
         <Setter Property="BorderBrush" Value="{DynamicResource State.Danger}" />
-        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.OnSolid}" />
     </Style>
 
     <!-- ================================================================ -->
@@ -147,9 +221,15 @@
         <Setter Property="Foreground" Value="{DynamicResource Text.OnAction}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Action.Bg}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="32,18" />
-        <Setter Property="MinHeight" Value="80" />
-        <Setter Property="MinWidth" Value="240" />
+        <Setter Property="Padding" Value="32,14" />
+        <!-- MinHeight 80 → 64 (K-15 davamı). MinWidth isə TAMAM qaldırılıb.
+             Səbəb: bu düymələr `KioskMainView`-də BentoGrid kartlarının içindədir və
+             BentoGrid sətir hündürlüyünü SABİT saxlayır. Sabit 240/200 px MinWidth
+             düyməni kartdan yanlara, 80 px MinHeight isə aşağıya daşırırdı —
+             «BAŞLAT / İCAZƏ / QAYITDIM» kəsilmiş və iç-içə görünürdü.
+             64 px hələ də `TouchTarget.Min` (44) -dən xeyli yuxarıdır, yəni barmaq
+             hədəfi qorunur; kart hündürlüyü də `KioskMainView`-də 132 px-ə qaldırılıb. -->
+        <Setter Property="MinHeight" Value="64" />
         <Setter Property="FontFamily" Value="{StaticResource Font.Display}" />
         <Setter Property="FontSize" Value="{StaticResource Font.Size.Lg}" />
         <Setter Property="FontWeight" Value="Bold" />
@@ -165,7 +245,7 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="18"
+                            CornerRadius="14"
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
@@ -200,8 +280,9 @@
     </Style>
 
     <Style x:Key="Button.Kiosk.Secondary" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-        <Setter Property="MinHeight" Value="72" />
-        <Setter Property="MinWidth" Value="240" />
+        <Setter Property="MinHeight" Value="60" />
+        <!-- Ölçü qaydası üçün bax `Button.Kiosk.Primary`: MinWidth qaldırılıb,
+             MinHeight isə kartdan daşmayacaq səviyyəyə endirilib (>44 px toxunuş minimumu). -->
         <Setter Property="Padding" Value="28,16" />
         <Setter Property="FontFamily" Value="{StaticResource Font.Display}" />
         <Setter Property="FontSize" Value="{StaticResource Font.Size.Md}" />
@@ -209,11 +290,82 @@
     </Style>
 
     <Style x:Key="Button.Kiosk.Ghost" TargetType="Button" BasedOn="{StaticResource Button.Ghost}">
-        <Setter Property="MinHeight" Value="64" />
-        <Setter Property="MinWidth" Value="200" />
+        <Setter Property="MinHeight" Value="56" />
+        <!-- Ölçü qaydası üçün bax `Button.Kiosk.Primary`: MinWidth qaldırılıb,
+             MinHeight isə kartdan daşmayacaq səviyyəyə endirilib (>44 px toxunuş minimumu). -->
         <Setter Property="Padding" Value="24,14" />
         <Setter Property="FontFamily" Value="{StaticResource Font.Display}" />
         <Setter Property="FontSize" Value="{StaticResource Font.Size.Md}" />
+    </Style>
+
+    <!-- ======================== KVADRAT İKON DÜYMƏSİ ========================
+        `MaterialDesignIconButton`-un ƏVƏZİ.
+
+        NİYƏ: MaterialDesign-in ikon düyməsi DAİRƏVİdir — məzmunu ellipsə kəsir və
+        basılanda DAİRƏVİ ripple (yarışəffaf oval) göstərir. İstifadəçi tələbi isə
+        birmənalıdır: «proqramda oval heç nə görməyim». Statik formaları kvadrata
+        çevirmək KİFAYƏT ETMİRDİ, çünki oval yalnız BASILANDA — ripple anında —
+        görünürdü; ekran şəklində də görünmür, ona görə uzun müddət nəzərdən qaçdı.
+
+        Burada ripple ÜMUMİYYƏTLƏ yoxdur: hover və basılma sadə fon dəyişikliyidir,
+        forma isə həmişə `Radius.Control` (12) ilə yumşaq künclü KVADRATdır — yan
+        menyunun aktiv nişanı (radius 10) ilə eyni ailədən.
+
+        Ölçü: 36×36 defolt, 20 px ikon üçün hər tərəfdən 8 px boşluq. `Width`/`Height`
+        istifadə yerində dəyişdirilə bilər — şablon ölçüdən asılı deyil.
+    -->
+    <Style x:Key="Button.Icon.Square" TargetType="Button">
+        <Setter Property="Width" Value="36" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <!--
+                        `Padding` MÜTLƏQ TemplateBinding ilə ötürülür.
+
+                        Əvvəl bu sətir yox idi: stildə `Padding` setter-i vardı, şablon isə onu
+                        SÜKUTLA nəzərə almırdı. Nəticədə istifadə yerində yazılan
+                        `Padding="6,0"` HEÇ BİR TƏSİR ETMİRDİ və fon məzmuna tam yapışırdı —
+                        avatar (36 px kvadrat) ilə mətnin (dəyişkən en) yan-yana durduğu
+                        profil düyməsində bu, gözlə görünən ASİMMETRİYA verirdi.
+                        Xassə mövcud, amma işləmir — ən çətin tapılan səhv növüdür.
+                    -->
+                    <Border x:Name="Root"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="Transparent"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource Radius.Control}"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          TextElement.Foreground="{TemplateBinding Foreground}" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource Bg.Elevated}" />
+                        </Trigger>
+                        <!-- BASILMA: ripple yox, sadəcə bir ton daha güclü KVADRAT fon. -->
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource Bg.Surface}" />
+                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Border.Strong}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Focus.Ring}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
 </ResourceDictionary>

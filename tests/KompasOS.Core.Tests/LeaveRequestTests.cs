@@ -86,9 +86,33 @@ public class LeaveRequestTests
         var req = LeaveRequest.Open(Guid.NewGuid(), Tenant, Emp, Store, T0, employeeIsInStore: true);
         req.ClaimReturn(T0.AddMinutes(60));
 
+        // Delta HƏDD-ALTI saxlanılır (80 → 70, yəni 20 dəq < 30 dual-control həddi).
+        // Əvvəl bu test 30 dəqiqəlik delta işlədirdi və beləliklə dual-control
+        // BYPASS-ını sabitləşdirirdi: hadisəyə `RequiresDualControl: true` yazılırdı,
+        // amma heç nə bloklamırdı. Test etdiyi əsl davranış — «açıq vaxt zənciri əvəz
+        // edir» — dəyişmir, yalnız hədd-üstü hal ayrıca testə çıxarıldı
+        // (`VerifyReturn_ExplicitTime_AboveDualControlThreshold_Blocked`).
         var explicitActual = T0.AddMinutes(50);
-        req.VerifyReturn(Op, T0.AddMinutes(80), actualReturnTime: explicitActual);
+        req.VerifyReturn(Op, T0.AddMinutes(70), actualReturnTime: explicitActual);
         Assert.Equal(explicitActual, req.ActualReturnTime);
+    }
+
+    [Fact]
+    public void VerifyReturn_ExplicitTime_AboveDualControlThreshold_Blocked()
+    {
+        // CLAUDE.md §5 — dual-control eskalasiyası. 30+ dəqiqəlik vaxt düzəlişi
+        // təsdiq ekranından KEÇMƏMƏLİDİR: düzgün yol (`ApplyManualOverride`) həmin
+        // deltada `IsEffective=false` qoyur və vaxt ikinci təsdiqə qədər qüvvəyə minmir.
+        var req = LeaveRequest.Open(Guid.NewGuid(), Tenant, Emp, Store, T0, employeeIsInStore: true);
+        req.ClaimReturn(T0.AddMinutes(60));
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            req.VerifyReturn(Op, T0.AddMinutes(80), actualReturnTime: T0.AddMinutes(50)));
+
+        Assert.Contains("cüt nəzarət", ex.Message);
+        // Fail-closed: heç bir mutasiya baş verməyib.
+        Assert.Equal(LeaveStatus.PendingReturnVerification, req.Status);
+        Assert.Null(req.VerifiedAt);
     }
 
     [Fact]

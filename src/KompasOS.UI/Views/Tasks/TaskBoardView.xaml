@@ -1,0 +1,240 @@
+<UserControl x:Class="KompasOS.UI.Views.Tasks.TaskBoardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <UserControl.Resources>
+        <!-- Lövhə və «mənim tapşırıqlarım» EYNİ sətir formasını işlədir: bir tapşırıq iki
+             bölmədə fərqli oxunmamalıdır. -->
+        <DataTemplate x:Key="TaskCardTemplate">
+            <Border Background="{DynamicResource Bg.Card}"
+                    BorderBrush="{DynamicResource Border.Card}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource Radius.Control}"
+                    Padding="{StaticResource Padding.Md}"
+                    Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap"
+                                   Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisibility}}" />
+
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBlock Text="{Binding AssigneeName}"
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="·" Margin="6,0"
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Muted}" />
+                            <TextBlock Text="{Binding StoreName}"
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="·" Margin="6,0"
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Muted}" />
+                            <TextBlock Text="{Binding PriorityLabel}"
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock Text="Son tarix: "
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Muted}" />
+                            <TextBlock Text="{Binding DeadlineLabel}"
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="{Binding OverdueLabel}"
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource State.Danger}"
+                                       Margin="8,0,0,0"
+                                       Visibility="{Binding HasOverdueLabel, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+
+                        <TextBlock Text="{Binding RejectionReason}" TextWrapping="Wrap"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource State.Danger}"
+                                   Margin="0,6,0,0"
+                                   Visibility="{Binding HasRejectionReason, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                        <haulix:StatusBadge Kind="{Binding StatusKind}"
+                                            Label="{Binding StatusLabel}"
+                                            HorizontalAlignment="Right" />
+                        <TextBlock Text="{Binding SourceLabel}"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Muted}"
+                                   HorizontalAlignment="Right"
+                                   Margin="0,8,0,0" />
+                        <TextBlock Text="{Binding EvidenceLabel}"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Muted}"
+                                   HorizontalAlignment="Right"
+                                   Margin="0,4,0,0" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Text="Tapşırıqlar"
+                       Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}"
+                       VerticalAlignment="Center" />
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <!--
+                    «GÖRMƏK = SƏLAHİYYƏT»: düymə `IsEnabled` ilə boz göstərilmir —
+                    `can_assign_tasks` bayrağı olmayan üçün vizual ağacda ÜMUMİYYƏTLƏ yoxdur.
+                -->
+                <Button Style="{StaticResource Button.Primary}"
+                        Command="{Binding CreateCommand}"
+                        Margin="0,0,8,0"
+                        Visibility="{Binding CanAssign, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="PlusCircleOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="Yeni tapşırıq" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
+
+                <CheckBox Content="Bağlananlar da"
+                          IsChecked="{Binding ShowClosed}"
+                          Foreground="{DynamicResource Text.Secondary}"
+                          VerticalAlignment="Center"
+                          Margin="0,0,12,0"
+                          Visibility="{Binding CanViewBoard, Converter={StaticResource BoolToVisibility}}" />
+
+                <Button Style="{StaticResource Button.Ghost}"
+                        Command="{Binding RefreshCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="Yenilə" />
+                    </StackPanel>
+                </Button>
+
+                <shared:HelpButton TopicKey="tasks" Margin="6,0,0,0" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Vendor Root sessiyasında şirkət seçilməyib -->
+        <shared:EmptyState Grid.Row="1"
+                           IconKind="OfficeBuildingOutline"
+                           Title="Şirkət seçilməyib"
+                           Message="Tapşırıqlar hər şirkət üçün ayrıdır. Başlıqdakı şirkət seçicisindən şirkəti seçin."
+                           Visibility="{Binding NeedsTenantSelection, Converter={StaticResource BoolToVisibility}}" />
+
+        <Grid Grid.Row="1" Margin="16,0,16,0"
+              Visibility="{Binding NeedsTenantSelection, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="360" />
+            </Grid.ColumnDefinitions>
+
+            <!--
+                SOL: FİLİAL LÖVHƏSİ. `can_view_employee_reports` bayrağı olmayan üçün bölmə
+                başlığı ilə birlikdə vizual ağacdan çıxır — «boz lövhə» göstərilmir.
+            -->
+            <Grid Grid.Column="0" Margin="0,0,16,0"
+                  Visibility="{Binding CanViewBoard, Converter={StaticResource BoolToVisibility}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Text="Filial lövhəsi"
+                           Style="{StaticResource Text.CardTitle}"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Margin="0,0,0,10" />
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding HasBoardItems, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl ItemsSource="{Binding BoardItems}"
+                                  ItemTemplate="{StaticResource TaskCardTemplate}"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <shared:EmptyState Grid.Row="1"
+                                   IconKind="ClipboardCheckOutline"
+                                   Title="Bağlanmamış tapşırıq yoxdur"
+                                   Message="Filialın bütün tapşırıqları bağlanıb. Yeni iş vermək üçün «Yeni tapşırıq» düyməsindən istifadə edin."
+                                   Visibility="{Binding HasBoardItems, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+            </Grid>
+
+            <!-- SAĞ: MƏNİM TAPŞIRIQLARIM — bayraqsızdır (süzgəc: icraçı = özüm). -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Text="Mənim tapşırıqlarım"
+                           Style="{StaticResource Text.CardTitle}"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Margin="0,0,0,10" />
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding HasMyItems, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl ItemsSource="{Binding MyItems}"
+                                  ItemTemplate="{StaticResource TaskCardTemplate}" />
+                </ScrollViewer>
+
+                <shared:EmptyState Grid.Row="1"
+                                   IconKind="ClipboardTextClockOutline"
+                                   Title="Açıq tapşırığınız yoxdur"
+                                   Message="Sizə təyin olunmuş bağlanmamış tapşırıq yoxdur."
+                                   Visibility="{Binding HasMyItems, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+            </Grid>
+        </Grid>
+
+        <!-- Status paneli -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource Bg.Surface}"
+                Padding="{StaticResource Padding.Md}"
+                BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource Border.Divider}">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Style="{StaticResource Text.Caption}"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource Text.Secondary}" />
+        </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+    </Grid>
+</UserControl>

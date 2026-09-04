@@ -70,10 +70,13 @@ public sealed class BreakGlassUseCase
         int approvalWindowMinutes, int maxGrantsPerMonth,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("bg.request.untrusted_clock", requesterId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.request.untrusted_clock", requesterId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.UntrustedClock, null);
         }
 
@@ -81,7 +84,7 @@ public sealed class BreakGlassUseCase
         var trustee = await _repo.FindActiveTrusteeAsync(tenantId, requesterId, ct).ConfigureAwait(false);
         if (trustee is null)
         {
-            await _audit.WriteAsync("bg.request.not_trustee", requesterId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.request.not_trustee", requesterId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.NotTrustee, null);
         }
 
@@ -90,7 +93,7 @@ public sealed class BreakGlassUseCase
             tenantId, requesterId, now.Year, now.Month, ct).ConfigureAwait(false);
         if (approvedThisMonth >= maxGrantsPerMonth)
         {
-            await _audit.WriteAsync("bg.request.monthly_cap_exceeded", requesterId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.request.monthly_cap_exceeded", requesterId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.MonthlyCapExceeded, null);
         }
 
@@ -107,13 +110,13 @@ public sealed class BreakGlassUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("bg.request.invalid_reason", requesterId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.request.invalid_reason", requesterId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.InvalidReason, null);
         }
 
         await _repo.SaveGrantAsync(grant, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(grant.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("bg.request.created", requesterId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("bg.request.created", requesterId, auditScope, ct).ConfigureAwait(false);
         return new BreakGlassResult(BreakGlassOutcome.Ok, grant);
     }
 
@@ -141,10 +144,13 @@ public sealed class BreakGlassUseCase
         Guid tenantId, Guid grantId, Guid approverId, int durationMinutes,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("bg.approve.untrusted_clock", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.approve.untrusted_clock", approverId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.UntrustedClock, null);
         }
 
@@ -152,14 +158,14 @@ public sealed class BreakGlassUseCase
         var approverTrustee = await _repo.FindActiveTrusteeAsync(tenantId, approverId, ct).ConfigureAwait(false);
         if (approverTrustee is null)
         {
-            await _audit.WriteAsync("bg.approve.approver_not_trustee", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.approve.approver_not_trustee", approverId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.NotTrustee, null);
         }
 
         var grant = await _repo.GetGrantAsync(tenantId, grantId, ct).ConfigureAwait(false);
         if (grant is null)
         {
-            await _audit.WriteAsync("bg.approve.not_found", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.approve.not_found", approverId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.NotFound, null);
         }
 
@@ -170,7 +176,7 @@ public sealed class BreakGlassUseCase
         catch (InvalidOperationException)
         {
             // Self-approve, artıq qərara bağlanmış, təsdiq pəncərəsi bağlanmış.
-            await _audit.WriteAsync("bg.approve.invalid_state", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.approve.invalid_state", approverId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.InvalidState, grant);
         }
         catch (ArgumentOutOfRangeException)
@@ -180,7 +186,7 @@ public sealed class BreakGlassUseCase
 
         await _repo.SaveGrantAsync(grant, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(grant.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("bg.approve.granted", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("bg.approve.granted", approverId, auditScope, ct).ConfigureAwait(false);
         return new BreakGlassResult(BreakGlassOutcome.Ok, grant);
     }
 
@@ -205,6 +211,9 @@ public sealed class BreakGlassUseCase
         Guid tenantId, Guid grantId, Guid approverId, string reason,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new BreakGlassResult(BreakGlassOutcome.UntrustedClock, null);
@@ -215,13 +224,13 @@ public sealed class BreakGlassUseCase
         try { grant.Reject(approverId, now, reason); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("bg.reject.invalid_state", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.reject.invalid_state", approverId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.InvalidState, grant);
         }
 
         await _repo.SaveGrantAsync(grant, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(grant.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("bg.reject.recorded", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("bg.reject.recorded", approverId, auditScope, ct).ConfigureAwait(false);
         return new BreakGlassResult(BreakGlassOutcome.Ok, grant);
     }
 
@@ -249,6 +258,9 @@ public sealed class BreakGlassUseCase
         Guid tenantId, Guid grantId, Guid rootId, string reason,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new BreakGlassResult(BreakGlassOutcome.UntrustedClock, null);
@@ -259,13 +271,13 @@ public sealed class BreakGlassUseCase
         try { grant.Revoke(rootId, now, reason); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("bg.revoke.invalid_state", rootId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bg.revoke.invalid_state", rootId, auditScope, ct).ConfigureAwait(false);
             return new BreakGlassResult(BreakGlassOutcome.InvalidState, grant);
         }
 
         await _repo.SaveGrantAsync(grant, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(grant.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("bg.revoke.done", rootId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("bg.revoke.done", rootId, auditScope, ct).ConfigureAwait(false);
         return new BreakGlassResult(BreakGlassOutcome.Ok, grant);
     }
 }

@@ -54,6 +54,41 @@ public sealed class ShiftHandoffNote : AggregateRoot
         AcknowledgedAt = acknowledgedAt;
     }
 
+    /// <summary>HİDRASİYA konstruktoru — <c>maxLength</c> YOXLANILMIR. Bax
+    /// <see cref="Reconstitute"/> başlığı.</summary>
+    private ShiftHandoffNote(
+        Guid noteId, Guid tenantId, Guid storeId, Guid authorEmployeeId,
+        string note, DateOnly workDate, DateTimeOffset createdAt,
+        Guid? acknowledgedBy, DateTimeOffset? acknowledgedAt)
+    {
+        Id = noteId;
+        TenantId = tenantId;
+        StoreId = storeId;
+        AuthorEmployeeId = authorEmployeeId;
+        Note = note ?? string.Empty;
+        WorkDate = workDate;
+        CreatedAt = createdAt;
+        AcknowledgedBy = acknowledgedBy;
+        AcknowledgedAt = acknowledgedAt;
+    }
+
+    /// <summary>
+    /// DB sətrindən BƏRPA.
+    /// <para>
+    /// <b><c>maxLength</c> QƏSDƏN yoxlanılmır:</b> yuxarı hədd Root parametridir
+    /// (<c>SHIFT_HANDOFF_NOTE_MAX_CHARS</c>) və AZALDILA bilər. Bərpa onu tətbiq etsəydi,
+    /// həddi kiçildən bir konfiqurasiya dəyişikliyi ARTIQ yazılmış qeydləri oxunmaz edərdi —
+    /// yəni növbəti işçi kassa vəziyyəti barədə xəbərdarlığı görməzdi. Hədd YAZMA qaydasıdır
+    /// və ictimai konstruktorda qalır.
+    /// </para>
+    /// </summary>
+    public static ShiftHandoffNote Reconstitute(
+        Guid noteId, Guid tenantId, Guid storeId, Guid authorEmployeeId,
+        string note, DateOnly workDate, DateTimeOffset createdAt,
+        Guid? acknowledgedBy, DateTimeOffset? acknowledgedAt) =>
+        new(noteId, tenantId, storeId, authorEmployeeId, note, workDate, createdAt,
+            acknowledgedBy, acknowledgedAt);
+
     public Guid Id { get; }
     public Guid TenantId { get; }
     public Guid StoreId { get; }

@@ -26,7 +26,37 @@ public enum SystemLimitKey
     LeaveAllowanceSource,
     LeaveAllowanceFixedMinutes,
     AnnualLeaveCountsAsWorkedDay,
+    // ── Gecikmə cərimələri (İDARƏ OLUNAN) ────────────────────────────────────
+    // İKİ AYRI gecikmə növü var və hər biri müstəqil idarə olunur:
+    //   1. FASİLƏDƏN gecikmə — işçi icazə alıb çıxır, vaxtında qayıtmır
+    //      (`leave_requests.delay_minutes`).
+    //   2. İŞƏ gecikmə — işçi növbənin başlanğıcına gecikir
+    //      (`attendance_records.late_minutes`, `LATE_TOLERANCE_MINUTES` güzəştindən sonra).
+    // Hər ikisi üçün: dərəcə (AZN/dəq) + bir hadisə üzrə tavan.
+    // Dərəcə 0 → həmin növ üzrə pul cəriməsi yaranmır (BR-002 fail-safe).
     DelayFineRatePerMinute,
+    /// <summary>Fasilə gecikməsi cəriməsinin BİR hadisə üzrə tavanı (AZN). 0 = tavan yoxdur.</summary>
+    DelayFineMaxPerIncident,
+    /// <summary>İşə gecikmə cəriməsinin dərəcəsi (AZN/dəq). 0 = bu növ söndürülüb.</summary>
+    LateArrivalFineRatePerMinute,
+    /// <summary>İşə gecikmə cəriməsinin BİR hadisə üzrə tavanı (AZN). 0 = tavan yoxdur.</summary>
+    LateArrivalFineMaxPerIncident,
+
+    /// <summary>
+    /// Cərimə məbləğinin SAHİBKAR hesabına köçən faizi (0–100).
+    /// <para>
+    /// <b>NƏ DEYİL:</b> bu, işçidən tutulan məbləği ARTIRMIR. İşçinin premiyasından
+    /// tutulan yekun məbləğ dəyişmir — bu parametr həmin məbləğin NECƏ BÖLÜNDÜYÜNÜ
+    /// bildirir: 100 AZN cərimə + 70% → 70 AZN sahibkar payı, 30 AZN qalıq.
+    /// </para>
+    /// <para>
+    /// Yalnız «Premiya və Cərimə» Excel hesabatında GÖSTƏRİLİR (yeni J/K/L sütunları);
+    /// heç bir cərimə hesablamasına, etiraz və ya export qaydasına təsir etmir.
+    /// </para>
+    /// Defolt 0 → paylaşım sütunları sıfır göstərir (bölünmə yoxdur).
+    /// </summary>
+    FineOwnerSharePercent,
+
     ExceptionPageSize,
     ExceptionMaxFindingsPerRule,
     ExceptionNotifyMinSeverity,
@@ -270,6 +300,10 @@ public static class SystemLimitKeys
         [SystemLimitKey.LeaveAllowanceFixedMinutes] = "LEAVE_ALLOWANCE_FIXED_MINUTES",
         [SystemLimitKey.AnnualLeaveCountsAsWorkedDay] = "ANNUAL_LEAVE_COUNTS_AS_WORKED_DAY",
         [SystemLimitKey.DelayFineRatePerMinute] = "DELAY_FINE_RATE_PER_MINUTE",
+        [SystemLimitKey.DelayFineMaxPerIncident] = "DELAY_FINE_MAX_PER_INCIDENT",
+        [SystemLimitKey.LateArrivalFineRatePerMinute] = "LATE_ARRIVAL_FINE_RATE_PER_MINUTE",
+        [SystemLimitKey.LateArrivalFineMaxPerIncident] = "LATE_ARRIVAL_FINE_MAX_PER_INCIDENT",
+        [SystemLimitKey.FineOwnerSharePercent] = "FINE_OWNER_SHARE_PERCENT",
         [SystemLimitKey.ExceptionPageSize] = "EXCEPTION_PAGE_SIZE",
         [SystemLimitKey.ExceptionMaxFindingsPerRule] = "EXCEPTION_MAX_FINDINGS_PER_RULE",
         [SystemLimitKey.ExceptionNotifyMinSeverity] = "EXCEPTION_NOTIFY_MIN_SEVERITY",

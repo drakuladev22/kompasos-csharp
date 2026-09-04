@@ -59,6 +59,35 @@ public sealed class ShiftSwapRequest : AggregateRoot
             requestId, tenantId, employeeId, targetDate, cleaned, createdAt));
     }
 
+    /// <summary>
+    /// DB sətrindən BƏRPA (hidrasiya) — <c>Fine.Reconstitute</c> ilə eyni naxış.
+    /// <para>
+    /// <b>Qərar metodlarından KEÇMİR:</b> <see cref="Approve"/>/<see cref="Reject"/> hər çağırışda
+    /// <c>ShiftSwapDecidedEvent</c> yazır və «artıq qərar alıb» yoxlamasına ilişərdi. Konstruktorun
+    /// yazdığı <c>ShiftSwapRequestedEvent</c> <see cref="AggregateRoot.DiscardEvents"/> ilə atılır —
+    /// bərpa «yeni sorğu göndərildi» demək deyil.
+    /// </para>
+    /// </summary>
+    public static ShiftSwapRequest Reconstitute(
+        Guid requestId, Guid tenantId, Guid employeeId, DateOnly targetDate,
+        string reason, DateTimeOffset createdAt,
+        Guid? requestedModeId, Guid? storeId,
+        SwapStatus status,
+        string? managerNote, Guid? managerId,
+        Guid? decidedBy, string? decisionReason, DateTimeOffset? decidedAt)
+    {
+        var req = new ShiftSwapRequest(
+            requestId, tenantId, employeeId, targetDate, reason, createdAt, requestedModeId, storeId);
+        req.DiscardEvents();
+        req.Status = status;
+        req.ManagerNote = managerNote;
+        req.ManagerId = managerId;
+        req.DecidedBy = decidedBy;
+        req.DecisionReason = decisionReason;
+        req.DecidedAt = decidedAt;
+        return req;
+    }
+
     public Guid Id { get; }
     public Guid TenantId { get; }
     public Guid EmployeeId { get; }

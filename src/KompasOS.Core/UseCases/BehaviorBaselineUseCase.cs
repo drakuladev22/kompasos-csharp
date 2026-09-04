@@ -73,7 +73,7 @@ public sealed class BehaviorBaselineUseCase
         }
 
         await _audit.WriteAsync(
-            $"behavior.baseline.recalculated:{updated}:{windowDays}", subjectId: null, TenantScope.Root, ct).ConfigureAwait(false);
+            $"behavior.baseline.recalculated:{updated}:{windowDays}", subjectId: null, scope, ct).ConfigureAwait(false);
 
         return new BaselineRecalculationReport(tenantId, now, windowDays, since, until, updated);
     }

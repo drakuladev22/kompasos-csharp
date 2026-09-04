@@ -66,16 +66,30 @@ public class MorningCheckInStoreScopeTests
         Assert.Equal(2, att.CreateCalls);
     }
 
+    /// <summary>
+    /// Y-04 (qalıq) — köhnə <c>StartAsync(Guid, string, ct)</c> overload-u SİLİNDİ. O,
+    /// <c>TenantScope.Root</c> ötürürdü: mağaza assertion-ı atlanır, credential oxu/yazısında
+    /// tenant filtri sönür, audit sətri tenant-sız qalırdı.
+    ///
+    /// <para>
+    /// <b>Bu test köhnə «legacy imza hələ işləyir» testinin YERİNƏ gəlir.</b> Sadəcə silmək
+    /// kifayət etmirdi: <c>StoreScope.AllStores(TenantScope.Root)</c> eyni yolu ön qapıdan
+    /// yenidən açardı. Ona görə qadağa scope-un ÖZÜNDƏ yoxlanılır.
+    /// </para>
+    /// <para>Sabotaj: <c>StartInternalAsync</c>-dəki <c>scope.IsRoot</c> yoxlamasını sil.</para>
+    /// </summary>
     [Fact]
-    public async Task Legacy_imza_hələ_də_işləyir_backwards_compat()
+    public async Task Root_scope_ilə_check_in_fail_closed_rədd_edilir()
     {
         var att = new NoopAttendance();
         var uc = BuildUc(att);
+        var rootScope = StoreScope.AllStores(TenantScope.Root);
 
-        var r = await uc.StartAsync(Emp, "1234");
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => uc.StartAsync(rootScope, Emp, KioskStore, "1234"));
 
-        Assert.Equal(CheckInOutcome.PendingOperatorApproval, r.Outcome);
-        Assert.NotNull(r.AttendanceId);
+        // Fail-closed: heç bir attendance sətri yaradılmadı.
+        Assert.Equal(0, att.CreateCalls);
     }
 
     private static MorningCheckInUseCase BuildUc(NoopAttendance att) =>
@@ -122,8 +136,10 @@ public class MorningCheckInStoreScopeTests
             CreateCalls++;
             return Task.FromResult(Guid.NewGuid());
         }
-        public Task<bool> VerifyAsync(Guid a, Guid o, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<AttendanceVerifyResult> VerifyAsync(Guid a, Guid o, CancellationToken ct = default)
+            => Task.FromResult(new AttendanceVerifyResult(true, null, null, null, false, 0));
         public Task<bool> RejectAsync(Guid a, Guid o, string r, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> RevertVerificationAsync(Guid a, Guid o, CancellationToken ct = default) => Task.FromResult(true);
     }
     private sealed class NoopAudit : IAuditLog
     {

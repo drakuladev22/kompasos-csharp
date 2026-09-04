@@ -1,0 +1,329 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Infrastructure;
+using KompasOS.Core.Interfaces;
+using KompasOS.Core.UseCases;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace KompasOS.Infrastructure.Database;
+
+// Bu fayl `kompasos.attendance_records` üzərində İKİ portu saxlayır: yazma
+// (`IAttendanceStore`, Morning Check-in axını) və toplu oxu (`IAttendanceQueryStore`,
+// aylıq davamiyyət hesabatı). Eyni cədvəl, eyni sütun adları — ayrı fayllara bölmək
+// "hansı sütun hansı statusda dolur?" qərarını iki başlıqda saxlayardı.
+//
+// ─────────────────────────────────────────────────────────────────────────────
+// TENANT SCOPE BOŞLUĞU — AÇIQ ETİRAF
+// ─────────────────────────────────────────────────────────────────────────────
+// `IAttendanceStore`/`IAttendanceQueryStore` imzalarında tenant parametri YOXDUR
+// (Batch B refactor-u hələ bu portlara çatmayıb). Ona görə bu adapterlər sessiyanı
+// `TenantScope.Root` ilə açır. Bu, "tenant izolyasiyası yoxdur" demək DEYİL:
+//   * yazma yolunda tenant sətrin ÖZÜNDƏN gəlir (`employees` JOIN-i ilə) — yəni səhv
+//     tenant-a sətir yazmaq mümkün deyil;
+//   * Verify/Reject sətri təsadüfi UUID PK ilə ünvanlayır (təxminlə tapılmır);
+//   * çağıran UC-lər `StoreScope.Assert` ilə mağaza sərhədini onsuz da yoxlayır.
+// Buna baxmayaraq bu, sxem deyil İNTERFEYS qüsurudur və hesabatda qeyd olunub —
+// port `TenantScope` qəbul edən kimi buradakı `Root` sətirlərini dəyişmək kifayətdir.
+
+/// <summary>
+/// SPEC — Morning Check-in yazma yolu (<see cref="IAttendanceStore"/>) →
+/// <c>kompasos.attendance_records</c>.
+/// <para>
+/// <b><c>work_date</c> MAĞAZANIN YERLİ TARİXİDİR, UTC-nin deyil:</b>
+/// <c>(@at AT TIME ZONE s.timezone)::date</c> ilə DB-də hesablanır. C# tərəfdə
+/// <c>serverTime.UtcDateTime.Date</c> yazsaydıq, UTC+4 mağazasında saat 02:00-da gələn işçi
+/// ƏVVƏLKİ günün sətrinə düşərdi və <c>(employee_id, work_date)</c> unikallığı səhv günü
+/// bağlayardı.
+/// </para>
+/// </summary>
+public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAttendanceStore
+{
+    /// <summary>DB <c>chk_attendance_rejected</c> ilə eyni minimum — Postgres CHECK
+    /// pozuntusunu xam <c>PostgresException</c> kimi yuxarı buraxmaq əvəzinə burada
+    /// oxunaqlı domen mesajı veririk.</summary>
+    private const int MinRejectReasonLength = 10;
+
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseAttendanceStore> _log;
+
+    public SupabaseAttendanceStore(IConfigManager config, ILogger<SupabaseAttendanceStore> log)
+    {
+        _config = config;
+        _log = log;
+    }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
+    }
+
+    /// <summary>
+    /// <c>INSERT … SELECT FROM employees JOIN stores</c> — tenant və mağaza sətrin özündən
+    /// gəlir, çünki port yalnız <paramref name="employeeId"/> ötürür. İşçi yoxdursa və ya
+    /// mağazaya bağlı deyilsə HEÇ NƏ yazılmır: <c>RETURNING</c> boş qalır və açıq istisna atılır
+    /// (mağazasız işçi üçün <c>store_id NOT NULL</c> sütununu uydurmaq olmaz).
+    /// </summary>
+    public async Task<Guid> CreatePendingAsync(
+        Guid employeeId, DateTimeOffset serverTime, CancellationToken cancellationToken = default)
+    {
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — davamiyyət sətri yazıla bilmədi " +
+                "(attendance AUDİT-KRİTİKdir, sükutla atlanmır).");
+
+        await using var session = await src.OpenScopedAsync(TenantScope.Root, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            INSERT INTO kompasos.attendance_records
+                (id, tenant_id, employee_id, store_id, work_date,
+                 check_in_status, requested_at, updated_at)
+            SELECT gen_random_uuid(), e.tenant_id, e.id, e.store_id,
+                   (@at AT TIME ZONE s.timezone)::date,
+                   'PENDING_VERIFICATION'::kompasos.check_in_status, @at, now()
+              FROM kompasos.employees e
+              JOIN kompasos.stores    s ON s.id = e.store_id
+             WHERE e.id = @e
+            ON CONFLICT (employee_id, work_date) DO UPDATE SET
+                check_in_status = 'PENDING_VERIFICATION'::kompasos.check_in_status,
+                requested_at    = EXCLUDED.requested_at,
+                reject_reason   = NULL,
+                rejected_at     = NULL,
+                updated_at      = now()
+            RETURNING id", session.Connection);
+        cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = serverTime;
+
+        var id = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        if (id is not Guid recordId)
+            throw new InvalidOperationException(
+                $"İşçi {employeeId} tapılmadı və ya mağazaya bağlı deyil — davamiyyət sətri açıla bilmədi.");
+
+        return recordId;
+    }
+
+    /// <summary>
+    /// <c>WHERE … AND check_in_status = 'PENDING_VERIFICATION'</c> şərti idempotentliyi verir:
+    /// iki operator eyni sətri paralel təsdiqləsə ikincisi 0 sətir toxunur və
+    /// <see cref="AttendanceVerifyResult.NotApplied"/> alır — yəni <c>verified_by</c>
+    /// birincinin üzərinə sükutla yazılmır.
+    /// <para>
+    /// <b><c>RETURNING</c> niyə:</b> işə gecikmə cəriməsi <c>is_late</c>/<c>late_minutes</c>
+    /// dəyərlərindən hesablanır. Onları ayrıca <c>SELECT</c> ilə oxusaydıq UPDATE ilə SELECT
+    /// arasında yarış pəncərəsi açılardı (sətir bu aralıqda dəyişə/silinə bilər) — pul kəsintisinin
+    /// bazası EYNİ atomik əməliyyatdan gəlməlidir.
+    /// </para>
+    /// </summary>
+    public async Task<AttendanceVerifyResult> VerifyAsync(
+        Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default)
+    {
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — davamiyyət təsdiqi yazıla bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(TenantScope.Root, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.attendance_records
+               SET check_in_status = 'VERIFIED'::kompasos.check_in_status,
+                   verified_at     = now(),
+                   verified_by     = @op,
+                   updated_at      = now()
+             WHERE id = @id
+               AND check_in_status = 'PENDING_VERIFICATION'::kompasos.check_in_status
+            -- Açıq cast: sütunun DB tipi (smallint/integer/bool) nə olursa olsun oxuma
+            -- tərəfdə tip uyğunsuzluğu ilə çökməsin. NULL → false/0, çünki gecikmə
+            -- MƏLUM DEYİLSƏ cərimə yaranmamalıdır (işçinin xeyrinə fail-safe).
+            RETURNING tenant_id, employee_id, store_id,
+                      COALESCE(is_late, false)::boolean,
+                      COALESCE(late_minutes, 0)::int",
+            session.Connection);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = attendanceId;
+        cmd.Parameters.Add("@op", NpgsqlDbType.Uuid).Value = verifiedByOperatorId;
+
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            _log.LogWarning("ATTENDANCE_VERIFY_NOOP id={Id} — sətir yoxdur və ya artıq qərar alıb.", attendanceId);
+            return AttendanceVerifyResult.NotApplied;
+        }
+
+        return new AttendanceVerifyResult(
+            Ok: true,
+            TenantId: r.GetGuid(0),
+            EmployeeId: r.GetGuid(1),
+            StoreId: r.GetGuid(2),
+            IsLate: r.GetBoolean(3),
+            LateMinutes: r.GetInt32(4));
+    }
+
+    /// <summary>
+    /// SAGA kompensasiyası — <c>VERIFIED → PENDING_VERIFICATION</c>.
+    /// <para>
+    /// <c>AND verified_by = @op</c> şərti: yalnız TƏSDİQİ EDƏN operatorun sətri geri qaytarılır.
+    /// Bu şərt olmasaydı, paralel ikinci operatorun uğurlu təsdiqi birinci operatorun uğursuz
+    /// cərimə addımına görə ləğv olunardı.
+    /// </para>
+    /// <para>
+    /// <c>verified_at</c>/<c>verified_by</c> NULL-a qaytarılır ki, sətir «heç vaxt təsdiqlənməmiş»
+    /// vəziyyətinə tam qayıtsın — qalıq <c>verified_by</c> hesabatda saxta təsdiq göstərərdi.
+    /// </para>
+    /// </summary>
+    public async Task<bool> RevertVerificationAsync(
+        Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default)
+    {
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — davamiyyət təsdiqi geri qaytarıla bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(TenantScope.Root, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.attendance_records
+               SET check_in_status = 'PENDING_VERIFICATION'::kompasos.check_in_status,
+                   verified_at     = NULL,
+                   verified_by     = NULL,
+                   updated_at      = now()
+             WHERE id = @id
+               AND check_in_status = 'VERIFIED'::kompasos.check_in_status
+               AND verified_by = @op",
+            session.Connection);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = attendanceId;
+        cmd.Parameters.Add("@op", NpgsqlDbType.Uuid).Value = verifiedByOperatorId;
+
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (affected == 0)
+            _log.LogWarning(
+                "ATTENDANCE_COMPENSATION_NOOP id={Id} op={Op} — sətir bu operator tərəfindən " +
+                "təsdiqlənmiş halda tapılmadı; ƏL İLƏ uzlaşdırma tələb oluna bilər.",
+                attendanceId, verifiedByOperatorId);
+        return affected > 0;
+    }
+
+    /// <inheritdoc cref="VerifyAsync"/>
+    public async Task<bool> RejectAsync(
+        Guid attendanceId, Guid rejectedByOperatorId, string reason, CancellationToken cancellationToken = default)
+    {
+        var cleaned = (reason ?? string.Empty).Trim();
+        if (cleaned.Length < MinRejectReasonLength)
+            throw new ArgumentException(
+                $"Rədd səbəbi minimum {MinRejectReasonLength} simvol olmalıdır (DB chk_attendance_rejected).",
+                nameof(reason));
+
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — davamiyyət rəddi yazıla bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(TenantScope.Root, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.attendance_records
+               SET check_in_status = 'REJECTED'::kompasos.check_in_status,
+                   reject_reason   = @reason,
+                   rejected_at     = now(),
+                   verified_by     = @op,
+                   updated_at      = now()
+             WHERE id = @id
+               AND check_in_status = 'PENDING_VERIFICATION'::kompasos.check_in_status",
+            session.Connection);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = attendanceId;
+        cmd.Parameters.Add("@op", NpgsqlDbType.Uuid).Value = rejectedByOperatorId;
+        cmd.Parameters.Add("@reason", NpgsqlDbType.Text).Value = cleaned;
+
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (affected == 0)
+            _log.LogWarning("ATTENDANCE_REJECT_NOOP id={Id} — sətir yoxdur və ya artıq qərar alıb.", attendanceId);
+        return affected > 0;
+    }
+}
+
+/// <summary>
+/// Aylıq davamiyyət hesabatı (<see cref="IAttendanceQueryStore"/>) →
+/// <c>kompasos.attendance_records</c> + <c>employees</c> + <c>stores</c>.
+/// <para>
+/// <b><see cref="AttendanceRow.CheckOut"/> HƏMİŞƏ <c>null</c>-dur:</b> canlı sxemada
+/// <c>attendance_records</c> yalnız GÜNÜN BAŞLANĞICINI saxlayır (<c>requested_at</c> /
+/// <c>verified_at</c>) — «çıxış vaxtı» sütunu YOXDUR. Bunu <c>verified_at</c> ilə doldurmaq
+/// hesabatda saxta çıxış saatı göstərərdi, ona görə sahə bilərəkdən boş qalır (bax hesabat).
+/// </para>
+/// <para>
+/// <b>Saatlar mağazanın YERLİ zonasındadır:</b> <c>AT TIME ZONE s.timezone</c> DB-də tətbiq
+/// olunur — <see cref="TimeOnly"/> zona daşımadığı üçün çevrilmə C#-a qalsaydı hesabat
+/// serverin zonasına görə sürüşərdi.
+/// </para>
+/// </summary>
+public sealed class SupabaseAttendanceQueryStore : TenantScopedRepositoryBase, IAttendanceQueryStore
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseAttendanceQueryStore> _log;
+
+    public SupabaseAttendanceQueryStore(IConfigManager config, ILogger<SupabaseAttendanceQueryStore> log)
+    {
+        _config = config;
+        _log = log;
+    }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
+    }
+
+    public async Task<IReadOnlyList<AttendanceRow>> GetMonthlyAsync(
+        Guid storeId, int year, int month, CancellationToken cancellationToken = default)
+    {
+        if (month is < 1 or > 12)
+            throw new ArgumentOutOfRangeException(nameof(month), month, "Ay 1..12 aralığında olmalıdır.");
+
+        var rows = new List<AttendanceRow>();
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) return rows;   // oxu yolu — DSN yoxdursa boş nəticə normaldır.
+
+        var from = new DateOnly(year, month, 1);
+        var to = from.AddMonths(1);     // yarı-açıq interval: [from, to) — ayın son günü itmir.
+
+        await using var session = await src.OpenScopedAsync(TenantScope.Root, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT ar.employee_id,
+                   trim(e.first_name || ' ' || e.last_name)          AS full_name,
+                   ar.work_date,
+                   (ar.requested_at AT TIME ZONE s.timezone)::time   AS check_in_local,
+                   ar.check_in_status::text
+              FROM kompasos.attendance_records ar
+              JOIN kompasos.employees e ON e.id = ar.employee_id
+              JOIN kompasos.stores    s ON s.id = ar.store_id
+             WHERE ar.store_id  = @store
+               AND ar.work_date >= @from
+               AND ar.work_date <  @to
+             ORDER BY ar.work_date, e.last_name, e.first_name", session.Connection);
+        cmd.Parameters.Add("@store", NpgsqlDbType.Uuid).Value = storeId;
+        cmd.Parameters.Add("@from", NpgsqlDbType.Date).Value = from;
+        cmd.Parameters.Add("@to", NpgsqlDbType.Date).Value = to;
+
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(new AttendanceRow(
+                EmployeeId: r.GetGuid(0),
+                EmployeeName: r.GetString(1),
+                Day: r.GetFieldValue<DateOnly>(2),
+                CheckIn: r.IsDBNull(3) ? null : r.GetFieldValue<TimeOnly>(3),
+                CheckOut: null,   // sxemada çıxış sütunu yoxdur — bax sinif başlığı.
+                Status: r.GetString(4)));
+        }
+        return rows;
+    }
+}

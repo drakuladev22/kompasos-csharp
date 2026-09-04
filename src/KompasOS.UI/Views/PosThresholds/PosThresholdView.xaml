@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.PosThresholds.PosThresholdView"
+﻿<UserControl x:Class="KompasOS.UI.Views.PosThresholds.PosThresholdView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -26,11 +26,6 @@
                 <haulix:StatusBadge Kind="Məlumat" Label="HR/Audit qeydi"
                                     VerticalAlignment="Center" Margin="12,0,0,0" />
             </StackPanel>
-            <TextBlock Text="Endirim faizi, ləğv və geri qaytarma səlahiyyəti. Bu ekran POS əməliyyatını tutmur — HR/audit qeydidir."
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}"
-                       TextWrapping="Wrap"
-                       Margin="0,4,0,0" />
         </StackPanel>
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="pos-thresholds" />
@@ -155,14 +150,14 @@
                                Foreground="{DynamicResource Text.Primary}"
                                Margin="0,0,0,8" />
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                        <ToggleButton Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                        <ToggleButton Style="{StaticResource ToggleSwitch.Square}"
                                       IsChecked="{Binding CanVoid}"
                                       Margin="0,0,8,0" />
                         <TextBlock Text="Kassa çekini ləğv edə bilər (VOID)"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource Text.Primary}"
                                    Margin="0,0,24,0" />
-                        <ToggleButton Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                        <ToggleButton Style="{StaticResource ToggleSwitch.Square}"
                                       IsChecked="{Binding CanRefund}"
                                       Margin="0,0,8,0" />
                         <TextBlock Text="Geri qaytarma edə bilər (REFUND)"

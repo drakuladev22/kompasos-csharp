@@ -68,6 +68,31 @@ public sealed class OpenShiftPosting : AggregateRoot
                 postingId, tenantId, slot.StoreId, slot.ShiftDate, slot.WorkModeId, poster, createdAt));
     }
 
+    /// <summary>
+    /// DB sətrindən BƏRPA (hidrasiya) — <c>ShiftSwapRequest.Reconstitute</c> ilə eyni naxış.
+    /// <para>
+    /// <b>Vəziyyət metodlarından KEÇMİR:</b> <see cref="Claim"/> «elanı açan onu özü tuta bilməz»
+    /// yoxlamasına, <see cref="Cancel"/> isə səbəb uzunluğuna ilişərdi — halbuki bunlar YAZMA
+    /// qaydalarıdır, artıq mövcud sətri OXUMAĞIN şərti deyil. Konstruktorun yazdığı
+    /// <c>OpenShiftPostedEvent</c> <see cref="AggregateRoot.DiscardEvents"/> ilə atılır.
+    /// </para>
+    /// </summary>
+    public static OpenShiftPosting Reconstitute(
+        Guid postingId, Guid tenantId, OpenShiftSlot slot, Guid? postedBy, DateTimeOffset createdAt,
+        OpenShiftStatus status, Guid? claimedBy, DateTimeOffset? claimedAt,
+        Guid? cancelledBy, DateTimeOffset? cancelledAt, string? cancelReason)
+    {
+        var posting = new OpenShiftPosting(postingId, tenantId, slot, postedBy, createdAt);
+        posting.DiscardEvents();
+        posting.Status = status;
+        posting.ClaimedBy = claimedBy;
+        posting.ClaimedAt = claimedAt;
+        posting.CancelledBy = cancelledBy;
+        posting.CancelledAt = cancelledAt;
+        posting.CancelReason = cancelReason;
+        return posting;
+    }
+
     public Guid Id { get; }
     public Guid TenantId { get; }
     public OpenShiftSlot Slot { get; }

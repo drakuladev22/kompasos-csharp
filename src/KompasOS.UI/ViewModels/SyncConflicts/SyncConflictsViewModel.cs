@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
@@ -39,10 +39,31 @@ public partial class SyncConflictsViewModel : ObservableObject
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private SyncConflictRowViewModel? _selectedConflict;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public bool CanResolve =>
-        PermissionCatalog.DefaultsByRole[_actor.ActorRole].Contains(Permission.CanResolveSyncConflicts);
+        _actor.HasPermission(Permission.CanResolveSyncConflicts);
 
     public SyncConflictsViewModel(
         SyncConflictsUseCase uc,
@@ -108,7 +129,8 @@ public partial class SyncConflictsViewModel : ObservableObject
             $"Həll: {resolution.LabelAz()}",
             $"«{target.TableName}» / {target.RecordId} — həll qeydi " +
             $"(min. {SyncConflict.MinNoteLength} simvol). Bu qeyd audit sətrində qalır:",
-            SyncConflict.MinNoteLength);
+            SyncConflict.MinNoteLength,
+            hint: "Həll qeydi");
         if (reason is null) return;
 
         try

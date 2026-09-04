@@ -40,5 +40,29 @@ public interface IRootControlService
     }
 
     /// <remarks>Batch B refactor: metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
+    [Obsolete("Tenant scope məcburidir — SetAsync(TenantScope, ...) overload-una keç.")]
     Task<bool> SetAsync(string key, string rawValue, Guid actorId, SystemRole actorRole, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tenant-scope-lu yazı.
+    /// <para>
+    /// <b>NİYƏ TENANT MƏCBURİDİR:</b> <c>system_limits</c>-in birincil açarı
+    /// <c>(tenant_id, limit_key)</c>-dir — hər şirkətin ÖZ dəyəri var. Tenant-siz yazı
+    /// ya səhv şirkətin parametrini dəyişər, ya da NOT NULL pozuntusu verər. Vendor bir
+    /// PC-dən bir neçə şirkət idarə etdiyi üçün «hansı şirkət?» sualı təxmin edilə bilməz.
+    /// </para>
+    /// <para>
+    /// <b>Default impl:</b> köhnə tenant-siz metoda düşür ki, test/in-memory adapter-ləri
+    /// override etməyə məcbur olmasın. Real Postgres adapter-i
+    /// (<c>SupabaseRootControlService</c>) override edir və Root scope ilə çağırışı
+    /// AÇIQ istisna ilə rədd edir.
+    /// </para>
+    /// </summary>
+    Task<bool> SetAsync(TenantScope tenantScope, string key, string rawValue,
+                        Guid actorId, SystemRole actorRole, CancellationToken cancellationToken = default)
+    {
+#pragma warning disable CS0618
+        return SetAsync(key, rawValue, actorId, actorRole, cancellationToken);
+#pragma warning restore CS0618
+    }
 }

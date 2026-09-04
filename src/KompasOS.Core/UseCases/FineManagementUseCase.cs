@@ -75,7 +75,7 @@ public sealed class FineManagementUseCase
 
         var scope = TenantScope.Create(tenantId);
         await RequirePublishAsync(scope, actorId, "fine.publish_batch", ct).ConfigureAwait(false);
-        var now = await RequireTrustedNowAsync(actorId, "fine.publish_batch", ct).ConfigureAwait(false);
+        var now = await RequireTrustedNowAsync(scope, actorId, "fine.publish_batch", ct).ConfigureAwait(false);
         var batchId = Guid.NewGuid();
 
         var pending = await _repo.ListPendingReviewAsync(scope, storeId, ct).ConfigureAwait(false);
@@ -88,7 +88,7 @@ public sealed class FineManagementUseCase
             await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
             applied.Add(fine.Id);
         }
-        await _audit.WriteAsync($"fine.batch.published:{batchId}:{applied.Count}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.batch.published:{batchId}:{applied.Count}", actorId, scope, ct).ConfigureAwait(false);
         return new BatchResult(batchId, applied);
     }
 
@@ -104,7 +104,7 @@ public sealed class FineManagementUseCase
 
         var scope = TenantScope.Create(tenantId);
         await RequirePublishAsync(scope, actorId, "fine.discard_batch", ct).ConfigureAwait(false);
-        var now = await RequireTrustedNowAsync(actorId, "fine.discard_batch", ct).ConfigureAwait(false);
+        var now = await RequireTrustedNowAsync(scope, actorId, "fine.discard_batch", ct).ConfigureAwait(false);
         var batchId = Guid.NewGuid();
 
         var applied = new List<Guid>();
@@ -123,7 +123,7 @@ public sealed class FineManagementUseCase
             await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
             applied.Add(id);
         }
-        await _audit.WriteAsync($"fine.batch.discarded:{batchId}:{applied.Count}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.batch.discarded:{batchId}:{applied.Count}", actorId, scope, ct).ConfigureAwait(false);
         return new BatchResult(batchId, applied);
     }
 
@@ -142,7 +142,7 @@ public sealed class FineManagementUseCase
 
         var scope = TenantScope.Create(tenantId);
         await RequirePublishAsync(scope, actorId, "fine.reverse", ct).ConfigureAwait(false);
-        var now = await RequireTrustedNowAsync(actorId, "fine.reverse", ct).ConfigureAwait(false);
+        var now = await RequireTrustedNowAsync(scope, actorId, "fine.reverse", ct).ConfigureAwait(false);
 
         var fine = await _repo.GetByIdAsync(scope, fineId, ct).ConfigureAwait(false);
         if (fine is null || fine.TenantId != tenantId)
@@ -155,7 +155,7 @@ public sealed class FineManagementUseCase
         fine.Reverse(actorId, now, reason, appealId: null, newAmount: newAmount);
         await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"fine.reversed:{fine.Id}:{fine.Status}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.reversed:{fine.Id}:{fine.Status}", actorId, scope, ct).ConfigureAwait(false);
         return fine;
     }
 
@@ -175,16 +175,18 @@ public sealed class FineManagementUseCase
     {
         if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanPublishFines, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, scope, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_publish_fines» səlahiyyəti yoxdur.");
     }
 
-    private async Task<DateTimeOffset> RequireTrustedNowAsync(Guid actorId, string auditKey, CancellationToken ct)
+    // Wave 7 audit tenant izolyasiyası: çağıran metodda tenant əlçatandır — auditScope param kimi ötürülür
+    // (əvvəl köməkçi metod Root yazırdı və rədd/permission-denied sətrləri tenant_id NULL düşürdü).
+    private async Task<DateTimeOffset> RequireTrustedNowAsync(TenantScope auditScope, Guid actorId, string auditKey, CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == Domain.Attendance.TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync($"{auditKey}.untrusted_clock", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"{auditKey}.untrusted_clock", actorId, auditScope, ct).ConfigureAwait(false);
             throw new InvalidOperationException("Server vaxtı doğrulanmayıb — cərimə qərarı dayandırıldı.");
         }
         return now;

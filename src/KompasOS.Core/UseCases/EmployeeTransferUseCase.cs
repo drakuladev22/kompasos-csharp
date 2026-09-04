@@ -35,13 +35,69 @@ public sealed class EmployeeTransferUseCase
     }
 
     /// <summary>
-    /// Köçürmə sorğusu göndərir.
+    /// SELF-SERVICE köçürmə sorğusu — işçi ÖZ adına başqa filiala keçmək istəyir.
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca giriş nöqtəsi (K-17):</b> <see cref="SubmitAsync"/> scope-u HƏM mənbə,
+    /// HƏM hədəf mağaza üçün yoxlayır — bu, MENECER yolu üçün düzgündür: kimisə köçürən
+    /// şəxsin hər iki filial üzərində səlahiyyəti olmalıdır. Lakin kiosk işçisinin scope-u
+    /// öz filialı ilə məhdudlaşır, ona görə həmin yoxlama self-service sorğunu STRUKTUR
+    /// olaraq imkansız edirdi — işçi heç vaxt köçürmə istəyə bilməzdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Fərq prinsipialdır:</b> işçi hədəf filial üzərində QƏRAR VERMİR, ora keçməyi
+    /// XAHİŞ EDİR. Qərarı HR/CEO <see cref="ApproveAsync"/> ilə verir və MƏHZ orada hər iki
+    /// mağaza üzərində səlahiyyət tələb olunur. Eyni ayrım <see cref="WithdrawAsync"/>-də də
+    /// var: «öz tələbindən əl çəkmək» ≠ «kiməsə qərar vermək».
+    /// </para>
+    ///
+    /// <para>
+    /// Python qarşılığı: <c>presentation/controllers/transfer_requests.py::_submit</c> →
+    /// <c>transfer_requests.submit(tenant_id, employee, to_store_id, reason)</c> — orada da
+    /// mənbə filial İŞÇİDƏN törəyir və hədəf üzərində heç bir səlahiyyət yoxlanmır.
+    /// </para>
+    /// </summary>
+    /// <param name="requesterId">
+    /// Çağıranın kimliyi. <paramref name="employeeId"/>-dən fərqlidirsə əməliyyat RƏDD edilir —
+    /// bu yol yalnız öz sorğunu yaratmaq üçündür, başqasının adına sorğu vermək üçün deyil.
+    /// </param>
+    public async Task<TransferResult> SubmitOwnAsync(
+        StoreScope actorStoreScope,
+        Guid tenantId, Guid requesterId, Guid employeeId, Guid fromStoreId, Guid toStoreId,
+        string reason, DateOnly? effectiveDate = null,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        if (requesterId != employeeId)
+        {
+            // Başqasının adına self-service sorğu YARADILA BİLMƏZ — belə hal menecer
+            // yoludur və hər iki mağaza üzərində səlahiyyət tələb edir.
+            throw new UnauthorizedAccessException(
+                "Self-service köçürmə sorğusu yalnız öz adınıza yaradıla bilər.");
+        }
+
+        // YALNIZ mənbə mağaza yoxlanılır: işçi öz filialındadır. Hədəf üzərində səlahiyyət
+        // TƏLƏB OLUNMUR — qərar mərhələsi (`ApproveAsync`) onu onsuz da yoxlayır.
+        actorStoreScope.Assert(fromStoreId, "transfer.submit_own");
+
+        return await SubmitInternalAsync(
+            tenantId, employeeId, fromStoreId, toStoreId, reason, effectiveDate, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Köçürmə sorğusu göndərir (MENECER yolu).
     /// <para>
     /// <b>Batch D — Wave 13 D9 StoreScope integration:</b> sorğu-verən aktor həm mənbə
     /// (<paramref name="fromStoreId"/>) həm də hədəf (<paramref name="toStoreId"/>) mağazaya çıxışı
     /// olmalıdır. Store Manager öz mağazasından başqa mağazaya işçi köçürməyə cəhd etsə,
     /// hədəf mağaza scope-dan kənar olduğu üçün atılır. HR/CEO/Root <see cref="StoreScopeCategory.AllStores"/>
     /// ilə hər iki tərəfə çıxış tapır.
+    /// </para>
+    /// <para>
+    /// İşçinin ÖZ adına verdiyi sorğu üçün <see cref="SubmitOwnAsync"/> istifadə olunur —
+    /// orada hədəf mağaza üzərində səlahiyyət tələb olunmur (bax həmin metodun izahı).
     /// </para>
     /// </summary>
     public async Task<TransferResult> SubmitAsync(
@@ -68,6 +124,9 @@ public sealed class EmployeeTransferUseCase
         string reason, DateOnly? effectiveDate,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new TransferResult(TransferOutcome.UntrustedClock, null);
@@ -76,7 +135,7 @@ public sealed class EmployeeTransferUseCase
         var openRequest = await _repo.FindOpenForEmployeeAsync(tenantId, employeeId, ct).ConfigureAwait(false);
         if (openRequest is not null)
         {
-            await _audit.WriteAsync("transfer.submit.already_open", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("transfer.submit.already_open", employeeId, auditScope, ct).ConfigureAwait(false);
             return new TransferResult(TransferOutcome.AlreadyOpen, openRequest);
         }
 
@@ -92,13 +151,13 @@ public sealed class EmployeeTransferUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("transfer.submit.invalid", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("transfer.submit.invalid", employeeId, auditScope, ct).ConfigureAwait(false);
             return new TransferResult(TransferOutcome.InvalidInput, null);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.submit.pending", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("transfer.submit.pending", employeeId, auditScope, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
@@ -123,6 +182,9 @@ public sealed class EmployeeTransferUseCase
     private async Task<TransferResult> ApproveInternalAsync(
         Guid tenantId, Guid requestId, Guid approverId, CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new TransferResult(TransferOutcome.UntrustedClock, null);
@@ -133,13 +195,13 @@ public sealed class EmployeeTransferUseCase
         try { request.Approve(approverId, now); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("transfer.approve.invalid_or_self", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("transfer.approve.invalid_or_self", approverId, auditScope, ct).ConfigureAwait(false);
             return new TransferResult(TransferOutcome.InvalidState, request);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.approve.granted", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("transfer.approve.granted", approverId, auditScope, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
@@ -167,6 +229,9 @@ public sealed class EmployeeTransferUseCase
         Guid tenantId, Guid requestId, Guid approverId, string reason,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new TransferResult(TransferOutcome.UntrustedClock, null);
@@ -182,7 +247,7 @@ public sealed class EmployeeTransferUseCase
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.reject.done", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("transfer.reject.done", approverId, auditScope, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
@@ -213,6 +278,9 @@ public sealed class EmployeeTransferUseCase
         Guid tenantId, Guid requestId, Guid employeeId, string? reason,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new TransferResult(TransferOutcome.UntrustedClock, null);
@@ -231,7 +299,7 @@ public sealed class EmployeeTransferUseCase
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.withdraw.done", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("transfer.withdraw.done", employeeId, auditScope, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 }

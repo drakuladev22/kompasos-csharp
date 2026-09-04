@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -8,6 +8,8 @@ using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Application.Onboarding;
 using KompasOS.Core.Domain.Onboarding;
 using Microsoft.Extensions.Logging;
+
+using KompasOS.UI.Services;
 
 namespace KompasOS.UI.ViewModels.Onboarding;
 
@@ -22,9 +24,29 @@ namespace KompasOS.UI.ViewModels.Onboarding;
 public partial class FirstRunSetupWizardViewModel : ObservableObject
 {
     private readonly FirstRunSetupUseCase _useCase;
+    private readonly ICurrentActorContext _actor;
     private readonly ILogger<FirstRunSetupWizardViewModel> _log;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi</b> ve bu ekranda
+    /// <c>ICurrentActorContext</c> umumiyyetle inject edilmirdi, yeni tenant-i
+    /// oyrenmeyin HEC BIR yolu yox idi. Netice: sorgu bos GUID-li &#171;sirkete&#187; gedirdi
+    /// ve ekran hemise bos gorunurdu &#8212; xeta kimi yox, &#171;melumat yoxdur&#187; kimi.
+    /// </para>
+    /// <para>
+    /// Setter yalniz test/debug ucun saxlanilib.
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public ObservableCollection<StoreDraftRow> Stores { get; } = new();
     public ObservableCollection<InviteDraftRow> Invites { get; } = new();
@@ -79,9 +101,11 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
 
     public FirstRunSetupWizardViewModel(
         FirstRunSetupUseCase useCase,
+        ICurrentActorContext actor,
         ILogger<FirstRunSetupWizardViewModel> log)
     {
         _useCase = useCase;
+        _actor = actor;
         _log = log;
     }
 

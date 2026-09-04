@@ -8,14 +8,17 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <!--
-                    MaterialDesign əsas defoltları + CustomColorTheme (Navy/Amber).
-                    BundledTheme yerinə CustomColorTheme istifadə edirik ki, dəqiq hex-lər
-                    (Navy #0B1D3A, Amber #F5A623) SPEC-ə uyğun saxlansın.
+                    MaterialDesign əsas defoltları + CustomColorTheme.
+                    REDİZAYN: brend aksenti artıq laymdır (#DFFF4F) — MaterialDesign-in
+                    öz Primary/Secondary rəngi də ona bərabərləşdirilir ki, kitabxananın
+                    daxili kontrolları (checkbox, slider, tab indicator, ripple) Kompas
+                    tokenləri ilə eyni rəngdə olsun. Laym açıq rəngdir, MD avtomatik
+                    olaraq üstünə TÜND «on-primary» mətn seçir — tələb olunan kontrast.
                 -->
                 <materialDesign:CustomColorTheme
                     BaseTheme="Dark"
-                    PrimaryColor="#0B1D3A"
-                    SecondaryColor="#F5A623" />
+                    PrimaryColor="#DFFF4F"
+                    SecondaryColor="#DFFF4F" />
                 <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesign3.Defaults.xaml" />
 
                 <!-- Kompas dizayn sistemi -->
@@ -25,12 +28,26 @@
                 <ResourceDictionary Source="Themes/KompasSpacing.xaml" />
                 <ResourceDictionary Source="Themes/KompasEffects.xaml" />
                 <ResourceDictionary Source="Themes/KompasButtons.xaml" />
+                <!-- Slider/Switch düyməcikləri — MD-nin ellipse thumb-larının kvadrat əvəzi.
+                     KompasSpacing-dən SONRA olmalıdır: şablonlar `Radius.Sm` jetonunu
+                     `StaticResource` ilə oxuyur. -->
+                <ResourceDictionary Source="Themes/KompasToggles.xaml" />
                 <ResourceDictionary Source="Themes/KompasDataGrid.xaml" />
                 <ResourceDictionary Source="Themes/KompasAnimations.xaml" />
                 <ResourceDictionary Source="Themes/BentoCard.xaml" />
                 <ResourceDictionary Source="Themes/LiquidGlass.xaml" />
                 <ResourceDictionary Source="Themes/HaulixShell.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- MaterialDesign focus/border rəngi override. Sabit hex YAZILMIR: tema
+                 keçidində bu fırçalar da yenilənməlidir, əks halda işıqlı temada parlaq
+                 laym outline ağ fonda itir. `Accent.PrimaryColor` tünddə #DFFF4F,
+                 işıqlıda #4F6300-dur — DynamicResource ilə hər ikisi düzgün oturur. -->
+            <SolidColorBrush x:Key="PrimaryHueMidBrush" Color="{DynamicResource Accent.PrimaryColor}" />
+            <SolidColorBrush x:Key="MaterialDesign.Brush.Primary" Color="{DynamicResource Accent.PrimaryColor}" />
+            <SolidColorBrush x:Key="MaterialDesign.Brush.TextBox.OutlineBrush" Color="{DynamicResource Border.SubtleColor}" />
+            <SolidColorBrush x:Key="MaterialDesign.Brush.TextBox.HoverOutlineBrush" Color="{DynamicResource Border.StrongColor}" />
+            <SolidColorBrush x:Key="MaterialDesign.Brush.TextBox.FocusedOutlineBrush" Color="{DynamicResource Accent.PrimaryColor}" />
 
             <!-- Konverter singleton-ları -->
             <conv:BoolToSidebarWidthConverter x:Key="BoolToSidebarWidth" />

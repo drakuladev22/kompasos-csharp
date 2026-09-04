@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -35,6 +35,16 @@ public partial class SupportInboxViewModel : ObservableObject
     public ObservableCollection<InboxRowViewModel> Rows { get; } = new();
     public ObservableCollection<SupportMessageViewModel> Messages { get; } = new();
 
+    /// <summary>Y-18 — müraciət SİYAHISININ (kanal/status süzgəci) nəsil sayğacı.</summary>
+    private readonly LoadGeneration _listLoads = new();
+
+    /// <summary>
+    /// Y-18 — seçilmiş müraciətin MESAJLARININ nəsil sayğacı. Ayrıca sayğacdır, çünki
+    /// mesajlar həm seçim dəyişəndə, həm siyahı yenilənəndə yüklənir və bu iki axın
+    /// bir-birini ləğv etməməlidir.
+    /// </summary>
+    private readonly LoadGeneration _messageLoads = new();
+
     public IReadOnlyList<SupportChannel?> ChannelOptions { get; } = new SupportChannel?[]
     {
         null, SupportChannel.Technical, SupportChannel.Internal
@@ -52,7 +62,28 @@ public partial class SupportInboxViewModel : ObservableObject
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private string _selectedSubject = string.Empty;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public SupportInboxViewModel(
         ISupportInboxSource source,
@@ -73,11 +104,16 @@ public partial class SupportInboxViewModel : ObservableObject
     [RelayCommand]
     private async Task RefreshAsync()
     {
+        var load = _listLoads.Begin();
         try
         {
             IsBusy = true;
             StatusMessage = "Müraciətlər yüklənir…";
             var records = await _source.ListAsync(ScopeTenantId, ChannelFilter, StatusFilter);
+
+            // Y-18: kanal/status süzgəci gözləmə müddətində dəyişibsə bu nəticə köhnəlib.
+            if (load.IsStale) return;
+
             var views = _console.BuildInbox(records, DateTimeOffset.UtcNow);
             Rows.Clear();
             foreach (var v in views)
@@ -90,26 +126,56 @@ public partial class SupportInboxViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Support inbox yüklənmədi");
-            StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 
     partial void OnSelectedChanged(InboxRowViewModel? value)
     {
-        _ = LoadMessagesAsync();
+        // `LoadMessagesAsync` istisna sızdıra bilir (repository xətası) və bura setter-dir —
+        // sızan istisna müşahidə olunmayan Task kimi sükutla itərdi.
+        _ = LoadMessagesSafeAsync();
     }
 
     partial void OnChannelFilterChanged(SupportChannel? value) => _ = RefreshAsync();
     partial void OnStatusFilterChanged(SupportTicketStatus? value) => _ = RefreshAsync();
 
+    private async Task LoadMessagesSafeAsync()
+    {
+        try { await LoadMessagesAsync(); }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Müraciət mesajları yüklənmədi");
+            StatusMessage = $"Xəta: {ex.Message}";
+        }
+    }
+
     private async Task LoadMessagesAsync()
     {
-        Messages.Clear();
-        if (Selected is null) { SelectedSubject = string.Empty; return; }
-        SelectedSubject = Selected.Subject;
-        if (!Guid.TryParse(Selected.TicketId, out var guid)) return;
+        var load = _messageLoads.Begin();
+
+        var selected = Selected;
+        if (selected is null)
+        {
+            Messages.Clear();
+            SelectedSubject = string.Empty;
+            return;
+        }
+        SelectedSubject = selected.Subject;
+        if (!Guid.TryParse(selected.TicketId, out var guid))
+        {
+            Messages.Clear();
+            return;
+        }
+
         var msgs = await _source.MessagesAsync(guid);
+
+        // Y-18: operator gözləmə müddətində başqa müraciət seçibsə bu mesajlar BAŞQA
+        // müraciətə aiddir — onları göstərmək dəstək cavabını səhv sətrə yazmağa aparır.
+        if (load.IsStale) return;
+
+        Messages.Clear();
         foreach (var m in msgs.OrderBy(m => m.CreatedAt))
             Messages.Add(new SupportMessageViewModel(m));
     }
@@ -121,7 +187,8 @@ public partial class SupportInboxViewModel : ObservableObject
         var body = ReasonInputWindow.Prompt(
             "Cavab yaz",
             $"«{Selected.Subject}» müraciətinə cavab (ən az 2 simvol).",
-            2);
+            2,
+            hint: "Cavab mətni");
         if (string.IsNullOrWhiteSpace(body)) return;
         try
         {

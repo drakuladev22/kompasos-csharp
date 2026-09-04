@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -20,14 +21,84 @@ public partial class ShellViewModel : ObservableObject
 
     [ObservableProperty] private UserControl? _currentView;
     [ObservableProperty] private string? _currentRoute;
-    [ObservableProperty] private bool _isSidebarExpanded = true;
+    /// <summary>
+    /// Defolt <c>false</c> — yan menyu yığılmış (64 px, yalnız ikon + ToolTip) açılır.
+    /// Genişlənmiş 240 px rejim (ad etiketləri ilə) menyunun ƏN YUXARISINDAKI hamburger
+    /// düyməsi ilə açılır — bax <c>AppSidebar.ToggleButton</c>.
+    /// </summary>
+    [ObservableProperty] private bool _isSidebarExpanded;
 
     /// <summary>
-    /// Kiosk lockdown: Seller və CameraOperator login etdikdə bütün sidebar/menu
-    /// GİZLƏNMƏLİDİR — disabled deyil, tamam görünməz. Kiosk view Shell-in mərkəzini
-    /// doldurur.
+    /// Kiosk lockdown: sidebar/menu GİZLƏNİR — disabled deyil, tamam görünməz.
+    /// Kiosk view Shell-in mərkəzini doldurur.
+    ///
+    /// <para>
+    /// <b>K-13 düzəlişi — kamera operatoru artıq kilidlənmir.</b> Əvvəl bura
+    /// <c>Seller or CameraOperator</c> yazılmışdı və nəticədə kamera operatoru HANSI
+    /// kompüterdə olursa olsun yan menyunu görmürdü — yəni <c>can_verify_returns</c>
+    /// flag-inin yeganə sahibi öz iş ekranına («Qayıdış Təsdiqi») HEÇ VAXT çata bilmirdi.
+    /// 3 addımlı icazə axını bu səbəbdən heç vaxt tamamlanmırdı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Python ilə fərq (qəsdən saxlanılan):</b> Python-da kiosk ROL deyil, İŞƏ SALMA
+    /// REJİMİDİR — <c>presentation/app.py</c>: «Kiosk rejimi (<c>--kiosk</c>) ayrı bir
+    /// axındır… çünki kiosk PC-si paylaşılan cihazdır». Yəni kilidlənən MAŞINdır, adam yox;
+    /// naviqasiya isə tamamilə icazə-əsaslıdır (<c>navigation.py</c>-də heç bir rol bloku
+    /// yoxdur). C#-da belə bir işə salma rejimi ümumiyyətlə mövcud deyil, ona görə rol
+    /// yoxlaması hələlik saxlanılır — LAKİN yalnız <see cref="SystemRole.Seller"/> üçün:
+    /// satıcının kioskla təması giriş/çıxışdır və tam ekran ona uyğundur, kamera
+    /// operatorunun bütün işi isə növbəyə baxmaqdır.
+    /// Tam uyğunlaşma (maşın-səviyyəli kiosk rejimi) ayrıca işdir.
+    /// </para>
     /// </summary>
     [ObservableProperty] private bool _isKioskLocked;
+
+    /// <summary>
+    /// UI Shell chrome-un görünmə şərti: yalnız istifadəçi authenticated olub kiosk-a
+    /// bağlanmayıbsa header/sidebar/status bar göstərilir. Auth-dan əvvəl LoginView
+    /// tam ekranı doldurur (Kompas "görmək = səlahiyyət" qaydası).
+    /// </summary>
+    public bool IsAuthenticated => _actor.IsAuthenticated;
+    public bool IsShellVisible => _actor.IsAuthenticated && !IsKioskLocked;
+
+    /// <summary>
+    /// Header-in avatar blokunun BİRİNCİ sətri. <see cref="ICurrentActorContext"/> hazırda
+    /// yalnız <c>ActorId</c> və <c>ActorRole</c> saxlayır — ad/soyad orada YOXDUR, ona görə
+    /// bu sətir boş qalır və header onu tamamilə gizlədir (rol sətri tək qalır). Kontekstə
+    /// display-name əlavə ediləndə yalnız bu xassə doldurulmalıdır.
+    /// </summary>
+    public string ActorDisplayName => string.Empty;
+
+    /// <summary>Header-in avatar blokunun İKİNCİ sətri — rolun Azərbaycanca adı.</summary>
+    public string ActorRoleLabel => _actor.IsAuthenticated ? RoleLabel(_actor.ActorRole) : string.Empty;
+
+    /// <summary>Avatar dairəsindəki hərflər. Ad olmadığından rolun qısaltması işlənir.</summary>
+    public string ActorInitials => _actor.IsAuthenticated ? RoleInitials(_actor.ActorRole) : string.Empty;
+
+    private static string RoleLabel(SystemRole role) => role switch
+    {
+        SystemRole.Root => "Root",
+        SystemRole.Ceo => "CEO",
+        SystemRole.Admin => "Admin",
+        SystemRole.HrAdmin => "HR Admin",
+        SystemRole.StoreManager => "Mağaza Meneceri",
+        SystemRole.CameraOperator => "Kamera Nəzarətçisi",
+        SystemRole.Seller => "Satıcı",
+        _ => string.Empty,
+    };
+
+    private static string RoleInitials(SystemRole role) => role switch
+    {
+        SystemRole.Root => "RT",
+        SystemRole.Ceo => "CE",
+        SystemRole.Admin => "AD",
+        SystemRole.HrAdmin => "HR",
+        SystemRole.StoreManager => "MM",
+        SystemRole.CameraOperator => "KN",
+        SystemRole.Seller => "ST",
+        _ => "?",
+    };
 
     public ObservableCollection<NavItem> NavItems { get; } = new();
 
@@ -55,12 +126,51 @@ public partial class ShellViewModel : ObservableObject
         else dispatcher.BeginInvoke(new Action(ApplyAuthState));
     }
 
+    /// <summary>
+    /// Sonuncu dəfə göründüyü ŞİRKƏT. Vendor Root başlıqdan şirkəti dəyişəndə açıq ekran
+    /// köhnə şirkətin datası ilə qalmamalıdır (bax <see cref="ReloadCurrentViewForNewTenant"/>).
+    /// </summary>
+    private Guid _lastActingTenantId;
+
     private void ApplyAuthState()
     {
-        IsKioskLocked = _actor.IsAuthenticated
-            && _actor.ActorRole is SystemRole.Seller or SystemRole.CameraOperator;
+        IsKioskLocked = _actor.IsAuthenticated && _actor.ActorRole is SystemRole.Seller;
         if (IsKioskLocked) IsSidebarExpanded = false;
         RefreshNavItems();
+
+        // ─────────────────────────────────────────────────────────────────────
+        // ŞİRKƏT DƏYİŞDİKDƏ AÇIQ EKRAN YENİLƏNİR.
+        //
+        // `AuthChanged` login/çıxışdan başqa ŞİRKƏT SEÇİMİNDƏ də atəşlənir
+        // (`ICurrentActorContext.SetActingTenant`). Bu blok olmasaydı vendor şirkəti
+        // dəyişir, ekranda isə ƏVVƏLKİ şirkətin sətirləri qalırdı — və heç bir xəta
+        // görünmürdü. İstifadəçi başqa şirkətin datasına baxıb onu yeni seçdiyi şirkətin
+        // datası sanardı; bu, tenant izolyasiyasının ən təhlükəli görünüşüdür, çünki
+        // tamamilə səssizdir.
+        // ─────────────────────────────────────────────────────────────────────
+        if (!_actor.IsAuthenticated)
+        {
+            _lastActingTenantId = Guid.Empty;
+        }
+        else
+        {
+            var acting = _actor.ActingScope.TenantId;
+            if (acting != _lastActingTenantId)
+            {
+                var isFirstResolution = _lastActingTenantId == Guid.Empty;
+                _lastActingTenantId = acting;
+
+                // İlk təyinat login anındadır — orada naviqasiya onsuz da yenidən qurulur,
+                // ona görə əlavə keçid etmirik (login ekranını özü ilə əvəz edərdi).
+                if (!isFirstResolution) ReloadCurrentViewForNewTenant();
+            }
+        }
+
+        OnPropertyChanged(nameof(IsAuthenticated));
+        OnPropertyChanged(nameof(IsShellVisible));
+        OnPropertyChanged(nameof(ActorDisplayName));
+        OnPropertyChanged(nameof(ActorRoleLabel));
+        OnPropertyChanged(nameof(ActorInitials));
     }
 
     /// <summary>
@@ -75,95 +185,248 @@ public partial class ShellViewModel : ObservableObject
         // Unauthenticated: LoginView tam pəncərəni doldurur, heç bir menu yoxdur.
         if (!_actor.IsAuthenticated) return;
 
-        // Kiosk lockdown: Seller/CameraOperator üçün sidebar YOX.
+        // Kiosk lockdown: Satıcı üçün sidebar YOX (K-13: kamera operatoru artıq daxil deyil).
         if (IsKioskLocked) return;
 
-        var defaults = PermissionCatalog.DefaultsByRole[_actor.ActorRole];
+        // ─────────────────────────────────────────────────────────────────────
+        // BUG FIX — MENYU FƏRDİ İCAZƏLƏRİ GÖRMÜRDÜ.
+        //
+        // Əvvəl `PermissionCatalog.DefaultsByRole[_actor.ActorRole]` oxunub bütün
+        // sidebar YALNIZ ROL-DEFOLTUNDAN qurulurdu. Nəticə iki istiqamətdə səhv idi:
+        //   • fərdi GRANT almış istifadəçi bölməni menyuda GÖRMÜRDÜ (icazəsi olsa da);
+        //   • fərdi REVOKE olunmuş istifadəçi bölməni GÖRÜRDÜ və klikləyəndə izahsız
+        //     `UnauthorizedAccessException` alırdı — «görmək = səlahiyyət» qaydasının
+        //     birbaşa pozuntusu (CLAUDE.md).
+        // Üstəlik indeksator naməlum rol üçün `KeyNotFoundException` atıb bütün
+        // naviqasiyanı boş qoyurdu.
+        //
+        // `ICurrentActorContext.HasPermission` düzgün sıranı tətbiq edir:
+        // DENY > GRANT > rol-defolt. Route qapısı (`RouteAccessPolicy`) da eyni
+        // mənbəyə baxır — menyu ilə naviqasiya artıq fərqli cavab vermir.
+        // ─────────────────────────────────────────────────────────────────────
+        bool Has(Permission permission) => _actor.HasPermission(permission);
+
+        // ─────────────────────────────────────────────────────────────────────
+        // QRUPLAŞDIRMA. Root-da 31 element olur və adsız relsdə onlar ayırd edilə
+        // bilmir. Elementlər əvvəlcə mövzu siyahılarına yığılır, menyuya isə yalnız
+        // SONDA köçürülür — beləliklə BOŞ qrupun başlığı heç vaxt görünmür.
+        //
+        // ⚠ QRUPLAŞDIRMA İCAZƏ MƏNTİQİNƏ TOXUNMUR. Aşağıdakı bütün `if (Has(...))`
+        // şərtləri olduğu kimi qalır; dəyişən yalnız elementin HANSI siyahıya
+        // düşməsidir. «Görmək = səlahiyyət» qaydası pozulmur: icazəsi olmayan element
+        // siyahıya heç düşmür, deməli başlığı da yaranmır.
+        // ─────────────────────────────────────────────────────────────────────
+        var daily = new List<NavItem>();        // gündəlik əməliyyat
+        var money = new List<NavItem>();        // cərimə və satış
+        var people = new List<NavItem>();       // işçi kadrları
+        var org = new List<NavItem>();          // təşkilat skeleti
+        var reports = new List<NavItem>();      // hesabat və analitika
+        var integration = new List<NavItem>();  // xarici sistemlər
+        var system = new List<NavItem>();       // quraşdırma və bərpa
 
         // Hər kəs öz profilinə çıxış (admin-tier rolları)
         NavItems.Add(new NavItem("profile", "Profil", "AccountBoxOutline"));
 
         // HR/Users bölməsi
-        if (defaults.Contains(Permission.CanManageEmployees))
+        if (Has(Permission.CanManageEmployees))
         {
-            NavItems.Add(new NavItem("employees", "İşçilər", "AccountGroupOutline"));
-            NavItems.Add(new NavItem("users", "İstifadəçi İdarəetməsi", "AccountEditOutline"));
-            NavItems.Add(new NavItem("documents", "Sənədlər", "FileDocumentMultipleOutline"));
+            people.Add(new NavItem("employees", "İşçilər", "AccountGroupOutline"));
+            people.Add(new NavItem("users", "İstifadəçi İdarəetməsi", "AccountEditOutline"));
         }
-        if (defaults.Contains(Permission.CanManagePositions))
-            NavItems.Add(new NavItem("positions", "Vəzifələr", "Sitemap"));
+        // Y-53: «Sənədlər» ƏVVƏL `can_manage_employees` blokunda idi, marşrut isə
+        // `can_manage_employee_documents` tələb edir → HR menyuda görür, klikləyir, izahsız
+        // rədd alırdı. Menyu ilə marşrut EYNİ bayrağa baxmalıdır.
+        if (Has(Permission.CanManageEmployeeDocuments))
+            people.Add(new NavItem("documents", "Sənədlər", "FileDocumentMultipleOutline"));
+        // Təşkilat skeleti — vəzifə və filial reyestri EYNİ flag arxasındadır
+        // (`can_manage_positions`, ROOT_CEO hardlock). Səbəb `App.xaml.cs`-də «stores»
+        // route-unun qeydiyyatında yazılıb: kataloqda mağaza üçün ayrıca flag yoxdur və
+        // filialın saat qurşağını dəyişmək gecikmə hesablamasına təsir etdiyi üçün bu
+        // səlahiyyət Mağaza Menecerinə deleqasiya oluna bilməz.
+        //
+        // Menyu ilə route qapısı EYNİ flag-a baxır — «görmək = səlahiyyət»: burada
+        // görünən element həmişə açıla bilir, açıla bilməyən element isə heç görünmür.
+        if (Has(Permission.CanManagePositions))
+        {
+            org.Add(new NavItem("positions", "Vəzifələr", "Sitemap"));
+            org.Add(new NavItem("stores", "Filiallar", "StoreOutline"));
+        }
 
-        // Cərimə axını
-        if (defaults.Contains(Permission.CanPublishFines))
-        {
-            NavItems.Add(new NavItem("fines-review", "Cərimə İcmalı", "CashMultiple"));
-            NavItems.Add(new NavItem("fine-management", "Aylıq İcmal", "CashSync"));
-        }
+        // Qayıdış təsdiqi — kamera operatorunun əsas iş yeri. Cərimə icmalından AYRI
+        // səlahiyyətdir: operator təsdiq verir, cəriməyə isə HR/CEO baxır (vəzifə ayrılığı).
+        //
+        // K-16: eyni ekranda CÜT NƏZARƏT bölməsi də var və onu YALNIZ
+        // `can_approve_dual_control_override` daşıyan HR_Admin görür. Həmin flag kamera
+        // flag-ı ilə eyni adamda TOPLANA BİLMİR (anti-fraud), ona görə menyu elementi
+        // hər iki flag üçün yaradılır — əks halda düzəlişi təsdiqləyə biləcək yeganə rol
+        // ekrana çıxış yolu tapa bilməzdi.
+        if (Has(Permission.CanVerifyReturns) || Has(Permission.CanApproveDualControlOverride))
+            daily.Add(new NavItem("leave-verification", "Qayıdış Təsdiqi", "ClockCheckOutline"));
+
+        if (Has(Permission.CanFillDailyAttendance))
+            daily.Add(new NavItem("daily-attendance", "Gündəlik Tabel", "ClipboardTextClockOutline"));
+
+        // Elan/bayram yaratma. Elanları OXUMAQ üçün icazə lazım deyil (hər işçi öz
+        // səhifəsində görür) — bu element yalnız YAZMA yoludur, ona görə flag arxasındadır.
+        if (Has(Permission.CanBroadcastAnnouncements))
+            daily.Add(new NavItem("announcements", "Elanlar", "BullhornOutline"));
+
+        // Tapşırıqlar. Menyu ilə route qapısı EYNİ bayraqlara baxır — görünən element
+        // həmişə açıla bilir, açıla bilməyən element isə heç görünmür.
+        //
+        // İki bayraq bir-birini ƏVƏZ ETMİR: `can_view_employee_reports` başqalarının iş
+        // lövhəsini GÖRMƏK, `can_assign_tasks` isə tapşırıq YARATMAQ deməkdir. Yalnız
+        // yaratma bayrağı olan adam ekrana girir, lakin lövhəni görmür.
+        if (Has(Permission.CanViewEmployeeReports) || Has(Permission.CanAssignTasks))
+            daily.Add(new NavItem("tasks", "Tapşırıqlar", "ClipboardCheckOutline"));
+        if (Has(Permission.CanApproveTaskEvidence))
+            daily.Add(new NavItem("task-review", "Tapşırıq Təsdiqi", "ClipboardTextSearchOutline"));
+
+        // Cərimə axını.
+        // K-18: «Cərimə İcmalı» ekranında artıq İŞÇİ ETİRAZLARI bölməsi də var və onun qapısı
+        // `can_approve_leave_appeal`-dır. Route policy onsuz da hər iki flag-i qəbul edir;
+        // menyu yalnız `can_publish_fines`-ə baxsaydı, cərimə nəşr səlahiyyəti geri alınmış
+        // HR_Admin etirazlara baxa bilməzdi (ekran mövcud, yol yox).
+        if (Has(Permission.CanPublishFines) || Has(Permission.CanApproveLeaveAppeal))
+            money.Add(new NavItem("fines-review", "Cərimə İcmalı", "CashMultiple"));
+        if (Has(Permission.CanPublishFines))
+            money.Add(new NavItem("fine-management", "Aylıq İcmal", "CashSync"));
+
+        // Aylıq Excel ixracı — «görmək = səlahiyyət»: flag yoxdursa element ümumiyyətlə
+        // yaradılmır. Burada `defaults` yox, `_actor.HasPermission` istifadə olunur: fərdi
+        // grant/revoke yalnız orada nəzərə alınır (DENY qazanır) və route policy də eyni
+        // mənbəyə baxır — menyu ilə naviqasiya qapısı fərqli cavab verməsin.
+        if (_actor.HasPermission(Permission.CanExportReports))
+            reports.Add(new NavItem("monthly-reports", "Aylıq Hesabatlar", "FileExcelOutline"));
 
         // POS/Ops
-        if (defaults.Contains(Permission.CanManageWorkModes)
-            || defaults.Contains(Permission.CanManageFineTypes)
-            || defaults.Contains(Permission.CanManageLeaveTypes))
-            NavItems.Add(new NavItem("catalog", "Kataloqlar", "FormatListBulletedType"));
-        if (defaults.Contains(Permission.CanManageSalesPoints))
-            NavItems.Add(new NavItem("sales-review", "Satış İcmalı", "StoreCheckOutline"));
-        if (defaults.Contains(Permission.CanResolveSyncConflicts))
-            NavItems.Add(new NavItem("sync-conflicts", "Sync Konfliktləri", "SourceMerge"));
-        if (defaults.Contains(Permission.CanManageCampaignPeriods))
-            NavItems.Add(new NavItem("campaigns", "Kampaniyalar", "MegaphoneOutline"));
+        if (Has(Permission.CanManageWorkModes)
+            || Has(Permission.CanManageFineTypes)
+            || Has(Permission.CanManageLeaveTypes))
+            org.Add(new NavItem("catalog", "Kataloqlar", "FormatListBulletedType"));
+        if (Has(Permission.CanManageSalesPoints))
+            money.Add(new NavItem("sales-review", "Satış İcmalı", "StoreCheckOutline"));
+        if (Has(Permission.CanResolveSyncConflicts))
+            system.Add(new NavItem("sync-conflicts", "Sync Konfliktləri", "SourceMerge"));
+        if (Has(Permission.CanManageCampaignPeriods))
+            org.Add(new NavItem("campaigns", "Kampaniyalar", "MegaphoneOutline"));
 
         // İnteqrasiya / Konfiqurasiya
-        if (defaults.Contains(Permission.CanManageErpServers))
-            NavItems.Add(new NavItem("erp", "1C Serverlər", "ServerNetwork"));
-        if (defaults.Contains(Permission.CanManageTelegramConfig))
-            NavItems.Add(new NavItem("telegram", "Telegram Bot", "SendCircleOutline"));
-        if (defaults.Contains(Permission.CanManageWebhooks))
-            NavItems.Add(new NavItem("webhooks", "Webhook-lar", "Webhook"));
-        if (defaults.Contains(Permission.CanManagePlugins))
-            NavItems.Add(new NavItem("plugins", "Plugin-lər", "PuzzleOutline"));
-        if (defaults.Contains(Permission.CanSwitchDb))
-            NavItems.Add(new NavItem("db-switch", "DB Keçidi", "DatabaseSwitch"));
-        if (defaults.Contains(Permission.CanManageBackups))
-            NavItems.Add(new NavItem("backup", "Backup", "BackupRestore"));
+        if (Has(Permission.CanManageErpServers))
+            integration.Add(new NavItem("erp", "1C Serverlər", "ServerNetwork"));
+        if (Has(Permission.CanManageTelegramConfig))
+            integration.Add(new NavItem("telegram", "Telegram Bot", "SendCircleOutline"));
+        if (Has(Permission.CanManageWebhooks))
+            integration.Add(new NavItem("webhooks", "Webhook-lar", "Webhook"));
+        if (Has(Permission.CanManagePlugins))
+            integration.Add(new NavItem("plugins", "Plugin-lər", "PuzzleOutline"));
+        if (Has(Permission.CanSwitchDb))
+            // «DatabaseSwitch» PackIconKind-də YOXDUR — bu sətir menyuda boş ikon verirdi
+            // (NavItemIconKindValidityTests tapdı). Ən yaxın mövcud ad: DatabaseSyncOutline.
+            system.Add(new NavItem("db-switch", "DB Keçidi", "DatabaseSyncOutline"));
+        if (Has(Permission.CanManageBackups))
+            system.Add(new NavItem("backup", "Backup", "BackupRestore"));
 
-        // Wave 3 — brendinq, onboarding, HR məsləhət
-        if (defaults.Contains(Permission.CanManageSystemLimits))
-        {
-            NavItems.Add(new NavItem("branding", "Brend", "PaletteOutline"));
-            NavItems.Add(new NavItem("camera-picker", "Kamera Seçimi", "CameraSwitchOutline"));
-        }
-        if (defaults.Contains(Permission.CanManageEmployeeDocuments))
-            NavItems.Add(new NavItem("compliance", "Sənəd Uyğunluğu", "FileCheckOutline"));
-        if (defaults.Contains(Permission.CanManageShifts))
-            NavItems.Add(new NavItem("staffing", "Kadr Şablonu", "AccountMultipleCheckOutline"));
-        if (defaults.Contains(Permission.CanFillDailyAttendance))
-            NavItems.Add(new NavItem("overtime", "Overtime", "ClockAlertOutline"));
-        if (defaults.Contains(Permission.CanManagePosThresholds))
-            NavItems.Add(new NavItem("pos-thresholds", "POS Hədləri", "GateAnd"));
+        // Y-54 — ƏKS İSTİQAMƏTLİ uyğunsuzluq: menyu marşrutdan SƏRT idi.
+        // «Brend» marşrutu `RootCeo()`, «Kamera Seçimi» isə `can_manage_devices` qəbul edir;
+        // menyu isə hər ikisini `can_manage_system_limits` (ROOT_ONLY) arxasında saxlayırdı.
+        // Nəticədə CEO-nun icazəsi VAR idi, amma menyuda element YOX idi — yəni funksiyaya
+        // heç cür çata bilmirdi. Hər element indi ÖZ marşrutunun qapısı ilə gəlir.
+        if (_actor.ActorRole is SystemRole.Root or SystemRole.Ceo)
+            system.Add(new NavItem("branding", "Brend", "PaletteOutline"));
+        if (Has(Permission.CanManageDevices))
+            system.Add(new NavItem("camera-picker", "Kamera Seçimi", "CameraSwitchOutline"));
+        if (Has(Permission.CanManageEmployeeDocuments))
+            people.Add(new NavItem("compliance", "Sənəd Uyğunluğu", "FileCheckOutline"));
+        if (Has(Permission.CanManageShifts))
+            people.Add(new NavItem("staffing", "Kadr Şablonu", "AccountMultipleCheckOutline"));
+        if (Has(Permission.CanFillDailyAttendance))
+            daily.Add(new NavItem("overtime", "Overtime", "ClockAlertOutline"));
+        if (Has(Permission.CanManagePosThresholds))
+            money.Add(new NavItem("pos-thresholds", "POS Hədləri", "GateAnd"));
 
         // Wave 4 — audit, dəstək, dev, dashboard builder, benchmark, digest, plugin wizard
-        if (defaults.Contains(Permission.CanViewAuditLogs))
-            NavItems.Add(new NavItem("audit", "Audit Log", "HistoryOutline"));
-        if (defaults.Contains(Permission.CanContactSupport))
-            NavItems.Add(new NavItem("support-inbox", "Dəstək Inbox", "EmailAlertOutline"));
-        if (defaults.Contains(Permission.CanManagePlugins))
+        if (Has(Permission.CanViewAuditLogs))
+            // «HistoryOutline» PackIconKind-də YOXDUR (audit EKRANINDA eyni səhv əvvəl
+            // düzəldilmişdi, menyu sətri isə gözdən qaçmışdı). Mövcud ad: History.
+            reports.Add(new NavItem("audit", "Audit Log", "History"));
+        // Y-53: marşrut `can_view_technical_support` tələb edir (yalnız Root), menyu isə
+        // `can_contact_support`-a baxırdı (Root/CEO/Admin/HrAdmin) → dörd roldan üçü
+        // elementi görüb rədd alırdı. Marşrutun qapısı əsasdır.
+        if (Has(Permission.CanViewTechnicalSupport))
+            system.Add(new NavItem("support-inbox", "Dəstək Inbox", "EmailAlertOutline"));
+        if (Has(Permission.CanManagePlugins))
         {
-            NavItems.Add(new NavItem("dev-console", "Developer Console", "CodeBraces"));
-            NavItems.Add(new NavItem("plugin-wizard", "Plugin Quraşdır", "PuzzlePlus"));
+            integration.Add(new NavItem("dev-console", "Developer Console", "CodeBraces"));
+            integration.Add(new NavItem("plugin-wizard", "Plugin Quraşdır", "PuzzlePlus"));
         }
-        NavItems.Add(new NavItem("dashboard-builder", "Panel Qurucusu", "ViewGridPlus"));
-        if (defaults.Contains(Permission.CanConfigureExecutiveDigest))
-            NavItems.Add(new NavItem("digest-config", "İcra Xülasəsi", "EmailMultipleOutline"));
-        if (defaults.Contains(Permission.CanExportReports))
-            NavItems.Add(new NavItem("benchmark", "Benchmark", "ChartLineVariant"));
+        // Y-53: menyuya ŞƏRTSİZ əlavə olunurdu, marşrut isə iki bayraqdan birini tələb edir.
+        if (Has(Permission.CanViewDashboardBuilder) || Has(Permission.CanEditDashboardWidgets))
+            reports.Add(new NavItem("dashboard-builder", "Panel Qurucusu", "ViewGridPlus"));
+        if (Has(Permission.CanConfigureExecutiveDigest))
+            reports.Add(new NavItem("digest-config", "İcra Xülasəsi", "EmailMultipleOutline"));
+        if (Has(Permission.CanExportReports))
+            reports.Add(new NavItem("benchmark", "Benchmark", "ChartLineVariant"));
 
-        // Analitika + admin — yalnız Root-a xas ekranlar Root gating-lə.
-        NavItems.Add(new NavItem("analytics", "Analitika", "ChartBar"));
+        // Y-53: «Analitika» da şərtsiz əlavə olunurdu.
+        if (Has(Permission.CanViewEmployeeReports) || Has(Permission.CanExportReports))
+            reports.Add(new NavItem("analytics", "Analitika", "ChartBar"));
+
+        // Y-55: ANA SƏHİFƏYƏ QAYIDIŞ. `admin` marşrutu yalnız login-dən sonrakı ilkin keçid
+        // idi — sidebar-da, header-də və loqoda ona aparan heç nə yox idi, yəni istifadəçi
+        // hər hansı bölməyə keçdikdən sonra panelə YALNIZ çıxıb yenidən girməklə qayıda
+        // bilirdi. Element marşrutun qapısı ilə eyni şərtdədir.
+        if (Has(Permission.CanViewSystemHealth) || Has(Permission.CanViewEmployeeReports))
+            NavItems.Add(new NavItem("admin", "Panel", "ViewDashboardOutline"));
         if (_actor.ActorRole == SystemRole.Root)
         {
-            NavItems.Add(new NavItem("root", "Root Control", "Cog"));
-            NavItems.Add(new NavItem("recovery", "Bərpa", "Lifebuoy"));
+            system.Add(new NavItem("root", "Root Control", "Cog"));
+            system.Add(new NavItem("recovery", "Bərpa", "Lifebuoy"));
         }
+
+        // Qrupları menyuya köçür. Başlıq YALNIZ dolu qrup üçün yazılır — boş qrupun
+        // başlığı istifadəçiyə görmədiyi bölmənin MÖVCUDLUĞUNU sızdırardı və eyni
+        // zamanda mənasız boş sətir yaradardı.
+        Emit("GÜNDƏLİK", daily);
+        Emit("CƏRİMƏ VƏ SATIŞ", money);
+        Emit("İŞÇİLƏR", people);
+        Emit("TƏŞKİLAT", org);
+        Emit("HESABATLAR", reports);
+        Emit("İNTEQRASİYA", integration);
+        Emit("SİSTEM", system);
+
+        void Emit(string title, List<NavItem> items)
+        {
+            if (items.Count == 0) return;
+            NavItems.Add(NavItem.Header(title));
+            foreach (var item in items) NavItems.Add(item);
+        }
+    }
+
+    /// <summary>
+    /// Cari route-a YENİDƏN keçid edir ki, ekran yeni şirkətin datasını yükləsin.
+    ///
+    /// <para>
+    /// <b><see cref="CurrentView"/> əvvəlcə <c>null</c> edilir — bu, ŞƏRTDİR.</b> View-ların
+    /// çoxu DI-da <c>Singleton</c>-dur, yəni <c>NavigateTo</c> EYNİ nüsxəni qaytarır.
+    /// <c>[ObservableProperty]</c> isə bərabərliyi yoxlayır: eyni obyekti yenidən mənimsətmək
+    /// <c>PropertyChanged</c> ATƏŞLƏMİR, ContentControl-un məzmunu dəyişmir, view vizual
+    /// ağacdan çıxıb qayıtmır və <c>Loaded</c> hadisəsi işə düşmür — ekranlar isə datanı
+    /// məhz <c>Loaded</c>-da yükləyir. Nəticədə keçid «edilmiş» sayılar, ekran isə köhnə
+    /// qalardı.
+    /// </para>
+    ///
+    /// <para>
+    /// Route boşdursa (hələ heç yerə keçilməyib) heç nə edilmir.
+    /// </para>
+    /// </summary>
+    private void ReloadCurrentViewForNewTenant()
+    {
+        var route = CurrentRoute;
+        if (string.IsNullOrEmpty(route)) return;
+
+        CurrentView = null;
+        _nav.NavigateTo(route);
     }
 
     [RelayCommand]
@@ -176,4 +439,26 @@ public partial class ShellViewModel : ObservableObject
     private void SignOut() => _actor.SignOut();
 }
 
-public sealed record NavItem(string Route, string TitleAz, string IconKind);
+/// <summary>
+/// Yan menyunun bir sətri — həm NAVİQASİYA elementi, həm də QRUP BAŞLIĞI.
+///
+/// <para>
+/// <b>Niyə iki ayrı tip deyil:</b> <c>AppSidebar</c> qəsdən <c>ViewModels</c>-dən asılı
+/// deyil (bax <c>AppSidebar.ExtractRoute</c> — route reflection ilə oxunur). İki tip
+/// olsaydı, XAML-da tip üzrə şablon seçimi lazım gələr və həmin asılılıq yaranardı.
+/// Tək tiplə şablon sadəcə <see cref="IsHeader"/>-ə baxır.
+/// </para>
+///
+/// <para>
+/// Başlıq sətrinin <see cref="Route"/>-u BOŞ sətirdir — heç bir real route boş deyil,
+/// ona görə «hansı element aktivdir» müqayisəsi başlığa heç vaxt uyğun gəlmir.
+/// </para>
+/// </summary>
+public sealed record NavItem(string Route, string TitleAz, string IconKind)
+{
+    /// <summary>Qrup başlığı. İkon YOXDUR — başlıq kliklənmir və seçilmir.</summary>
+    public static NavItem Header(string titleAz) => new(string.Empty, titleAz, string.Empty);
+
+    /// <summary>Bu sətir naviqasiya elementi deyil, qrup başlığıdır.</summary>
+    public bool IsHeader => Route.Length == 0;
+}

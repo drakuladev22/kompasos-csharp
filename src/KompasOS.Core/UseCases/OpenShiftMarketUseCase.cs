@@ -58,6 +58,9 @@ public sealed class OpenShiftMarketUseCase
     private async Task<OpenShiftResult> PostInternalAsync(
         Guid tenantId, OpenShiftSlot slot, Guid postedBy, CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new OpenShiftResult(OpenShiftOutcome.UntrustedClock, null);
@@ -66,7 +69,7 @@ public sealed class OpenShiftMarketUseCase
         var duplicate = await _repo.FindOpenBySlotAsync(tenantId, slot, ct).ConfigureAwait(false);
         if (duplicate is not null)
         {
-            await _audit.WriteAsync("openshift.post.duplicate_slot", postedBy, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("openshift.post.duplicate_slot", postedBy, auditScope, ct).ConfigureAwait(false);
             return new OpenShiftResult(OpenShiftOutcome.DuplicateSlot, duplicate);
         }
 
@@ -76,7 +79,7 @@ public sealed class OpenShiftMarketUseCase
 
         await _repo.SaveAsync(posting, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(posting.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("openshift.post.created", postedBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("openshift.post.created", postedBy, auditScope, ct).ConfigureAwait(false);
         return new OpenShiftResult(OpenShiftOutcome.Ok, posting);
     }
 
@@ -102,6 +105,9 @@ public sealed class OpenShiftMarketUseCase
     private async Task<OpenShiftResult> ClaimInternalAsync(
         Guid tenantId, Guid postingId, Guid employeeId, CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new OpenShiftResult(OpenShiftOutcome.UntrustedClock, null);
@@ -110,7 +116,7 @@ public sealed class OpenShiftMarketUseCase
         var won = await _repo.TryClaimAsync(tenantId, postingId, employeeId, now, ct).ConfigureAwait(false);
         if (!won)
         {
-            await _audit.WriteAsync("openshift.claim.race_lost", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("openshift.claim.race_lost", employeeId, auditScope, ct).ConfigureAwait(false);
             var latest = await _repo.GetByIdAsync(tenantId, postingId, ct).ConfigureAwait(false);
             return new OpenShiftResult(OpenShiftOutcome.RaceLost, latest);
         }
@@ -119,7 +125,7 @@ public sealed class OpenShiftMarketUseCase
         var posting = await _repo.GetByIdAsync(tenantId, postingId, ct).ConfigureAwait(false);
         if (posting is null)
             return new OpenShiftResult(OpenShiftOutcome.NotFound, null);
-        await _audit.WriteAsync("openshift.claim.won", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("openshift.claim.won", employeeId, auditScope, ct).ConfigureAwait(false);
         return new OpenShiftResult(OpenShiftOutcome.Ok, posting);
     }
 
@@ -149,6 +155,9 @@ public sealed class OpenShiftMarketUseCase
         Guid tenantId, Guid postingId, Guid releasedBy, string reason,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new OpenShiftResult(OpenShiftOutcome.UntrustedClock, null);
@@ -159,13 +168,13 @@ public sealed class OpenShiftMarketUseCase
         try { posting.Release(releasedBy, now, reason); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("openshift.release.invalid_state", releasedBy, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("openshift.release.invalid_state", releasedBy, auditScope, ct).ConfigureAwait(false);
             return new OpenShiftResult(OpenShiftOutcome.InvalidState, posting);
         }
 
         await _repo.SaveAsync(posting, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(posting.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("openshift.release.done", releasedBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("openshift.release.done", releasedBy, auditScope, ct).ConfigureAwait(false);
         return new OpenShiftResult(OpenShiftOutcome.Ok, posting);
     }
 
@@ -194,6 +203,9 @@ public sealed class OpenShiftMarketUseCase
         Guid tenantId, Guid postingId, Guid cancelledBy, string reason,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new OpenShiftResult(OpenShiftOutcome.UntrustedClock, null);
@@ -208,7 +220,7 @@ public sealed class OpenShiftMarketUseCase
         }
 
         await _repo.SaveAsync(posting, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("openshift.cancel.done", cancelledBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("openshift.cancel.done", cancelledBy, auditScope, ct).ConfigureAwait(false);
         return new OpenShiftResult(OpenShiftOutcome.Ok, posting);
     }
 

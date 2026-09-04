@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -30,7 +30,28 @@ public partial class TenantBrandingViewModel : ObservableObject
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<TenantBrandingViewModel> _log;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     [ObservableProperty] private string _companyName = string.Empty;
     [ObservableProperty] private string? _accentColor;
@@ -152,7 +173,7 @@ public partial class TenantBrandingViewModel : ObservableObject
     {
         if (!string.IsNullOrWhiteSpace(AccentColor) && !HexRe.IsMatch(AccentColor!))
         {
-            MessageBox.Show("Vurğu rəngi #RRGGBB formatında olmalıdır (məs. #F5A623).",
+            MessageBox.Show("Vurğu rəngi #RRGGBB formatında olmalıdır (məs. #DFFF4F).",
                 "Rəng formatı", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }

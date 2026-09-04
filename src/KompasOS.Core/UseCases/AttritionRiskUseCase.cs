@@ -85,7 +85,7 @@ public sealed class AttritionRiskUseCase
 
         // AQREQAT audit sətri (attrition_risk.py başlığı: 235 işçi üçün 1 sətir).
         await _audit.WriteAsync(
-            $"attrition.scores.recalculated:{updated}:{highRisk}:{notified}:{weights.WindowMonths}", subjectId: null, TenantScope.Root, ct).ConfigureAwait(false);
+            $"attrition.scores.recalculated:{updated}:{highRisk}:{notified}:{weights.WindowMonths}", subjectId: null, scope, ct).ConfigureAwait(false);
 
         return new AttritionRecalculationReport(tenantId, now, weights.WindowMonths, updated, highRisk, notified);
     }

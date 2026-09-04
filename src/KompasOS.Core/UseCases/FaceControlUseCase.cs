@@ -85,7 +85,18 @@ public sealed class FaceControlUseCase
     /// <summary>
     /// Qapı əməliyyatın davam edə biləcəyini bildirirmi.
     /// <see cref="FaceGateOutcome.AllowedLowConfidence"/> də davam edir (bənd 12: yalnız nişan).
-    /// <see cref="FaceGateOutcome.NotApplicable"/> də davam edir (modul söndürülüb / mağaza kənarda).
+    /// <see cref="FaceGateOutcome.NotApplicable"/> də davam edir — bu dəyər YALNIZ
+    /// "bu işçiyə üz nəzarəti tətbiq olunmur" (enrollment yoxdur / modul söndürülüb)
+    /// mənasını daşıyır.
+    /// <para>
+    /// <b>TƏHLÜKƏSİZLİK QEYDİ:</b> əvvəl <c>FaceVerificationService</c> ONNX modeli
+    /// yüklənməyəndə də <see cref="FaceGateOutcome.NotApplicable"/> qaytarırdı və
+    /// beləliklə model faylının adını dəyişmək üz nəzarətini bütövlükdə söndürürdü.
+    /// Bu, MƏNBƏDƏ düzəldildi: model nasazlığı artıq
+    /// <see cref="FaceGateOutcome.Blocked"/> qaytarır (fail-closed). Buradakı siyahı
+    /// qəsdən dəyişməz saxlanılır ki, enroll olunmamış işçilər üçün mövcud iş axını
+    /// pozulmasın.
+    /// </para>
     /// </summary>
     public static bool AllowsOperation(FaceGateOutcome outcome) => outcome is
         FaceGateOutcome.Allowed or

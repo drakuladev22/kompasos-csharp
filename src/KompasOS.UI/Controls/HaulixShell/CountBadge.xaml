@@ -11,12 +11,13 @@
              VerticalAlignment="Center"
              MaxHeight="20">
     <!--
-        Notification count pill: solid Kind rəngi + ağ mətn (bildiriş bell tərzi).
-        Count == 0 → tamamilə gizli (Visibility.Collapsed), boş dairə görünmür.
+        Bildiriş sayğacı: solid Kind rəngi + ağ mətn (bildiriş bell tərzi).
+        Count == 0 → tamamilə gizli (Visibility.Collapsed), boş nişan görünmür.
+        FORMA: radius 9 (tam dairə) → 5, yumşaq künclü kvadrat (istifadəçi tələbi).
     -->
     <Border x:Name="Bg"
             MinWidth="18" Height="18"
-            CornerRadius="9"
+            CornerRadius="5"
             Padding="5,0"
             HorizontalAlignment="Left">
         <TextBlock x:Name="Text"

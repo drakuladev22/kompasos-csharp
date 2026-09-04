@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -47,11 +47,38 @@ public partial class FineManagementViewModel : ObservableObject
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private string _searchText = string.Empty;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
     public Guid ScopeStoreId { get; set; } = Guid.Empty;
 
-    public bool CanPublish =>
-        PermissionCatalog.DefaultsByRole[_actor.ActorRole].Contains(Permission.CanPublishFines);
+    /// <summary>
+    /// Senior review #5 fix: əvvəl <c>PermissionCatalog.DefaultsByRole[...]</c> ilə yalnız
+    /// ROL-DEFOLTU yoxlanılırdı, fərdi override-lar görünmürdü — domen isə override-a
+    /// üstünlük verir (<c>Employee.HasPermission</c>). Səlahiyyəti geri alınmış HrAdmin
+    /// düyməni aktiv görür, klikləyəndə isə izahsız <c>UnauthorizedAccessException</c>
+    /// alırdı. <see cref="ICurrentActorContext.HasPermission"/> grant/revoke-u nəzərə alır.
+    /// </summary>
+    public bool CanPublish => _actor.HasPermission(Permission.CanPublishFines);
 
     public FineManagementViewModel(
         IFineRepository repo,

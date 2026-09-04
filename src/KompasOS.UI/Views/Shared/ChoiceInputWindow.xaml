@@ -1,0 +1,60 @@
+<Window x:Class="KompasOS.UI.Views.Shared.ChoiceInputWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
+        Width="520" Height="420"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="Transparent"
+        Foreground="{DynamicResource Text.Primary}">
+    <!--
+      `ReasonInputWindow` ilə EYNİ Liquid Glass naxışı: GlassPanel WRAPPER deyil, QARDAŞ
+      fon qatıdır — əks halda onun Body ContentPresenter-i iç-içə NameScope yaradır və
+      `x:Name` ilə adlandırılmış uşaqlar (ChoiceList, OkButton) code-behind-dan görünmür.
+    -->
+    <Grid>
+        <Rectangle Fill="#80000000" MouseDown="Scrim_MouseDown" Cursor="Arrow" />
+        <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
+              MaxWidth="440" MinWidth="360"
+              Effect="{DynamicResource Shadow.Xl}">
+            <glass:GlassPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                              Padding="0" />
+            <StackPanel Margin="24">
+                <TextBlock x:Name="TitleText"
+                           FontSize="20" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Margin="0,0,0,16" />
+                <TextBlock x:Name="MessageText" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,0,0,12" />
+
+                <!-- Kiosk toxunuş ekranı üçün sətirlər hündürdür (barmaqla seçim). -->
+                <ListBox x:Name="ChoiceList"
+                         MaxHeight="200"
+                         SelectionChanged="ChoiceList_SelectionChanged"
+                         MouseDoubleClick="ChoiceList_MouseDoubleClick"
+                         Background="Transparent"
+                         BorderBrush="{DynamicResource Border.Strong}"
+                         BorderThickness="1"
+                         Foreground="{DynamicResource Text.Primary}">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="12,10" />
+                            <Setter Property="FontSize" Value="{StaticResource Font.Size.Md}" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                </ListBox>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                    <Button x:Name="CancelButton" Content="Ləğv et" Style="{StaticResource Button.Ghost}"
+                            Margin="0,0,8,0" Click="Cancel_Click" />
+                    <Button x:Name="OkButton" Content="Seç" Style="{StaticResource Button.Primary}"
+                            IsEnabled="False" Click="Ok_Click" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

@@ -19,7 +19,7 @@ public partial class WebhookRegisterWindow : Window
     private WebhookRegisterWindow(bool regenerating, string? existingEvent, string? existingUrl)
     {
         InitializeComponent();
-        Owner = Application.Current?.MainWindow;
+        KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
 
         HeaderText.Text = regenerating
             ? "Yeni imza açarı — yeni sətir yaradılır"

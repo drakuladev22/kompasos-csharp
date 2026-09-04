@@ -1,4 +1,4 @@
-// Wave 13 D9 pattern: bu regression test suite qəsdən köhnə (obsolete) overload-ları
+﻿// Wave 13 D9 pattern: bu regression test suite qəsdən köhnə (obsolete) overload-ları
 // çağırır ki, backward-compat kontraktı sınansın. Yeni store-scoped overload
 // üçün ayrıca SalesPointsStoreScopeTests.cs suite-i var.
 #pragma warning disable CS0618
@@ -105,10 +105,12 @@ public class SalesPointsUseCaseTests
     // ─────────────────────────── köməkçilər ─────────────────────────── //
 
     private static SalesPointsUseCase MakeUc(Repo repo,
-        TimeTrustLevel trust = TimeTrustLevel.ServerVerified)
+        TimeTrustLevel trust = TimeTrustLevel.ServerVerified,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
     {
         return new SalesPointsUseCase(repo,
-            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit());
+            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit(),
+            limits ?? new TunableSystemLimits());
     }
 
     private sealed class Repo : IPointsEntryRepository

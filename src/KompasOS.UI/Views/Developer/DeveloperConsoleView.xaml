@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Developer.DeveloperConsoleView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Developer.DeveloperConsoleView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -17,16 +17,14 @@
         <StackPanel Grid.Row="0" Margin="0,0,0,8">
             <TextBlock Text="Developer Console" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
-            <TextBlock Text="Yalnız Root (hardlock = ROOT_ONLY). Crash sıralaması: quraşdırma → təkrar → son görülmə."
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}"
-                       Margin="0,4,0,0" />
         </StackPanel>
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="dev-console" />
 
+        <!-- KONTRAST: tint fon + semantik mətn (solid State.Danger üzərində ağ mətn
+             tünd temada 2.5:1-ə düşürdü). Qalın 2px kənar «təhlükə» siqnalını saxlayır. -->
         <Border Grid.Row="1"
-                Background="{DynamicResource State.Danger}"
+                Background="{DynamicResource State.DangerBg}"
                 BorderBrush="{DynamicResource State.Danger}"
                 BorderThickness="2"
                 CornerRadius="{StaticResource Radius.Md}"
@@ -34,12 +32,12 @@
                 Margin="0,0,0,12">
             <StackPanel Orientation="Horizontal">
                 <materialDesign:PackIcon Kind="AlertOctagon" Width="24" Height="24"
-                                         Foreground="White" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                         Foreground="{DynamicResource State.Danger}" VerticalAlignment="Center" Margin="0,0,12,0" />
                 <StackPanel>
-                    <TextBlock Text="TƏHLÜKƏLİ ƏMƏLİYYAT ZONASI" Foreground="White"
+                    <TextBlock Text="TƏHLÜKƏLİ ƏMƏLİYYAT ZONASI" Foreground="{DynamicResource State.Danger}"
                                FontWeight="Bold" FontSize="14" />
                     <TextBlock Text="Bu ekran mərkəzi crash bazasını göstərir və whitelist-lənmiş komandalar icra edir. Hər icra Root ID ilə audit-lənir və geri qaytarılmır."
-                               Foreground="White" TextWrapping="Wrap" />
+                               Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap" />
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -50,15 +48,15 @@
                     Background="{DynamicResource Bg.Card}">
                 <TextBlock Foreground="{DynamicResource Text.Primary}">
                     <Run Text="Ümumi crash: " />
-                    <Run Text="{Binding TotalCrashes}" FontWeight="Bold" />
+                    <Run Text="{Binding TotalCrashes, Mode=OneWay}" FontWeight="Bold" />
                 </TextBlock>
             </Border>
             <Border Padding="12,6" Margin="0,0,8,0"
                     CornerRadius="{StaticResource Radius.Pill}"
                     Background="{DynamicResource State.Danger}">
-                <TextBlock Foreground="White">
+                <TextBlock Foreground="{DynamicResource Text.OnSolid}">
                     <Run Text="Geniş yayılıb: " />
-                    <Run Text="{Binding WidespreadCount}" FontWeight="Bold" />
+                    <Run Text="{Binding WidespreadCount, Mode=OneWay}" FontWeight="Bold" />
                 </TextBlock>
             </Border>
             <Button Style="{StaticResource MaterialDesignOutlinedButton}"
@@ -119,7 +117,7 @@
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
-                                    <TextBlock Text="{Binding BadgeText}" Foreground="White"
+                                    <TextBlock Text="{Binding BadgeText}" Foreground="{DynamicResource Text.OnSolid}"
                                                FontSize="{StaticResource Font.Size.Xs}"
                                                FontWeight="SemiBold" />
                                 </Border>

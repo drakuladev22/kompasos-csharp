@@ -87,6 +87,42 @@ public interface IFineRepository
 #pragma warning restore CS0618
     }
 
+    /// <summary>
+    /// İşçinin ÖZÜNƏ GÖRÜNƏN cərimələri — kiosk «Cərimələr» kartı və işçi profili üçün.
+    /// <para>
+    /// <b>PENDING_REVIEW SƏTİRLƏRİ QAYTARILMIR</b> (<see cref="Fine.IsVisibleToEmployee"/>,
+    /// <c>Fine.cs</c> «İKİ MƏRHƏLƏLİ GÖRÜNMƏ»): cərimə hələ Aylıq İcmaldadır, heç kim onu
+    /// təsdiqləməyib. Onu işçiyə göstərmək «sənə cərimə yazıldı» demək olardı, halbuki icmal
+    /// onu SİLƏ bilər — mövcud olmayan cərimə göstərmək ən pis səhvdir.
+    /// </para>
+    /// <para>
+    /// <b>Məbləğ <see cref="Fine.Amount"/>-dur, <see cref="Fine.OriginalAmount"/> DEYİL</b> —
+    /// azaldılmış (<c>REDUCED</c>) cərimə işçiyə AZALDILMIŞ məbləği göstərməlidir; ləğv
+    /// edilmiş (<c>REVERSED</c>) cərimənin məbləği 0-dır. Sətir yenə qaytarılır, çünki işçi
+    /// «etirazım qəbul olundu» nəticəsini görməlidir (dəyişməzlik qaydası: qeyd silinmir).
+    /// </para>
+    /// <para>
+    /// <b>Mağaza süzgəci opsionaldır və defolt olaraq TƏTBİQ OLUNMUR:</b> cərimə İŞÇİYƏ
+    /// bağlıdır (maaşından kəsilir), mağazaya yox — filial dəyişən işçi köhnə filialdakı
+    /// cəriməsini görməkdə davam etməlidir. <c>storeId</c> yalnız mağaza-səviyyəli icmal
+    /// ekranları üçün nəzərdə tutulub.
+    /// </para>
+    /// <para>
+    /// <b>Default impl QƏSDƏN <see cref="NotSupportedException"/> atır, boş siyahı QAYTARMIR:</b>
+    /// boş siyahı fail-silent olardı — portu implement etməyən adapter işçiyə «cəriməniz yoxdur»
+    /// göstərərdi, halbuki cərimə var. Bu bug sinfi layihədə onlarla yerdə düzəldilib.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<Fine>> ListVisibleForEmployeeAsync(
+        TenantScope tenantScope,
+        Guid employeeId,
+        Guid? storeId = null,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} `IFineRepository.ListVisibleForEmployeeAsync` portunu implement etmir — " +
+            "işçiyə görünən cərimələr oxuna bilmir. Boş siyahı QAYTARILMIR: mövcud cəriməni " +
+            "«yoxdur» kimi göstərmək hüquqi risk yaradır.");
+
     /// <summary>Cəriməni yaz və ya yenilə. Use case bu çağırışdan SONRA
     /// <see cref="Fine.CollectEvents"/>-i dispatcher-ə göndərməlidir (CLAUDE.md §3).</summary>
     /// <remarks>
@@ -101,6 +137,21 @@ public interface IFineRepository
     /// <summary>
     /// Tenant-scope-lu yazı: repository <c>scope.Assert(fine.TenantId, "fine.save")</c> çağıraraq
     /// aqreqat tenant-ı ilə çağıran scope-un uyğunluğunu yoxlayır (Root scope halında yoxlama atılır).
+    /// <para>
+    /// <b>İMPLEMENTASİYA MÜQAVİLƏSİ (D7 TOCTOU):</b> unikal indeks pozuntusu (Postgres
+    /// <c>SqlState 23505</c>) XAM DB istisnası kimi YUXARI SIZMAMALIDIR — indeks adına görə
+    /// budaqlanıb tipli domen istisnasına çevrilməlidir (Python
+    /// <c>infrastructure/persistence/repositories.py:1608-1644</c> ilə eyni):
+    /// <list type="bullet">
+    /// <item><c>uq_fines_manual_camera_idempotency_key</c> →
+    /// <see cref="DuplicateFineSubmissionException"/> (use case tutur, mövcud sətri qaytarır);</item>
+    /// <item><c>uq_fines_one_live_auto_delay_per_leave</c> →
+    /// <see cref="ConcurrentVerificationConflictException"/> (QƏSDƏN tutulmur — Saga kompensasiyası);</item>
+    /// <item>naməlum indeks → xam istisna (fail-loud, səhv diaqnoz uydurmuruq).</item>
+    /// </list>
+    /// DB tərəfində müvafiq qismən unikal indekslərin MÖVCUD olması tələb olunur — onlarsız
+    /// SELECT→INSERT pəncərəsi açıq qalır və ikiqat klik iki cərimə sətri yarada bilər.
+    /// </para>
     /// </summary>
     Task SaveAsync(TenantScope tenantScope, Fine fine, CancellationToken cancellationToken = default)
     {
@@ -108,4 +159,52 @@ public interface IFineRepository
         return SaveAsync(fine, cancellationToken);
 #pragma warning restore CS0618
     }
+}
+
+/// <summary>
+/// D7: <c>idempotency_key</c> DB-də ARTIQ mövcuddur — SELECT ön-yoxlamasını keçmiş, lakin
+/// unikal indeksə dəymiş ikinci INSERT (TOCTOU pəncərəsi).
+/// <para>
+/// <b>Bu, istifadəçiyə göstərilən rədd DEYİL:</b> <c>FineIssuanceUseCase</c> onu tutub SÜKUTLA
+/// mövcud cəriməni qaytarır — operatorun nöqteyi-nəzərindən bu, ikinci klik idi və ekran artıq
+/// "cərimə yazıldı" gözləyir. Xəta göstərsəydik operator ÜÇÜNCÜ dəfə basardı.
+/// Python <c>DuplicateFineSubmissionError</c> köçürməsi.
+/// </para>
+/// </summary>
+public sealed class DuplicateFineSubmissionException : Exception
+{
+    public DuplicateFineSubmissionException(string message, Guid fineId, Guid? idempotencyKey, Exception? inner = null)
+        : base(message, inner)
+    {
+        FineId = fineId;
+        IdempotencyKey = idempotencyKey;
+    }
+
+    public Guid FineId { get; }
+    public Guid? IdempotencyKey { get; }
+}
+
+/// <summary>
+/// <c>uq_fines_one_live_auto_delay_per_leave</c> toqquşması — İKİ Kamera Operatoru EYNİ
+/// gecikməni EYNİ ANDA təsdiqlədi.
+/// <para>
+/// <b>İdempotentlik DEYİL, YARIŞ QAPAĞIdır</b> və ona görə
+/// <see cref="DuplicateFineSubmissionException"/>-un "tut, mövcudu qaytar" naxışını
+/// TƏKRARLAMIR: uduzan operatora ÖZGƏNİN <c>Fine</c> obyektini qaytarsaydıq, Saga addımının
+/// "bu addım MƏNİM cəriməmi yaratdı" invariantı pozulardı. QƏSDƏN heç yerdə tutulmur —
+/// <c>SagaOrchestrator</c> onu adi addım uğursuzluğu kimi görüb kompensasiya işə salır.
+/// Python <c>ConcurrentVerificationConflictError</c> köçürməsi.
+/// </para>
+/// </summary>
+public sealed class ConcurrentVerificationConflictException : Exception
+{
+    public ConcurrentVerificationConflictException(string message, Guid fineId, Guid? leaveRequestId, Exception? inner = null)
+        : base(message, inner)
+    {
+        FineId = fineId;
+        LeaveRequestId = leaveRequestId;
+    }
+
+    public Guid FineId { get; }
+    public Guid? LeaveRequestId { get; }
 }

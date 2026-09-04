@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
@@ -99,7 +99,8 @@ public class FineReviewStoreScopeTests
     }
 
     private static FineReviewUseCase MakeUc(InMemoryFineRepo repo) =>
-        new(repo, new AllowingPermissions(), new FakeClock(), new NoopDispatcher(), new NoopAudit());
+        new(repo, new AllowingPermissions(), new FakeClock(), new NoopDispatcher(), new NoopAudit(),
+            new TunableSystemLimits());
 
     private sealed class InMemoryFineRepo : IFineRepository
     {

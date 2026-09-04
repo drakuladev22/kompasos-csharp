@@ -28,8 +28,14 @@ public class AuthGuardRegressionTests
     });
 
     [Fact]
-    public async Task Login_As_Seller_NavigatesTo_Kiosk_AndLocksSidebar()
+    public async Task Login_As_Seller_NavigatesTo_Kiosk_And_KioskLockdown_Kicks_In()
     {
+        // TƏHLÜKƏSİZLİK REQRESSİYASI: əvvəl bu test Seller üçün `"admin"` route-unu
+        // GÖZLƏYİRDİ və beləliklə bir bug-ı sabitləşdirirdi. Shell chrome (header/sidebar)
+        // kiosk lockdown-da gizlənsə də, mərkəzdəki ContentControl-da AdminDashboardView
+        // tam ekranda render olunurdu — Seller DB health, işçi sayı və permission
+        // statistikasını görürdü. CLAUDE.md: "görmək = səlahiyyət".
+        // İndi Seller/CameraOperator birbaşa "kiosk" route-una düşür.
         await RunStaAsync(async () =>
         {
             var (shell, actor, nav, sp) = BuildShell();
@@ -40,9 +46,37 @@ public class AuthGuardRegressionTests
             Assert.True(actor.IsAuthenticated);
             Assert.Equal(SystemRole.Seller, actor.ActorRole);
             Assert.Equal("kiosk", nav.CurrentRoute);
+            Assert.NotEqual("admin", nav.CurrentRoute);
             Assert.True(shell.IsKioskLocked);
             Assert.False(shell.IsSidebarExpanded);
             Assert.Empty(shell.NavItems);
+        });
+    }
+
+    /// <summary>
+    /// K-13: kamera operatoru artiq «kiosk»-a YOX, oz IS YERINE yonlendirilir.
+    ///
+    /// <para>
+    /// Bu test evvel `Assert.Equal("kiosk", ...)` yazirdi ve SEHV davranisi kilidleyirdi:
+    /// `can_verify_returns` flag-inin YEGANE sahibi kiosk ekranina dusurdu, yan menyu ise
+    /// rol blokuna gore gizlenirdi -- yeni «Qayidis Tesdiqi» ekrani HEC BIR yolla acila
+    /// bilmirdi ve 3 addimli icaze axini hec vaxt tamamlanmirdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Login_As_CameraOperator_NavigatesTo_Their_Work_Screen()
+    {
+        await RunStaAsync(async () =>
+        {
+            var (shell, actor, nav, sp) = BuildShell();
+            var login = BuildLogin(sp, actor, nav, role: SystemRole.CameraOperator);
+
+            await login.SubmitCommand.ExecuteAsync(null);
+
+            Assert.True(actor.IsAuthenticated);
+            Assert.Equal("leave-verification", nav.CurrentRoute);
+            // Menyu da gorunmelidir -- eks halda operator basqa hec neye keçe bilmez.
+            Assert.False(shell.IsKioskLocked);
         });
     }
 
@@ -113,7 +147,7 @@ public class AuthGuardRegressionTests
         var sp = services.BuildServiceProvider();
         var nav = sp.GetRequiredService<NavigationService>();
         // Bütün route-lar üçün eyni stub view — CurrentRoute string-i yoxlanılır.
-        foreach (var route in new[] { "login", "kiosk", "admin", "recovery" })
+        foreach (var route in new[] { "login", "kiosk", "admin", "recovery", "leave-verification" })
             nav.Register(route, typeof(StubView));
 
         var shell = sp.GetRequiredService<ShellViewModel>();
@@ -123,13 +157,12 @@ public class AuthGuardRegressionTests
     private static LoginViewModel BuildLogin(IServiceProvider sp, CurrentActorContext actor, NavigationService nav, SystemRole role)
     {
         var employeeId = Guid.NewGuid();
-        var directory = new FakeDirectory();
-        var auth = new AlwaysSucceedAuth();
+        var auth = new AlwaysSucceedPasswordAuth(employeeId, role);
         var snackbar = sp.GetRequiredService<SnackbarMessageQueue>();
-        var vm = new LoginViewModel(directory, auth, nav, actor, NullLogger<LoginViewModel>.Instance, snackbar)
+        var vm = new LoginViewModel(auth, nav, actor, NullLogger<LoginViewModel>.Instance, NoOverridePermissions.Instance, snackbar)
         {
-            SelectedEmployee = new EmployeeSummary(employeeId, "Test User", role, Position: null, StoreId: Guid.NewGuid()),
-            Pin = "1234"
+            Username = "testuser",
+            Password = "test-password",
         };
         return vm;
     }
@@ -151,15 +184,24 @@ public class AuthGuardRegressionTests
 
     private sealed class StubView : UserControl { }
 
-    private sealed class FakeDirectory : IEmployeeDirectory
+    private sealed class AlwaysSucceedPasswordAuth : IPasswordAuthenticator
     {
-        public Task<System.Collections.Generic.IReadOnlyList<EmployeeSummary>> ListActiveAsync(System.Threading.CancellationToken cancellationToken = default)
-            => Task.FromResult<System.Collections.Generic.IReadOnlyList<EmployeeSummary>>(Array.Empty<EmployeeSummary>());
-    }
+        private readonly Guid _empId;
+        private readonly SystemRole _role;
+        public AlwaysSucceedPasswordAuth(Guid empId, SystemRole role) { _empId = empId; _role = role; }
+        public Task<PasswordLoginResult> LoginAsync(string username, string password, System.Threading.CancellationToken cancellationToken = default)
+            => Task.FromResult(new PasswordLoginResult(
+                PasswordLoginOutcome.Success,
+                EmployeeId: _empId,
+                TenantId: Guid.NewGuid(),
+                StoreId: Guid.NewGuid(),
+                Role: _role,
+                FullName: "Test User",
+                Username: username));
 
-    private sealed class AlwaysSucceedAuth : IAuthService
-    {
-        public Task<AuthAttemptResult> AuthenticateAsync(Guid employeeId, string pin, string? totpCode, System.Threading.CancellationToken cancellationToken = default)
-            => Task.FromResult(new AuthAttemptResult(AuthOutcome.Success, employeeId, null));
+        public Task<PasswordChangeResult> ChangeOwnPasswordAsync(
+            string username, string currentPassword, string newPassword,
+            System.Threading.CancellationToken cancellationToken = default)
+            => Task.FromResult(new PasswordChangeResult(PasswordChangeOutcome.Success));
     }
 }

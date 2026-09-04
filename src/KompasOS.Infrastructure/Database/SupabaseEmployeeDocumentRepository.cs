@@ -34,8 +34,6 @@ public sealed class SupabaseEmployeeDocumentRepository : TenantScopedRepositoryB
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseEmployeeDocumentRepository> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _initGate = new(1, 1);
     private bool? _tableExists;
 
     public SupabaseEmployeeDocumentRepository(IConfigManager config, ILogger<SupabaseEmployeeDocumentRepository> log)
@@ -46,17 +44,12 @@ public sealed class SupabaseEmployeeDocumentRepository : TenantScopedRepositoryB
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _initGate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _initGate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 
     private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)

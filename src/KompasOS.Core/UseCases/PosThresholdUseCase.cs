@@ -100,7 +100,7 @@ public sealed class PosThresholdUseCase
             ceilingPct: ceilingPct ?? PosPermissionThreshold.DefaultDiscountCeiling);
 
         await _repo.SaveAsync(scope, threshold, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"pos.threshold.set:{subjectId}:{maxDiscountPct}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"pos.threshold.set:{subjectId}:{maxDiscountPct}", actorId, scope, ct).ConfigureAwait(false);
         return threshold;
     }
 
@@ -135,7 +135,7 @@ public sealed class PosThresholdUseCase
 
         threshold.Revoke(deactivatedBy: actorId, now: now);
         await _repo.SaveAsync(scope, threshold, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"pos.threshold.revoked:{subjectId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"pos.threshold.revoked:{subjectId}", actorId, scope, ct).ConfigureAwait(false);
         return threshold;
     }
 
@@ -143,7 +143,7 @@ public sealed class PosThresholdUseCase
     {
         if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanManagePosThresholds, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync("pos.threshold.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("pos.threshold.denied", actorId, scope, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_manage_pos_thresholds» səlahiyyəti yoxdur.");
     }
 
@@ -152,7 +152,7 @@ public sealed class PosThresholdUseCase
         // SELF-ESCALATION GUARD — aktor öz-özünə hədd təyin edə bilməz.
         if (actorId == subjectId)
         {
-            await _audit.WriteAsync("pos.threshold.self_escalation_blocked", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("pos.threshold.self_escalation_blocked", actorId, scope, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException("Özünüzə POS səlahiyyəti təyin edə bilməzsiniz.");
         }
 
@@ -161,7 +161,7 @@ public sealed class PosThresholdUseCase
         var subjectRole = await _roles.GetRoleAsync(scope, subjectId, ct).ConfigureAwait(false);
         if (actorRole is null || subjectRole is null || !RoleGuard.CanActOn(actorRole.Value, subjectRole.Value))
         {
-            await _audit.WriteAsync("pos.threshold.hierarchy_denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("pos.threshold.hierarchy_denied", actorId, scope, ct).ConfigureAwait(false);
             throw new UnauthorizedAccessException(
                 "STRICT HIERARCHY GUARD: yalnız ciddi şəkildə aşağı pilləyə POS həddi təyin edilə bilər.");
         }

@@ -1,5 +1,6 @@
-using System.Windows.Controls;
+using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.Telegram;
+using System.Windows.Controls;
 
 namespace KompasOS.UI.Views.Telegram;
 
@@ -13,7 +14,7 @@ public partial class TelegramConfigView : UserControl
     {
         InitializeComponent();
         DataContext = vm;
-        Loaded += async (_, _) => await vm.LoadAsync();
+        this.LoadWhenAttached(() => vm.LoadAsync());
     }
 
     private void NewTokenBox_PasswordChanged(object sender, System.Windows.RoutedEventArgs e)

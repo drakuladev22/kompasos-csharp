@@ -30,8 +30,6 @@ public sealed class SupabaseFirstRunEmployeeWriter : TenantScopedRepositoryBase,
     private readonly IConfigManager _config;
     private readonly IPinHasher _hasher;
     private readonly ILogger<SupabaseFirstRunEmployeeWriter> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public SupabaseFirstRunEmployeeWriter(
         IConfigManager config, IPinHasher hasher, ILogger<SupabaseFirstRunEmployeeWriter> log)
@@ -66,15 +64,26 @@ public sealed class SupabaseFirstRunEmployeeWriter : TenantScopedRepositoryBase,
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
 
-        // Raw parol dərhal hash-lənir və referensi düşür. `mustChangePassword` `pin_change_required`
-        // flag-ı ilə DB-də saxlanılır — ilk giriş məcburi dəyişməyə yönləndirir.
+        // Raw parol dərhal hash-lənir və referensi düşür. `mustChangePassword` DB-də
+        // `must_change_password` sütununda saxlanılır — ilk giriş məcburi dəyişməyə yönləndirir.
+        //
+        // FAZA 6 / C-18: sütun əvvəl `pin_change_required` adlanırdı; canlı sxemdə belə sütun
+        // YOXDUR (`kompasos.employees` → `must_change_password`, NOT NULL DEFAULT false).
+        // Nəticə: ilk-açılış sihirbazının İŞÇİ YARATMA addımı `42703` ilə düşürdü, yəni
+        // quraşdırma heç vaxt tamamlanmırdı.
+        //
+        // Auth bug #1 fix-inin ardınca: `Hash` artıq sinxron lazy config yükləməsi ETMİR
+        // (sync-over-async blok idi). Sihirbaz açılışdan SONRA config yaradır — yəni startup
+        // preload-u həmin an uğursuz olmuş ola bilər. Ona görə burada açıq şəkildə async
+        // preload edirik (idempotentdir).
+        await _hasher.PreloadAsync(ct).ConfigureAwait(false);
         var hash = _hasher.Hash(rawPassword);
 
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.employees
                 (id, tenant_id, position_id, first_name, last_name, store_id,
-                 username, notification_email, pin_hash, pin_change_required, is_active)
+                 username, notification_email, pin_hash, must_change_password, is_active)
             VALUES
                 (@id, @t, @pos, @fn, @ln, @store, @user, @mail, @hash, @change, TRUE)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = employeeId;
@@ -103,15 +112,20 @@ public sealed class SupabaseFirstRunEmployeeWriter : TenantScopedRepositoryBase,
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return 0;
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
-        // «Aktiv Root+CEO sayğacı» — `positions.role_code IN ('ROOT','CEO')` şərtini `position_permissions`
-        // ilə deyil, positions-un öz sütunundan oxuyur (SETUP-3: sayğac flag-a baxmır). Sxema-adaptiv
-        // deyil, çünki role_code sistem enum-udur — kod kimi sabitdir.
+        // «Aktiv Root+CEO sayğacı» — şərti `position_permissions` ilə deyil, positions-un öz
+        // sütunundan oxuyur (SETUP-3: sayğac flag-a baxmır).
+        //
+        // FAZA 6: sütun `role_code` YAZILMIŞDI — canlı `kompasos.positions`-da belə sütun yoxdur
+        // (13 sütun: id, tenant_id, code, name_az, priority, is_system, is_camera_type,
+        // description, is_active, created_by, created_at, updated_at, is_store_tier). Rol
+        // kanonik `code` dəyərindədir (`PositionSchemaResolver` eyni nəticəyə gəlir). `42703`
+        // burada sayğacı sıfır göstərmirdi — sorğunun ÖZÜ düşürdü.
         await using var cmd = new NpgsqlCommand(@"
             SELECT COUNT(*)
             FROM kompasos.employees e
             JOIN kompasos.positions p ON p.id = e.position_id
             WHERE e.tenant_id = @t AND e.is_active = TRUE
-              AND p.role_code IN ('ROOT','CEO')", session.Connection);
+              AND UPPER(p.code) IN ('ROOT','CEO')", session.Connection);
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
         var v = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return v is null || v is DBNull ? 0 : Convert.ToInt32(v);
@@ -119,17 +133,12 @@ public sealed class SupabaseFirstRunEmployeeWriter : TenantScopedRepositoryBase,
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _gate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 }
 
@@ -138,8 +147,6 @@ public sealed class SupabaseFirstRunStoreWriter : TenantScopedRepositoryBase, IF
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseFirstRunStoreWriter> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public SupabaseFirstRunStoreWriter(IConfigManager config, ILogger<SupabaseFirstRunStoreWriter> log)
     {
@@ -201,17 +208,12 @@ public sealed class SupabaseFirstRunStoreWriter : TenantScopedRepositoryBase, IF
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _gate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 }
 
@@ -220,8 +222,6 @@ public sealed class SupabaseFirstRunPositionLookup : TenantScopedRepositoryBase,
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseFirstRunPositionLookup> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public SupabaseFirstRunPositionLookup(IConfigManager config, ILogger<SupabaseFirstRunPositionLookup> log)
     {
@@ -254,27 +254,57 @@ public sealed class SupabaseFirstRunPositionLookup : TenantScopedRepositoryBase,
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _gate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 }
 
 /// <summary>SPEC bölmə 7 — <see cref="ITenantProvisioning"/> real portu.</summary>
 public sealed class SupabaseTenantProvisioning : TenantScopedRepositoryBase, ITenantProvisioning
 {
+    /// <summary>
+    /// Self-hosted tenant lövbər sətri — sütun adları canlı sxemə kilidlənib (test yoxlayır).
+    ///
+    /// <para>
+    /// <b>FAZA 6 / C-17 — SXEM SÜRÜŞMƏSİ DÜZƏLDİLDİ.</b> Əvvəlki INSERT
+    /// <c>(tenant_id, name, contact_email, self_hosted)</c> yazırdı. Canlı
+    /// <c>kompasos.license_tenants</c>-də (20 sütun) <c>name</c> əslində <c>tenant_name</c>,
+    /// <c>contact_email</c> əslində <c>company_contact_email</c>-dir, <c>self_hosted</c> isə
+    /// ÜMUMİYYƏTLƏ YOXDUR. Üstəlik <c>license_key_hash</c> NOT NULL və DEFAULT-suzdur —
+    /// göndərilmədiyi üçün sorğu onsuz da <c>23502</c> ilə düşərdi.
+    /// </para>
+    /// <para>
+    /// <c>self_hosted</c> bayrağı layihədə HEÇ YERDƏ oxunmurdu (yalnız yazılırdı) — sütunun
+    /// düşməsi ilə heç bir davranış itmir.
+    /// </para>
+    /// <para>
+    /// Digər NOT NULL sütunlar (<c>status</c>, <c>grace_period_days</c>,
+    /// <c>offline_grace_days</c>, <c>service_tier</c>, <c>install_date</c>) DEFAULT-ludur —
+    /// qəsdən göndərilmir ki, lisenziya siyasəti DB-də tək yerdə qalsın.
+    /// </para>
+    /// </summary>
+    public const string EnsureSelfHostedTenantSql = @"
+        INSERT INTO kompasos.license_tenants
+            (tenant_id, tenant_name, company_contact_email, license_key_hash)
+        VALUES (@id, @name, @mail, @keyHash)
+        ON CONFLICT (tenant_id) DO NOTHING
+        RETURNING tenant_id";
+
+    /// <summary>
+    /// <c>license_key_hash</c> NOT NULL-dur, self-hosted quraşdırmada isə vendor lisenziya
+    /// açarı YOXDUR. Ona görə tenant id-dən DETERMİNİST marker hash-i törədilir: idempotent
+    /// təkrar çağırış eyni dəyəri verir, sətirdə isə heç bir sirr saxlanmır. Real vendor
+    /// açarı sonradan verildikdə sətir <c>MasterLicensePanel</c> tərəfindən yenilənir.
+    /// </summary>
+    public static string SelfHostedLicenseKeyHash(Guid tenantId) =>
+        TenantProvisioningSql.HashLicenseKey($"SELF_HOSTED:{tenantId:D}");
+
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseTenantProvisioning> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public SupabaseTenantProvisioning(IConfigManager config, ILogger<SupabaseTenantProvisioning> log)
     {
@@ -303,30 +333,22 @@ public sealed class SupabaseTenantProvisioning : TenantScopedRepositoryBase, ITe
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         // ON CONFLICT DO NOTHING + RETURNING — yaradılıb-yaradılmadığını fərqləndirmək üçün.
         // Sətri geri qaytaran RETURNING yalnız INSERT gerçəkləşdikdə işə düşür.
-        await using var cmd = new NpgsqlCommand(@"
-            INSERT INTO kompasos.license_tenants (tenant_id, name, contact_email, self_hosted)
-            VALUES (@id, @name, @mail, TRUE)
-            ON CONFLICT (tenant_id) DO NOTHING
-            RETURNING tenant_id", session.Connection);
+        await using var cmd = new NpgsqlCommand(EnsureSelfHostedTenantSql, session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@name", NpgsqlDbType.Text).Value = name;
         cmd.Parameters.Add("@mail", NpgsqlDbType.Text).Value = contactEmail;
+        cmd.Parameters.Add("@keyHash", NpgsqlDbType.Text).Value = SelfHostedLicenseKeyHash(tenantId);
         var v = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return v is not null && v is not DBNull;
     }
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _gate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 }

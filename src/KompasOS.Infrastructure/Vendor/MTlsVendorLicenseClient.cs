@@ -11,6 +11,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Domain.Vendor;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -27,10 +29,18 @@ namespace KompasOS.Infrastructure.Vendor;
 /// TƏHLÜKƏSIZDIR).
 /// </para>
 /// <para>
-/// <b>Server sertifikat pinning:</b> vendor serverinin SHA-256 leaf thumbprint-i env var
-/// <c>VENDOR_SERVER_CERT_PIN</c>-də verilir. Yoxdursa handshake sistem trust chain-ə güvənir,
-/// AMMA production-da PIN VACIBDIR (SPEC bölmə 2 tələbi) — konstruktor pin verilməmiş halı
-/// log-da xəbərdarlıq edir.
+/// <b>Server sertifikat pinning — FAIL-CLOSED (Y-40):</b> vendor serverinin SHA-256 leaf
+/// thumbprint-i env var <c>VENDOR_SERVER_CERT_PIN</c>-də verilir. Əvvəl pin verilməyəndə
+/// yalnız <c>LogWarning</c> yazılır və klient pinning SÖNDÜRÜLMÜŞ halda qurulurdu — yəni
+/// production maşınında env dəyişəni unudulsa MITM səthi açıq qalırdı və bunu heç kim görmürdü
+/// (xəbərdarlıq bir dəfə, açılışda, log axınının içində itir). İndi pin olmadan klient
+/// ÜMUMİYYƏTLƏ qurulmur.
+/// </para>
+/// <para>
+/// <b>Dev üçün açıq qapı, gizli deyil:</b> pinsiz işləmək YALNIZ
+/// <c>VENDOR_SERVER_CERT_PIN_DISABLED</c> env dəyişəni məhz
+/// <see cref="PinDisableAcknowledgement"/> dəyəri ilə qoyulduqda mümkündür və bu halda hər
+/// handshake üçün <c>LogError</c> yazılır. Yəni «söndürülüb» vəziyyəti jurnalda susmur.
 /// </para>
 /// <para>
 /// <b>Retry siyasəti QƏSDƏN BURADA DEYIL:</b> Exponential backoff (30s → 2dq → 10dq) daha
@@ -56,15 +66,41 @@ public sealed class MTlsVendorLicenseClient : IVendorLicenseClient, IDisposable
     public const string KillSwitchHeader = "X-KillSwitch";
     public const string KillSwitchHeaderValue = "Delivered";
 
+    /// <summary>Pinning-i söndürməyin YEGANƏ yolu — «təsadüfən boş qalmış env» ilə qarışmasın deyə
+    /// dəyər açıq şəkildə riski qəbul etməyi bildirir.</summary>
+    public const string PinDisableEnvVar = "VENDOR_SERVER_CERT_PIN_DISABLED";
+
+    /// <inheritdoc cref="PinDisableEnvVar"/>
+    public const string PinDisableAcknowledgement = "I_ACCEPT_MITM_RISK";
+
     private readonly ILogger<MTlsVendorLicenseClient> _log;
     private readonly HttpClient _http;
     private readonly Uri _baseAddress;
     private readonly string? _serverPin;
+    private readonly bool _pinningExplicitlyDisabled;
     private readonly HttpClientHandler _handler;
+    private readonly IVendorLicenseStateStore _state;
+    private readonly TimeSpan _maxOfflineGrace;
 
-    public MTlsVendorLicenseClient(ILogger<MTlsVendorLicenseClient> log)
+    /// <param name="state">
+    /// Offline grace sayğacı (Y-39). <c>null</c> ötürülməsi QADAĞANDIR — sayğac olmadan
+    /// «əlçatmaz vendor» halı sonsuz Grace deməkdir, yəni lisenziya tətbiqi faktiki sönür.
+    /// </param>
+    /// <param name="maxOfflineGrace">
+    /// Vendor API-yə SON UĞURLU çağırışdan sonra Grace-in davam edə biləcəyi maksimum müddət.
+    /// Bu həddi aşdıqda status <see cref="TenantSubscriptionStatus.Expired"/> olur (fail-closed).
+    /// </param>
+    public MTlsVendorLicenseClient(
+        ILogger<MTlsVendorLicenseClient> log,
+        IVendorLicenseStateStore state,
+        TimeSpan maxOfflineGrace)
     {
         _log = log;
+        _state = state ?? throw new ArgumentNullException(nameof(state));
+        if (maxOfflineGrace <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(maxOfflineGrace),
+                "Offline grace həddi müsbət olmalıdır — sıfır/mənfi hədd bütün offline halları dərhal Expired edərdi.");
+        _maxOfflineGrace = maxOfflineGrace;
 
         var baseAddress = Environment.GetEnvironmentVariable(ApiBaseEnvVar);
         if (string.IsNullOrWhiteSpace(baseAddress))
@@ -73,8 +109,26 @@ public sealed class MTlsVendorLicenseClient : IVendorLicenseClient, IDisposable
         _baseAddress = new Uri(baseAddress, UriKind.Absolute);
 
         _serverPin = Environment.GetEnvironmentVariable(ServerPinEnvVar)?.Trim().ToUpperInvariant();
+        _pinningExplicitlyDisabled = string.Equals(
+            Environment.GetEnvironmentVariable(PinDisableEnvVar)?.Trim(),
+            PinDisableAcknowledgement, StringComparison.Ordinal);
+
         if (string.IsNullOrEmpty(_serverPin))
-            _log.LogWarning("{Env} verilməyib — vendor server sertifikat pinning söndürülmüş halda işləyir (SPEC bölmə 2 tələbi POZULUB, yalnız dev üçün qəbul edilir).", ServerPinEnvVar);
+        {
+            if (!_pinningExplicitlyDisabled)
+                // FAIL-CLOSED: xəbərdarlıqla davam etmək «heç kim görmür» halıdır. Mesaj
+                // operatorun NƏ ETMƏLİ olduğunu birbaşa deyir.
+                throw new InvalidOperationException(
+                    $"{ServerPinEnvVar} mühit dəyişəni verilməyib — vendor serverinin SHA-256 leaf " +
+                    "thumbprint-i olmadan sertifikat pinning tətbiq edilə bilməz və MITM səthi açıq qalar. " +
+                    $"Ya {ServerPinEnvVar}-i təyin edin, ya da riski açıq qəbul edərək " +
+                    $"{PinDisableEnvVar}={PinDisableAcknowledgement} qoyun (yalnız dev mühiti üçün).");
+
+            _log.LogError(
+                "VENDOR_PINNING_DISABLED {Env}={Ack} — vendor server sertifikat pinning SÖNDÜRÜLÜB. " +
+                "Bu, yalnız dev mühiti üçündür; production-da MITM səthi açıqdır (SPEC bölmə 2).",
+                PinDisableEnvVar, PinDisableAcknowledgement);
+        }
 
         _handler = new HttpClientHandler
         {
@@ -94,6 +148,69 @@ public sealed class MTlsVendorLicenseClient : IVendorLicenseClient, IDisposable
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("KompasOS-Client", "1.0"));
     }
+
+    /// <summary>
+    /// Y-39/Y-41 — offline grace həddini <c>system_limits</c>-dən oxuyub klienti qurur.
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca fabrik:</b> hədd DB-dən gəlir (async), konstruktor isə sinxrondur;
+    /// konstruktorda <c>.Result</c> gözləmək məhz köhnə Python versiyasını çökdürən
+    /// «sync-over-async» sinfindəndir və qadağandır (CLAUDE.md konkurrensiya bəndi).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Sıxma (clamp):</b> <c>LICENSE_DEFAULT_OFFLINE_GRACE_DAYS</c> dəyəri
+    /// <c>LICENSE_MIN_OFFLINE_GRACE_DAYS</c> … <c>LICENSE_MAX_OFFLINE_GRACE_DAYS</c> arasına
+    /// sıxılır. Səbəb: Root panelə «99999» yazmaq grace-i praktiki olaraq sonsuz edərdi, «0»
+    /// isə ilk şəbəkə kəsintisində bütün quraşdırmanı bloklayardı. Hər sıxma loglanır.
+    /// </para>
+    /// </summary>
+    public static async Task<MTlsVendorLicenseClient> CreateAsync(
+        ILogger<MTlsVendorLicenseClient> log,
+        IVendorLicenseStateStore state,
+        ISystemLimits limits,
+        TenantScope tenantScope,
+        CancellationToken ct = default)
+    {
+        if (log is null) throw new ArgumentNullException(nameof(log));
+        if (limits is null) throw new ArgumentNullException(nameof(limits));
+
+        var grace = await ResolveOfflineGraceAsync(log, limits, tenantScope, ct).ConfigureAwait(false);
+        return new MTlsVendorLicenseClient(log, state, grace);
+    }
+
+    internal static async Task<TimeSpan> ResolveOfflineGraceAsync(
+        ILogger log, ISystemLimits limits, TenantScope tenantScope, CancellationToken ct)
+    {
+        var min = await limits.GetIntAsync(tenantScope, SystemLimitKey.LicenseMinOfflineGraceDays, ct).ConfigureAwait(false);
+        var max = await limits.GetIntAsync(tenantScope, SystemLimitKey.LicenseMaxOfflineGraceDays, ct).ConfigureAwait(false);
+        var wanted = await limits.GetIntAsync(tenantScope, SystemLimitKey.LicenseDefaultOfflineGraceDays, ct).ConfigureAwait(false);
+
+        // Sərhədlərin özü mənasızdırsa (0 və ya tərs sıra) DefaultLimits-ə düşürük — əks halda
+        // «hər ikisi 0» halı bütün offline sessiyaları dərhal Expired edərdi.
+        if (min <= 0 || max <= 0 || max < min)
+        {
+            log.LogWarning(
+                "VENDOR_LICENSE_GRACE_BOUNDS_INVALID min={Min} max={Max} — DefaultLimits dəyərləri işlədilir.",
+                min, max);
+            min = FallbackDays(SystemLimitKey.LicenseMinOfflineGraceDays, 7);
+            max = FallbackDays(SystemLimitKey.LicenseMaxOfflineGraceDays, 14);
+        }
+
+        var clamped = Math.Clamp(wanted <= 0 ? min : wanted, min, max);
+        if (clamped != wanted)
+            log.LogWarning(
+                "VENDOR_LICENSE_GRACE_CLAMPED requested={Requested} applied={Applied} min={Min} max={Max}",
+                wanted, clamped, min, max);
+
+        return TimeSpan.FromDays(clamped);
+    }
+
+    private static int FallbackDays(SystemLimitKey key, int ifUnparsable) =>
+        int.TryParse(DefaultLimits.Get(key), System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0
+            ? v
+            : ifUnparsable;
 
     public async Task<VendorLicenseVerification> VerifyLicenseAsync(
         Guid tenantId, string licenseKey, CancellationToken ct = default)
@@ -123,19 +240,20 @@ public sealed class MTlsVendorLicenseClient : IVendorLicenseClient, IDisposable
 
             if (!resp.IsSuccessStatusCode)
             {
-                _log.LogWarning("Vendor license verify HTTP {Code} — offline grace məntiqi caller-da tətbiq edilməlidir.", (int)resp.StatusCode);
+                _log.LogWarning("Vendor license verify HTTP {Code} — məhdud offline grace tətbiq edilir.", (int)resp.StatusCode);
                 // Unreachable statusu Core enum-unda yoxdur — grace istifadə edirik ki, caller
-                // (LicenseStatusUseCase) öz retry siyasətini işə salsın.
-                return new VendorLicenseVerification(
-                    Status: TenantSubscriptionStatus.Grace,
-                    NextCheckAt: DateTimeOffset.UtcNow.AddMinutes(2),
-                    GraceDays: 0);
+                // (LicenseStatusUseCase) öz retry siyasətini işə salsın. LAKİN grace SONSUZ
+                // deyil: hədd aşılanda Expired qaytarılır (Y-39).
+                return await UnreachableAsync(tenantId, $"http_{(int)resp.StatusCode}", ct).ConfigureAwait(false);
             }
 
             using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             var body = await JsonSerializer.DeserializeAsync<VerifyResponse>(stream, JsonOpts, ct).ConfigureAwait(false);
             if (body is null)
-                return new VendorLicenseVerification(TenantSubscriptionStatus.Grace, DateTimeOffset.UtcNow.AddMinutes(2), 0);
+                return await UnreachableAsync(tenantId, "empty_body", ct).ConfigureAwait(false);
+
+            // Cavab oxundu → vendor ƏLÇATANDIR: offline lövbəri sıfırlanır.
+            await _state.RecordSuccessAsync(tenantId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
 
             var status = body.status?.ToUpperInvariant() switch
             {
@@ -152,13 +270,71 @@ public sealed class MTlsVendorLicenseClient : IVendorLicenseClient, IDisposable
         }
         catch (HttpRequestException ex)
         {
-            _log.LogWarning(ex, "Vendor license verify uğursuz — tenant {Tenant}. Grace-ə düşür.", tenantId);
-            return new VendorLicenseVerification(TenantSubscriptionStatus.Grace, DateTimeOffset.UtcNow.AddMinutes(2), 0);
+            _log.LogWarning(ex, "Vendor license verify uğursuz — tenant {Tenant}. Məhdud grace-ə düşür.", tenantId);
+            return await UnreachableAsync(tenantId, ex.GetType().Name, ct).ConfigureAwait(false);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new VendorLicenseVerification(TenantSubscriptionStatus.Grace, DateTimeOffset.UtcNow.AddMinutes(2), 0);
+            // Öz taymautumuz — çağıranın ləğvi DEYİL (o, filtrdən keçib yuxarı qalxır).
+            return await UnreachableAsync(tenantId, "timeout", ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Y-39 — «vendor əlçatmazdır» halının YEGANƏ çıxış nöqtəsi.
+    ///
+    /// <para>
+    /// Əvvəl bu hal harada yaransa <c>Grace + NextCheckAt=+2dq</c> qaytarırdı və heç yerdə
+    /// «nə vaxtdan bəri» yazılmırdı — yəni DNS bloku ilə lisenziya yoxlaması ƏBƏDİ olaraq
+    /// yan keçilə bilərdi. İndi <see cref="IVendorLicenseStateStore"/> fasiləsiz əlçatmazlıq
+    /// müddətini şifrəli saxlayır və <see cref="_maxOfflineGrace"/> aşılanda status
+    /// <see cref="TenantSubscriptionStatus.Expired"/> olur (fail-closed).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Vəziyyət yazıla bilməsə:</b> istisna udulmur — o zaman sayğac işləməzdi və qüsur
+    /// yenidən qayıdardı. Yazı uğursuzluğu <c>Expired</c> ilə cavablanır və səbəb loglanır.
+    /// </para>
+    /// </summary>
+    private async Task<VendorLicenseVerification> UnreachableAsync(Guid tenantId, string reason, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        VendorLicenseOfflineState state;
+        try
+        {
+            state = await _state.RecordUnreachableAsync(tenantId, now, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex,
+                "VENDOR_LICENSE_STATE_WRITE_FAILED tenant={Tenant} reason={Reason} — " +
+                "offline sayğacı saxlanıla bilmədi, fail-closed Expired qaytarılır.", tenantId, reason);
+            return new VendorLicenseVerification(TenantSubscriptionStatus.Expired, now.AddMinutes(2), 0);
+        }
+
+        var offlineFor = state.OfflineFor(now);
+        var remaining = _maxOfflineGrace - offlineFor;
+        if (remaining <= TimeSpan.Zero)
+        {
+            _log.LogError(
+                "VENDOR_LICENSE_GRACE_EXHAUSTED tenant={Tenant} reason={Reason} offline_hours={Hours:F1} " +
+                "limit_hours={Limit:F1} — lisenziya yoxlaması bərpa olunana qədər Expired.",
+                tenantId, reason, offlineFor.TotalHours, _maxOfflineGrace.TotalHours);
+            return new VendorLicenseVerification(TenantSubscriptionStatus.Expired, now.AddMinutes(2), 0);
+        }
+
+        _log.LogWarning(
+            "VENDOR_LICENSE_GRACE tenant={Tenant} reason={Reason} offline_hours={Hours:F1} " +
+            "remaining_hours={Remaining:F1} failures={Failures}",
+            tenantId, reason, offlineFor.TotalHours, remaining.TotalHours, state.ConsecutiveFailures);
+
+        // GraceDays = QALAN gün (yuxarı yuvarlaqlaşdırma) — ekran «neçə gün qaldı» göstərə bilsin.
+        var graceDays = (int)Math.Ceiling(remaining.TotalDays);
+        return new VendorLicenseVerification(TenantSubscriptionStatus.Grace, now.AddMinutes(2), Math.Max(0, graceDays));
     }
 
     public async Task ReportTelemetryAsync(VendorTelemetry telemetry, CancellationToken ct = default)
@@ -207,8 +383,11 @@ public sealed class MTlsVendorLicenseClient : IVendorLicenseClient, IDisposable
                 KillSwitchEffectiveAt: body.kill_switch_effective_at,
                 DataExportUrl: body.data_export_url);
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex)
         {
+            // Boş zərf «yayım yoxdur» ilə eyni görünür — səbəb yazılmasa kill-switch/update
+            // yayımının şəbəkə səbəbindən ÇATMADIĞI heç yerdə bilinməzdi.
+            _log.LogWarning("VENDOR_BROADCAST_UNREACHABLE tenant={Tenant} error={ExType}", tenantId, ex.GetType().Name);
             return new VendorBroadcastEnvelope(null, false, null, null);
         }
     }
@@ -248,7 +427,15 @@ public sealed class MTlsVendorLicenseClient : IVendorLicenseClient, IDisposable
             return false;
         }
 
-        if (!string.IsNullOrEmpty(_serverPin))
+        if (string.IsNullOrEmpty(_serverPin))
+        {
+            // Konstruktor bu vəziyyətə YALNIZ açıq razılıq env-i ilə icazə verir. Hər handshake
+            // üçün yazırıq: bir dəfəlik açılış xəbərdarlığı jurnalın içində itir, sonra isə
+            // «pinning işləyir» zənn edilir.
+            _log.LogError("VENDOR_PINNING_SKIPPED — {Env} açıq şəkildə söndürülüb, sertifikat pin yoxlanılmadı.",
+                PinDisableEnvVar);
+        }
+        else
         {
             var leafThumbprint = ComputeSha256Thumbprint(cert);
             if (!string.Equals(leafThumbprint, _serverPin, StringComparison.Ordinal))

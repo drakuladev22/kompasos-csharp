@@ -57,17 +57,19 @@ public sealed class DeviceRegistrationUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
         actorStoreScope.Assert(storeId, "device.approve");
-        return await ApproveInternalAsync(deviceId, adminId, storeId, ct).ConfigureAwait(false);
+        return await ApproveInternalAsync(actorStoreScope.Tenant, deviceId, adminId, storeId, ct).ConfigureAwait(false);
     }
 
     [Obsolete("Wave 12 D6: StoreScope overload istifadə et — cihaz təsdiqi mağaza sərhədi assertion tələb olunur.")]
     public Task<bool> ApproveAsync(Guid deviceId, Guid adminId, Guid storeId, CancellationToken ct = default) =>
-        ApproveInternalAsync(deviceId, adminId, storeId, ct);
+        ApproveInternalAsync(TenantScope.Root, deviceId, adminId, storeId, ct);
 
-    private async Task<bool> ApproveInternalAsync(Guid deviceId, Guid adminId, Guid storeId, CancellationToken ct)
+    // Wave 7 audit tenant izolyasiyası: StoreScope overload-u üzərindən real tenant əlçatandır
+    // (auditScope = actorStoreScope.Tenant). Köhnə [Obsolete] qəbul tenant daşımadığı üçün Root qalır.
+    private async Task<bool> ApproveInternalAsync(TenantScope auditScope, Guid deviceId, Guid adminId, Guid storeId, CancellationToken ct)
     {
         var ok = await _devices.ApproveAsync(deviceId, storeId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(ok ? "device.approved" : "device.approve_failed", adminId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(ok ? "device.approved" : "device.approve_failed", adminId, auditScope, ct).ConfigureAwait(false);
         return ok;
     }
 }

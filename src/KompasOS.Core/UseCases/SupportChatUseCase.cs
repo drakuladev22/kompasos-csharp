@@ -62,6 +62,9 @@ public sealed class SupportChatUseCase
         bool urgent = false,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new SupportChatResult(SupportChatOutcome.UntrustedClock, null);
@@ -69,7 +72,7 @@ public sealed class SupportChatUseCase
         if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, PermissionCatalog.DbKey(Permission.CanContactSupport), ct)
                 .ConfigureAwait(false))
         {
-            await _audit.WriteAsync("support.send.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("support.send.denied", actorId, auditScope, ct).ConfigureAwait(false);
             return new SupportChatResult(SupportChatOutcome.Denied, null);
         }
 
@@ -143,7 +146,7 @@ public sealed class SupportChatUseCase
             return new SupportChatResult(SupportChatOutcome.Ok, thread);
 
         await _tickets.SetStatusAsync(ticketId, target, now, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"SUPPORT_TICKET_{target}:{ticketId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"SUPPORT_TICKET_{target}:{ticketId}", actorId, scope, ct).ConfigureAwait(false);
         var refreshed = await _tickets.GetThreadAsync(scope, ticketId, ct).ConfigureAwait(false);
         return new SupportChatResult(SupportChatOutcome.Ok, refreshed);
     }

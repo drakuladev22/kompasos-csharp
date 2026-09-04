@@ -1,0 +1,36 @@
+<Project>
+
+  <!--
+    Bütün layihələr üçün ortaq buraxılış tənzimləmələri.
+
+    NİYƏ MƏRKƏZİ FAYL: `DebugType` yalnız `KompasOS.UI`-də təyin edilsəydi, istinad
+    edilən `KompasOS.Core` və `KompasOS.Infrastructure` layihələri öz `.pdb`-lərini
+    yenə publish qovluğuna qoyardı — yəni müştəri quraşdırıcısına debug simvolları
+    düşməyə davam edərdi.
+
+    NƏ ÜÇÜN VACİBDİR: buraxılış paketində `.pdb` faylları
+      • müştəriyə lazım deyil (yalnız developer crash analizi üçündür),
+      • paketi "release kimi hazırlanmamış" göstərir — bu, SmartScreen /
+        Smart App Control reputasiya qiymətləndirməsində və antivirus
+        evristikasında lazımsız diqqət çəkən siqnaldır,
+      • daxili tip/metod adlarını və fayl yollarını üzə çıxarır.
+
+    Simvollar `bin\Release`-də QALIR — crash analizi lazım olsa oradan götürülür,
+    sadəcə paylanan pakete düşmür.
+  -->
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <!--
+    Debug konfiqurasiyasında simvollar TAM qalır — lokal debug və test icrası
+    üçün lazımdır (bu maşında testlər məhz Debug-da qaçır).
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <DebugType>portable</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+  </PropertyGroup>
+
+</Project>

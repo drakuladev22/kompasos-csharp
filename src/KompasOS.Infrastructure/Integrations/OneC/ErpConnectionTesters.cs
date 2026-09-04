@@ -3,7 +3,9 @@ using System.IO;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Erp;
+using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -56,8 +58,19 @@ public sealed class ErpConnectionTester : IErpConnectionTester
 /// </summary>
 public sealed class HttpOneCConnectionTester : IErpConnectionTester
 {
+    /// <summary>
+    /// <c>ERP_REQUEST_TIMEOUT_SECONDS</c> oxuna bilmədikdə istifadə olunan dəyər. Əvvəl bu,
+    /// koda yazılmış 10 saniyə idi — Y-41: həmin açar canlı bazada VAR idi, heç kim OXUMURDU.
+    /// </summary>
+    public const double FallbackTimeoutSeconds = 10;
+
+    /// <summary>Tavan: bağlantı testi istifadəçinin GÖZLƏDİYİ əməliyyatdır — Root paneldəki
+    /// böyük dəyər sihirbazı dəqiqələrlə dondurmamalıdır.</summary>
+    public const double MaxTimeoutSeconds = 120;
+
     private readonly HttpClient _client;
     private readonly ILogger<HttpOneCConnectionTester> _log;
+    private readonly ISystemLimits? _limits;
 
     /// <summary>
     /// DI konteynerinin standart <c>AddHttpClient()</c> qeydiyyatı ilə uyumludur — UI qatı
@@ -65,11 +78,17 @@ public sealed class HttpOneCConnectionTester : IErpConnectionTester
     /// gəlir. Burada `IHttpClientFactory` istəməyimizin qarşısını almağın səbəbi: Infrastructure
     /// layihəsi `Microsoft.Extensions.Http` paketinə hələ istinad etmir və yalnız bu tester üçün
     /// paket əlavə etmək artıq yükdür.
+    /// <para>
+    /// <paramref name="limits"/> opsionaldır: qeydiyyatda olmasa test defolt taymautla işləyir
+    /// və səbəb loglanır (sükutla köhnə davranışa qayıtmır).
+    /// </para>
     /// </summary>
-    public HttpOneCConnectionTester(HttpClient client, ILogger<HttpOneCConnectionTester> log)
+    public HttpOneCConnectionTester(
+        HttpClient client, ILogger<HttpOneCConnectionTester> log, ISystemLimits? limits = null)
     {
         _client = client;
         _log = log;
+        _limits = limits;
     }
 
     public async Task<ErpConnectionTestResult> TestAsync(ErpServer draft, CancellationToken ct = default)
@@ -91,13 +110,15 @@ public sealed class HttpOneCConnectionTester : IErpConnectionTester
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
             return new ErpConnectionTestResult(false, $"URL qurulmadı: {url}");
 
+        var timeout = await ReadTimeoutAsync(draft, ct).ConfigureAwait(false);
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, uri);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            // 10 saniyəlik lokal timeout — HttpClient.Timeout `SingletonHttpClient` üçün paylaşılan
+            // Lokal timeout — HttpClient.Timeout `SingletonHttpClient` üçün paylaşılan
             // dəyər olardı və digər çağırışları da qısaldardı; ona görə token-lə məhdudlaşdırırıq.
-            cts.CancelAfter(TimeSpan.FromSeconds(10));
+            // Dəyər `ERP_REQUEST_TIMEOUT_SECONDS`-dan gəlir (Y-41).
+            cts.CancelAfter(timeout);
             using var resp = await _client.SendAsync(req, cts.Token).ConfigureAwait(false);
             var status = (int)resp.StatusCode;
             // 401/403 = «serverə çatdıq, autentifikasiya lazımdır» → bağlantı işləyir.
@@ -111,47 +132,280 @@ public sealed class HttpOneCConnectionTester : IErpConnectionTester
         {
             throw;
         }
+        catch (OperationCanceledException)
+        {
+            // Öz taymautumuz — «server cavab vermir» halının KONKRET adı, ümumi xəta deyil.
+            _log.LogWarning("1C HTTP testi taymaut: {Url} ({Timeout}s)", url, timeout.TotalSeconds);
+            return new ErpConnectionTestResult(
+                false,
+                $"Server {timeout.TotalSeconds:0.#} saniyə ərzində cavab vermədi — ünvanı, portu və şəbəkəni yoxlayın.",
+                "http-timeout");
+        }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "1C HTTP testi uğursuz: {Url}", url);
             return new ErpConnectionTestResult(false, ex.Message, ex.GetType().Name);
         }
     }
+
+    /// <summary>
+    /// <c>ERP_REQUEST_TIMEOUT_SECONDS</c> — per-tenant oxunur (serverin öz tenant-i).
+    /// Mənasız (≤ 0) və ya həddindən böyük dəyər sıxılır; hər iki hal loglanır.
+    /// </summary>
+    private async Task<TimeSpan> ReadTimeoutAsync(ErpServer draft, CancellationToken ct)
+    {
+        if (_limits is null)
+        {
+            _log.LogInformation(
+                "ERP_TIMEOUT_LIMIT_NOT_WIRED — ISystemLimits ötürülməyib, {Fallback}s işlədilir.",
+                FallbackTimeoutSeconds);
+            return TimeSpan.FromSeconds(FallbackTimeoutSeconds);
+        }
+
+        var scope = draft.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(draft.TenantId);
+        double seconds;
+        try
+        {
+            seconds = (double)await _limits
+                .GetDecimalAsync(scope, SystemLimitKey.ErpRequestTimeoutSeconds, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("ERP_TIMEOUT_LIMIT_UNREADABLE error={ExType} — {Fallback}s işlədilir.",
+                ex.GetType().Name, FallbackTimeoutSeconds);
+            return TimeSpan.FromSeconds(FallbackTimeoutSeconds);
+        }
+
+        if (seconds <= 0)
+        {
+            _log.LogWarning("ERP_TIMEOUT_LIMIT_INVALID value={Value} — {Fallback}s işlədilir.",
+                seconds, FallbackTimeoutSeconds);
+            return TimeSpan.FromSeconds(FallbackTimeoutSeconds);
+        }
+        if (seconds > MaxTimeoutSeconds)
+        {
+            _log.LogWarning("ERP_TIMEOUT_LIMIT_CLAMPED requested={Value} applied={Max}", seconds, MaxTimeoutSeconds);
+            return TimeSpan.FromSeconds(MaxTimeoutSeconds);
+        }
+        return TimeSpan.FromSeconds(seconds);
+    }
 }
 
 /// <summary>
 /// SPEC bölmə 7 — 1C COM (Windows COM avtomatlaşdırma) connector testi.
+/// Python <c>infrastructure/erp/com_connector.py</c> (<c>_connect</c> + <c>test_connection</c>) portu.
 /// <para>
-/// <b>Skelet, deqradasiya ilə (ONNX naxışı):</b> COM interop-u sonrakı iterasiyada
-/// (V8.Application.Connect). Hazırda platforma yoxlaması edir və <see cref="NotSupportedException"/>
-/// atan Deyıl — «Windows-a xas» mesajı ilə <c>Ok=false</c> qaytarır ki, use case audit-i qeydə
-/// alsın və istifadəçi hansı əskikliyi olduğunu görsün. `throw` etsək bütün Test axını çökərdi.
+/// <b>Axın (Python ilə eyni, hər addım AYRICA tutulur):</b>
+/// platforma yoxlaması → <c>V83.COMConnector</c> COM tipinin tapılması →
+/// obyektin yaradılması → <c>Connect(connectionString)</c>. Səbəblər tamamilə
+/// fərqli olduğu üçün birləşdirilmir: komponent qeydiyyatdan keçməyib ≠
+/// istifadəçi/şifrə səhvdir ≠ baza tapılmadı. Üçünü bir <c>catch</c>-də
+/// birləşdirsək, sihirbaz «1C ilə əlaqə qurulmadı» deyər və istifadəçi hansı
+/// sahəni düzəldəcəyini bilməz (1c.md tələb 3).
+/// </para>
+/// <para>
+/// <b>Möhtəşəm deqradasiya:</b> heç bir yolda <c>throw</c> edilmir — <c>Ok=false</c>
+/// + izahlı mesaj qaytarılır ki, bütün Test axını çökməsin və audit sətri yazılsın.
 /// </para>
 /// </summary>
 public sealed class ComOneCConnectionTester : IErpConnectionTester
 {
     private readonly ILogger<ComOneCConnectionTester> _log;
 
+    /// <summary>Python <c>COM_CONNECTOR_PROG_ID</c> ilə eyni.</summary>
+    private const string ComConnectorProgId = "V83.COMConnector";
+
     public ComOneCConnectionTester(ILogger<ComOneCConnectionTester> log) => _log = log;
 
     public Task<ErpConnectionTestResult> TestAsync(ErpServer draft, CancellationToken ct = default)
+        => Task.Run(() => Test(draft), ct);
+
+    private ErpConnectionTestResult Test(ErpServer draft)
     {
         if (!OperatingSystem.IsWindows())
         {
-            return Task.FromResult(new ErpConnectionTestResult(
+            return new ErpConnectionTestResult(
                 Ok: false,
                 Message: "COM connector Windows-a xasdır və bu platformada dəstəklənmir.",
-                Detail: "OS != Windows"));
+                Detail: "OS != Windows");
         }
 
-        // TODO — COM avtomatlaşdırma pipeline-ı (V8.ComConnector) gələcək iterasiyada;
-        // hardware/lisenziya asılılığı olduğu üçün ONNX ilə eyni «gözlənilir» mövqeyində.
-        // «Möhtəşəm deqradasiya» — Ok=false + izahlı mesaj, exception yox.
-        _log.LogInformation("1C COM tester çağırıldı ({Host}) — hələ tam impl deyil.", draft.Host);
-        return Task.FromResult(new ErpConnectionTestResult(
-            Ok: false,
-            Message: "COM connector-un tam impl-i gələcək iterasiyada gəlir.",
-            Detail: "not-implemented"));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        object? connector = null;
+        object? connection = null;
+        try
+        {
+            // 1) COM tipini tap — qeydiyyatdan keçməyibsə burada bilinir.
+            var comType = Type.GetTypeFromProgID(ComConnectorProgId, throwOnError: false);
+            if (comType is null)
+            {
+                _log.LogWarning("1C COM: '{ProgId}' qeydiyyatdan keçməyib.", ComConnectorProgId);
+                return new ErpConnectionTestResult(
+                    Ok: false,
+                    Message: $"1C-nin COM komponenti («{ComConnectorProgId}») bu kompüterdə " +
+                             "qeydiyyatdan keçməyib. 1C platformasını quraşdırın və ya HTTP/OData növünü seçin.",
+                    Detail: "com-progid-not-registered");
+            }
+
+            // 2) COM obyektini yarat.
+            try
+            {
+                connector = Activator.CreateInstance(comType);
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "1C COM obyekti yaradıla bilmədi.");
+                return new ErpConnectionTestResult(
+                    Ok: false,
+                    Message: $"«{ComConnectorProgId}» COM obyekti yaradıla bilmədi. " +
+                             "1C platformasının bit dərinliyi (x86/x64) proqramla uyğun olmalıdır.",
+                    Detail: $"com-create-failed:{ex.GetType().Name}");
+            }
+
+            if (connector is null)
+            {
+                return new ErpConnectionTestResult(
+                    Ok: false,
+                    Message: "COM konnektoru yaradılmadı (boş obyekt).",
+                    Detail: "com-null-instance");
+            }
+
+            // 3) Bağlantı sətri — Python `ComConnectionSettings.connection_string()` ilə eyni.
+            //    Dəyərlər dırnaq içindədir: server adında/qovluq yolunda boşluq ola bilər
+            //    (`C:\Bazalar\Ticaret Bazasi`) — dırnaqsız sətir həmin halda kəsilərdi.
+            var connectionString = BuildConnectionString(draft);
+
+            // 4) Connect — autentifikasiya/baza xətaları burada üzə çıxır.
+            try
+            {
+                connection = comType.InvokeMember(
+                    "Connect",
+                    System.Reflection.BindingFlags.InvokeMethod,
+                    binder: null,
+                    target: connector,
+                    args: new object[] { connectionString });
+            }
+            catch (Exception ex)
+            {
+                var (ok, message, detail) = ClassifyConnectFailure(ex);
+                _log.LogWarning(ex, "1C COM Connect nəticəsi: ok={Ok} server={Server} infobase={Infobase}",
+                    ok, draft.Host, draft.Infobase);
+                return new ErpConnectionTestResult(Ok: ok, Message: message, Detail: detail);
+            }
+
+            if (connection is null)
+            {
+                return new ErpConnectionTestResult(
+                    Ok: false,
+                    Message: "1C bazasına qoşulmaq mümkün olmadı — baza adını və istifadəçi hüquqlarını yoxlayın.",
+                    Detail: "com-empty-connection");
+            }
+
+            sw.Stop();
+            _log.LogInformation("1C COM bağlantısı uğurludur: server={Server} infobase={Infobase} {Ms}ms",
+                draft.Host, draft.Infobase, sw.ElapsedMilliseconds);
+            return new ErpConnectionTestResult(
+                Ok: true,
+                Message: $"Bağlantı uğurludur — 1C bazasına COM üzərindən qoşulundu ({sw.ElapsedMilliseconds} ms).",
+                Detail: "com-ok");
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "1C COM testi gözlənilməz xəta");
+            return new ErpConnectionTestResult(
+                Ok: false,
+                Message: "COM bağlantı testi zamanı gözlənilməz xəta baş verdi. Log-a baxın.",
+                Detail: ex.GetType().Name);
+        }
+        finally
+        {
+            // COM RCW-ları mütləq buraxılmalıdır — əks halda 1C prosesi asılı qalır.
+            ReleaseCom(connection);
+            ReleaseCom(connector);
+        }
+    }
+
+    /// <summary>
+    /// Python <c>ComConnectionSettings.connection_string()</c> portu.
+    /// <para>
+    /// <b>Şifrə QƏSDƏN boş göndərilir.</b> SEC-016-ya görə <see cref="ErpServer"/> aqreqatı
+    /// plain-text sirr daşımır — <see cref="Domain.Security.SecretHandle"/> yalnız maskadır.
+    /// Bu, HTTP tester-i ilə eyni memarlıq sərhədidir: orada da kredensial göndərilmir və
+    /// <c>401/403</c> «serverə çatdıq» kimi qiymətləndirilir. Burada da autentifikasiya
+    /// xətası COM komponentinin qeydiyyatda olduğunu VƏ server/bazanın həll olunduğunu
+    /// sübut edir — yəni konfiqurasiya testi məhz bunu yoxlamalıdır.
+    /// </para>
+    /// </summary>
+    private static string BuildConnectionString(ErpServer draft)
+    {
+        // Fayl rejimi: infobase boşdursa host birbaşa baza qovluğudur.
+        var fileMode = string.IsNullOrWhiteSpace(draft.Infobase);
+        var head = fileMode
+            ? $"File=\"{draft.Host}\""
+            : $"Srvr=\"{draft.Host}\";Ref=\"{draft.Infobase}\"";
+
+        return $"{head};Usr=\"{draft.Username}\";Pwd=\"\"";
+    }
+
+    /// <summary>
+    /// Python <c>_classify()</c> portu — COM xətasını istifadəçinin düzəldə biləcəyi
+    /// konkret səbəbə çevirir.
+    /// <para>
+    /// <b>Autentifikasiya xətası UĞUR sayılır</b> (HTTP tester-in <c>401/403</c> qərarı ilə
+    /// eyni): şifrə qəsdən göndərilmir, ona görə «şifrə yanlışdır» cavabı COM komponentinin
+    /// qeydiyyatda olduğunu VƏ server/bazanın həll olunduğunu sübut edir — konfiqurasiya
+    /// testinin yoxlamalı olduğu məhz budur.
+    /// </para>
+    /// </summary>
+    private static (bool Ok, string Message, string Detail) ClassifyConnectFailure(Exception ex)
+    {
+        var text = (ex.Message ?? string.Empty).ToLowerInvariant();
+
+        if (text.Contains("password") || text.Contains("пароль")
+            || text.Contains("идентификаци") || text.Contains("authentication")
+            || text.Contains("пользовател") || text.Contains("user name"))
+        {
+            return (true,
+                "Konfiqurasiya düzgündür — COM komponenti və 1C bazası əlçatandır. " +
+                "(Kredensiallar bu testdə yoxlanmır; sinxronizasiya zamanı istifadə olunacaq.)",
+                "com-reachable-auth-required");
+        }
+        if (text.Contains("информационная база") || text.Contains("infobase")
+            || text.Contains("не обнаружен") || text.Contains("not found"))
+        {
+            return (false, "1C bazası tapılmadı — server adını və baza adını (Ref) yoxlayın.",
+                "com-infobase-not-found");
+        }
+        if (text.Contains("сервер") || text.Contains("server") || text.Contains("network")
+            || text.Contains("сеть"))
+        {
+            return (false, "1C serverinə çatmaq mümkün olmadı — şəbəkəni və server adını yoxlayın.",
+                "com-server-unreachable");
+        }
+
+        return (false, $"1C bazasına qoşulmaq mümkün olmadı: {ex.Message}",
+            $"com-connect-failed:{ex.GetType().Name}");
+    }
+
+    private static void ReleaseCom(object? comObject)
+    {
+        if (comObject is null) return;
+        try
+        {
+            if (OperatingSystem.IsWindows() &&
+                System.Runtime.InteropServices.Marshal.IsComObject(comObject))
+            {
+                System.Runtime.InteropServices.Marshal.FinalReleaseComObject(comObject);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"[ComOneCConnectionTester.ReleaseCom] {ex}");
+        }
     }
 }
 

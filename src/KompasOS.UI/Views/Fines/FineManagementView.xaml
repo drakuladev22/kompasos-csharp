@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Fines.FineManagementView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Fines.FineManagementView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -24,10 +24,6 @@
             <StackPanel Grid.Column="0">
                 <TextBlock Text="Aylıq İcmal — Cərimə İdarəetməsi" Style="{StaticResource Text.PageTitle}"
                            Foreground="{DynamicResource Text.Primary}" />
-                <TextBlock Text="Bir mağazanın gözləyən cərimələri. «Bütün Filiallara Göndər» hamısını EYNI batch-lə nəşr edir. Store Manager-ə struktur qadağadır."
-                           Style="{StaticResource Text.Caption}"
-                           Foreground="{DynamicResource Text.Secondary}"
-                           Margin="0,4,0,0" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                 <Button Style="{StaticResource MaterialDesignOutlinedButton}"

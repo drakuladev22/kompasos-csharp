@@ -133,7 +133,7 @@ public sealed class BreakGlassGrant : AggregateRoot
     public Guid Id { get; }
     public Guid TenantId { get; }
     public Guid RequestedBy { get; }
-    public string Reason { get; }
+    public string Reason { get; private set; }
     public DateTimeOffset RequestedAt { get; }
     public DateTimeOffset ApprovalExpiresAt { get; }
 
@@ -146,6 +146,54 @@ public sealed class BreakGlassGrant : AggregateRoot
     public DateTimeOffset? VendorSyncedAt { get; private set; }
 
     public bool IsPending => Status == BreakGlassStatus.PendingApproval;
+
+    /// <summary>
+    /// DB sətrindən aqreqatı BƏRPA edir.
+    ///
+    /// <para>
+    /// <b>Konstruktordan FƏRQİ:</b> konstruktor YENİ sorğu yaradır — statusu həmişə
+    /// <see cref="BreakGlassStatus.PendingApproval"/> qoyur və
+    /// <see cref="BreakGlassRequestedEvent"/> qeyd edir. Bərpa isə keçmişdə baş vermiş
+    /// hadisəni oxuyur: status/təsdiq/ləğv sahələri DB-dəki kimi qurulur və
+    /// <b>heç bir hadisə qeyd edilmir</b> — əks halda tətbiq hər açılışda köhnə
+    /// sorğuları «yeni fövqəladə giriş» kimi vendor bazasına göndərərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Səbəb uzunluğu burada yoxlanılmır:</b> sətir artıq DB-dədir və orada
+    /// <c>CHECK (char_length(trim(reason)) >= 10)</c> onsuz da tətbiq olunub. Bərpada
+    /// təkrar yoxlamaq köhnə (miqrasiyadan əvvəlki) sətri OXUNMAZ edərdi —
+    /// <see cref="Fine.Reconstitute"/> ilə eyni prinsip.
+    /// </para>
+    /// </summary>
+    public static BreakGlassGrant Reconstitute(
+        Guid grantId, Guid tenantId, Guid requestedBy, string reason,
+        DateTimeOffset requestedAt, DateTimeOffset approvalExpiresAt,
+        BreakGlassStatus status, Guid? approvedBy, DateTimeOffset? approvedAt,
+        DateTimeOffset? expiresAt, Guid? revokedBy, DateTimeOffset? revokedAt,
+        DateTimeOffset? vendorSyncedAt)
+    {
+        // Konstruktorun səbəb yoxlamasını yan keçmək üçün boşluqla doldurulmuş
+        // yer tutucu ötürülür, sonra həqiqi dəyər təyin edilir.
+        var grant = new BreakGlassGrant(
+            grantId, tenantId, requestedBy,
+            reason is { Length: >= MinReasonLength } ? reason : new string('·', MinReasonLength),
+            requestedAt, approvalExpiresAt)
+        {
+            Status = status,
+            ApprovedBy = approvedBy,
+            ApprovedAt = approvedAt,
+            ExpiresAt = expiresAt,
+            RevokedBy = revokedBy,
+            RevokedAt = revokedAt,
+            VendorSyncedAt = vendorSyncedAt,
+        };
+        if (reason is not null) grant.Reason = reason.Trim();
+
+        // Konstruktorun yaydığı «yeni sorğu» hadisəsi atılır — bu, bərpadır, yeni hadisə deyil.
+        grant.CollectEvents();
+        return grant;
+    }
 
     /// <summary>Səlahiyyət BU ANDA qüvvədədirmi. Status təkbaşına kifayət etmir —
     /// vaxt yoxlaması hər çağırışda burada olur ki, planlayıcı gecikəndə də səlahiyyət verilməsin.</summary>

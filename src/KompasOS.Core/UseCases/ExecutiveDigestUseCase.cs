@@ -101,13 +101,16 @@ public sealed class ExecutiveDigestUseCase
         string recipientRole, DigestFrequency frequency, IReadOnlyList<DigestMetric> metrics,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         await RequireAsync(TenantScope.Create(tenantId), actorId, "digest.configure", ct).ConfigureAwait(false);
 
         var entry = new ExecutiveDigestConfig(
             id: null, tenantId: tenantId, recipientRole: recipientRole,
             frequency: frequency, metrics: metrics, createdBy: actorId);
         var saved = await _repo.SaveAsync(TenantScope.Create(tenantId), entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"digest.configured:{saved.Id}:{frequency}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"digest.configured:{saved.Id}:{frequency}", actorId, auditScope, ct).ConfigureAwait(false);
         return saved;
     }
 
@@ -126,9 +129,12 @@ public sealed class ExecutiveDigestUseCase
 
     private async Task DeactivateInternalAsync(Guid tenantId, Guid actorId, Guid configId, CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         await RequireAsync(TenantScope.Create(tenantId), actorId, "digest.deactivate", ct).ConfigureAwait(false);
         await _repo.DeactivateAsync(TenantScope.Create(tenantId), configId, actorId, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"digest.deactivated:{configId}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"digest.deactivated:{configId}", actorId, auditScope, ct).ConfigureAwait(false);
     }
 
     // ─────────────────────────── PLANLAYICI ─────────────────────────── //
@@ -218,7 +224,7 @@ public sealed class ExecutiveDigestUseCase
     {
         if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanConfigureExecutiveDigest, ct).ConfigureAwait(false))
             return;
-        await _audit.WriteAsync($"{auditKey}.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"{auditKey}.denied", actorId, scope, ct).ConfigureAwait(false);
         throw new UnauthorizedAccessException("«can_configure_executive_digest» səlahiyyəti yoxdur.");
     }
 }

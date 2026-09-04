@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using KompasOS.Core.Domain.Auth;
 
@@ -33,8 +33,23 @@ public sealed class LeaveRequest : AggregateRoot
     public static readonly IReadOnlySet<SystemRole> TimeoutResolverRoles =
         new HashSet<SystemRole> { SystemRole.Root, SystemRole.Ceo, SystemRole.HrAdmin };
 
-    /// <summary>30+ dəqiqəlik override → dual-control (bölmə 4 validasiya qaydası 4). Defolt.</summary>
+    /// <summary>30+ dəqiqəlik override → dual-control (bölmə 4 validasiya qaydası 4).
+    /// <para>
+    /// <b>Bu FALLBACK-dır, siyasət DEYİL:</b> həqiqi mənbə tenant-ın
+    /// <c>DUAL_CONTROL_THRESHOLD_MINUTES</c> limitidir. Aqreqat özü limit portunu oxuya
+    /// bilmədiyi üçün hədd HƏMİŞƏ use case-dən parametr kimi ötürülür; bu sabit yalnız
+    /// çağıran onu ötürmədikdə (köhnə test/adapter yolları) dövrəyə düşür.
+    /// </para></summary>
     public const int DefaultDualControlThresholdMinutes = 30;
+
+    /// <summary>Ötürülmüş həddi normallaşdırır — qüsurlu (≤0) dəyər SPEC defoltuna düşür.
+    /// <para>
+    /// Sıfır/mənfi hədd «hər düzəliş ikinci təsdiq tələb edir» mənasına gələrdi və vaxt
+    /// düzəlişi yolunu tamamilə bağlayardı; parse xətası bir konfiqurasiya sətri ucbatından
+    /// bütün operatorları bloklamamalıdır (eyni naxış: <c>FINE_APPEAL_WINDOW_HOURS ≤ 0</c>).
+    /// </para></summary>
+    public static int NormalizeDualControlThreshold(int thresholdMinutes) =>
+        thresholdMinutes > 0 ? thresholdMinutes : DefaultDualControlThresholdMinutes;
 
     private LeaveRequest(
         Guid id, Guid tenantId, Guid employeeId, Guid storeId,
@@ -92,6 +107,52 @@ public sealed class LeaveRequest : AggregateRoot
         return req;
     }
 
+    /// <summary>
+    /// DB sətrindən BƏRPA (hidrasiya) — <c>Fine.Reconstitute</c> ilə eyni naxış.
+    /// <para>
+    /// <b>Vəziyyət maşınından KEÇMİR:</b> saxlanılmış sətir artıq keçidləri edib; <c>Open</c> +
+    /// <c>ClaimReturn</c> + <c>VerifyReturn</c> ardıcıllığını təkrar icra etsəydik, hər bərpada
+    /// yenidən domen hadisəsi yaranardı və dinləyicilər baş verməmiş əməliyyatı qeyd edərdi.
+    /// Private konstruktor hadisə YAZMIR, ona görə burada <c>DiscardEvents</c> lazım deyil.
+    /// </para>
+    /// <para>
+    /// <b>K-16 — <see cref="Override"/> ARTIQ BƏRPA OLUNUR.</b> <c>leave_requests</c>
+    /// cədvəlində override-ın yalnız <c>was_manual_override</c> bayrağı var; tam sətir ayrıca
+    /// <c>manual_time_overrides</c> cədvəlindədir və repository onu <paramref name="manualOverride"/>
+    /// ilə ötürür. <b>Əvvəl bu parametr YOX İDİ və bərpa olunan aqreqatda <c>Override</c> həmişə
+    /// <c>null</c> qalırdı</b> — yəni 30+ dəqiqəlik düzəliş tətbiq ediləndən sonra proqram sətri
+    /// yenidən oxuyanda «gözləyən override yoxdur» görürdü: ikinci təsdiq (dual-control)
+    /// FİZİKİ OLARAQ mümkün deyildi. <paramref name="manualOverride"/> ötürülmədikdə köhnə
+    /// davranış (null) qorunur — mövcud test/in-memory adapterləri dəyişmir.
+    /// </para>
+    /// </summary>
+    public static LeaveRequest Reconstitute(
+        Guid id, Guid tenantId, Guid employeeId, Guid storeId,
+        DateTimeOffset requestedTime, Guid? leaveTypeId, int allowanceMinutes, bool ntpVerified,
+        LeaveStatus status,
+        DateTimeOffset? returnClaimedTime,
+        DateTimeOffset? actualReturnTime,
+        DateTimeOffset? verifiedAt,
+        Guid? verifiedBy,
+        DateTimeOffset? escalatedAt,
+        LeavePenalty? penalty,
+        ManualOverride? manualOverride = null)
+    {
+        var req = new LeaveRequest(id, tenantId, employeeId, storeId,
+            requestedTime, leaveTypeId, allowanceMinutes, ntpVerified)
+        {
+            Status = status,
+            ReturnClaimedTime = returnClaimedTime,
+            ActualReturnTime = actualReturnTime,
+            VerifiedAt = verifiedAt,
+            VerifiedBy = verifiedBy,
+            EscalatedAt = escalatedAt,
+            Penalty = penalty,
+            Override = manualOverride,
+        };
+        return req;
+    }
+
     // ------------------------------ STEP 2 ---------------------------------- //
 
     /// <summary>STEP 2 — [Mən Qayıtdım]. Status 🟡-ya keçir.</summary>
@@ -113,15 +174,105 @@ public sealed class LeaveRequest : AggregateRoot
     /// STEP 3 Option A — [Təsdiqlə]. Cərimə bazası: qüvvədə olan override → return_claimed_time →
     /// fallback (verifiedAt). Fallback yalnız köhnə/qüsurlu qeyd üçün — normal axında ReturnClaimedTime olur.
     /// </summary>
-    public LeavePenalty VerifyReturn(Guid operatorId, DateTimeOffset verifiedAt, DateTimeOffset? actualReturnTime = null)
+    /// <param name="dualControlThresholdMinutes">
+    /// <b>Y-23:</b> tenant-ın <c>DUAL_CONTROL_THRESHOLD_MINUTES</c> həddi — <b>eyni dəyər</b>
+    /// <see cref="ApplyManualOverride"/>-a da ötürülür. Əvvəl bu yol sabit
+    /// <see cref="DefaultDualControlThresholdMinutes"/> ilə müqayisə edirdi, «Vaxtı Əllə
+    /// Təyin Et» yolu isə tenant parametrini oxuyurdu: Root həddi 10 dəqiqəyə endirəndə
+    /// 12 dəqiqəlik düzəliş bir yoldan ikinci təsdiqə düşür, digərindən isə DƏRHAL qüvvəyə
+    /// minib cəriməni azaldırdı. İki hədd — bir kod bazasında — qapını açıq saxlayırdı.
+    /// </param>
+    public LeavePenalty VerifyReturn(
+        Guid operatorId, DateTimeOffset verifiedAt, DateTimeOffset? actualReturnTime = null,
+        int dualControlThresholdMinutes = DefaultDualControlThresholdMinutes)
     {
         RequireUtc(verifiedAt, nameof(verifiedAt));
         RequireVerifiable();
+        var dualControlThreshold = NormalizeDualControlThreshold(dualControlThresholdMinutes);
+
+        // ─────────────────────────────────────────────────────────────────────
+        // TƏHLÜKƏSİZLİK FIX — CƏRİMƏ SAXTAKARLIĞI YOLU BAĞLANDI.
+        //
+        // Əvvəl `actualReturnTime` parametri `ApplyManualOverride`-ın DÖRD
+        // validasiya qaydasının HEÇ BİRİNDƏN keçmirdi və birbaşa cərimə
+        // hesablamasına gedirdi. Nəticə: operator 15:00-da çıxıb 17:00-da qayıdan
+        // işçi üçün `actualReturnTime = 15:15` göndərməklə 225 dəqiqəlik cəriməni
+        // SIFIRA endirə bilirdi — `ManualTimeOverrideEvent` yazılmadan,
+        // `WasManualOverride = false` ilə, audit-də vaxtında qayıdışdan
+        // fərqlənməyən bir qeyd qoyaraq.
+        //
+        // İndi bu parametr verildikdə eyni qaydalar tətbiq olunur və hadisə
+        // override kimi qeyd edilir (CLAUDE.md: "hər manual override immutable
+        // audit log-a yazılır" + "cərimə VERIFIED vaxta əsaslanır").
+        // ─────────────────────────────────────────────────────────────────────
+        var isExplicitOverride = actualReturnTime is not null;
+        if (actualReturnTime is DateTimeOffset explicitTime)
+        {
+            // Açıq vaxt = manual düzəliş. Gözləyən düzəliş varkən bu yol açıq qalsaydı,
+            // operator təsdiq anında ikinci təsdiqi tamamilə atlaya bilərdi
+            // (bax RequireNoPendingOverride şərhi).
+            RequireNoPendingOverride("təsdiq zamanı açıq vaxt göstərilməsi");
+            RequireUtc(explicitTime, nameof(actualReturnTime));
+            if (explicitTime < RequestedTime)
+                throw new InvalidOperationException("Override vaxtı sorğu vaxtından əvvəl ola bilməz.");
+            if (explicitTime > verifiedAt)
+                throw new InvalidOperationException("Gələcək vaxt qəbul edilmir.");
+
+            // ─────────────────────────────────────────────────────────────────
+            // DUAL-CONTROL DƏLİYİ BAĞLANDI (CLAUDE.md §5 — dual-control eskalasiyası).
+            //
+            // Əvvəl bu yol 30+ dəqiqəlik açıq vaxtı QƏBUL EDİRDİ: aşağıda hadisəyə
+            // `RequiresDualControl: true` yazılırdı, LAKİN heç nə bloklamırdı —
+            // vaxt dərhal qüvvəyə minir, cərimə hesablanır və yazılırdı. Yəni sistem
+            // «ikinci təsdiq lazımdır» deyib özü onu gözləmirdi.
+            //
+            // Düzgün yol (`ApplyManualOverride`) eyni deltada `IsEffective = false`
+            // qoyur və vaxt YALNIZ `ApproveOverride`-dan sonra qüvvəyə minir. Yəni bu
+            // qısayol həmin invariantı yan keçirdi.
+            //
+            // Yeni davranış: hədd-üstü düzəliş bu yoldan RƏDD olunur və operator
+            // dual-control tələb edən düzgün yola yönləndirilir. Hədd-altı düzəliş
+            // dəyişməz qalır — `ApplyManualOverride` da onu dərhal qüvvəyə mindirir.
+            // ─────────────────────────────────────────────────────────────────
+            var explicitDelta = MinuteRounding.AbsCeilingMinutes(verifiedAt - explicitTime);
+            if (explicitDelta >= dualControlThreshold)
+            {
+                throw new InvalidOperationException(
+                    $"{explicitDelta} dəqiqəlik vaxt düzəlişi cüt nəzarət (dual-control) tələb edir " +
+                    $"({dualControlThreshold} dəq və yuxarı). Təsdiq ekranından açıq vaxt " +
+                    "göstərmək əvəzinə «Vaxtı Əllə Təyin Et» axınından istifadə edin — orada düzəliş " +
+                    "ikinci təsdiqə qədər qüvvəyə minmir.");
+            }
+        }
 
         var actual = actualReturnTime ?? ResolvedReturnTime(fallback: verifiedAt);
         RequireUtc(actual, nameof(actualReturnTime));
 
+        // LeavePenalty.Calculate `actual < RequestedTime` halında ArgumentException atır,
+        // amma LeaveVerificationUseCase yalnız InvalidOperationException tutur → tutulmamış
+        // istisna UI-a çıxıb crash verirdi. Burada eyni şərti InvalidOperationException-a
+        // çeviririk ki, çağıran qat onu normal iş qaydası pozuntusu kimi emal etsin.
+        if (actual < RequestedTime)
+            throw new InvalidOperationException("Qayıdış vaxtı sorğu vaxtından əvvəl ola bilməz.");
+
         var penalty = LeavePenalty.Calculate(RequestedTime, actual, AllowanceMinutes);
+
+        // Açıq vaxt göstərilibsə və bu, mövcud override zəncirindən fərqlidirsə —
+        // bu FAKTİKİ olaraq manual override-dır və audit izi buraxmalıdır.
+        if (isExplicitOverride && actual != ResolvedReturnTime(fallback: verifiedAt))
+        {
+            // BUG FIX: `(int)` kəsməsi 29:59-u 29 edir və `RequiresDualControl` bayrağını
+            // YALAN yazırdı — bax MinuteRounding şərhi.
+            var deltaMinutes = MinuteRounding.AbsCeilingMinutes(verifiedAt - actual);
+            RecordEvent(new ManualTimeOverrideEvent(Id, TenantId, EmployeeId, operatorId,
+                verifiedAt, actual, deltaMinutes,
+                "VerifyReturn-da açıq vaxt göstərildi (implicit override)",
+                // Y-23: hadisəyə yazılan bayraq da EYNİ (tenant) həddindən çıxır — əks halda
+                // audit sətri «ikinci təsdiq lazım deyildi» deyərdi, halbuki qapı başqa hədlə
+                // qərar verib.
+                RequiresDualControl: deltaMinutes >= dualControlThreshold,
+                verifiedAt));
+        }
 
         ActualReturnTime = actual;
         VerifiedAt = verifiedAt;
@@ -131,8 +282,41 @@ public sealed class LeaveRequest : AggregateRoot
 
         RecordEvent(new LeaveVerifiedEvent(Id, TenantId, EmployeeId, operatorId,
             RequestedTime, actual, penalty.DelayMinutes, penalty.TotalMinutes,
-            WasManualOverride: Override is not null, verifiedAt));
+            // Açıq vaxt göstərilməsi də override sayılır — əvvəl yalnız `Override is not null`
+            // yoxlanırdı və explicit yol `false` verirdi.
+            WasManualOverride: Override is not null || isExplicitOverride, verifiedAt));
         return penalty;
+    }
+
+    /// <summary>
+    /// SAGA KOMPENSASİYASI (SPEC bölmə 1) — STEP 3-ün BİRİNCİ addımını geri alır.
+    /// <para>
+    /// Python <c>leave_verification.undo_update_status</c> köçürməsi. Cərimə yaradılması
+    /// (ikinci addım) uğursuz olarsa icazə <see cref="LeaveStatus.Verified"/> QALMAMALIDIR:
+    /// əks halda işçi cəriməsiz "təsdiqlənmiş" görünür, operator isə təkrar cəhd edə bilmir
+    /// (<see cref="RequireVerifiable"/> statusa görə bloklayır) — yəni gecikmə əbədi itir.
+    /// </para>
+    /// <para>
+    /// Toplanmış hadisələr də atılır: geri alınmış təsdiq üçün <c>LeaveVerifiedEvent</c>
+    /// yayılsaydı, dinləyicilər baş verməmiş əməliyyatı qeyd edərdi.
+    /// </para>
+    /// </summary>
+    /// <param name="previousStatus">Təsdiqdən ƏVVƏLKİ status — 🟡 və ya ⚠️ olmalıdır.</param>
+    public void RevertVerification(LeaveStatus previousStatus)
+    {
+        if (Status != LeaveStatus.Verified)
+            throw new InvalidOperationException(
+                $"Yalnız təsdiqlənmiş icazənin təsdiqi geri alına bilər, cari: '{Status}'.");
+        if (previousStatus is not (LeaveStatus.PendingReturnVerification or LeaveStatus.TimeoutEscalated))
+            throw new InvalidOperationException(
+                $"Kompensasiya yalnız 🟡/⚠️ vəziyyətinə qaytara bilər, istənilən: '{previousStatus}'.");
+
+        Status = previousStatus;
+        ActualReturnTime = null;
+        VerifiedAt = null;
+        VerifiedBy = null;
+        Penalty = null;
+        DiscardEvents();
     }
 
     /// <summary>Faktiki qayıdış zənciri (M-3): əvvəl qüvvədə olan override, sonra claimed, sonra fallback.
@@ -152,6 +336,7 @@ public sealed class LeaveRequest : AggregateRoot
         RequireUtc(overriddenTime, nameof(overriddenTime));
         RequireUtc(systemTime, nameof(systemTime));
         RequireVerifiable();
+        RequireNoPendingOverride("yeni vaxt düzəlişi");
 
         // (1) sorğu vaxtından əvvəl olma
         if (overriddenTime < RequestedTime)
@@ -166,9 +351,14 @@ public sealed class LeaveRequest : AggregateRoot
         if (cleaned.Length < ManualOverride.MinReasonLength)
             throw new InvalidOperationException(
                 $"Override səbəbi minimum {ManualOverride.MinReasonLength} simvol olmalıdır.");
-        // (4) 30+ dəqiqə → dual-control
-        var deltaMinutes = (int)Math.Abs((systemTime - overriddenTime).TotalMinutes);
-        var requiresDualControl = deltaMinutes >= dualControlThresholdMinutes;
+        // (4) 30+ dəqiqə → dual-control.
+        // BUG FIX: əvvəl `(int)Math.Abs(...TotalMinutes)` KƏSİRDİ — 29 dəqiqə 59 saniyəlik
+        // düzəliş `29` sayılıb `29 >= 30` yoxlamasından düşürdü və ikinci təsdiq TƏLƏB
+        // OLUNMURDU. Yuvarlaqlaşdırma indi nəzarətin XEYRİNƏdir (bax MinuteRounding).
+        // Y-23: hədd `VerifyReturn` ilə EYNİ funksiyadan normallaşdırılır — qüsurlu tenant
+        // dəyəri iki yolda iki fərqli davranış yaratmasın.
+        var deltaMinutes = MinuteRounding.AbsCeilingMinutes(systemTime - overriddenTime);
+        var requiresDualControl = deltaMinutes >= NormalizeDualControlThreshold(dualControlThresholdMinutes);
 
         var over = new ManualOverride(operatorId, systemTime, overriddenTime, cleaned,
             deltaMinutes, requiresDualControl);
@@ -221,7 +411,10 @@ public sealed class LeaveRequest : AggregateRoot
         if (EscalatedAt is not null) return false;
         if (ReturnClaimedTime is null) return false;
 
-        var waiting = (int)((now - ReturnClaimedTime.Value).TotalMinutes);
+        // BUG FIX: `(int)` kəsməsi 44:59-u `44` edirdi → `44 < 45` → HR_Admin/Store Manager
+        // bildirişi GECİKİRDİ (sərhəddə oturan sorğu üçün bir dəqiqəyədək). Tavan
+        // yuvarlaqlaşdırma eskalasiyanı zamanında işə salır — bax MinuteRounding.
+        var waiting = MinuteRounding.CeilingMinutes(now - ReturnClaimedTime.Value);
         if (waiting < timeoutMinutes) return false;
 
         EscalatedAt = now;
@@ -263,6 +456,38 @@ public sealed class LeaveRequest : AggregateRoot
         if (Status is not (LeaveStatus.PendingReturnVerification or LeaveStatus.TimeoutEscalated))
             throw new InvalidOperationException(
                 $"Təsdiq/override üçün status 🟡/⚠️ olmalıdır, cari: '{Status}'.");
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // BUG FIX — DUAL-CONTROL-UN SÜKUTLA YAN KEÇİLMƏSİ BAĞLANDI.
+    //
+    // Əvvəl `ApplyManualOverride` mövcud, TƏSDİQ GÖZLƏYƏN override-ı sorğusuz
+    // əvəzləyirdi (`Override = over;`). İstismar ssenarisi:
+    //   1) operator 60 dəqiqəlik düzəliş tətbiq edir → RequiresDualControl=true,
+    //      IsEffective=false; HR ekranına «təsdiq gözləyir» sətri düşür;
+    //   2) HƏMİN operator dərhal 20 dəqiqəlik ikinci düzəliş tətbiq edir → yeni
+    //      obyekt hədddən aşağı olduğu üçün IsEffective=true olur və DƏRHAL
+    //      qüvvəyə minir; birinci sorğu obyektlə birlikdə yox olur;
+    //   3) HR-ın ekranındakı «Təsdiqlə» düyməsi artıq BAŞQA obyektə baxır.
+    // Nəticə: bir Kamera Operatoru həm vaxtı dəyişir, həm də cəriməni təkbaşına
+    // yazır — CLAUDE.md §5 dual-control qaydasının məhz qadağan etdiyi hal.
+    //
+    // Eyni dəlik `VerifyReturn(actualReturnTime: ...)` açıq-vaxt yolunda da var
+    // idi: gözləyən düzəlişi olan sorğu üçün operator təsdiq anında istədiyi vaxtı
+    // ötürüb ikinci təsdiqi tamamilə atlaya bilərdi.
+    //
+    // PYTHON ETALONU İLƏ FƏRQ (QƏSDLİ): `src/domain/entities/leave_request.py:457`
+    // də eyni sükutlu əvəzləməni edir — orada da guard YOXDUR. Yəni bu, köçürmə
+    // səhvi deyil, Python versiyasından GƏLƏN gizli qüsurdur və bilərəkdən
+    // DAŞINMIR. Rədd edilmiş/müddəti bitmiş düzəliş yenidən cəhdə MANE OLMUR
+    // (Python `approve_override`: «Lazımdırsa yenidən düzəliş edin»).
+    // ─────────────────────────────────────────────────────────────────────────
+    private void RequireNoPendingOverride(string action)
+    {
+        if (Override is { IsPendingApproval: true } pending)
+            throw new InvalidOperationException(
+                $"Bu icazədə ikinci təsdiq gözləyən vaxt düzəlişi var ({pending.DeltaMinutes} dəqiqə) — " +
+                $"«{action}» onu əvəz edə bilməz. Əvvəlcə HR_Admin/CEO təsdiqləsin və ya rədd etsin.");
     }
 
     private static void RequireUtc(DateTimeOffset moment, string field)

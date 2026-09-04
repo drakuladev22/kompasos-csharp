@@ -11,6 +11,7 @@ using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.Domain.Fines;
 using KompasOS.Core.Domain.Reports;
 using KompasOS.Core.Domain.ValueObjects;
+using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using Xunit;
 
@@ -153,16 +154,19 @@ public class ReportingUseCaseTests
 
         var facts = new[] { new EmployeeSalesFacts(emp, "Ali", "Store", 1000m, 5) };
         var selection = await uc.BuildBonusPenaltyAsync(hrAdmin, facts, new[] { fine });
-        var marked = await uc.MarkExportedAsync(selection, "2026-04");
+        var result = await uc.MarkExportedAsync(Tenant, selection, "2026-04");
 
-        Assert.Equal(1, marked);
+        Assert.Equal(1, result.Persisted);
+        Assert.True(result.IsComplete);
+        Assert.Null(result.WarningAz());
         Assert.Equal("2026-04", fine.ExportedPeriod);
     }
 
     // ─────────────── köməkçilər ───────────────
     private static ReportingUseCase MakeUc(int maxRangeDays = 60)
         => new(new StaticLimits(maxRangeDays), new CapturingAudit(),
-               new StaticClock(Now, TimeTrustLevel.ServerVerified));
+               new StaticClock(Now, TimeTrustLevel.ServerVerified),
+               new CountingFineRepo());
 
     private static Employee MakeEmployee(SystemRole role)
         => new(Guid.NewGuid(), Tenant, Position.CreateSystemRole(role),
@@ -182,6 +186,18 @@ public class ReportingUseCaseTests
         public StaticClock(DateTimeOffset t, TimeTrustLevel trust) { _t = t; _trust = trust; }
         public Task<(DateTimeOffset ServerTime, TimeTrustLevel Trust)> NowAsync(CancellationToken ct = default)
             => Task.FromResult((_t, _trust));
+    }
+
+    /// <summary>`MarkExportedAsync`-in ixrac işarəsini SAXLADIĞINI yoxlamaq üçün —
+    /// əvvəl işarə yalnız yaddaşda qalırdı və növbəti ay ikiqat tutma verirdi.</summary>
+    private sealed class CountingFineRepo : IFineRepository
+    {
+        public List<Fine> Saved { get; } = new();
+        public Task<Fine?> GetByIdAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Fine?>(null);
+        public Task<Fine?> FindByIdempotencyKeyAsync(Guid tenantId, Guid key, CancellationToken ct = default) => Task.FromResult<Fine?>(null);
+        public Task<IReadOnlyList<Fine>> ListPendingReviewAsync(Guid tenantId, Guid storeId, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<Fine>>(Array.Empty<Fine>());
+        public Task SaveAsync(Fine fine, CancellationToken ct = default) { Saved.Add(fine); return Task.CompletedTask; }
     }
 
     private sealed class CapturingAudit : IAuditLog

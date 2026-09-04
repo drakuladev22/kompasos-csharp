@@ -46,14 +46,16 @@ public sealed class FraudDetectionUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
         actorStoreScope.AssertAllStores("fraud.find_duplicates");
-        return await FindDuplicatesInternalAsync(probe, ct).ConfigureAwait(false);
+        return await FindDuplicatesInternalAsync(actorStoreScope.Tenant, probe, ct).ConfigureAwait(false);
     }
 
     [Obsolete("Wave 13 D8: StoreScope overload istifadə et — fraud detection AllStores mütləq tələbdir.")]
     public Task<IReadOnlyList<DuplicateCandidate>> FindDuplicatesAsync(float[] probe, CancellationToken ct = default) =>
-        FindDuplicatesInternalAsync(probe, ct);
+        FindDuplicatesInternalAsync(TenantScope.Root, probe, ct);
 
-    private async Task<IReadOnlyList<DuplicateCandidate>> FindDuplicatesInternalAsync(float[] probe, CancellationToken ct)
+    // Wave 7 audit tenant izolyasiyası: StoreScope overload-u üzərindən real tenant əlçatandır
+    // (auditScope = actorStoreScope.Tenant). Köhnə [Obsolete] qəbul tenant daşımadığı üçün Root qalır.
+    private async Task<IReadOnlyList<DuplicateCandidate>> FindDuplicatesInternalAsync(TenantScope auditScope, float[] probe, CancellationToken ct)
     {
         var results = new List<DuplicateCandidate>();
         await foreach (var pair in _embeddings.EnumerateActiveAsync(ct).ConfigureAwait(false))
@@ -63,7 +65,7 @@ public sealed class FraudDetectionUseCase
                 results.Add(new DuplicateCandidate(pair.EmployeeId, sim));
         }
         if (results.Count > 0)
-            await _audit.WriteAsync($"fraud.duplicate:{results.Count}_matches", null, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"fraud.duplicate:{results.Count}_matches", null, auditScope, ct).ConfigureAwait(false);
         return results;
     }
 
@@ -80,14 +82,14 @@ public sealed class FraudDetectionUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
         actorStoreScope.AssertAllStores("fraud.score_collusion");
-        return await ScoreCollusionInternalAsync(a, b, ct).ConfigureAwait(false);
+        return await ScoreCollusionInternalAsync(actorStoreScope.Tenant, a, b, ct).ConfigureAwait(false);
     }
 
     [Obsolete("Wave 13 D8: StoreScope overload istifadə et — fraud detection AllStores mütləq tələbdir.")]
     public Task<CollusionScore?> ScoreCollusionAsync(Guid a, Guid b, CancellationToken ct = default) =>
-        ScoreCollusionInternalAsync(a, b, ct);
+        ScoreCollusionInternalAsync(TenantScope.Root, a, b, ct);
 
-    private async Task<CollusionScore?> ScoreCollusionInternalAsync(Guid a, Guid b, CancellationToken ct)
+    private async Task<CollusionScore?> ScoreCollusionInternalAsync(TenantScope auditScope, Guid a, Guid b, CancellationToken ct)
     {
         var behaviorA = await _behavior.GetBaselineAsync(a, ct).ConfigureAwait(false);
         var behaviorB = await _behavior.GetBaselineAsync(b, ct).ConfigureAwait(false);
@@ -95,7 +97,7 @@ public sealed class FraudDetectionUseCase
         var correlation = PearsonCorrelation(behaviorA, behaviorB);
         var flagged = correlation >= _collusionThreshold;
         if (flagged)
-            await _audit.WriteAsync($"fraud.collusion_flagged:{a}:{b}:{correlation:F3}", null, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"fraud.collusion_flagged:{a}:{b}:{correlation:F3}", null, auditScope, ct).ConfigureAwait(false);
         return new CollusionScore(a, b, correlation, flagged);
     }
 

@@ -1,4 +1,4 @@
-<ResourceDictionary
+﻿<ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
@@ -9,9 +9,60 @@
         HaulixShell/* UserControl-lərinin daxili implicit stilləridir.
     -->
 
+    <!-- =========================== HEADER İKON DÜYMƏSİ =========================== -->
+    <!-- 40×40, YUMŞAQ KÜNCLÜ KVADRAT (radius 10). Əvvəl radius 20 = tam dairə idi;
+         istifadəçi tələbi ilə proqramda oval forma qalmır. Açar adı da `CircleButton`
+         → `IconButton` dəyişdirildi ki, ad forma haqqında yanlış məlumat verməsin. -->
+    <Style x:Key="HaulixHeader.IconButton" TargetType="Button">
+        <Setter Property="Width" Value="40" />
+        <Setter Property="Height" Value="40" />
+        <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Border.Card}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Root"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="10"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource Bg.Elevated}" />
+                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Border.Strong}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Focus.Ring}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- =========================== SIDEBAR NAV ITEM =========================== -->
-    <!-- Amber accent bar + subtle hover fon. Aktiv halın rəngi kod-behind (AppSidebar.cs)
-         ApplyActiveState-də tətbiq olunur ki, ItemsSource dinamik dəyişdikdə yenilənsin. -->
+    <!--
+        Yan menyu elementi: 40 px hündürlük, CornerRadius 10 → YUMŞAQ KÜNCLÜ KVADRAT
+        (yığılmış rejimdə 40×40).
+
+        ⚠ FORMANI RADİUS TƏK BAŞINA TƏYİN ETMİR — HÜNDÜRLÜK DƏ. Radius 22-dən 10-a
+        endiriləndən SONRA da nişan OVAL görünürdü, çünki aşağıdakı `ContentPresenter`
+        şaquli uzanmırdı və nişan cəmi 22 px hündürlük alırdı; 22-də radius 10 praktiki
+        olaraq tam yuvarlaq ucdur. Ölçülmüş nəticə 40×22 idi. Səbəb və düzəliş həmin
+        `ContentPresenter`-in yanındakı şərhdə; qayda isə testlə kilidlidir
+        (`NavActiveIndicatorShapeTests` — faktiki render ölçüsünü ölçür).
+
+        Hover fonu bu Border-dədir; AKTİV vəziyyətin dolu fonu isə ayrıca «ActivePill»
+        Border-inə kod-behind (AppSidebar.ApplyActiveState) tərəfindən qoyulur ki, aktiv
+        element üzərinə mouse gələndə ağ nişan hover rəngi ilə əvəzlənməsin.
+    -->
     <Style x:Key="HaulixSidebar.NavItemButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
@@ -24,12 +75,34 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Root"
                             Background="{TemplateBinding Background}"
+                            CornerRadius="10"
                             SnapsToDevicePixels="True">
+                        <!--
+                            ŞAQULİ OLARAQ UZANIR — `VerticalAlignment="Center"` DEYİL.
+
+                            Səbəb (ekran şəkli ilə tapıldı, təxmin deyil): `Center` olanda
+                            məzmun Grid-i düymənin 40 px hündürlüyünü DOLDURMURDU, yalnız
+                            ikonun öz hündürlüyü qədər (~24 px) olurdu. Aktiv nişan
+                            («ActivePill» Border) həmin Grid-i əhatə etdiyi üçün 40×40
+                            kvadrat yerinə ~38×24 ölçü alırdı — radius 10 isə 24-ün yarısına
+                            (12) çox yaxın olduğundan uclar TAM YUVARLAQLAŞIRDI və nəticə
+                            HƏB/OVAL görünürdü.
+
+                            Yəni forma səhvi radiusda deyil, HÜNDÜRLÜKDƏ idi: radiusu
+                            kiçiltmək simptomu gizlədərdi, kök səbəbi yox. `Stretch` ilə
+                            nişan düymənin tam hündürlüyünü alır və yığılmış rejimdə
+                            40×40 — həqiqi kvadrat — olur.
+
+                            İstifadəçi tələbi: «proqramda oval heç nə görməyim».
+                        -->
                         <ContentPresenter HorizontalAlignment="Stretch"
-                                          VerticalAlignment="Center" />
+                                          VerticalAlignment="Stretch" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource Nav.HoverBg}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Root" Property="Background" Value="{DynamicResource Nav.HoverBg}" />
                         </Trigger>
                     </ControlTemplate.Triggers>

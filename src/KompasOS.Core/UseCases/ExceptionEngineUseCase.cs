@@ -47,6 +47,9 @@ public sealed class ExceptionEngineUseCase
         string? dedupeKey = null,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new ExceptionRaiseResult(ExceptionEngineOutcome.UntrustedClock, null, Deduped: false);
@@ -70,13 +73,13 @@ public sealed class ExceptionEngineUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("exception.raise.invalid", null, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("exception.raise.invalid", null, auditScope, ct).ConfigureAwait(false);
             return new ExceptionRaiseResult(ExceptionEngineOutcome.InvalidInput, null, Deduped: false);
         }
 
         await _repo.SaveAsync(record, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(record.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"exception.raise.{source}", null, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"exception.raise.{source}", null, auditScope, ct).ConfigureAwait(false);
         return new ExceptionRaiseResult(ExceptionEngineOutcome.Ok, record, Deduped: false);
     }
 
@@ -84,6 +87,9 @@ public sealed class ExceptionEngineUseCase
         Guid tenantId, Guid exceptionId, Guid reviewedBy, string? note = null, int minNoteLength = ExceptionRecord.DefaultMinReviewNoteLength,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new ExceptionReviewResult(ExceptionEngineOutcome.UntrustedClock, null);
@@ -99,7 +105,7 @@ public sealed class ExceptionEngineUseCase
 
         await _repo.SaveAsync(record, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(record.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("exception.reviewed", reviewedBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("exception.reviewed", reviewedBy, auditScope, ct).ConfigureAwait(false);
         return new ExceptionReviewResult(ExceptionEngineOutcome.Ok, record);
     }
 
@@ -108,6 +114,9 @@ public sealed class ExceptionEngineUseCase
         int minNoteLength = ExceptionRecord.DefaultMinReviewNoteLength,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new ExceptionReviewResult(ExceptionEngineOutcome.UntrustedClock, null);
@@ -123,7 +132,7 @@ public sealed class ExceptionEngineUseCase
 
         await _repo.SaveAsync(record, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(record.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("exception.dismissed", reviewedBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("exception.dismissed", reviewedBy, auditScope, ct).ConfigureAwait(false);
         return new ExceptionReviewResult(ExceptionEngineOutcome.Ok, record);
     }
 

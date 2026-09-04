@@ -71,13 +71,16 @@ public sealed class BackupAccessUseCase
     public async Task<BackupRecord> CreateNowAsync(
         Guid tenantId, Employee actor, CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             throw new InvalidOperationException("Untrusted clock — manual backup icra edilə bilməz.");
         Require(actor, now);
 
         var record = await _operations.CreateAsync(TenantScope.Create(tenantId), BackupType.Manual, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("backup.created_manually", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("backup.created_manually", actor.Id, auditScope, ct).ConfigureAwait(false);
         return record;
     }
 
@@ -89,6 +92,9 @@ public sealed class BackupAccessUseCase
         Guid tenantId, Employee actor, BackupRecord record,
         string targetDsn, string confirmation, CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (record is null) throw new ArgumentNullException(nameof(record));
         if (string.IsNullOrWhiteSpace(targetDsn))
             throw new ArgumentException("Hədəf DSN boş ola bilməz.", nameof(targetDsn));
@@ -98,9 +104,9 @@ public sealed class BackupAccessUseCase
             throw new InvalidOperationException("Untrusted clock — restore icra edilə bilməz.");
         Require(actor, now);
 
-        await _audit.WriteAsync("backup.restore_requested", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("backup.restore_requested", actor.Id, auditScope, ct).ConfigureAwait(false);
         await _operations.RestoreAsync(TenantScope.Create(tenantId), record, targetDsn, confirmation, actor.Id, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("backup.restore_completed", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("backup.restore_completed", actor.Id, auditScope, ct).ConfigureAwait(false);
     }
 
     private static void Require(Employee actor, DateTimeOffset now)

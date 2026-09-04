@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Dashboards;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
@@ -45,7 +46,28 @@ public partial class DashboardBuilderViewModel : ObservableObject, IDisposable
     [ObservableProperty] private int _columns = 3;
     [ObservableProperty] private DateTimeOffset _lastUpdatedUtc = DateTimeOffset.UtcNow;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public DashboardBuilderViewModel(
         DashboardLayoutUseCase useCase,
@@ -86,13 +108,27 @@ public partial class DashboardBuilderViewModel : ObservableObject, IDisposable
         finally { IsBusy = false; }
     }
 
+    /// <summary>
+    /// Düzülüşü DƏYİŞMƏK qapısı — <see cref="Permission.CanEditDashboardWidgets"/>.
+    ///
+    /// <para>
+    /// <b>Y-58 düzəlişi.</b> Metod əvvəl şərtsiz <c>true</c> qaytarırdı və şərhində
+    /// «həqiqi qərar Save-də verilir» yazılırdı. Nəticədə hər baxıcı «Yadda saxla»,
+    /// «Defolt-a sıfırla» və «Widget əlavə et» düymələrini görürdü; klik isə use case-dən
+    /// <see cref="UnauthorizedAccessException"/> ilə qayıdırdı. Bu, «görmək = səlahiyyət»
+    /// qaydasının pozulması idi — indi qapı ekranda da eyni flag-ə söykənir
+    /// (<c>DashboardLayoutUseCase.SaveAsync</c>/<c>ResetAsync</c> ilə EYNİ flag).
+    /// </para>
+    ///
+    /// <para>
+    /// Use case-dəki yoxlama SİLİNMİR: bu, yalnız birinci qapıdır. Ekranı yan keçən
+    /// çağırış hələ də domendə rədd olunur (defence in depth).
+    /// </para>
+    /// </summary>
     private async Task<bool> CanUserEditAsync()
     {
-        // Sadə yol: Save-i cəhd etsək, use-case özü rədd edir. Burada isə düymələri gizlətmək üçün
-        // sınaq keçmirik — VM «bütün istifadəçilər görə bilər, yalnız Root+Ceo+Admin dəyişir»
-        // faktını true göstərir; həqiqi qərar Save-də verilir.
         await Task.CompletedTask;
-        return true;
+        return _actor.HasPermission(Permission.CanEditDashboardWidgets);
     }
 
     [RelayCommand]

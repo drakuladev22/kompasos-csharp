@@ -1,0 +1,253 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Attendance.DailyAttendanceSheetView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ═══ BAŞLIQ ═══ -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Gündəlik Tabel"
+                           Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                        ToolTip="Tabeli cari faktlarla yenidən doldur">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="Yenilə" />
+                    </StackPanel>
+                </Button>
+                <shared:HelpButton TopicKey="daily-attendance" Margin="6,0,0,0" />
+            </StackPanel>
+        </Grid>
+
+        <!-- ═══ FİLTR: mağaza + gün ═══ -->
+        <materialDesign:Card Grid.Row="1"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
+                             Background="{DynamicResource Bg.Card}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <TextBlock Text="Mağaza"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <!-- Siyahı aktorun StoreScope-una görə süzülür: menecer yad filialı GÖRMÜR. -->
+                    <ComboBox ItemsSource="{Binding Stores}"
+                              SelectedItem="{Binding SelectedStore}"
+                              DisplayMemberPath="NameAz"
+                              Margin="0,4,0,0" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Margin="0,0,16,0">
+                    <TextBlock Text="Gün"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <DatePicker SelectedDate="{Binding SelectedDate}"
+                                Width="160"
+                                Margin="0,4,0,0" />
+                </StackPanel>
+
+                <!-- Təsdiq vəziyyəti — imzanın kim və nə vaxt qoyulduğu -->
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ConfirmationText, Mode=OneWay}"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <TextBlock Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,2,0,0">
+                        <Run Text="İşlənilən gün sayı: " /><Run Text="{Binding WorkedCount, Mode=OneWay}" />
+                    </TextBlock>
+                </StackPanel>
+            </Grid>
+        </materialDesign:Card>
+
+        <!-- ═══ UYĞUNSUZLUQ XƏBƏRDARLIĞI ═══ -->
+        <materialDesign:Card Grid.Row="2"
+                             Margin="16,0,16,0"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
+                             Background="{DynamicResource Bg.Card}"
+                             Visibility="{Binding HasSheet, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Orientation="Horizontal">
+                <materialDesign:PackIcon VerticalAlignment="Center" Margin="0,0,10,0">
+                    <materialDesign:PackIcon.Style>
+                        <Style TargetType="materialDesign:PackIcon">
+                            <Setter Property="Kind" Value="CheckCircleOutline" />
+                            <Setter Property="Foreground" Value="{DynamicResource State.Success}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasMismatches}" Value="True">
+                                    <Setter Property="Kind" Value="AlertOutline" />
+                                    <Setter Property="Foreground" Value="{DynamicResource State.Warning}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </materialDesign:PackIcon.Style>
+                </materialDesign:PackIcon>
+                <TextBlock Text="{Binding MismatchSummary, Mode=OneWay}"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource Text.Primary}" />
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- ═══ TABEL SƏTİRLƏRİ ═══ -->
+        <Grid Grid.Row="3" Margin="{StaticResource Padding.Md}">
+            <DataGrid ItemsSource="{Binding Lines}"
+                      SelectedItem="{Binding SelectedLine}"
+                      IsReadOnly="True"
+                      SelectionMode="Single"
+                      AutoGenerateColumns="False"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
+                      Visibility="{Binding Lines.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Style.Triggers>
+                            <!-- Uyğunsuz sətir GÖZƏ DƏYMƏLİDİR: imza atmazdan əvvəl menecerin
+                                 baxmalı olduğu yeganə sətirlər məhz bunlardır. -->
+                            <DataTrigger Binding="{Binding HasMismatch}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource State.DangerBg}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Ad Soyad" Binding="{Binding EmployeeName}" Width="2*" />
+                    <DataGridTextColumn Header="Plan" Binding="{Binding PlanText}" Width="110" />
+                    <DataGridTextColumn Header="Fakt (avtomatik)" Binding="{Binding StatusText}" Width="180" />
+                    <DataGridTextColumn Header="Gecikmə" Binding="{Binding LateText}" Width="100">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Menecer qeydi" Binding="{Binding NoteText}" Width="2*" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <shared:EmptyState IconKind="ClipboardTextClockOutline"
+                               Title="Tabel sətri yoxdur"
+                               Message="Seçilmiş mağaza və gün üçün aktiv işçi tapılmadı. Mağazanı və ya tarixi dəyişin."
+                               Visibility="{Binding Lines.Count, Converter={StaticResource ZeroToVisibility}}" />
+        </Grid>
+
+        <!-- ═══ ÜMUMİ QEYD + ƏMƏLİYYATLAR ═══ -->
+        <Grid Grid.Row="4" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!--
+              Y-58: İCAZƏ qapısı `Visibility`-dədir (`CanFill`), VƏZİYYƏT qapısı isə
+              `IsEnabled`-də qalır (`CanEditNow` = tabel yüklənib və hələ imzalanmayıb).
+              Əvvəl hər ikisi tək `CanEdit` altında `IsEnabled`-də idi: icazəsi olmayan
+              istifadəçi bütün yazma sahələrini boz halda görürdü.
+            -->
+            <StackPanel Grid.Column="0" Margin="0,0,16,0"
+                        Visibility="{Binding CanFill, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Günə aid ümumi qeyd"
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}" />
+                <TextBox Text="{Binding ManagerNote, UpdateSourceTrigger=PropertyChanged}"
+                         IsEnabled="{Binding CanEditNow}"
+                         TextWrapping="Wrap"
+                         AcceptsReturn="True"
+                         MinHeight="52"
+                         Margin="0,4,0,0" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Margin="0,0,8,0"
+                        Command="{Binding SaveManagerNoteCommand}"
+                        IsEnabled="{Binding CanEditNow}"
+                        Visibility="{Binding CanFill, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Ümumi qeydi yadda saxla">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="NoteEditOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Qeydi saxla" />
+                    </StackPanel>
+                </Button>
+
+                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Margin="0,0,8,0"
+                        Command="{Binding AnnotateCommand}"
+                        IsEnabled="{Binding CanEditNow}"
+                        Visibility="{Binding CanFill, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Seçilmiş sətrə izah yaz">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="CommentTextOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Sətrə qeyd" />
+                    </StackPanel>
+                </Button>
+
+                <!-- İmza: icazə VAR və tabel hələ təsdiqlənməyib (ShowConfirmAction) -->
+                <Button Style="{StaticResource Button.Primary}"
+                        Margin="0,0,8,0"
+                        Command="{Binding ConfirmCommand}"
+                        IsEnabled="{Binding CanEditNow}"
+                        Visibility="{Binding ShowConfirmAction, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="ClipboardCheckOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Tabeli təsdiqlə" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
+
+                <!-- Geri açma: İKİ ŞƏXS + PIN + səbəb; icazə VAR və tabel imzalanıb.
+                     Əvvəl qapı yalnız `IsConfirmed` idi — icazəsiz baxıcı «Təsdiqi geri al»
+                     düyməsini görürdü (Y-58 eyni sinif). -->
+                <Button Style="{StaticResource Button.Danger}"
+                        Command="{Binding ReopenCommand}"
+                        Visibility="{Binding ShowReopenAction, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Təsdiqi geri al — ikinci şəxsin PIN təsdiqi və səbəb tələb olunur">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="LockOpenVariantOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Təsdiqi geri al" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- ═══ STATUS ═══ -->
+        <TextBlock Grid.Row="5"
+                   Margin="16,0,16,16"
+                   Text="{Binding StatusMessage, Mode=OneWay}"
+                   TextWrapping="Wrap"
+                   Style="{StaticResource Text.Caption}"
+                   Foreground="{DynamicResource Text.Secondary}" />
+    </Grid>
+</UserControl>

@@ -13,16 +13,17 @@
         Foreground="{DynamicResource Text.Primary}"
         Title="Yardım">
     <!--
-      Liquid Glass modal pattern — see ReasonInputWindow.xaml for the
-      GlassPanel-as-sibling-background rationale (NameScope).
+      Solid Card pattern — LiquidGlass fon mətn kontrast-ını pozur (istifadəçinin
+      geri-fikri: "oxunmur yazılar"). GlassPanel + BlurEffect uşaqlarının fon
+      yazılarını buruq göstərir; solid Bg.Surface fon oxunaqlıdır.
     -->
     <Grid>
         <Rectangle Fill="#80000000" MouseDown="Scrim_MouseDown" Cursor="Arrow" />
-        <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
-              MaxWidth="480" MinWidth="360" MaxHeight="400"
-              Effect="{DynamicResource Shadow.Xl}">
-            <glass:GlassPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                              Padding="0" />
+        <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                MaxWidth="480" MinWidth="360" MaxHeight="400"
+                Background="{DynamicResource Bg.Surface}"
+                CornerRadius="{StaticResource Radius.Modal}"
+                Effect="{DynamicResource Shadow.Xl}">
             <Grid Margin="24">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -56,6 +57,6 @@
                             Click="Close_Click" />
                 </StackPanel>
             </Grid>
-        </Grid>
+        </Border>
     </Grid>
 </Window>

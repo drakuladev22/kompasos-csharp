@@ -27,7 +27,19 @@
         <Setter Property="AutoGenerateColumns" Value="False" />
         <Setter Property="CanUserAddRows" Value="False" />
         <Setter Property="CanUserDeleteRows" Value="False" />
-        <Setter Property="RowHeight" Value="40" />
+        <!--
+            LAYOUT FIX — sətir hündürlüyü SABİT deyil, MİNİMUMdur.
+
+            Əvvəl `RowHeight=40` yazılmışdı. Kompas düymələri (Button.Primary/Danger,
+            MaterialDesignOutlinedButton) `MinHeight=44`-dür — toxunuş hədəfi minimumu.
+            44 px məzmun 40 px sabit sətrə sığmadığı üçün «Əməliyyatlar» sütunundakı
+            «Bərpa»/«Deaktiv» düymələri sətirdən daşıb QONŞU SƏTİRLƏRİN ÜSTÜNƏ minirdi
+            (istifadəçinin «iç-içə düymələr» şikayəti).
+
+            `MinRowHeight` ilə sətir məzmuna görə böyüyür — həm 44 px düymə sığır, həm
+            düymə olmayan sətirlər 44 px-də qalıb sıx görünür.
+        -->
+        <Setter Property="MinRowHeight" Value="52" />
         <Setter Property="ColumnHeaderHeight" Value="36" />
         <Setter Property="Background" Value="{DynamicResource Bg.Card}" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />

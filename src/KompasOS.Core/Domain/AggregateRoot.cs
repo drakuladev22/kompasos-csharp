@@ -28,6 +28,13 @@ public abstract class AggregateRoot
         _pendingEvents.Clear();
         return snapshot;
     }
+
+    /// <summary>
+    /// SAGA KOMPENSASİYASI: toplanmış hadisələr YAYILMADAN atılır. Geri alınmış addımın
+    /// hadisəsi dinləyicilərə çatsaydı, "cərimə yaradıldı" bildirişi DB-də olmayan cərimə
+    /// üçün gedərdi (Python `undo_update_status` → `request.discard_events()`).
+    /// </summary>
+    public void DiscardEvents() => _pendingEvents.Clear();
 }
 
 /// <summary>Bütün domen hadisələrinin ortaq marker interface-i.</summary>

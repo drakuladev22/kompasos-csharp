@@ -16,34 +16,35 @@
                       BlurRadius="8"
                       ShadowDepth="2"
                       Direction="270"
-                      Opacity="0.08" />
+                      Opacity="0.35" />
 
     <DropShadowEffect x:Key="Shadow.Md"
                       Color="Black"
                       BlurRadius="16"
                       ShadowDepth="4"
                       Direction="270"
-                      Opacity="0.12" />
+                      Opacity="0.45" />
 
     <DropShadowEffect x:Key="Shadow.Lg"
                       Color="Black"
                       BlurRadius="24"
                       ShadowDepth="6"
                       Direction="270"
-                      Opacity="0.16" />
+                      Opacity="0.55" />
 
     <DropShadowEffect x:Key="Shadow.Xl"
                       Color="Black"
                       BlurRadius="40"
                       ShadowDepth="12"
                       Direction="270"
-                      Opacity="0.24" />
+                      Opacity="0.65" />
 
-    <!-- Amber glow — kiosk əsas hərəkət düyməsinin hover-ində istifadə olunur. -->
+    <!-- Aksent glow — kiosk əsas hərəkət düyməsinin hover-ində. Açar adı tarixidir
+         (`Amber`), rəng isə redizaynın laymıdır. -->
     <DropShadowEffect x:Key="Shadow.Glow.Amber"
-                      Color="#F5A623"
+                      Color="#DFFF4F"
                       BlurRadius="24"
                       ShadowDepth="0"
-                      Opacity="0.55" />
+                      Opacity="0.45" />
 
 </ResourceDictionary>

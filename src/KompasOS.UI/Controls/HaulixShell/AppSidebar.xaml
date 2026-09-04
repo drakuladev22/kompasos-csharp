@@ -4,15 +4,43 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:conv="clr-namespace:KompasOS.UI.Controls"
              mc:Ignorable="d"
              UseLayoutRounding="True"
              SnapsToDevicePixels="True"
-             d:DesignHeight="600" d:DesignWidth="240">
+             d:DesignHeight="600" d:DesignWidth="64">
     <!--
-        Haulix collapsible sidebar. En 240↔64 arasında DoubleAnimation ilə (200ms CubicEaseInOut).
-        Aktiv item: 4px amber accent bar + Nav.HoverBg subtle fon.
-        Collapsed rejimdə label gizli, yalnız 24×24 icon.
+        AÇILIB-BAĞLANAN yan menyu. İki vəziyyət:
+          • yığılmış (64 px) — yalnız 22 px ikon, ad ETİKETİ yox, ToolTip MƏCBURİ;
+          • genişlənmiş (240 px) — eyni ikon + ad etiketi.
+        Keçid ən yuxarıdakı AÇIQ toggle düyməsi ilə olur (hamburger ikonu, hər iki
+        vəziyyətdə birinci elementdir ki, istifadəçi onu axtarmasın).
+
+        FORMA: OVAL/DAİRƏ YOXDUR (istifadəçi tələbi). Aktiv element 40×40 YUMŞAQ
+        KÜNCLÜ KVADRATdır (radius 10) — içindəki 22 px ikonun hər tərəfində 9 px
+        boşluq qalır ki, sıxılmış görünməsin.
+
+        DİQQƏT — «görmək = səlahiyyət»: bu fayl YALNIZ GÖRÜNÜŞdür. Siyahının məzmunu
+        `ShellViewModel.RefreshNavItems`-də `ICurrentActorContext.HasPermission` ilə
+        qurulur; burada heç bir element gizlədilmir/əlavə edilmir.
     -->
+    <UserControl.Resources>
+        <!--
+            Konverter BURADA, KONTROLUN ÖZÜNDƏ bəyan olunur — `App.xaml`-dakı qlobal
+            nüsxəyə güvənmir.
+
+            SƏBƏB (test tapdı, təxmin deyil): `HaulixShellTests` bu kontrolu `Application`
+            olmadan qurur, yəni `App.xaml`-ın resurs lüğəti YÜKLÜ DEYİL. Etiket görünüşü
+            `{StaticResource BoolToVisibility}`-yə bağlananda test
+            «Cannot find resource named 'BoolToVisibility'» ilə çökdü. Eyni şey Blend/
+            dizayner önbaxışında və kontrolu Shell-dən kənarda işlədən hər yerdə baş verərdi.
+
+            Lokal açar qlobalı ÜST-ÜSTƏ örtmür: `StaticResource` axtarışı ən yaxın lüğətdən
+            başlayır, hər ikisi eyni sinifdir, davranış eynidir.
+        -->
+        <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+    </UserControl.Resources>
+
     <Border x:Name="Root"
             Width="240"
             Background="{DynamicResource Bg.Sidebar}"
@@ -20,81 +48,178 @@
             BorderThickness="0,0,1,0">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="48" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="40" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Brand logo header (48px slot) -->
-            <Border Grid.Row="0" Padding="12,8">
-                <Image x:Name="BrandLogo"
-                       Width="28" Height="28"
-                       HorizontalAlignment="Left"
-                       VerticalAlignment="Center"
-                       Source="{DynamicResource Brand.Logo.Source.Small}"
-                       RenderOptions.BitmapScalingMode="HighQuality" />
-            </Border>
-
-            <!-- Nav items list -->
-            <ItemsControl x:Name="NavList"
-                          Grid.Row="1"
-                          Margin="0,4">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <StackPanel />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Button Style="{DynamicResource HaulixSidebar.NavItemButton}"
-                                Tag="{Binding Route}"
-                                Click="NavItem_Click"
-                                Height="40">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="4" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <!-- Active accent bar (4px, amber) — Visibility DataTrigger -->
-                                <Border x:Name="ActiveBar"
-                                        Grid.Column="0"
-                                        Background="{DynamicResource Accent.Primary}"
-                                        Visibility="Collapsed" />
-                                <materialDesign:PackIcon Grid.Column="1"
-                                                         Kind="{Binding IconKind}"
-                                                         Width="24" Height="24"
-                                                         Margin="16,0,12,0"
-                                                         VerticalAlignment="Center"
-                                                         Foreground="{DynamicResource Nav.ItemIcon}" />
-                                <TextBlock x:Name="NavLabel"
-                                           Grid.Column="2"
-                                           Text="{Binding TitleAz}"
-                                           FontFamily="{DynamicResource Font.Sans}"
-                                           FontSize="{DynamicResource Font.Size.NavItem}"
-                                           FontWeight="Medium"
-                                           Foreground="{DynamicResource Nav.ItemText}"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                        </Button>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <!-- Toggle button (bottom) — chevron flips based on IsExpanded -->
+            <!-- AÇ/BAĞLA — menyunun ƏN YUXARISINDA, nav elementləri ilə eyni şaquli oxda. -->
             <Button x:Name="ToggleButton"
-                    Grid.Row="2"
-                    Style="{DynamicResource MaterialDesignIconButton}"
-                    Width="40" Height="40"
-                    HorizontalAlignment="Left"
-                    Margin="12,0"
+                    Grid.Row="0"
+                    Style="{DynamicResource HaulixSidebar.NavItemButton}"
+                    Height="40"
+                    Margin="12,12,12,6"
                     Click="ToggleButton_Click"
-                    ToolTip="Sidebar-ı böyüt/kiçilt">
-                <materialDesign:PackIcon x:Name="ToggleIcon"
-                                         Kind="ChevronLeft"
-                                         Width="22" Height="22"
-                                         Foreground="{DynamicResource Text.Primary}" />
+                    ToolTip="Menyunu aç / bağla"
+                    AutomationProperties.Name="Menyunu aç / bağla">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <materialDesign:PackIcon x:Name="ToggleIcon"
+                                             Grid.Column="0"
+                                             Kind="Menu"
+                                             Width="22" Height="22"
+                                             HorizontalAlignment="Center"
+                                             VerticalAlignment="Center"
+                                             Foreground="{DynamicResource Nav.ItemIcon}" />
+                    <TextBlock x:Name="ToggleLabel"
+                               Grid.Column="1"
+                               Text="Menyu"
+                               Margin="0,0,16,0"
+                               FontFamily="{DynamicResource Font.Sans}"
+                               FontSize="{DynamicResource Font.Size.NavItem}"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               VerticalAlignment="Center"
+                               Visibility="{Binding IsExpanded, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
             </Button>
+
+            <!-- Nav items — SCROLL: rol Root olanda 25+ element olur və 800 px hündürlükdə
+                 menyuya sığmır (əvvəl sonuncu elementlər sadəcə KƏSİLİRDİ). Scrollbar
+                 gizlədilir ki, yığılmış rejimdə 64 px dar qalsın. -->
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Hidden"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="NavList">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Grid>
+                            <!--
+                                QRUP BAŞLIĞI (`IsHeader` = Route boşdur).
+                                Yığılmış relsdə (64 px) BAŞLIQ MƏTNİ SIĞMIR — ona görə orada
+                                yalnız nazik AYIRICI XƏTT görünür; genişlənmiş rejimdə xəttin
+                                üstünə qrup adı da əlavə olunur. Başlıq kliklənmir və
+                                seçilmir (aşağıdakı `IsHitTestVisible` triggeri).
+                            -->
+                            <StackPanel x:Name="GroupHeader"
+                                        Visibility="Collapsed"
+                                        Margin="12,10,12,4">
+                                <TextBlock Text="{Binding TitleAz}"
+                                           Margin="4,0,0,6"
+                                           FontFamily="{DynamicResource Font.Sans}"
+                                           FontSize="{DynamicResource Font.Size.Xs}"
+                                           FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           Visibility="{Binding IsExpanded, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}" />
+                                <Border Height="1" Background="{DynamicResource Border.Subtle}" />
+                            </StackPanel>
+
+                            <Button x:Name="NavButton"
+                                    Style="{DynamicResource HaulixSidebar.NavItemButton}"
+                                    Tag="{Binding Route}"
+                                    Click="NavItem_Click"
+                                    Height="40"
+                                    Margin="12,3"
+                                    ToolTip="{Binding TitleAz}"
+                                    AutomationProperties.Name="{Binding TitleAz}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="40" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- Aktiv vəziyyət — YUMŞAQ KÜNCLÜ KVADRAT (dairə DEYİL).
+                                         Yığılmış rejimdə düymə 40×40-dır → tam kvadrat nişan;
+                                         genişlənmiş rejimdə eyni radius uzun panelə çevrilir. -->
+                                    <Border x:Name="ActivePill"
+                                            Grid.ColumnSpan="2"
+                                            CornerRadius="10"
+                                            Background="Transparent" />
+                                    <materialDesign:PackIcon x:Name="NavIcon"
+                                                             Grid.Column="0"
+                                                             Kind="{Binding IconKind}"
+                                                             Width="22" Height="22"
+                                                             HorizontalAlignment="Center"
+                                                             VerticalAlignment="Center"
+                                                             Foreground="{DynamicResource Nav.ItemIcon}" />
+                                    <TextBlock x:Name="NavLabel"
+                                               Grid.Column="1"
+                                               Text="{Binding TitleAz}"
+                                               Margin="0,0,16,0"
+                                               FontFamily="{DynamicResource Font.Sans}"
+                                               FontSize="{DynamicResource Font.Size.NavItem}"
+                                               FontWeight="Medium"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource Nav.ItemText}"
+                                               VerticalAlignment="Center"
+                                               Visibility="{Binding IsExpanded, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}" />
+                                </Grid>
+                            </Button>
+                          </Grid>
+
+                          <DataTemplate.Triggers>
+                              <!--
+                                  Başlıq sətrində naviqasiya düyməsi TAMAMİLƏ gizlədilir
+                                  (`Collapsed`, `Hidden` deyil) — əks halda o, yer tutub
+                                  başlığı 40 px aşağı itələyərdi.
+                              -->
+                              <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                                  <Setter TargetName="GroupHeader" Property="Visibility" Value="Visible" />
+                                  <Setter TargetName="NavButton" Property="Visibility" Value="Collapsed" />
+                              </DataTrigger>
+                          </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Alt blok — sistemdən çıxış. Çıxış HƏR rola icazəlidir, ona görə bu düymə
+                 «görmək = səlahiyyət» qaydasına toxunmur. -->
+            <StackPanel Grid.Row="2" Margin="0,6,0,12">
+                <Border Height="1"
+                        Margin="12,0,12,8"
+                        Background="{DynamicResource Border.Sidebar}" />
+
+                <Button x:Name="SignOutButton"
+                        Style="{DynamicResource HaulixSidebar.NavItemButton}"
+                        Height="40"
+                        Margin="12,3"
+                        Click="SignOutButton_Click"
+                        ToolTip="Sistemdən çıx"
+                        AutomationProperties.Name="Sistemdən çıx">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="40" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Grid.Column="0"
+                                                 Kind="LogoutVariant"
+                                                 Width="22" Height="22"
+                                                 HorizontalAlignment="Center"
+                                                 VerticalAlignment="Center"
+                                                 Foreground="{DynamicResource Nav.ItemIcon}" />
+                        <TextBlock x:Name="SignOutLabel"
+                                   Grid.Column="1"
+                                   Text="Çıxış"
+                                   Margin="0,0,16,0"
+                                   FontFamily="{DynamicResource Font.Sans}"
+                                   FontSize="{DynamicResource Font.Size.NavItem}"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource Nav.ItemText}"
+                                   VerticalAlignment="Center"
+                                   Visibility="{Binding IsExpanded, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}" />
+                    </Grid>
+                </Button>
+            </StackPanel>
         </Grid>
     </Border>
 </UserControl>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -10,15 +11,14 @@ using NpgsqlTypes;
 
 namespace KompasOS.Infrastructure.Database;
 
-public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
+public sealed class SupabaseEmployeeDirectory : TenantScopedRepositoryBase, IEmployeeDirectory
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseEmployeeDirectory> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _gate = new(1, 1);
     // PERF: sxema runtime-də dəyişmir — kolonlar bir dəfə DB-dən oxunub cache edilir.
     // Əvvəllər hər ListActiveAsync() üçün əlavə information_schema round-trip olurdu.
     private volatile HashSet<string>? _cachedColumns;
+    private volatile HashSet<string>? _cachedPositionColumns;
     // PERF: nameExpr də sabit qalır (kolonlar dəyişmirsə) — SQL string yenidən qurulmasın.
     // Wave 7: sxemada `tenant_id` sütunu olub-olmaması SQL-in şəklini dəyişir — iki
     // ayrı cache açarı saxlanılır (tenant-scope-lu və tenant-siz köhnə çağırış).
@@ -70,7 +70,20 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
             {
                 var id = r.GetGuid(0);
                 var name = r.IsDBNull(1) ? id.ToString() : r.GetString(1);
-                var role = ParseRole(r.GetString(2));
+                var rawRole = r.IsDBNull(2) ? null : r.GetString(2);
+                // Senior review #1 fix: burada ayrıca ParseRole vardı və `MAGAZA_MENECERI`
+                // kodunu tanımırdı → Mağaza Meneceri HR siyahısında «Satıcı» görünürdü.
+                // İndi vahid RoleCodeParser. Naməlum kod → sətir SİYAHIYA SALINMIR:
+                // səhv rolla göstərmək istifadəçini yanıldır və seçildikdə səlahiyyət
+                // qərarına təsir edir; CRITICAL log ilə admin xəbərdar olur.
+                if (!RoleCodeParser.TryParse(rawRole, out var role))
+                {
+                    _log.LogCritical(
+                        "UNKNOWN_ROLE_CODE '{Code}' employee={Emp} — işçi siyahıdan çıxarıldı. " +
+                        "kompasos.positions rol kodunu düzəlt (kanonik: MAGAZA_MENECERI/KAMERA_NEZARETCISI/SATICI).",
+                        rawRole, id);
+                    continue;
+                }
                 var position = r.IsDBNull(3) ? null : r.GetString(3);
                 var storeId = r.IsDBNull(4) ? (Guid?)null : r.GetGuid(4);
                 list.Add(new EmployeeSummary(id, name, role, position, storeId));
@@ -80,6 +93,157 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
         {
             _log.LogWarning(ex, "İşçi siyahısı alınmadı — RLS və ya sxema uyğunsuzluğu ola bilər.");
         }
+        return list;
+    }
+
+    // ─────────────── BİR FİLİALIN işçiləri («filiala tapşırıq» axını) ─────────────── //
+
+    /// <summary>
+    /// <see cref="IEmployeeDirectory.ListActiveByStoreAsync"/> sorğusunun forması — SAF funksiya,
+    /// DB olmadan testlənə bilsin deyə ayrılıb (<c>SupabaseAnnouncementRepository.ListActiveSqlFor</c>
+    /// naxışı).
+    ///
+    /// <para>
+    /// <b><paramref name="roleExpr"/> və <paramref name="positionNameExpr"/> istifadəçi girişi
+    /// DEYİL:</b> onlar <see cref="PositionSchemaResolver"/>-in <c>information_schema</c>-dan
+    /// oxuduğu SÜTUN ADLARINDAN qurulur (canlı sxemdə <c>UPPER(p.code)</c> / <c>p.name_az</c>).
+    /// Sorğunun DƏYƏR daşıyan hər hissəsi — kirayəçi və filial — parametrdir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b><see cref="IEmployeeDirectory.ListActiveAsync(TenantScope, CancellationToken)"/>-dan
+    /// FƏRQLƏR:</b>
+    /// <list type="bullet">
+    ///   <item><c>LIMIT</c> YOXDUR — həmin metoddakı <c>LIMIT 200</c> məhz bu axında filialın
+    ///     menecerini siyahıdan sala bilərdi (interfeys şərhi); bir filialın işçi sayı isə
+    ///     onsuz da kiçikdir.</item>
+    ///   <item><c>data_anonymized_at IS NULL</c> ƏLAVƏ edilib — anonimləşdirilmiş keçmiş işçi
+    ///     («Anonimləşdirilib» adı ilə) filialın məsul şəxsi ola bilməz
+    ///     (<c>PostgresReportRecipientDirectory</c> ilə eyni süzgəc).</item>
+    ///   <item>Sıra <c>last_name, first_name</c>-dir: siyahı insana da göstərilə bilər, ad sırası
+    ///     sabit olmalıdır.</item>
+    /// </list>
+    /// </para>
+    /// </summary>
+    internal static string BuildListActiveByStoreSql(string roleExpr, string positionNameExpr) => $@"
+        SELECT e.id,
+               COALESCE(NULLIF(TRIM(COALESCE(e.first_name, '') || ' ' || COALESCE(e.last_name, '')), ''), e.id::text),
+               {roleExpr},
+               {positionNameExpr},
+               e.store_id
+          FROM kompasos.employees e
+          LEFT JOIN kompasos.positions p ON p.id = e.position_id
+         WHERE e.tenant_id = @tenantId
+           AND e.store_id = @storeId
+           AND e.is_active = TRUE
+           AND e.data_anonymized_at IS NULL
+         ORDER BY e.last_name, e.first_name";
+
+    /// <summary>
+    /// BİR FİLİALIN aktiv işçiləri — «filiala tapşırıq» axınında filialın
+    /// <see cref="SystemRole.StoreManager"/>-ini tapmaq üçün (qərarı use case verir, bu port
+    /// yalnız DOĞRU siyahını qaytarır).
+    ///
+    /// <para>
+    /// <b>Root scope FAIL-CLOSED rədd edilir</b> — <see cref="ListActiveAsync(TenantScope, CancellationToken)"/>-dan
+    /// FƏRQLİ olaraq (orada Root bootstrap/canary üçün bilərəkdən açıqdır). Səbəb: bu siyahının
+    /// yeganə istehlakçısı «filialın MƏSUL şəxsi kimdir» sualıdır və cavab kirayəçi sərhədini
+    /// keçə bilməz — başqa şirkətin menecerini tapıb ona tapşırıq yazmaq audit izini yalanlayardı.
+    /// Root sessiyada şirkət hələ seçilməyibsə <c>ICurrentActorContext</c> məhz
+    /// <see cref="TenantScope.Root"/> qaytarır, yəni bu istisna «əvvəlcə şirkəti seç» halının
+    /// görünən formasıdır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Bu metod istisnaları UDMUR</b> — <see cref="ListActiveAsync(TenantScope, CancellationToken)"/>
+    /// kimi <c>catch</c> + qismən siyahı DEYİL. Login seçicisində qısalmış siyahı istifadəçiyə
+    /// dərhal görünür («adım yoxdur» → manual giriş), burada isə qısalmış siyahı
+    /// <c>StoreManagerMissing</c>-ə çevrilir və istifadəçi MÖVCUD OLMAYAN problemi
+    /// («filiala menecer təyin edilməyib») həll etməyə göndərilir.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<EmployeeSummary>> ListActiveByStoreAsync(
+        TenantScope tenantScope, Guid storeId, CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+
+        if (tenantScope.IsRoot)
+            throw new InvalidOperationException(
+                "Root (cross-tenant) scope ilə filialın işçiləri oxuna bilməz — filialın məsul " +
+                "şəxsi bir kirayəçinin daxili faktıdır. Root sessiyada əvvəlcə şirkət seçilməlidir.");
+
+        if (storeId == Guid.Empty)
+            throw new ArgumentException(
+                "Filial seçilməlidir — boş store ID ilə filialın işçiləri oxuna bilməz.", nameof(storeId));
+
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — filialın işçiləri oxuna bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+
+        // Rol sütununun adı sxem versiyasına görə dəyişir (canlı bazada `code`) — layihənin
+        // TƏK mənbəyi PositionSchemaResolver-dir; burada ikinci bir kəşf məntiqi yazılmır.
+        var schema = await PositionSchemaResolver
+            .GetSchemaAsync(session.Connection, cancellationToken).ConfigureAwait(false);
+        if (schema.RoleColumnExpr == PositionSchemaResolver.RoleFallbackExpr)
+            throw new InvalidOperationException(
+                "kompasos.positions cədvəlində rol sütunu (code/role_code/role/system_role) tapılmadı — " +
+                "filialın meneceri müəyyən edilə bilməz. Fallback SEÇİLMİR: o, hər kəsi «Satıcı» " +
+                "edərdi və nəticə «filiala menecer təyin edilməyib» kimi görünərdi.");
+
+        var sql = BuildListActiveByStoreSql(schema.RoleColumnExpr, schema.PositionNameExpr);
+
+        var list = new List<EmployeeSummary>();
+        await using var cmd = new NpgsqlCommand(sql, session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantScope.TenantId;
+        cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = storeId;
+
+        NpgsqlDataReader r;
+        try
+        {
+            r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (PostgresException px) when (px.SqlState == PostgresErrorCodes.UndefinedColumn)
+        {
+            // Legacy sxem: `data_anonymized_at`/`store_id`/`tenant_id` yoxdur. Sükutla süzgəci
+            // atmaq QADAĞANDIR — açıq mesajla eskalasiya edilir.
+            throw new InvalidOperationException(
+                "kompasos.employees sxemi gözlənilən sütunları daşımır (tenant_id / store_id / " +
+                "is_active / data_anonymized_at) — filialın işçiləri oxuna bilmədi. Miqrasiyaları icra edin.", px);
+        }
+
+        await using (r)
+        {
+            while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var id = r.GetGuid(0);
+                var rawRole = r.IsDBNull(2) ? null : r.GetString(2);
+
+                // Naməlum/boş rol kodu SÜZÜLÜB ATILMIR (ListActiveAsync-dən fərq): atılan sətir
+                // məhz filialın meneceri ola bilər və nəticə «menecer yoxdur» kimi oxunardı —
+                // yəni səhv, amma tamamilə inandırıcı cavab. Fail-closed + göstərişli mesaj.
+                if (!RoleCodeParser.TryParse(rawRole, out var role))
+                {
+                    _log.LogCritical(
+                        "UNKNOWN_ROLE_CODE '{Code}' employee={Emp} store={Store} — filialın işçi siyahısı qurula bilmədi.",
+                        rawRole, id, storeId);
+                    throw new InvalidOperationException(
+                        $"Filialın işçisinin ({id}) vəzifə kodu tanınmır: «{rawRole ?? "(boş)"}». " +
+                        "kompasos.positions kodunu kanonik dəyərə düzəldin " +
+                        "(MAGAZA_MENECERI / KAMERA_NEZARETCISI / SATICI / HR_ADMIN / CEO / ADMIN / ROOT).");
+                }
+
+                list.Add(new EmployeeSummary(
+                    id,
+                    r.IsDBNull(1) ? id.ToString() : r.GetString(1),
+                    role,
+                    r.IsDBNull(3) ? null : r.GetString(3),
+                    r.IsDBNull(4) ? (Guid?)null : r.GetGuid(4)));
+            }
+        }
+
         return list;
     }
 
@@ -93,39 +257,61 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
         _hasTenantColumn = columns.Contains("tenant_id");
 
         // Ada uyğun ən yaxşı sütunu seç: full_name → display_name → name → first+last → username → id
+        // (bütün sütunlara `e.` prefiksi verilir — join edilmiş SQL-də ambiguity qarşısı üçün)
         string nameExpr;
-        if (columns.Contains("full_name")) nameExpr = "full_name";
-        else if (columns.Contains("display_name")) nameExpr = "display_name";
-        else if (columns.Contains("name")) nameExpr = "name";
+        if (columns.Contains("full_name")) nameExpr = "e.full_name";
+        else if (columns.Contains("display_name")) nameExpr = "e.display_name";
+        else if (columns.Contains("name")) nameExpr = "e.name";
         else if (columns.Contains("first_name") && columns.Contains("last_name"))
-            nameExpr = "COALESCE(first_name || ' ' || last_name, first_name, last_name)";
-        else if (columns.Contains("username")) nameExpr = "username";
-        else nameExpr = "id::text";
+            nameExpr = "COALESCE(e.first_name || ' ' || e.last_name, e.first_name, e.last_name)";
+        else if (columns.Contains("username")) nameExpr = "e.username";
+        else nameExpr = "e.id::text";
 
-        var positionExpr = columns.Contains("position") ? "position" : "NULL::text";
+        // Kompas sxemasında rol employees-də deyil, positions cədvəlinin
+        // role/role_code/system_role sütunundadır. Employees→Positions LEFT JOIN
+        // ilə çıxarıb ParseRole-ə veririk. Position adı da eyni join-dan gəlir.
+        var positionCols = _cachedPositionColumns ?? await DiscoverPositionColumnsAsync(conn, ct).ConfigureAwait(false);
+        _cachedPositionColumns = positionCols;
+        var posRoleCol = positionCols.Contains("role_code") ? "role_code"
+            : positionCols.Contains("role") ? "role"
+            : positionCols.Contains("system_role") ? "system_role" : null;
+        var posNameCol = positionCols.Contains("title") ? "title"
+            : positionCols.Contains("name") ? "name"
+            : positionCols.Contains("display_name") ? "display_name" : null;
+
+        string roleExpr, positionExpr, joinExpr;
+        if (columns.Contains("position_id") && (posRoleCol is not null || posNameCol is not null))
+        {
+            joinExpr = " LEFT JOIN kompasos.positions p ON p.id = e.position_id";
+            roleExpr = posRoleCol is not null ? $"COALESCE(p.{posRoleCol}, 'SELLER')" : "'SELLER'::text";
+            positionExpr = posNameCol is not null ? $"p.{posNameCol}" : "NULL::text";
+        }
+        else
+        {
+            joinExpr = string.Empty;
+            roleExpr = columns.Contains("role") ? "role"
+                : columns.Contains("role_code") ? "role_code"
+                : columns.Contains("system_role") ? "system_role" : "'SELLER'::text";
+            positionExpr = columns.Contains("position") ? "position" : "NULL::text";
+        }
         var hasIsActive = columns.Contains("is_active");
-        // role sütununun adı fərqli olabilər (role, role_code, system_role)
-        var roleExpr = columns.Contains("role") ? "role"
-            : columns.Contains("role_code") ? "role_code"
-            : columns.Contains("system_role") ? "system_role"
-            : "'SELLER'::text";
         // ui-p1 tələbi (EmployeesListView "Mağaza" sütunu, bax IEmployeeDirectory.cs
         // EmployeeSummary.StoreId şərhi) — sütun yoxdursa NULL, boş siyahı YOX.
-        var storeIdExpr = columns.Contains("store_id") ? "store_id" : "NULL::uuid";
+        var storeIdExpr = columns.Contains("store_id") ? "e.store_id" : "NULL::uuid";
 
-        var selectExpr = $"SELECT id, COALESCE({nameExpr}, id::text), {roleExpr}, {positionExpr}, {storeIdExpr} " +
-                         $"FROM kompasos.employees";
+        var selectExpr = $"SELECT e.id, COALESCE({nameExpr}, e.id::text), {roleExpr}, {positionExpr}, {storeIdExpr} " +
+                         $"FROM kompasos.employees e{joinExpr}";
         var orderLimit = " ORDER BY 2 LIMIT 200";
 
         // Tenant-siz variant köhnə obsoleted qol üçün saxlanılır.
-        _cachedSqlNoTenant = selectExpr + (hasIsActive ? " WHERE is_active = TRUE" : string.Empty) + orderLimit;
+        _cachedSqlNoTenant = selectExpr + (hasIsActive ? " WHERE e.is_active = TRUE" : string.Empty) + orderLimit;
 
         if (_hasTenantColumn)
         {
             // Root scope üçün NULL-OR-match — planner ikinci qolu tenantId NULL-da buraxır.
             var where = hasIsActive
-                ? " WHERE is_active = TRUE AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)"
-                : " WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId)";
+                ? " WHERE e.is_active = TRUE AND (@tenantId::uuid IS NULL OR e.tenant_id = @tenantId)"
+                : " WHERE (@tenantId::uuid IS NULL OR e.tenant_id = @tenantId)";
             _cachedSqlWithTenant = selectExpr + where + orderLimit;
         }
         else
@@ -146,29 +332,30 @@ public sealed class SupabaseEmployeeDirectory : IEmployeeDirectory
         return set;
     }
 
-    private static SystemRole ParseRole(string dbRole) => dbRole?.ToUpperInvariant() switch
+    private static async Task<HashSet<string>> DiscoverPositionColumnsAsync(NpgsqlConnection conn, CancellationToken ct)
     {
-        "ROOT" => SystemRole.Root,
-        "CEO" => SystemRole.Ceo,
-        "ADMIN" => SystemRole.Admin,
-        "HR_ADMIN" => SystemRole.HrAdmin,
-        "STORE_MANAGER" => SystemRole.StoreManager,
-        "CAMERA_OPERATOR" => SystemRole.CameraOperator,
-        _ => SystemRole.Seller
-    };
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            await using var cmd = new NpgsqlCommand(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema='kompasos' AND table_name='positions'", conn);
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+                set.Add(r.GetString(0));
+        }
+        catch { /* positions cədvəli yoxdursa boş dəst qaytarılır — legacy sxema yolu */ }
+        return set;
+    }
+
+    // ParseRole SİLİNDİ — vahid mənbə: KompasOS.Core.Domain.Auth.RoleCodeParser (review #1).
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _gate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 }

@@ -38,14 +38,26 @@ public sealed class MorningCheckInUseCase
     private readonly IFaceControlService _face;
     private readonly IAttendanceStore _attendance;
     private readonly IAuditLog _audit;
+    private readonly KompasOS.Core.Domain.Policies.ISystemLimits? _limits;
 
+    /// <param name="limits">
+    /// Y-35 — PIN kilid parametrləri (<c>PIN_MAX_FAILED_ATTEMPTS</c>, <c>PIN_LOCKOUT_MINUTES</c>).
+    /// <para>
+    /// <b>Niyə burada da lazımdır:</b> bu axın <see cref="PinAuthUseCase"/> ilə EYNİ sayğac
+    /// sütunlarını (<c>pin_failed_attempts</c>, <c>pin_locked_until</c>) yazır. Biri Root-un
+    /// dəyərini, digəri hardcode 5/15-i işlətsəydi, eyni hesab iki fərqli qaydaya görə
+    /// kilidlənərdi — istifadəçi üçün izahsız davranış.
+    /// </para>
+    /// <c>null</c> → <see cref="PinPolicy.Default"/>.
+    /// </param>
     public MorningCheckInUseCase(
         IServerClock clock,
         IPinHasher hasher,
         IEmployeeCredentialsStore creds,
         IFaceControlService face,
         IAttendanceStore attendance,
-        IAuditLog audit)
+        IAuditLog audit,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
     {
         _clock = clock;
         _hasher = hasher;
@@ -53,6 +65,7 @@ public sealed class MorningCheckInUseCase
         _face = face;
         _attendance = attendance;
         _audit = audit;
+        _limits = limits;
     }
 
     /// <summary>
@@ -86,40 +99,117 @@ public sealed class MorningCheckInUseCase
         return await StartInternalAsync(actorStoreScope.Tenant, employeeId, pin, ct).ConfigureAwait(false);
     }
 
-    // ─── Wave 10 D3 backwards-compat: köhnə imza test/legacy kod üçün AllStores(Root) ilə
-    // keçir və Guid.Empty employeeStoreId assertion-a düşməsin deyə birbaşa daxili yola
-    // gedir. Yeni çağırılar StoreScope overload-una köçürülməlidir.
-    [Obsolete("Wave 10 D3: StoreScope overload istifadə et — kiosk mağaza sərhədi assertion tələb olunur.")]
-    public Task<CheckInResult> StartAsync(Guid employeeId, string pin, CancellationToken ct = default)
-    {
-        // Legacy yol: employeeStoreId məlum deyil — assertion-ı atlamaq üçün StartInternal-i
-        // birbaşa çağırırıq (audit trail "legacy_no_store_scope" ilə fərqləndirilə bilər;
-        // hazırda ayrıca audit key yazılmır çünki köhnə davranışı hərfən qorumaq lazımdır).
-        return StartInternalAsync(TenantScope.Root, employeeId, pin, ct);
-    }
+    // ─── Y-04 (qalıq): köhnə `StartAsync(Guid, string, ct)` [Obsolete] overload-u SİLİNDİ.
+    //
+    // O, `TenantScope.Root` ötürürdü, yəni: mağaza sərhədi assertion-ı atlanırdı, credential
+    // oxu/yazısında tenant filtri sönürdü, audit sətrinin `tenant_id`-si NULL düşürdü — və
+    // Y-35-dən sonra PIN kilid limitləri də cross-tenant oxunmağa başlayardı. `[Obsolete]`
+    // yalnız XƏBƏRDARLIQ verir, QAPI BAĞLAMIR: bu gün layihədə eyni naxışın başqa nümunəsi
+    // də göründü. Produksiyada bu overload-un HEÇ BİR çağıranı yox idi (yalnız testlər),
+    // ona görə saxlamağın qiyməti sırf risk idi.
+    //
+    // Silinmə tək başına kifayət etmir — `StoreScope.AllStores(TenantScope.Root)` eyni yolu
+    // yenidən açardı. Ona görə aşağıda Root scope AÇIQ şəkildə rədd edilir.
 
     private async Task<CheckInResult> StartInternalAsync(TenantScope scope, Guid employeeId, string pin, CancellationToken ct)
     {
+        // Y-04 fail-closed: check-in HƏMİŞƏ konkret tenant-ın işçisinə aiddir. Root scope
+        // RLS-i söndürür (`app.is_master='true'`) və audit izini tenant-sız qoyur; vendor
+        // cross-tenant check-in üçün legitim ssenari YOXDUR.
+        if (scope.IsRoot)
+            throw new InvalidOperationException(
+                "Check-in Root (cross-tenant) scope ilə aparıla bilməz — işçinin öz tenant " +
+                "scope-u ötürülməlidir (Y-04, SEC-008 fail-closed).");
+
         var (serverTime, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("checkin.step_a.untrusted_clock", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("checkin.step_a.untrusted_clock", employeeId, scope, ct).ConfigureAwait(false);
             return new CheckInResult(CheckInOutcome.UntrustedClock, null);
         }
+        // Pepper yüklənməsi ilə yarışı bağlayır — bax `PinAuthUseCase`-dəki eyni qeyd.
+        // Kiosk check-in ekranı açılışdan dərhal sonra PIN qəbul edə bilər.
+        await _hasher.PreloadAsync(ct).ConfigureAwait(false);
+
         var creds = await _creds.GetAsync(scope, employeeId, ct).ConfigureAwait(false);
-        if (creds is null || creds.IsDeactivated || string.IsNullOrEmpty(creds.PinHash) || !_hasher.Verify(pin, creds.PinHash))
+
+        // ─────────────────────────────────────────────────────────────────────
+        // TƏHLÜKƏSİZLİK FIX — LOCKOUT BYPASS BAĞLANDI.
+        //
+        // Əvvəl bu metod `_hasher.Verify`-i BİRBAŞA çağırırdı: `creds.FailedAttempts`
+        // oxunmurdu, `creds.LockedUntilUtc` yoxlanmırdı, `UpdateAttemptsAsync`
+        // çağırılmırdı. Nəticə:
+        //   (a) 4 rəqəmli PIN (10 000 variant) kiosk check-in ekranından limitsiz
+        //       brute-force edilə bilirdi;
+        //   (b) `PinAuthUseCase` tərəfindən KİLİDLƏNMİŞ hesab bu alternativ giriş
+        //       nöqtəsindən hələ də daxil ola bilirdi — bütün lockout mexanizmi
+        //       yan keçilirdi.
+        // İndi `PinAuthUseCase` ilə eyni sayğac/kilid store-undan keçir.
+        // ─────────────────────────────────────────────────────────────────────
+        if (creds is null || creds.IsDeactivated)
         {
-            await _audit.WriteAsync("checkin.step_b.invalid_pin", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("checkin.step_b.invalid_pin", employeeId, scope, ct).ConfigureAwait(false);
             return new CheckInResult(CheckInOutcome.InvalidPin, null);
         }
-        var face = await _face.VerifyAsync(employeeId, FaceGatePoint.StepA, ct).ConfigureAwait(false);
-        if (face.Outcome == FaceGateOutcome.Locked || face.Outcome == FaceGateOutcome.Blocked)
+
+        if (creds.LockedUntilUtc is DateTimeOffset lockedUntil && lockedUntil > serverTime)
         {
-            await _audit.WriteAsync("checkin.step_b.face_blocked", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
-            return new CheckInResult(CheckInOutcome.FaceRejected, null);
+            await _audit.WriteAsync("checkin.step_b.pin_locked", employeeId, scope, ct).ConfigureAwait(false);
+            return new CheckInResult(CheckInOutcome.PinLocked, null);
+        }
+
+        if (string.IsNullOrEmpty(creds.PinHash) || !_hasher.Verify(pin, creds.PinHash))
+        {
+            // Y-35: hədd və müddət Root-un `system_limits` sətrindən oxunur — `PinAuthUseCase`
+            // ilə EYNİ mənbədən, çünki hər ikisi eyni sayğac sütunlarını yazır.
+            var policy = _limits is null
+                ? PinPolicy.Default
+                : await PinPolicy.LoadAsync(_limits, scope, ct).ConfigureAwait(false);
+
+            var newFailed = creds.FailedAttempts + 1;
+            DateTimeOffset? newLocked = newFailed >= policy.MaxFailedAttempts
+                ? serverTime.AddMinutes(policy.LockoutMinutes)
+                : null;
+            await _creds.UpdateAttemptsAsync(scope, employeeId, newFailed, newLocked, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("checkin.step_b.invalid_pin", employeeId, scope, ct).ConfigureAwait(false);
+            return new CheckInResult(
+                newLocked is not null ? CheckInOutcome.PinLocked : CheckInOutcome.InvalidPin, null);
+        }
+
+        // Uğurlu PIN — sayğac sıfırlanır (PinAuthUseCase ilə eyni davranış).
+        await _creds.UpdateAttemptsAsync(scope, employeeId, 0, null, ct).ConfigureAwait(false);
+        var face = await _face.VerifyAsync(employeeId, FaceGatePoint.StepA, ct).ConfigureAwait(false);
+
+        // TƏHLÜKƏSİZLİK FIX (fail-open → fail-closed):
+        // Əvvəl yalnız `Locked` və `Blocked` bloklanırdı — enum-un 8 dəyərindən 2-si.
+        // `Retry`, `ManualApprovalRequired`, `DualControlRequired`, `NotApplicable`
+        // sükutla KEÇİRDİ. Yəni kamera yad şəxs üçün `Retry, Score=0.31` qaytardıqda
+        // davamiyyət qeydi yaradılırdı. İndi ALLOW-LIST: yalnız açıq şəkildə icazə
+        // verilmiş nəticələr keçir, qalan hər şey (yeni əlavə olunan enum dəyərləri
+        // daxil) rədd olunur.
+        switch (face.Outcome)
+        {
+            case FaceGateOutcome.Allowed:
+            case FaceGateOutcome.AllowedLowConfidence:
+                break; // keç
+
+            case FaceGateOutcome.ManualApprovalRequired:
+            case FaceGateOutcome.DualControlRequired:
+                // Bu budaqlar əvvəl ÖLÜ KOD idi (heç vaxt icra olunmurdu, çünki
+                // yuxarıdakı şərt onları keçirirdi). İndi operator təsdiqinə yönləndirilir,
+                // amma davamiyyət qeydi hələ yaradılmır.
+                await _audit.WriteAsync($"checkin.step_b.face_needs_approval:{face.Outcome}",
+                    employeeId, scope, ct).ConfigureAwait(false);
+                return new CheckInResult(CheckInOutcome.FaceRejected, null);
+
+            default:
+                // Retry, Blocked, Locked, NotApplicable + gələcəkdə əlavə olunan hər şey.
+                await _audit.WriteAsync($"checkin.step_b.face_blocked:{face.Outcome}",
+                    employeeId, scope, ct).ConfigureAwait(false);
+                return new CheckInResult(CheckInOutcome.FaceRejected, null);
         }
         var attendanceId = await _attendance.CreatePendingAsync(employeeId, serverTime, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("checkin.step_b.pending", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("checkin.step_b.pending", employeeId, scope, ct).ConfigureAwait(false);
         return new CheckInResult(CheckInOutcome.PendingOperatorApproval, attendanceId);
     }
 }
@@ -130,7 +220,9 @@ public enum CheckInOutcome
     InvalidPin = 1,
     FaceRejected = 2,
     PendingOperatorApproval = 3,
-    Verified = 4
+    Verified = 4,
+    /// <summary>PIN sayğacı həddi keçdi — hesab müvəqqəti kilidlidir (PinAuthUseCase ilə ortaq kilid).</summary>
+    PinLocked = 5
 }
 
 public sealed record CheckInResult(CheckInOutcome Outcome, Guid? AttendanceId);
@@ -141,9 +233,68 @@ public interface IServerClock
     Task<(DateTimeOffset ServerTime, TimeTrustLevel Trust)> NowAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// STEP C təsdiqinin nəticəsi — <b>yalnız <c>bool</c> DEYİL</b>.
+/// <para>
+/// <b>Niyə genişləndi:</b> əvvəl <c>VerifyAsync</c> yalnız «alındı/alınmadı» qaytarırdı və
+/// təsdiqlənən sətrin GECİKMƏ məlumatı (<c>is_late</c>, <c>late_minutes</c>) itirdi. İşə
+/// gecikmə cəriməsi məhz həmin dəyərlərdən hesablandığı üçün çağıran qat onları AYRICA
+/// SELECT ilə oxumalı olardı — bu isə UPDATE ilə SELECT arasında yarış pəncərəsi açardı
+/// (sətir bu aralıqda dəyişə bilər). İndi dəyərlər EYNİ atomik <c>UPDATE … RETURNING</c>-dən
+/// gəlir: cərimənin bazası təsdiq anında DB-nin gördüyü faktdır.
+/// </para>
+/// <para>
+/// <b>Nullable identifikatorlar:</b> <see cref="Ok"/> <c>false</c> olduqda (sətir yoxdur və ya
+/// artıq qərar alıb) heç bir sütun oxunmur — uydurma <see cref="Guid.Empty"/> qaytarmaq
+/// «tenant tapılmadı» ilə «tenant sıfırdır» hallarını qarışdırardı.
+/// </para>
+/// </summary>
+/// <param name="Ok">Sətir FAKTİKİ olaraq bu çağırışla VERIFIED oldu.</param>
+/// <param name="TenantId">Təsdiqlənən sətrin tenant-ı (cərimə və audit üçün — Root sentinel DEYİL).</param>
+/// <param name="EmployeeId">Cərimənin yazılacağı işçi.</param>
+/// <param name="StoreId">Cərimənin yazılacağı mağaza (StoreScope assertion-u üçün).</param>
+/// <param name="IsLate">İşçi növbənin başlanğıcına gecikibmi (<c>LATE_TOLERANCE_MINUTES</c> güzəştindən sonra).</param>
+/// <param name="LateMinutes">Gecikmə dəqiqələri — cərimə düsturunun bazası.</param>
+public sealed record AttendanceVerifyResult(
+    bool Ok,
+    Guid? TenantId,
+    Guid? EmployeeId,
+    Guid? StoreId,
+    bool IsLate,
+    int LateMinutes)
+{
+    /// <summary>Sətir toxunulmadı (yoxdur və ya artıq qərar alıb) — idempotent NOOP.</summary>
+    public static readonly AttendanceVerifyResult NotApplied =
+        new(false, null, null, null, false, 0);
+}
+
 public interface IAttendanceStore
 {
     Task<Guid> CreatePendingAsync(Guid employeeId, DateTimeOffset serverTime, CancellationToken cancellationToken = default);
-    Task<bool> VerifyAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// STEP C təsdiqi. Sətri <c>PENDING_VERIFICATION → VERIFIED</c> keçirir və gecikmə
+    /// məlumatı ilə birlikdə qaytarır (bax <see cref="AttendanceVerifyResult"/>).
+    /// Sətir yoxdursa və ya artıq qərar alıbsa <see cref="AttendanceVerifyResult.NotApplied"/>.
+    /// </summary>
+    Task<AttendanceVerifyResult> VerifyAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default);
+
     Task<bool> RejectAsync(Guid attendanceId, Guid rejectedByOperatorId, string reason, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// SAGA KOMPENSASİYASI — təsdiqdən sonrakı addım (cərimə) uğursuz olarsa sətri
+    /// <c>VERIFIED → PENDING_VERIFICATION</c> geri qaytarır.
+    /// <para>
+    /// <b>Niyə lazımdır:</b> təsdiq və cərimə iki AYRI aqreqatdır; ikisi bir transaksiyada
+    /// deyil. Kompensasiyasız qalsaydı davamiyyət «təsdiqləndi» görünərdi, cərimə isə heç vaxt
+    /// yazılmazdı — operator təkrar cəhd edə bilməzdi, çünki sətir artıq
+    /// <c>PENDING_VERIFICATION</c> deyildi (idempotentlik şərti onu bloklayır). Naxış
+    /// <c>LeaveVerificationUseCase.TryCompensateVerificationAsync</c> ilə eynidir.
+    /// </para>
+    /// <para>
+    /// <paramref name="verifiedByOperatorId"/> şərtə daxildir: yalnız TƏSDİQİ EDƏN operatorun
+    /// sətri geri qaytarılır — başqa operatorun paralel təsdiqi sükutla ləğv olunmasın.
+    /// </para>
+    /// </summary>
+    Task<bool> RevertVerificationAsync(Guid attendanceId, Guid verifiedByOperatorId, CancellationToken cancellationToken = default);
 }

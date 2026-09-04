@@ -5,40 +5,32 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
-             xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
              Background="{DynamicResource Bg.Content}"
-             FocusManager.FocusedElement="{Binding ElementName=EmployeeCombo}"
+             FocusManager.FocusedElement="{Binding ElementName=UsernameBox}"
              mc:Ignorable="d">
     <!--
-      Klaviatura/numpad idarəsi code-behind-in `OnPreviewKeyDown`-unda tam
-      icra olunur (LoginView.xaml.cs) — ComboBox type-ahead-in rəqəmləri udmasının
-      qarşısı yalnız `PreviewKeyDown` tunneli ilə alınır, `<KeyBinding>` bubble-a
-      keçir və gec qalır. Buna görə burada `InputBindings` bloku QƏSDƏN yoxdur.
+      Python `AdminLoginScreen` ekvivalenti (group_a_entry.py). Səhər gündəlik ilk
+      giriş — hər işçi öz account-u ilə (username + parol). PIN yalnız gün boyu
+      fasilə/qayıdış üçün ayrıca BreakPinDialog-da istifadə olunur.
     -->
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid>
-            <shared:HelpButton TopicKey="login"
-                               HorizontalAlignment="Right" VerticalAlignment="Top"
-                               Margin="0,12,12,0" />
-        <Grid HorizontalAlignment="Center"
-              VerticalAlignment="Center"
-              MaxWidth="512"
-              Margin="16">
-            <Grid.Triggers>
-                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
-                    <BeginStoryboard Storyboard="{StaticResource Anim.FadeIn}" />
-                </EventTrigger>
-            </Grid.Triggers>
-            <glass:GlassPanel HorizontalAlignment="Stretch"
-                              VerticalAlignment="Stretch"
-                              Padding="0" />
-        <materialDesign:Card Padding="{StaticResource Padding.Xl}"
+    <Grid>
+        <!-- Sağ üst: tema keçidi (light/dark) + kömək. Shell chrome bu ekranda gizli
+             olduğu üçün ThemeToggle burada görünür. -->
+        <StackPanel Orientation="Horizontal"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,12,12,0">
+            <shared:ThemeToggleButton VerticalAlignment="Center" Margin="0,0,8,0" />
+            <shared:HelpButton TopicKey="login" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- Login card — mərkəzdə, sabit en 400px -->
+        <materialDesign:Card HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             Width="400"
+                             Padding="32,28"
                              UniformCornerRadius="{StaticResource Radius.Modal.Value}"
-                             Background="Transparent"
-                             HorizontalAlignment="Stretch"
-                             VerticalAlignment="Stretch"
-                             MaxWidth="480"
-                             Margin="0">
+                             Background="{DynamicResource Bg.Surface}"
+                             materialDesign:ElevationAssist.Elevation="Dp8">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -46,135 +38,61 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Başlıq: brend loqosu + Xoş gəldiniz -->
+                <!-- Başlıq. Loqo AppHeader-də göstərilir (auth-lı ekranlarda) — burada təkrar
+                     olunmasın deyə silindi (istifadəçi geri-fikri). -->
                 <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,24">
-                    <Image Source="{DynamicResource Brand.Logo.Source.Large}"
-                           Width="80" Height="80"
-                           HorizontalAlignment="Center"
-                           RenderOptions.BitmapScalingMode="HighQuality"
-                           Stretch="Uniform" />
                     <TextBlock Text="Xoş gəldiniz"
                                Style="{StaticResource Text.PageTitle}"
                                HorizontalAlignment="Center"
-                               Margin="0,16,0,4"
+                               Margin="0,0,0,4"
                                Foreground="{DynamicResource Text.Primary}" />
-                    <TextBlock Text="İşçini seçin və PIN daxil edin"
+                    <TextBlock Text="Hesabınız ilə daxil olun"
                                Style="{StaticResource Text.Caption}"
                                HorizontalAlignment="Center"
                                Foreground="{DynamicResource Text.Secondary}" />
                 </StackPanel>
 
-                <!-- İşçi seçimi -->
-                <ComboBox Grid.Row="1"
-                          x:Name="EmployeeCombo"
-                          materialDesign:HintAssist.Hint="İşçi"
-                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                          ItemsSource="{Binding Employees}"
-                          SelectedItem="{Binding SelectedEmployee, Mode=TwoWay}"
-                          DisplayMemberPath="FullName"
-                          Margin="0,0,0,16"
-                          TabIndex="0"
-                          AutomationProperties.Name="İşçi seçimi"
-                          AutomationProperties.HelpText="Siyahıdan işçini seçin"
-                          IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}" />
+                <!-- Username -->
+                <TextBox Grid.Row="1"
+                         x:Name="UsernameBox"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         materialDesign:HintAssist.Hint="İstifadəçi adı"
+                         Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"
+                         Margin="0,0,0,16"
+                         TabIndex="0"
+                         AutomationProperties.Name="İstifadəçi adı"
+                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}" />
 
-                <!-- PIN göstəricisi (nöqtələr) -->
-                <Border Grid.Row="2"
-                        Height="56"
-                        Margin="0,0,0,20"
-                        CornerRadius="{StaticResource Radius.Md}"
-                        Background="{DynamicResource Bg.Surface}"
-                        AutomationProperties.Name="PIN göstəricisi"
-                        AutomationProperties.LiveSetting="Polite"
-                        x:Name="PinPad">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsPinInvalid}" Value="True">
-                                    <DataTrigger.EnterActions>
-                                        <BeginStoryboard>
-                                            <Storyboard>
-                                                <DoubleAnimationUsingKeyFrames Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)">
-                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.00" Value="0" />
-                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.05" Value="-8" />
-                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.10" Value="8" />
-                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.15" Value="-6" />
-                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.20" Value="6" />
-                                                    <LinearDoubleKeyFrame KeyTime="0:0:0.25" Value="0" />
-                                                </DoubleAnimationUsingKeyFrames>
-                                            </Storyboard>
-                                        </BeginStoryboard>
-                                    </DataTrigger.EnterActions>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <Border.RenderTransform>
-                        <TranslateTransform X="0" />
-                    </Border.RenderTransform>
-                    <TextBlock Text="{Binding Pin, Converter={StaticResource PinToDots}}"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               FontSize="{StaticResource Font.Size.Pin}"
-                               FontFamily="{StaticResource Font.Mono}"
-                               Foreground="{DynamicResource Text.Primary}"
-                               Padding="0,0,0,4" />
-                </Border>
+                <!-- Password — reveal (gözü ilə göstər) toggle daxili.
+                     PasswordBox.Password DP olmadığı üçün ViewModel-ə code-behind ilə ötürülür. -->
+                <PasswordBox Grid.Row="2"
+                             x:Name="PasswordBox"
+                             Style="{StaticResource MaterialDesignOutlinedRevealPasswordBox}"
+                             materialDesign:HintAssist.Hint="Parol"
+                             materialDesign:TextFieldAssist.HasClearButton="True"
+                             Margin="0,0,0,20"
+                             TabIndex="1"
+                             AutomationProperties.Name="Parol"
+                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                             PasswordChanged="PasswordBox_PasswordChanged"
+                             KeyDown="PasswordBox_KeyDown" />
 
-                <!-- Nömrə paneli 3x4 — Kompas Button.Secondary əsaslı ki, MDIX
-                     OutlinedButton-un amber (SecondaryColor) rəngi zəif kontrast
-                     yaratmasın (öncəki `göt günündə` görünüş). -->
-                <UniformGrid Grid.Row="3" Rows="4" Columns="3" Margin="0,0,0,16">
-                    <UniformGrid.Resources>
-                        <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-                            <Setter Property="Height" Value="56" />
-                            <Setter Property="FontSize" Value="{StaticResource Font.Size.Lg}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
-                            <Setter Property="Margin" Value="4" />
-                            <Setter Property="AutomationProperties.HelpText" Value="PIN rəqəmi" />
-                            <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue" />
-                        </Style>
-                    </UniformGrid.Resources>
-                    <Button Content="1" Command="{Binding AppendDigitCommand}" CommandParameter="1" />
-                    <Button Content="2" Command="{Binding AppendDigitCommand}" CommandParameter="2" />
-                    <Button Content="3" Command="{Binding AppendDigitCommand}" CommandParameter="3" />
-                    <Button Content="4" Command="{Binding AppendDigitCommand}" CommandParameter="4" />
-                    <Button Content="5" Command="{Binding AppendDigitCommand}" CommandParameter="5" />
-                    <Button Content="6" Command="{Binding AppendDigitCommand}" CommandParameter="6" />
-                    <Button Content="7" Command="{Binding AppendDigitCommand}" CommandParameter="7" />
-                    <Button Content="8" Command="{Binding AppendDigitCommand}" CommandParameter="8" />
-                    <Button Content="9" Command="{Binding AppendDigitCommand}" CommandParameter="9" />
-                    <Button Command="{Binding ClearPinCommand}"
-                            Style="{StaticResource Button.Ghost}"
-                            ToolTip="Təmizlə" Margin="4">
-                        <materialDesign:PackIcon Kind="TrashCanOutline" />
-                    </Button>
-                    <Button Content="0" Command="{Binding AppendDigitCommand}" CommandParameter="0" />
-                    <Button Command="{Binding BackspaceCommand}"
-                            Style="{StaticResource Button.Ghost}"
-                            ToolTip="Silmək" Margin="4">
-                        <materialDesign:PackIcon Kind="BackspaceOutline" />
-                    </Button>
-                </UniformGrid>
-
-                <!-- Submit + loading indicator -->
-                <Grid Grid.Row="4" Margin="0,0,0,12">
+                <!-- Submit + progress -->
+                <Grid Grid.Row="3" Margin="0,0,0,12">
                     <Button Content="DAXİL OL"
                             Style="{StaticResource Button.Primary}"
                             Height="48"
                             FontWeight="SemiBold"
-                            TabIndex="1"
+                            TabIndex="2"
                             IsDefault="True"
                             AutomationProperties.Name="Daxil ol"
-                            AutomationProperties.HelpText="Seçilmiş işçi və PIN ilə sistemə daxil ol"
                             Command="{Binding SubmitCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}" />
                     <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
                                  IsIndeterminate="True"
-                                 Width="24" Height="24"
+                                 Width="22" Height="22"
                                  HorizontalAlignment="Right"
                                  Margin="0,0,16,0"
                                  AutomationProperties.Name="Yüklənir"
@@ -182,7 +100,7 @@
                 </Grid>
 
                 <!-- Status -->
-                <TextBlock Grid.Row="5"
+                <TextBlock Grid.Row="4"
                            Text="{Binding StatusMessage}"
                            Style="{StaticResource Text.Caption}"
                            TextWrapping="Wrap"
@@ -191,7 +109,5 @@
                            Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}" />
             </Grid>
         </materialDesign:Card>
-        </Grid>
-        </Grid>
-    </ScrollViewer>
+    </Grid>
 </UserControl>

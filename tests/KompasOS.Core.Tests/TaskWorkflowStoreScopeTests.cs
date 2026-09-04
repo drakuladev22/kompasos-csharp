@@ -14,8 +14,12 @@ using Xunit;
 namespace KompasOS.Core.Tests;
 
 // Batch D — Wave 13 D8: TaskWorkflowUseCase StoreScope integration.
-// Task-ın optional storeId-si varsa scope yoxlanılır (cross-store leakage qadağandır);
-// storeId=null (şəbəkə tapşırığı) üçün check atlanır.
+// Task-ın storeId-si varsa scope yoxlanılır (cross-store leakage qadağandır).
+//
+// «storeId=null → scope check atlanır» ssenarisi BİLƏRƏKDƏN SİLİNDİ: o, mağaza-kəsimli
+// aktorun mağaza sərhədini tamamilə yan keçməsinə imkan verirdi. Yerinə
+// `TaskAssignmentPermissionTests.ForStores_Actor_Cannot_Assign_Without_StoreId` gəldi —
+// indi həmin çağırış istisna atır.
 #pragma warning disable CS0618
 
 public class TaskWorkflowStoreScopeTests
@@ -55,21 +59,6 @@ public class TaskWorkflowStoreScopeTests
     }
 
     [Fact]
-    public async Task ForStores_storeId_null_scope_atlanır()
-    {
-        var uc = MakeUc();
-        var scope = StoreScope.ForStores(TenantScope.ForTests(Tenant), new[] { ManagerStore });
-
-        // storeId=null (şəbəkə tapşırığı) — scope check atlanır.
-        var result = await uc.AssignAsync(
-            scope, Tenant, "şəbəkə xəbərdarlığı", Assignee, AssignedBy,
-            new DateTimeOffset(2026, 4, 1, 12, 0, 0, TimeSpan.Zero),
-            storeId: null);
-
-        Assert.Equal(TaskWorkflowOutcome.Ok, result.Outcome);
-    }
-
-    [Fact]
     public async Task SingleStore_başqa_mağazadan_approve_atılır()
     {
         var uc = MakeUc();
@@ -88,7 +77,8 @@ public class TaskWorkflowStoreScopeTests
     }
 
     private static TaskWorkflowUseCase MakeUc() =>
-        new(new InMemoryTaskRepo(), new FakeClock(), new NoopEvents(), new NoopAudit());
+        new(new InMemoryTaskRepo(), new FakeClock(), new NoopEvents(), new NoopAudit(),
+            AlwaysAllowPermissions.Instance, new StoreStaffDirectory());
 
     private sealed class InMemoryTaskRepo : ITaskRepository
     {

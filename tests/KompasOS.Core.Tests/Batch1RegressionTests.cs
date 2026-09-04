@@ -1,4 +1,4 @@
-#pragma warning disable CS0618
+﻿#pragma warning disable CS0618
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -50,18 +50,25 @@ public class Batch1RegressionTests
     {
         var d = PermissionGuard.CanGrant(SystemRole.Root, Actor, target, Target, perm);
         Assert.False(d.IsAllowed);
-        Assert.Equal("CameraOnly", d.ReasonCode);
+        // K-05: sebeb kodu "CameraOnly" -> "AntiFraud". Qadaganin OZU deyismedi
+        // (magaza-pilleli rol hele de redd olunur); yalniz ad duzeldildi, cunki
+        // "CameraOnly" indi AYRI bir qaydadir: "yalniz kamera rolunda ola biler".
+        Assert.Equal("AntiFraud", d.ReasonCode);
     }
 
     [Fact]
-    public void CameraOnly_Set_Includes_All_AntiFraud_Flags()
+    public void AntiFraud_Set_Includes_All_AntiFraud_Flags()
     {
-        Assert.Contains(Permission.CanPublishFines,               PermissionCatalog.CameraOnlyPermissions);
-        Assert.Contains(Permission.CanOverrideReturnTime,         PermissionCatalog.CameraOnlyPermissions);
-        Assert.Contains(Permission.CanVerifyReturns,              PermissionCatalog.CameraOnlyPermissions);
-        Assert.Contains(Permission.CanResolveSyncConflicts,       PermissionCatalog.CameraOnlyPermissions);
-        Assert.Contains(Permission.CanApproveDualControlOverride, PermissionCatalog.CameraOnlyPermissions);
-        Assert.Contains(Permission.CanIssueFines,                 PermissionCatalog.CameraOnlyPermissions);
+        // K-05: evvel bu test `CameraOnlyPermissions`-a baxirdi ve SEHV semantikani
+        // KILIDLEYIRDI -- `can_publish_fines` ile `can_resolve_sync_conflicts` orada
+        // olmamalidir: canli `permission_flags` cedvelinde onlar
+        // `excludes_camera_role = true`-dur, yeni kamera rolundan QADAGANDIR.
+        Assert.Contains(Permission.CanPublishFines,               PermissionCatalog.AntiFraudPermissions);
+        Assert.Contains(Permission.CanOverrideReturnTime,         PermissionCatalog.AntiFraudPermissions);
+        Assert.Contains(Permission.CanVerifyReturns,              PermissionCatalog.AntiFraudPermissions);
+        Assert.Contains(Permission.CanResolveSyncConflicts,       PermissionCatalog.AntiFraudPermissions);
+        Assert.Contains(Permission.CanApproveDualControlOverride, PermissionCatalog.AntiFraudPermissions);
+        Assert.Contains(Permission.CanIssueFines,                 PermissionCatalog.AntiFraudPermissions);
     }
 
     [Theory]
@@ -83,7 +90,7 @@ public class Batch1RegressionTests
         var throwingAudit = new ThrowingAudit();
         var uc = new FineReviewUseCase(
             repo, new AlwaysAllowPermissions(), new FixedClock(),
-            new NoopDispatcher(), throwingAudit);
+            new NoopDispatcher(), throwingAudit, new TunableSystemLimits());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             uc.RejectAsync(Tenant, Actor, fine.Id, "kifayet qeder uzun sebeb"));
@@ -99,7 +106,7 @@ public class Batch1RegressionTests
         var throwingAudit = new ThrowingAudit();
         var uc = new FineReviewUseCase(
             repo, new AlwaysAllowPermissions(), new FixedClock(),
-            new NoopDispatcher(), throwingAudit);
+            new NoopDispatcher(), throwingAudit, new TunableSystemLimits());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             uc.ApproveAsync(Tenant, Actor, fine.Id));
@@ -178,7 +185,7 @@ public class Batch1RegressionTests
         repo.Saved[fine.Id] = fine;
         var uc = new FineReviewUseCase(
             repo, new AlwaysAllowPermissions(), new FixedClock(),
-            new NoopDispatcher(), new NoopAudit());
+            new NoopDispatcher(), new NoopAudit(), new TunableSystemLimits());
 
         var result = await uc.ApproveAsync(Tenant, Actor, fine.Id);
         Assert.Equal(FineStatus.Published, result.Status);

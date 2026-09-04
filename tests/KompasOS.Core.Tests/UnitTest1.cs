@@ -172,7 +172,8 @@ public class PermissionGuardTests
     {
         var d = PermissionGuard.CanGrant(SystemRole.Root, RootId, SystemRole.StoreManager, SmId, Permission.CanVerifyReturns);
         Assert.False(d.IsAllowed);
-        Assert.Equal("CameraOnly", d.ReasonCode);
+        // K-05: magaza-pilleli redd indi "AntiFraud" sebeb kodu ile qayidir.
+        Assert.Equal("AntiFraud", d.ReasonCode);
     }
 
     [Fact]
@@ -180,7 +181,8 @@ public class PermissionGuardTests
     {
         var d = PermissionGuard.CanGrant(SystemRole.Root, RootId, SystemRole.Seller, SmId, Permission.CanIssueFines);
         Assert.False(d.IsAllowed);
-        Assert.Equal("CameraOnly", d.ReasonCode);
+        // K-05: magaza-pilleli redd indi "AntiFraud" sebeb kodu ile qayidir.
+        Assert.Equal("AntiFraud", d.ReasonCode);
     }
 
     [Fact]

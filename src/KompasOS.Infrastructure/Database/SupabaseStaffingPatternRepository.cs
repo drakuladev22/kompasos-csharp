@@ -16,7 +16,7 @@ namespace KompasOS.Infrastructure.Database;
 /// SPEC v2 Faza 6 — <see cref="IStaffingPatternRepository"/> tenant DB üzərində
 /// (Python <c>StaffingPatternRepository</c> güzgüsü).
 /// <para>
-/// <b>UPSERT açarı</b> <c>(tenant_id, store_id, iso_weekday)</c>: hər həftə-günü üçün TƏK
+/// <b>UPSERT açarı</b> <c>(tenant_id, store_id, weekday)</c>: hər həftə-günü üçün TƏK
 /// CARİ nəticə saxlanır — yeni hesablama əvvəlkinin ÜZƏRİNƏ yazılır, tarix qalmır
 /// (suggestion tam törəmə məlumatdır, tarix üçün mənbə <c>attendance_records</c>-dır).
 /// </para>
@@ -29,8 +29,6 @@ public sealed class SupabaseStaffingPatternRepository : TenantScopedRepositoryBa
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseStaffingPatternRepository> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _initGate = new(1, 1);
     private bool? _tableExists;
 
     public SupabaseStaffingPatternRepository(IConfigManager config, ILogger<SupabaseStaffingPatternRepository> log)
@@ -41,17 +39,12 @@ public sealed class SupabaseStaffingPatternRepository : TenantScopedRepositoryBa
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _initGate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _initGate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 
     private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
@@ -84,25 +77,31 @@ public sealed class SupabaseStaffingPatternRepository : TenantScopedRepositoryBa
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
 
+        // FAZA 6 / C-20: sütunun canlı adı `weekday`-dir (`iso_weekday` YOXDUR) — həm INSERT
+        // siyahısında, həm ON CONFLICT hədəfində, həm də oxu/sıralamada. Səhv ad UNIQUE
+        // hədəfini də sındırırdı (`42P10`), yəni ştat təklifi nə yazılırdı, nə oxunurdu.
+        // Dəyər semantikası dəyişmir: CHECK 1..7 (ISO həftə günü).
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.staffing_pattern_suggestions
-                (tenant_id, store_id, iso_weekday, avg_historical_headcount,
+                (tenant_id, store_id, weekday, avg_historical_headcount,
                  campaign_adjusted_headcount, based_on_weeks, calculated_at)
             VALUES
                 (@tenantId, @storeId, @isoWeekday, @avgHistorical,
                  @campaignAdjusted, @basedOnWeeks, @calculatedAt)
-            ON CONFLICT (tenant_id, store_id, iso_weekday) DO UPDATE SET
+            ON CONFLICT (tenant_id, store_id, weekday) DO UPDATE SET
                 avg_historical_headcount    = EXCLUDED.avg_historical_headcount,
                 campaign_adjusted_headcount = EXCLUDED.campaign_adjusted_headcount,
                 based_on_weeks              = EXCLUDED.based_on_weeks,
-                calculated_at               = EXCLUDED.calculated_at", session.Connection);
+                calculated_at               = EXCLUDED.calculated_at,
+                updated_at                  = now()", session.Connection);
         cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = suggestion.TenantId;
         cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = suggestion.StoreId;
         cmd.Parameters.Add("@isoWeekday", NpgsqlDbType.Smallint).Value = (short)suggestion.IsoWeekday;
         cmd.Parameters.Add("@avgHistorical", NpgsqlDbType.Numeric).Value = suggestion.AvgHistoricalHeadcount;
         cmd.Parameters.Add("@campaignAdjusted", NpgsqlDbType.Numeric).Value =
             (object?)suggestion.CampaignAdjustedHeadcount ?? DBNull.Value;
-        cmd.Parameters.Add("@basedOnWeeks", NpgsqlDbType.Integer).Value = suggestion.BasedOnWeeks;
+        // FAZA 6: `based_on_weeks` canlıda `smallint`-dir.
+        cmd.Parameters.Add("@basedOnWeeks", NpgsqlDbType.Smallint).Value = (short)suggestion.BasedOnWeeks;
         cmd.Parameters.Add("@calculatedAt", NpgsqlDbType.TimestampTz).Value = suggestion.CalculatedAt;
 
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -124,12 +123,12 @@ public sealed class SupabaseStaffingPatternRepository : TenantScopedRepositoryBa
         await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
 
         await using var cmd = new NpgsqlCommand(@"
-            SELECT tenant_id, store_id, iso_weekday, avg_historical_headcount,
+            SELECT tenant_id, store_id, weekday, avg_historical_headcount,
                    campaign_adjusted_headcount, based_on_weeks, calculated_at
               FROM kompasos.staffing_pattern_suggestions
              WHERE store_id = @storeId
                AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
-             ORDER BY iso_weekday", session.Connection);
+             ORDER BY weekday", session.Connection);
         cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = storeId;
         cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
             tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
@@ -167,8 +166,6 @@ public sealed class SupabaseStaffingHistoryProvider : TenantScopedRepositoryBase
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseStaffingHistoryProvider> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _initGate = new(1, 1);
 
     public SupabaseStaffingHistoryProvider(IConfigManager config, ILogger<SupabaseStaffingHistoryProvider> log)
     {
@@ -178,17 +175,12 @@ public sealed class SupabaseStaffingHistoryProvider : TenantScopedRepositoryBase
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _initGate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _initGate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]

@@ -16,19 +16,23 @@
         <conv:KindToStatusFgConverter x:Key="KindToStatusFg" />
     </UserControl.Resources>
     <!--
-        Haulix pill status badge — 22px hündürlük, kod-rəngli 6px dot + label.
+        Status nişanı — 22px hündürlük, kod-rəngli 6px marker + label.
         Fon .Bg tint (~13/19% alfa), mətn .Fg (WCAG AA cütü). Xs (11px) semibold.
+
+        FORMA: radius 11 (tam həb) → 6, marker isə Ellipse → Rectangle.
+        İstifadəçi tələbi: proqramda oval forma qalmır.
     -->
     <Border x:Name="PillBorder"
-            CornerRadius="11"
+            CornerRadius="6"
             Padding="8,3"
             Background="{Binding Kind, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource KindToStatusBg}}">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Ellipse x:Name="Dot"
-                     Width="6" Height="6"
-                     Margin="0,0,6,0"
-                     VerticalAlignment="Center"
-                     Fill="{Binding Kind, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource KindToStatusFg}}" />
+            <Rectangle x:Name="Dot"
+                       Width="6" Height="6"
+                       RadiusX="1.5" RadiusY="1.5"
+                       Margin="0,0,6,0"
+                       VerticalAlignment="Center"
+                       Fill="{Binding Kind, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource KindToStatusFg}}" />
             <TextBlock x:Name="LabelText"
                        FontFamily="{DynamicResource Font.Sans}"
                        FontSize="{DynamicResource Font.Size.Xs}"

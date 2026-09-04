@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -31,6 +31,13 @@ public partial class MultiStoreBenchmarkViewModel : ObservableObject
 
     public ObservableCollection<RankingRowVm> Rankings { get; } = new();
     public ObservableCollection<OutlierRow> Outliers { get; } = new();
+
+    /// <summary>
+    /// Y-18 — metrik dəyişəndə üç sorğu paralel gedir. Köhnəlmiş nəticə burada mağaza
+    /// reytinqini SƏHV metrikin dəyərləri ilə göstərərdi (başlıq bir metrik, sütunlar başqa) —
+    /// filial müqayisəsi bu ekranda menecer qiymətləndirməsinə əsas olur.
+    /// </summary>
+    private readonly LoadGeneration _loads = new();
     public IReadOnlyList<BenchmarkMetric> MetricChoices { get; } = new[]
     {
         BenchmarkMetric.FineCount, BenchmarkMetric.AttendanceRate, BenchmarkMetric.PointsBalance,
@@ -40,15 +47,36 @@ public partial class MultiStoreBenchmarkViewModel : ObservableObject
     [ObservableProperty] private BenchmarkMetric _metric = BenchmarkMetric.FineCount;
     [ObservableProperty] private ISeries[] _rankingSeries = Array.Empty<ISeries>();
     [ObservableProperty] private ISeries[] _trendSeries = Array.Empty<ISeries>();
-    [ObservableProperty] private Axis[] _rankingXAxes = Array.Empty<Axis>();
-    [ObservableProperty] private Axis[] _rankingYAxes = Array.Empty<Axis>();
-    [ObservableProperty] private Axis[] _trendXAxes = Array.Empty<Axis>();
-    [ObservableProperty] private Axis[] _trendYAxes = Array.Empty<Axis>();
+    [ObservableProperty] private Axis[] _rankingXAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
+    [ObservableProperty] private Axis[] _rankingYAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
+    [ObservableProperty] private Axis[] _trendXAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
+    [ObservableProperty] private Axis[] _trendYAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
     [ObservableProperty] private string _headline = string.Empty;
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private bool _isBusy;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public MultiStoreBenchmarkViewModel(
         MultiStoreBenchmarkUseCase useCase,
@@ -69,19 +97,26 @@ public partial class MultiStoreBenchmarkViewModel : ObservableObject
 
     private async Task LoadInternalAsync()
     {
+        var load = _loads.Begin();
         try
         {
             IsBusy = true;
             StatusMessage = "Metrik yüklənir…";
-            var ranking = await _useCase.RankingAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, Metric);
-            var outliers = await _useCase.OutliersAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, Metric);
-            var trend = await _useCase.TrendAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, Metric);
+            // Metrik SORĞUDAN ƏVVƏL sabitlənir: üç sorğu da eyni metrikə aid olmalıdır,
+            // yoxsa reytinq bir metrikin, trend başqasının olardı.
+            var metric = Metric;
+            var ranking = await _useCase.RankingAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, metric);
+            var outliers = await _useCase.OutliersAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, metric);
+            var trend = await _useCase.TrendAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, metric);
+
+            // Y-18: gözləmə müddətində istifadəçi metriki dəyişibsə bu nəticə köhnəlib.
+            if (load.IsStale) return;
 
             Rankings.Clear();
-            foreach (var r in ranking) Rankings.Add(new RankingRowVm(r, Metric));
+            foreach (var r in ranking) Rankings.Add(new RankingRowVm(r, metric));
 
             Outliers.Clear();
-            foreach (var o in outliers.Outliers) Outliers.Add(new OutlierRow(o, Metric));
+            foreach (var o in outliers.Outliers) Outliers.Add(new OutlierRow(o, metric));
 
             var labels = ranking.Select(r => r.StoreName).ToArray();
             var values = ranking.Select(r => r.Value).ToArray();
@@ -90,8 +125,8 @@ public partial class MultiStoreBenchmarkViewModel : ObservableObject
                 new ColumnSeries<double>
                 {
                     Values = values,
-                    Fill = new SolidColorPaint(SKColor.Parse("#F5A623")),
-                    Name = Metric.LabelAz()
+                    Fill = new SolidColorPaint(SKColor.Parse("#DFFF4F")),
+                    Name = metric.LabelAz()
                 }
             };
             RankingXAxes = new[] { new Axis { Labels = labels, LabelsRotation = 30, TextSize = 11, LabelsPaint = new SolidColorPaint(SKColors.Gray) } };
@@ -113,17 +148,17 @@ public partial class MultiStoreBenchmarkViewModel : ObservableObject
             TrendYAxes = new[] { new Axis { TextSize = 11, LabelsPaint = new SolidColorPaint(SKColors.Gray) } };
 
             Headline = outliers.Mean is double m
-                ? $"Ortalama {MultiStoreBenchmarkUseCase.FormatValue(m, Metric)} • σ {outliers.Stdev:F2} • {Outliers.Count} outlier"
+                ? $"Ortalama {MultiStoreBenchmarkUseCase.FormatValue(m, metric)} • σ {outliers.Stdev:F2} • {Outliers.Count} outlier"
                 : "Statistika üçün ən az iki mağaza lazımdır.";
-            StatusMessage = $"{Rankings.Count} mağaza, metrik: {Metric.LabelAz()}.";
+            StatusMessage = $"{Rankings.Count} mağaza, metrik: {metric.LabelAz()}.";
         }
-        catch (UnauthorizedAccessException uex) { StatusMessage = uex.Message; }
+        catch (UnauthorizedAccessException uex) { if (!load.IsStale) StatusMessage = uex.Message; }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Benchmark yüklənmədi");
-            StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 }
 

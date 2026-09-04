@@ -46,9 +46,28 @@ public sealed record ReportPeriod
     /// <summary><c>Fine.ExportedPeriod</c> üçün açar.</summary>
     public string Key => $"{Year:D4}-{Month:D2}";
 
+    /// <summary>Excel altlığında və ekranda görünən Azərbaycanca ad («Avqust 2026»).
+    /// Python <c>reporting.py::ReportPeriod.label_az</c> köçürməsi.</summary>
+    public string LabelAz => $"{ReportMonthNames.Az[Month - 1]} {Year}";
+
     public ReportRange ToRange() => ReportRange.ForMonth(Year, Month);
 
     public override string ToString() => Key;
+}
+
+/// <summary>
+/// Ay adları — <c>CultureInfo("az")</c> İSTİFADƏ OLUNMUR: hesabat mətni maşında
+/// quraşdırılmış dildən ASILI OLMAMALIDIR (eyni fayl fərqli PC-də fərqli dildə
+/// çıxsaydı, mühasib iki ayrı hesabat aldığını düşünərdi). Python
+/// <c>reporting.py::_MONTHS_AZ</c> ilə hərf-hərf eynidir.
+/// </summary>
+public static class ReportMonthNames
+{
+    public static readonly string[] Az =
+    {
+        "Yanvar", "Fevral", "Mart", "Aprel", "May", "İyun",
+        "İyul", "Avqust", "Sentyabr", "Oktyabr", "Noyabr", "Dekabr",
+    };
 }
 
 /// <summary>
@@ -101,6 +120,13 @@ public sealed record ReportRange
         ? $"{Start.Year:D4}-{Start.Month:D2}"
         : $"{Start:yyyy-MM-dd}_{End:yyyy-MM-dd}";
 
+    /// <summary>Excel altlığı üçün Azərbaycanca ad: tam ay → «Avqust 2026»,
+    /// qeyri-tam → «01.08.2026 – 15.08.2026». Python
+    /// <c>reporting.py::ReportRange.label_az</c> köçürməsi (ayırıcı EN TİRE «–»).</summary>
+    public string LabelAz => IsFullMonth
+        ? $"{ReportMonthNames.Az[Start.Month - 1]} {Start.Year}"
+        : $"{Start:dd.MM.yyyy} – {End:dd.MM.yyyy}";
+
     public bool Contains(DateOnly day) => Start <= day && day <= End;
 
     public override string ToString() => Key;
@@ -117,7 +143,25 @@ public sealed record MonthlyAttendanceRow(
     int OffDays,
     int UnauthorizedAbsences);
 
-/// <summary>FAYL 2 sətri. <see cref="OpenAppealCount"/> = pəncərəsi açıq olduğu üçün xaric edilən cərimə sayı.</summary>
+/// <summary>
+/// FAYL 2 sətri. <see cref="OpenAppealCount"/> = pəncərəsi açıq olduğu üçün xaric edilən cərimə sayı.
+/// <para>
+/// <b>SAHİBKAR PAYI SÜTUNLARI (<see cref="OwnerSharePercent"/>, <see cref="OwnerShareAmount"/>,
+/// <see cref="RemainderAmount"/>) SONA ƏLAVƏ EDİLİB, ORTAYA YOX:</b> Python yazıcısının
+/// sənədləşdirdiyi qayda — mövcud sütunların SIRASI dəyişməməlidir, çünki mühasibin
+/// <c>SUM(G:G)</c> düsturları, 1C idxal şablonları və pul formatının bağlı olduğu
+/// hərflər (D, G) yerində qalmalıdır.
+/// </para>
+/// <para>
+/// <b>ZƏMANƏT:</b> <c>OwnerShareAmount + RemainderAmount == TotalFineAmount</c> —
+/// hər sətirdə, hər faizdə (bax <see cref="KompasOS.Core.Domain.Policies.FineSharePolicy"/>).
+/// </para>
+/// </summary>
+/// <param name="TotalFineAmount">Cərimənin TAM məbləği — işçinin premiyasından tutulan.
+/// Sahibkar payı bunu AZALTMIR, yalnız bölür.</param>
+/// <param name="OwnerSharePercent">Hesabat qurulan andakı <c>FINE_OWNER_SHARE_PERCENT</c>.
+/// Sətirdə saxlanılır ki, fayl arxivə düşəndən sonra faizin nə olduğu sənəddən görünsün —
+/// Root parametri sonradan dəyişsə köhnə hesabat öz faizini daşımalıdır.</param>
 public sealed record BonusPenaltyRow(
     Guid EmployeeId,
     string FullName,
@@ -127,4 +171,12 @@ public sealed record BonusPenaltyRow(
     int ConfirmedFineCount,
     decimal TotalFineAmount,
     int OpenAppealCount = 0,
-    int AlreadyExportedCount = 0);
+    int AlreadyExportedCount = 0,
+    decimal OwnerSharePercent = 0m,
+    decimal OwnerShareAmount = 0m,
+    decimal RemainderAmount = 0m)
+{
+    /// <summary>Python <c>BonusPenaltyRow.has_deferred_fines</c> — «Etiraz Pəncərəsi»
+    /// sütununun «Bağlı» yoxsa «N cərimə gözləyir» yazacağını təyin edir.</summary>
+    public bool HasDeferredFines => OpenAppealCount > 0;
+}

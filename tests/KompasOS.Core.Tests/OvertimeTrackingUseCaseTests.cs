@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -125,7 +125,8 @@ public class OvertimeTrackingUseCaseTests
 
     private static OvertimeTrackingUseCase MakeUc(
         IOvertimeLogRepository? log = null, IWorkedHoursProvider? provider = null,
-        IOvertimeNotifier? notifier = null, bool canView = true)
+        IOvertimeNotifier? notifier = null, bool canView = true,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
     {
         var perms = canView ? FakePerms.WithFlag(Permission.CanViewEmployeeReports) : FakePerms.None();
         return new OvertimeTrackingUseCase(
@@ -134,7 +135,8 @@ public class OvertimeTrackingUseCaseTests
             notifier ?? new SpyNotifier(),
             perms,
             new FakeClock(),
-            new NoopAudit());
+            new NoopAudit(),
+            limits ?? new TunableSystemLimits());
     }
 
     private sealed class InMemoryLog : IOvertimeLogRepository

@@ -18,7 +18,7 @@ public class PinAuthTests
     {
         var store = new InMemoryStore(new EmployeeCredentials(TestUser, "hash-1234", null, 2, null, false));
         var uc = MakeUseCase(store, verifyResult: true);
-        var r = await uc.AuthenticateAsync(TestUser, "1234", null);
+        var r = await uc.AuthenticateAsync(Scope, TestUser, "1234", null);
         Assert.Equal(AuthOutcome.Success, r.Outcome);
         Assert.Equal(0, store.LastFailed);
         Assert.Null(store.LastLocked);
@@ -29,7 +29,7 @@ public class PinAuthTests
     {
         var store = new InMemoryStore(new EmployeeCredentials(TestUser, "hash-x", null, 1, null, false));
         var uc = MakeUseCase(store, verifyResult: false);
-        var r = await uc.AuthenticateAsync(TestUser, "0000", null);
+        var r = await uc.AuthenticateAsync(Scope, TestUser, "0000", null);
         Assert.Equal(AuthOutcome.InvalidCredentials, r.Outcome);
         Assert.Equal(2, store.LastFailed);
         Assert.Null(store.LastLocked);
@@ -41,7 +41,7 @@ public class PinAuthTests
         // Defolt policy 5 uğursuz cəhd
         var store = new InMemoryStore(new EmployeeCredentials(TestUser, "hash-x", null, 4, null, false));
         var uc = MakeUseCase(store, verifyResult: false);
-        var r = await uc.AuthenticateAsync(TestUser, "0000", null);
+        var r = await uc.AuthenticateAsync(Scope, TestUser, "0000", null);
         Assert.Equal(AuthOutcome.InvalidCredentials, r.Outcome);
         Assert.Equal(5, store.LastFailed);
         Assert.NotNull(store.LastLocked);
@@ -53,7 +53,7 @@ public class PinAuthTests
         var locked = DateTimeOffset.UtcNow.AddMinutes(10);
         var store = new InMemoryStore(new EmployeeCredentials(TestUser, "hash-1234", null, 5, locked, false));
         var uc = MakeUseCase(store, verifyResult: true);
-        var r = await uc.AuthenticateAsync(TestUser, "1234", null);
+        var r = await uc.AuthenticateAsync(Scope, TestUser, "1234", null);
         Assert.Equal(AuthOutcome.LockedOut, r.Outcome);
         Assert.NotNull(r.LockoutRemaining);
     }
@@ -63,7 +63,7 @@ public class PinAuthTests
     {
         var store = new InMemoryStore(new EmployeeCredentials(TestUser, "hash-1234", null, 0, null, IsDeactivated: true));
         var uc = MakeUseCase(store, verifyResult: true);
-        var r = await uc.AuthenticateAsync(TestUser, "1234", null);
+        var r = await uc.AuthenticateAsync(Scope, TestUser, "1234", null);
         Assert.Equal(AuthOutcome.Deactivated, r.Outcome);
     }
 
@@ -72,7 +72,7 @@ public class PinAuthTests
     {
         var store = new InMemoryStore(new EmployeeCredentials(TestUser, "hash-1234", "SECRET", 0, null, false));
         var uc = MakeUseCase(store, verifyResult: true, totpAccept: true);
-        var r = await uc.AuthenticateAsync(TestUser, "1234", null);
+        var r = await uc.AuthenticateAsync(Scope, TestUser, "1234", null);
         Assert.Equal(AuthOutcome.TotpRequired, r.Outcome);
     }
 
@@ -81,7 +81,7 @@ public class PinAuthTests
     {
         var store = new InMemoryStore(new EmployeeCredentials(TestUser, "hash-1234", "SECRET", 0, null, false));
         var uc = MakeUseCase(store, verifyResult: true, totpAccept: false);
-        var r = await uc.AuthenticateAsync(TestUser, "1234", "000000");
+        var r = await uc.AuthenticateAsync(Scope, TestUser, "1234", "000000");
         Assert.Equal(AuthOutcome.TotpInvalid, r.Outcome);
     }
 
@@ -90,11 +90,17 @@ public class PinAuthTests
     {
         var store = new InMemoryStore(new EmployeeCredentials(TestUser, "hash-1234", "SECRET", 0, null, false));
         var uc = MakeUseCase(store, verifyResult: true, totpAccept: true);
-        var r = await uc.AuthenticateAsync(TestUser, "1234", "654321");
+        var r = await uc.AuthenticateAsync(Scope, TestUser, "1234", "654321");
         Assert.Equal(AuthOutcome.Success, r.Outcome);
     }
 
     private static readonly Guid TestUser = new("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+
+    // Y-04: PIN axını artıq tenant scope-u AÇIQ tələb edir (əvvəl sabit `TenantScope.Root` idi).
+#pragma warning disable CS0618 // ForTests — bu, real login deyil, deterministik test scope-u
+    private static readonly TenantScope Scope = TenantScope.ForTests(
+        new Guid("dddddddd-dddd-dddd-dddd-dddddddddddd"));
+#pragma warning restore CS0618
 
     private static PinAuthUseCase MakeUseCase(InMemoryStore store, bool verifyResult, bool totpAccept = false)
     {

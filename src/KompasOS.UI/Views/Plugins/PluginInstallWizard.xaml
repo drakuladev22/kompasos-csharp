@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Plugins.PluginInstallWizard"
+﻿<UserControl x:Class="KompasOS.UI.Views.Plugins.PluginInstallWizard"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -17,16 +17,13 @@
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
             <TextBlock Text="Plugin Quraşdırma Sihirbazı" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
-            <TextBlock Text="Yalnız Root (hardlock = ROOT_ONLY). İmzasız paket rədd olunur — heç bir sətir yazılmır."
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}"
-                       Margin="0,4,0,0" />
         </StackPanel>
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="plugin-wizard" />
 
+        <!-- KONTRAST: tint fon + semantik mətn (bax DeveloperConsoleView-dakı eyni banner). -->
         <Border Grid.Row="1"
-                Background="{DynamicResource State.Danger}"
+                Background="{DynamicResource State.DangerBg}"
                 BorderBrush="{DynamicResource State.Danger}"
                 BorderThickness="2"
                 CornerRadius="{StaticResource Radius.Md}"
@@ -34,8 +31,8 @@
                 Margin="0,0,0,12">
             <StackPanel Orientation="Horizontal">
                 <materialDesign:PackIcon Kind="AlertOctagon" Width="24" Height="24"
-                                         Foreground="White" VerticalAlignment="Center" Margin="0,0,12,0" />
-                <TextBlock Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center">
+                                         Foreground="{DynamicResource State.Danger}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                <TextBlock Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" VerticalAlignment="Center">
                     <Run Text="TƏHLÜKƏLİ ƏMƏLİYYAT " FontWeight="Bold" />
                     <Run Text="— Plugin sisteminizin ROOT icazələri ilə işləyəcək. Yalnız etibarlı, imzalı paketləri quraşdırın." />
                 </TextBlock>
@@ -48,56 +45,67 @@
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+                        <Setter Property="TextElement.Foreground" Value="{DynamicResource Text.Primary}" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsStep0}" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource Accent.Primary}" />
+                                <!-- Aktiv addım laym fonludur → mətn TÜND olmalıdır. -->
+                                <Setter Property="TextElement.Foreground" Value="{DynamicResource Text.OnAccent}" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <TextBlock Text="1. Paket" Foreground="White" FontWeight="SemiBold" />
+                <TextBlock Text="1. Paket" FontWeight="SemiBold" />
             </Border>
             <Border Padding="10,4" Margin="0,0,8,0"
                     CornerRadius="{StaticResource Radius.Pill}">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+                        <Setter Property="TextElement.Foreground" Value="{DynamicResource Text.Primary}" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsStep1}" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource Accent.Primary}" />
+                                <!-- Aktiv addım laym fonludur → mətn TÜND olmalıdır. -->
+                                <Setter Property="TextElement.Foreground" Value="{DynamicResource Text.OnAccent}" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <TextBlock Text="2. Manifest" Foreground="White" FontWeight="SemiBold" />
+                <TextBlock Text="2. Manifest" FontWeight="SemiBold" />
             </Border>
             <Border Padding="10,4" Margin="0,0,8,0"
                     CornerRadius="{StaticResource Radius.Pill}">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+                        <Setter Property="TextElement.Foreground" Value="{DynamicResource Text.Primary}" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsStep2}" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource Accent.Primary}" />
+                                <!-- Aktiv addım laym fonludur → mətn TÜND olmalıdır. -->
+                                <Setter Property="TextElement.Foreground" Value="{DynamicResource Text.OnAccent}" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <TextBlock Text="3. İmza + Təsdiq" Foreground="White" FontWeight="SemiBold" />
+                <TextBlock Text="3. İmza + Təsdiq" FontWeight="SemiBold" />
             </Border>
             <Border Padding="10,4"
                     CornerRadius="{StaticResource Radius.Pill}">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+                        <Setter Property="TextElement.Foreground" Value="{DynamicResource Text.Primary}" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsStep3}" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                <Setter Property="Background" Value="{DynamicResource State.SuccessBg}" />
+                                <Setter Property="TextElement.Foreground" Value="{DynamicResource State.Success}" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <TextBlock Text="Bitdi" Foreground="White" FontWeight="SemiBold" />
+                <TextBlock Text="Bitdi" FontWeight="SemiBold" />
             </Border>
         </StackPanel>
 
@@ -154,7 +162,7 @@
                                 Background="{DynamicResource State.Success}"
                                 Visibility="{Binding ManifestLoadedFromZip, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="plugin.manifest.json oxundu"
-                                       Foreground="White" FontSize="11" FontWeight="SemiBold" />
+                                       Foreground="{DynamicResource Text.OnSolid}" FontSize="11" FontWeight="SemiBold" />
                         </Border>
                     </StackPanel>
                     <TextBox materialDesign:HintAssist.Hint="Plugin adı"
@@ -197,7 +205,7 @@
                             HorizontalAlignment="Left"
                             Visibility="{Binding SignatureFromZip, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="plugin.signature.hex zip-dən avtomatik alındı"
-                                   Foreground="White" FontSize="11" FontWeight="SemiBold" />
+                                   Foreground="{DynamicResource Text.OnSolid}" FontSize="11" FontWeight="SemiBold" />
                     </Border>
 
                     <TextBox materialDesign:HintAssist.Hint="İmza (hex)"
@@ -235,9 +243,9 @@
                                 </Style>
                             </Border.Style>
                             <StackPanel Orientation="Horizontal">
-                                <materialDesign:PackIcon Kind="CheckCircle" Foreground="White"
+                                <materialDesign:PackIcon Kind="CheckCircle" Foreground="{DynamicResource Text.OnSolid}"
                                                          VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <TextBlock Text="İmza doğrulanıb" Foreground="White" FontWeight="SemiBold" />
+                                <TextBlock Text="İmza doğrulanıb" Foreground="{DynamicResource Text.OnSolid}" FontWeight="SemiBold" />
                             </StackPanel>
                         </Border>
 
@@ -257,10 +265,10 @@
                                 </Style>
                             </Border.Style>
                             <StackPanel Orientation="Horizontal">
-                                <materialDesign:PackIcon Kind="CloseCircle" Foreground="White"
+                                <materialDesign:PackIcon Kind="CloseCircle" Foreground="{DynamicResource Text.OnSolid}"
                                                          VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="İmza YALANÇIDIR — YÜKLƏMƏ MÜMKÜN DEYİL"
-                                           Foreground="White" FontWeight="SemiBold" />
+                                           Foreground="{DynamicResource Text.OnSolid}" FontWeight="SemiBold" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

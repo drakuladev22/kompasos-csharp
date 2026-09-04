@@ -14,11 +14,51 @@
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' AND '$(Configuration)' == 'Release'">win-x64</RuntimeIdentifier>
     <!-- LiveChartsCore-un SkiaSharp/OpenTK .NET Framework variantlarını gətirməsi normaldır — WPF-də işləyir. -->
     <NoWarn>$(NoWarn);NU1701</NoWarn>
+    <ApplicationIcon>Assets\kompas.ico</ApplicationIcon>
+
+    <!-- Tətbiq manifesti — `asInvoker`, supportedOS, DPI, UTF-8, uzun yol.
+         Manifestsiz .exe Windows üçün "natamam qurulmuş" görünür və bu, SmartScreen /
+         Smart App Control reputasiya qiymətləndirməsində mənfi siqnaldır. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- Debug simvolları buraxılış paketinə DÜŞMÜR. `.pdb` müştəri quraşdırıcısında
+         həm lazımsız yükdür, həm də "release kimi hazırlanmamış paket" siqnalıdır.
+         Simvollar `bin\Release`-də qalır (crash analizi üçün lazım olsa oradadır). -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+
+    <!-- Assembly/VersionInfo metadata — imzasız halda belə SmartScreen dialoqunda
+         "Unknown publisher" əvəzinə real ad göstərsin; Windows Properties → Details
+         panelində Company/Product/Description görünsün. Signing gələndə də lazımdır. -->
+    <Company>KompasOS Team</Company>
+    <Product>KompasOS</Product>
+    <AssemblyTitle>KompasOS</AssemblyTitle>
+    <Description>KompasOS — enterprise retail-chain management desktop client</Description>
+    <Copyright>Copyright (c) KompasOS Team 2026</Copyright>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <NeutralLanguage>az-AZ</NeutralLanguage>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\KompasOS.Core\KompasOS.Core.csproj" />
     <ProjectReference Include="..\KompasOS.Infrastructure\KompasOS.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Test qatı `internal` helper-ləri birbaşa yoxlaya bilsin — məs.
+      `MonthlyReportsViewModel.BuildDriveStatus` (Drive paylaşımının nəticə mətnini
+      qurur: neçə işçi ilə paylaşıldı, kim ala bilmədi və niyə).
+
+      NİYƏ `public` DEYİL: bu, ViewModel-in DAXİLİ mətn formatlaşdırmasıdır; public
+      etsək başqa qatlar həmin mətn formasına bağlana bilərdi. Metod `static`-dir və
+      UI thread tələb etmir, ona görə pəncərəsiz test prosesində sınana bilir —
+      `MessageBox` açan yollardan fərqli olaraq.
+    -->
+    <InternalsVisibleTo Include="KompasOS.UI.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -36,16 +76,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Assets\kompas.ico" Condition="Exists('Assets\kompas.ico')">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
     <!--
-      Assets/*.png — WPF Resource build action ilə DLL-ə bundle olunur (pack://
-      URI ilə əlçatan). Loading screen + logo variantları burada:
-      logo_16/32/64/256, logo_16_flat, logo_dark/light, logo_256_negative,
-      splash_dark/light (loading screen), windows_app.
+      Assets/*.png və Assets/*.ico — WPF Resource build action ilə DLL-ə bundle
+      olunur (pack:// URI ilə əlçatan). Loading screen + logo variantları burada:
+      kompas.ico (multi-res tab/desktop icon), logo_16/32/64/256, logo_16_flat,
+      logo_dark/light, logo_256_negative, splash_dark/light, windows_app.
     -->
     <Resource Include="Assets\*.png" />
+    <Resource Include="Assets\*.ico" />
   </ItemGroup>
 
 </Project>

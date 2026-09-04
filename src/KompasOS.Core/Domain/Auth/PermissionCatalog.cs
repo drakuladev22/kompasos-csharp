@@ -17,7 +17,7 @@ public static class PermissionCatalog
     private static readonly List<PermissionDescriptor> _all = new()
     {
         new(Permission.CanApproveBreakGlass, "can_approve_break_glass", "Fövqəladə girişi təsdiqlə", HardlockLevel.RootCeo, R(SystemRole.Root, SystemRole.Ceo)),
-        new(Permission.CanApproveDualControlOverride, "can_approve_dual_control_override", "Cüt nəzarət təsdiqi", HardlockLevel.None, R(SystemRole.HrAdmin), IsCameraOnly: true),
+        new(Permission.CanApproveDualControlOverride, "can_approve_dual_control_override", "Cüt nəzarət təsdiqi", HardlockLevel.None, R(SystemRole.HrAdmin), IsAntiFraud: true),
         new(Permission.CanApproveLeaveAppeal, "can_approve_leave_appeal", "İcazə etirazını təsdiqlə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanApproveShiftSwap, "can_approve_shift_swap", "Növbə dəyişməni təsdiqlə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanApproveTaskEvidence, "can_approve_task_evidence", "Tapşırıq sübutunu təsdiqlə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin, SystemRole.StoreManager)),
@@ -32,7 +32,7 @@ public static class PermissionCatalog
         new(Permission.CanEditDashboardWidgets, "can_edit_dashboard_widgets", "Widget-ləri redaktə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
         new(Permission.CanExportReports, "can_export_reports", "Hesabatları export et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanFillDailyAttendance, "can_fill_daily_attendance", "Gündəlik tabeli doldur", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.StoreManager)),
-        new(Permission.CanIssueFines, "can_issue_fines", "Cərimə ver", HardlockLevel.None, R(SystemRole.CameraOperator), IsCameraOnly: true),
+        new(Permission.CanIssueFines, "can_issue_fines", "Cərimə ver", HardlockLevel.None, R(SystemRole.CameraOperator), IsAntiFraud: true, IsCameraOnly: true),
         new(Permission.CanManageBackups, "can_manage_backups", "Ehtiyat nüsxə/bərpa", HardlockLevel.RootCeo, R(SystemRole.Root, SystemRole.Ceo)),
         new(Permission.CanManageBreakGlass, "can_manage_break_glass", "Fövqəladə giriş reyestrini idarə et", HardlockLevel.RootOnly, R(SystemRole.Root)),
         new(Permission.CanManageCampaignPeriods, "can_manage_campaign_periods", "Kampaniya dövrlərini idarə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
@@ -59,17 +59,17 @@ public static class PermissionCatalog
         new(Permission.CanManageTelegramConfig, "can_manage_telegram_config", "Telegram ayarlarını idarə et", HardlockLevel.RootOnly, R(SystemRole.Root)),
         new(Permission.CanManageWebhooks, "can_manage_webhooks", "Webhook uc nöqtələrini idarə et", HardlockLevel.RootOnly, R(SystemRole.Root)),
         new(Permission.CanManageWorkModes, "can_manage_work_modes", "İş rejimlərini idarə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
-        new(Permission.CanOverrideReturnTime, "can_override_return_time", "Vaxtı əllə təyin et", HardlockLevel.None, R(SystemRole.CameraOperator), IsCameraOnly: true),
+        new(Permission.CanOverrideReturnTime, "can_override_return_time", "Vaxtı əllə təyin et", HardlockLevel.None, R(SystemRole.CameraOperator), IsAntiFraud: true, IsCameraOnly: true),
         new(Permission.CanPerformBulkOperations, "can_perform_bulk_operations", "Toplu əməliyyat apar", HardlockLevel.Delegable, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
-        new(Permission.CanPublishFines, "can_publish_fines", "Cərimələri filiallara göndər", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin), IsCameraOnly: true),
+        new(Permission.CanPublishFines, "can_publish_fines", "Cərimələri filiallara göndər", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin), IsAntiFraud: true, ExcludesCameraRole: true),
         new(Permission.CanPublishWhatsNew, "can_publish_whats_new", "\"Nə Yeni?\" qeydi nəşr et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
         new(Permission.CanReportIncident, "can_report_incident", "İnsident bildir", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin, SystemRole.StoreManager, SystemRole.CameraOperator, SystemRole.Seller)),
         new(Permission.CanResetPassword, "can_reset_password", "Şifrə yenilə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
         new(Permission.CanResetPin, "can_reset_pin", "PIN sıfırla", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
-        new(Permission.CanResolveSyncConflicts, "can_resolve_sync_conflicts", "Sinxronizasiya konfliktini həll et", HardlockLevel.None, R(SystemRole.CameraOperator), IsCameraOnly: true),
+        new(Permission.CanResolveSyncConflicts, "can_resolve_sync_conflicts", "Sinxronizasiya konfliktini həll et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin), IsAntiFraud: true, ExcludesCameraRole: true),
         new(Permission.CanRevokeSessions, "can_revoke_sessions", "Sessiyaları uzaqdan ləğv et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
         new(Permission.CanSwitchDb, "can_switch_db", "Baza keçidi (DB switcher)", HardlockLevel.RootOnly, R(SystemRole.Root)),
-        new(Permission.CanVerifyReturns, "can_verify_returns", "Qayıdışları təsdiqlə", HardlockLevel.None, R(SystemRole.CameraOperator), IsCameraOnly: true),
+        new(Permission.CanVerifyReturns, "can_verify_returns", "Qayıdışları təsdiqlə", HardlockLevel.None, R(SystemRole.CameraOperator), IsAntiFraud: true, IsCameraOnly: true),
         new(Permission.CanViewAttritionRisk, "can_view_attrition_risk", "İşdən çıxma riskinə bax", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.HrAdmin)),
         new(Permission.CanViewAuditLogs, "can_view_audit_logs", "Audit log-lara bax", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanViewDashboardBuilder, "can_view_dashboard_builder", "Panel Qurucusuna bax", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
@@ -98,17 +98,93 @@ public static class PermissionCatalog
     public static readonly FrozenSet<Permission> RootOnlyPermissions =
         _all.Where(p => p.Hardlock == HardlockLevel.RootOnly).Select(p => p.Permission).ToHashSet().ToFrozenSet();
 
-    /// <summary>Kamera-only flag-lər — Store Manager/Seller-ə heç vaxt verilə bilməz (SEC-001 dual-control).</summary>
+    /// <summary>
+    /// Anti-fraud flag-lər — mağaza-pilləli rollara (Mağaza Meneceri, Satıcı) HEÇ VAXT
+    /// verilə bilməz. Canlı <c>permission_flags.is_anti_fraud</c> sütununun qarşılığı.
+    /// </summary>
+    public static readonly FrozenSet<Permission> AntiFraudPermissions =
+        _all.Where(p => p.IsAntiFraud).Select(p => p.Permission).ToHashSet().ToFrozenSet();
+
+    /// <summary>
+    /// YALNIZ kamera-tipli rolda ola bilən flag-lər (<c>permission_flags.is_camera_only</c>).
+    /// <para>
+    /// <b>Diqqət — mənası dəyişdi (K-05):</b> əvvəl bu dəst «anti-fraud» mənasını daşıyırdı
+    /// və içində <c>can_publish_fines</c> ilə <c>can_resolve_sync_conflicts</c> də vardı —
+    /// halbuki bazada onlar kamera rolundan məhz QADAĞANdır. Anti-fraud dəsti üçün
+    /// <see cref="AntiFraudPermissions"/> istifadə et.
+    /// </para>
+    /// </summary>
     public static readonly FrozenSet<Permission> CameraOnlyPermissions =
         _all.Where(p => p.IsCameraOnly).Select(p => p.Permission).ToHashSet().ToFrozenSet();
 
-    public static string DbKey(Permission permission) => ByPermission[permission].DbKey;
+    /// <summary>Kamera-tipli rola QADAĞAN flag-lər (<c>permission_flags.excludes_camera_role</c>).</summary>
+    public static readonly FrozenSet<Permission> CameraForbiddenPermissions =
+        _all.Where(p => p.ExcludesCameraRole).Select(p => p.Permission).ToHashSet().ToFrozenSet();
 
-    public static Permission FromDbKey(string dbKey) => ByDbKey[dbKey];
+    /// <summary>
+    /// Kataloq özü-özü ilə ziddiyyətsizdirmi — proses açılışında BİR dəfə yoxlanılır.
+    /// <para>
+    /// Statik konstruktorda çağırılır: səhv tərif tətbiqi işə düşən kimi dayandırır, əks
+    /// halda o, aylarla sükutla yaşayır (K-05 məhz belə yaşamışdı).
+    /// </para>
+    /// </summary>
+    static PermissionCatalog()
+    {
+        foreach (var descriptor in _all) descriptor.Validate();
+    }
 
-    public static HardlockLevel HardlockOf(Permission permission) => ByPermission[permission].Hardlock;
+    // Senior review #23 pattern-i bura da tətbiq olundu: naməlum enum dəyəri (legacy DB,
+    // yarımçıq miqrasiya) birbaşa indexer-də KeyNotFoundException atırdı. İndi hamısı
+    // FAIL-CLOSED — naməlum icazə ən məhdudlaşdırıcı kimi qiymətləndirilir, crash olmur.
 
-    public static bool IsCameraOnly(Permission permission) => ByPermission[permission].IsCameraOnly;
+    public static string DbKey(Permission permission)
+        => ByPermission.TryGetValue(permission, out var d)
+            ? d.DbKey
+            : throw new System.ArgumentOutOfRangeException(nameof(permission),
+                $"Kataloqda olmayan icazə: {permission}");
+
+    /// <summary>
+    /// DB açarını enum-a çevirir. Naməlum açar üçün aydın istisna atır
+    /// (əvvəl çılpaq <c>KeyNotFoundException</c> idi — hansı açarın səhv olduğu görünmürdü).
+    /// Naməlum açarın gözlənildiyi yerdə <see cref="TryFromDbKey"/> istifadə et.
+    /// </summary>
+    public static Permission FromDbKey(string dbKey)
+        => ByDbKey.TryGetValue(dbKey, out var p)
+            ? p
+            : throw new System.ArgumentOutOfRangeException(nameof(dbKey),
+                $"Kataloqda olmayan icazə açarı: '{dbKey}'");
+
+    /// <summary>Naməlum açar üçün <c>false</c> — DB-dən gələn açarları fail-closed emal etmək üçün.</summary>
+    public static bool TryFromDbKey(string dbKey, out Permission permission)
+        => ByDbKey.TryGetValue(dbKey, out permission);
+
+    /// <summary>Naməlum icazə → <see cref="HardlockLevel.RootOnly"/> (ən məhdudlaşdırıcı, fail-closed).</summary>
+    public static HardlockLevel HardlockOf(Permission permission)
+        => ByPermission.TryGetValue(permission, out var d) ? d.Hardlock : HardlockLevel.RootOnly;
+
+    /// <summary>
+    /// Anti-fraud flag-dirmi? Naməlum icazə → <c>true</c> (fail-closed). <c>false</c>
+    /// qaytarmaq fail-OPEN olardı: kataloqda olmayan flag Store Manager/Seller-ə
+    /// sıza bilərdi (SEC-001 pozuntusu).
+    /// </summary>
+    public static bool IsAntiFraud(Permission permission)
+        => !ByPermission.TryGetValue(permission, out var d) || d.IsAntiFraud;
+
+    /// <summary>
+    /// YALNIZ kamera-tipli rolda ola bilərmi? Naməlum icazə → <c>false</c>.
+    /// <para>
+    /// Burada fail-closed istiqamət TƏRSDİR: <c>true</c> qaytarmaq naməlum flag-i
+    /// «yalnız kamera operatoru daşıya bilər» elan edərdi və onu bütün admin rollarından
+    /// QOPARDARDI — yəni məhdudlaşdırma yox, sıradan çıxarma olardı. Məhdudlaşdırıcı
+    /// tərəf <see cref="IsAntiFraud"/>-dadır.
+    /// </para>
+    /// </summary>
+    public static bool IsCameraOnly(Permission permission)
+        => ByPermission.TryGetValue(permission, out var d) && d.IsCameraOnly;
+
+    /// <summary>Kamera-tipli rola qadağandırmı? Naməlum icazə → <c>true</c> (fail-closed).</summary>
+    public static bool ExcludesCameraRole(Permission permission)
+        => !ByPermission.TryGetValue(permission, out var d) || d.ExcludesCameraRole;
 
     private static FrozenDictionary<SystemRole, FrozenSet<Permission>> BuildDefaultsByRole()
     {

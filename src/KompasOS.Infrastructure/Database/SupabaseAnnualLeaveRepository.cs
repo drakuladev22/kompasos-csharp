@@ -1,0 +1,316 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.AnnualLeave;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Infrastructure;
+using KompasOS.Core.Interfaces;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace KompasOS.Infrastructure.Database;
+
+/// <summary>
+/// SPEC Faza 4 — <see cref="IAnnualLeaveRepository"/>-nin Postgres implementasiyası.
+/// İKİ cədvəl: sorğular <c>kompasos.annual_leave_requests</c>, balans
+/// <c>kompasos.annual_leave_balances</c>.
+/// <para>
+/// <b><c>status</c> BURADA enum DEYİL:</b> canlı sxemada <c>annual_leave_requests.status</c>
+/// adi <c>text</c> sütunudur (<c>leave_requests.status</c>-dan fərqli olaraq) — ona görə
+/// <c>::text</c> cast-ı YOXDUR və yazıda enum cast-ı verilmir.
+/// </para>
+/// <para>
+/// <b>Balans sətri YOXDURSA nə olur:</b> <see cref="ConsumeBalanceAsync"/> <c>false</c>
+/// qaytarır (fail-closed) və sətir YARATMIR. Avtomatik 21 günlük sətir açmaq
+/// (<see cref="InMemoryAnnualLeaveRepository"/>-nin RAM defoltu) real bazada işçiyə heç
+/// kimin təsdiqləmədiyi məzuniyyət hüququ VERƏRDİ — hüquq HR tərəfindən yazılır, repository
+/// tərəfindən uydurulmur.
+/// </para>
+/// </summary>
+public sealed class SupabaseAnnualLeaveRepository : TenantScopedRepositoryBase, IAnnualLeaveRepository
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseAnnualLeaveRepository> _log;
+
+    public SupabaseAnnualLeaveRepository(IConfigManager config, ILogger<SupabaseAnnualLeaveRepository> log)
+    {
+        _config = config;
+        _log = log;
+    }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
+    {
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
+    }
+
+    private const string SelectColumns = @"
+        SELECT id, tenant_id, employee_id, start_date, end_date, status,
+               deducted_days, approved_by, decided_at, decision_note, created_at
+        FROM kompasos.annual_leave_requests";
+
+    public async Task<AnnualLeaveRequest?> GetByIdAsync(
+        Guid tenantId, Guid requestId, CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + " WHERE id = @id AND (@t::uuid IS NULL OR tenant_id = @t)",
+            session.Connection);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = requestId;
+        AddTenant(cmd, scope);
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? ReadRequest(r) : null;
+    }
+
+    /// <summary>
+    /// Üst-üstə düşmə şərti: <c>start_date &lt;= @end AND @start &lt;= end_date</c> —
+    /// <see cref="InMemoryAnnualLeaveRepository"/> ilə eyni interval kəsişməsi.
+    /// </summary>
+    public async Task<AnnualLeaveRequest?> FindOverlappingApprovedAsync(
+        Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate,
+        CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + @" WHERE employee_id = @e
+                                 AND status = 'APPROVED'
+                                 AND start_date <= @end
+                                 AND @start <= end_date
+                                 AND (@t::uuid IS NULL OR tenant_id = @t)
+                               ORDER BY start_date
+                               LIMIT 1", session.Connection);
+        cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@start", NpgsqlDbType.Date).Value = startDate;
+        cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = endDate;
+        AddTenant(cmd, scope);
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await r.ReadAsync(ct).ConfigureAwait(false) ? ReadRequest(r) : null;
+    }
+
+    /// <summary>DSN yoxdursa açıq istisna — məzuniyyət qərarının sükutla itməsinə icazə yoxdur.</summary>
+    public async Task SaveAsync(AnnualLeaveRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var scope = Wave3ScopeHelper.ToScope(request.TenantId);
+        AssertTenantScope(scope);
+        AssertTenantMatch(scope, request.TenantId, "annual_leave.save");
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — illik məzuniyyət sorğusu yazıla bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            INSERT INTO kompasos.annual_leave_requests
+                (id, tenant_id, employee_id, start_date, end_date, status,
+                 deducted_days, approved_by, decided_at, decision_note,
+                 created_at, updated_at)
+            VALUES
+                (@id, @t, @e, @start, @end, @status,
+                 @deducted, @approvedBy, @decidedAt, @note,
+                 @createdAt, now())
+            ON CONFLICT (id) DO UPDATE SET
+                start_date    = EXCLUDED.start_date,
+                end_date      = EXCLUDED.end_date,
+                status        = EXCLUDED.status,
+                deducted_days = EXCLUDED.deducted_days,
+                approved_by   = EXCLUDED.approved_by,
+                decided_at    = EXCLUDED.decided_at,
+                decision_note = EXCLUDED.decision_note,
+                updated_at    = now()", session.Connection);
+
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = request.Id;
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = request.TenantId;
+        cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = request.EmployeeId;
+        // `end_date` UPDATE siyahısındadır: erkən qayıdış (ReturnEarly) məzuniyyəti QISALDIR.
+        cmd.Parameters.Add("@start", NpgsqlDbType.Date).Value = request.StartDate;
+        cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = request.EndDate;
+        cmd.Parameters.Add("@status", NpgsqlDbType.Text).Value = StatusToDb(request.Status);
+        cmd.Parameters.Add("@deducted", NpgsqlDbType.Numeric).Value = (object?)request.DeductedDays ?? DBNull.Value;
+        cmd.Parameters.Add("@approvedBy", NpgsqlDbType.Uuid).Value = (object?)request.ApprovedBy ?? DBNull.Value;
+        cmd.Parameters.Add("@decidedAt", NpgsqlDbType.TimestampTz).Value = (object?)request.DecidedAt ?? DBNull.Value;
+        cmd.Parameters.Add("@note", NpgsqlDbType.Text).Value = (object?)request.DecisionNote ?? DBNull.Value;
+        cmd.Parameters.Add("@createdAt", NpgsqlDbType.TimestampTz).Value = request.CreatedAt;
+
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ŞƏRTİ UPDATE + rowcount — interfeys sənədinin tələb etdiyi yarış həlli.
+    /// <para>
+    /// Qalan balans SAXLANILAN sütun DEYİL, törəmədir:
+    /// <c>entitled_days + carried_over_days - used_days</c>. Şərt <c>WHERE</c>-də olduğu üçün
+    /// yoxlama və çıxma BİR atomik statement-dədir — iki paralel təsdiq eyni balansı
+    /// «kifayətdir» deyə bilmir (ikinci UPDATE 0 sətir toxunur → <c>false</c>).
+    /// «Əvvəl SELECT, sonra UPDATE» forması məhz bu yarışı açıq qoyardı.
+    /// </para>
+    /// </summary>
+    public async Task<bool> ConsumeBalanceAsync(
+        Guid tenantId, Guid employeeId, int year, decimal days, CancellationToken ct = default)
+    {
+        if (days <= 0m) return true;   // sıfır/mənfi çıxım — DB-yə toxunmağa ehtiyac yoxdur.
+
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — məzuniyyət balansı azaldıla bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.annual_leave_balances
+               SET used_days  = used_days + @d,
+                   updated_at = now()
+             WHERE employee_id = @e
+               AND year        = @y
+               AND (@t::uuid IS NULL OR tenant_id = @t)
+               AND entitled_days + carried_over_days - used_days >= @d", session.Connection);
+        cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@y", NpgsqlDbType.Smallint).Value = (short)year;
+        cmd.Parameters.Add("@d", NpgsqlDbType.Numeric).Value = days;
+        AddTenant(cmd, scope);
+
+        var affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (affected == 0)
+            // İki fərqli səbəb eyni nəticəyə gətirir (balans azdır / balans sətri ümumiyyətlə
+            // yoxdur) — hər ikisi fail-closed «yox»dur, amma log ayırd etməyə imkan verir.
+            _log.LogWarning(
+                "ANNUAL_LEAVE_BALANCE_INSUFFICIENT tenant={Tenant} emp={Emp} year={Year} days={Days} " +
+                "— balans çatmır və ya balans sətri yoxdur.",
+                tenantId, employeeId, year, days);
+        return affected > 0;
+    }
+
+    /// <summary>
+    /// Balansa gün qaytarır (ləğv / erkən qayıdış). <c>GREATEST(0, …)</c> ilə mənfi
+    /// <c>used_days</c>-in qarşısı alınır — ikiqat qaytarma cəhdi balansı şişirtməsin.
+    /// </summary>
+    public async Task RestoreBalanceAsync(
+        Guid tenantId, Guid employeeId, int year, decimal days, CancellationToken ct = default)
+    {
+        if (days <= 0m) return;
+
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — məzuniyyət balansı qaytarıla bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.annual_leave_balances
+               SET used_days  = GREATEST(0, used_days - @d),
+                   updated_at = now()
+             WHERE employee_id = @e
+               AND year        = @y
+               AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@y", NpgsqlDbType.Smallint).Value = (short)year;
+        cmd.Parameters.Add("@d", NpgsqlDbType.Numeric).Value = days;
+        AddTenant(cmd, scope);
+
+        var affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (affected == 0)
+            _log.LogWarning(
+                "ANNUAL_LEAVE_BALANCE_ROW_MISSING tenant={Tenant} emp={Emp} year={Year} days={Days} " +
+                "— qaytarılacaq balans sətri tapılmadı, gün İTİRİLDİ (HR balans sətrini açmalıdır).",
+                tenantId, employeeId, year, days);
+    }
+
+    /// <summary>
+    /// Balans sətrinin OXUNMASI (kiosk «İllik məzuniyyət» kartı). Sətir yoxdursa <c>null</c> —
+    /// sinif başlığındakı qərarla eyni: bu adapter uydurma «21 gün» defoltu YARATMIR, çünki
+    /// məzuniyyət hüququnu HR yazır, repository yox.
+    /// <para>
+    /// Bağlantı konfiqurasiya olunmayıbsa <c>null</c> DEYİL, istisna atılır: hər iki hal
+    /// <c>null</c> qaytarsaydı UI «HR hüquq yazmayıb» ilə «baza qoşulmayıb» arasında fərq
+    /// qoya bilməzdi və istifadəçiyə yanlış səbəb göstərilərdi.
+    /// </para>
+    /// </summary>
+    public async Task<AnnualLeaveBalance?> GetBalanceAsync(
+        Guid tenantId, Guid employeeId, int year, CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — məzuniyyət balansı oxuna bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT tenant_id, employee_id, year, entitled_days, carried_over_days, used_days
+              FROM kompasos.annual_leave_balances
+             WHERE employee_id = @e
+               AND year        = @y
+               AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@y", NpgsqlDbType.Smallint).Value = (short)year;
+        AddTenant(cmd, scope);
+
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+        return new AnnualLeaveBalance(
+            TenantId: r.GetGuid(0),
+            EmployeeId: r.GetGuid(1),
+            Year: r.GetInt16(2),
+            EntitledDays: r.GetDecimal(3),
+            CarriedOverDays: r.GetDecimal(4),
+            UsedDays: r.GetDecimal(5));
+    }
+
+    private static void AddTenant(NpgsqlCommand cmd, TenantScope scope) =>
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+            scope.IsRoot ? (object)DBNull.Value : scope.TenantId;
+
+    private static AnnualLeaveRequest ReadRequest(NpgsqlDataReader r) =>
+        AnnualLeaveRequest.Reconstitute(
+            requestId: r.GetGuid(0),
+            tenantId: r.GetGuid(1),
+            employeeId: r.GetGuid(2),
+            startDate: r.GetFieldValue<DateOnly>(3),
+            endDate: r.GetFieldValue<DateOnly>(4),
+            createdAt: r.GetFieldValue<DateTimeOffset>(10).ToUniversalTime(),
+            status: StatusFromDb(r.GetString(5)),
+            deductedDays: r.IsDBNull(6) ? null : r.GetDecimal(6),
+            approvedBy: r.IsDBNull(7) ? null : r.GetGuid(7),
+            decidedAt: r.IsDBNull(8) ? null : r.GetFieldValue<DateTimeOffset>(8).ToUniversalTime(),
+            decisionNote: r.IsDBNull(9) ? null : r.GetString(9));
+
+    private static string StatusToDb(AnnualLeaveStatus s) => s switch
+    {
+        AnnualLeaveStatus.PendingApproval => "PENDING_APPROVAL",
+        AnnualLeaveStatus.Approved => "APPROVED",
+        AnnualLeaveStatus.Rejected => "REJECTED",
+        _ => throw new ArgumentOutOfRangeException(nameof(s), s, "Naməlum illik məzuniyyət statusu."),
+    };
+
+    private static AnnualLeaveStatus StatusFromDb(string s) => s switch
+    {
+        "PENDING_APPROVAL" => AnnualLeaveStatus.PendingApproval,
+        "APPROVED" => AnnualLeaveStatus.Approved,
+        "REJECTED" => AnnualLeaveStatus.Rejected,
+        _ => throw new NotSupportedException($"Naməlum illik məzuniyyət statusu DB-dən gəldi: {s}"),
+    };
+}

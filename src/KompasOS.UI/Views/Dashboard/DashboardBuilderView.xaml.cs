@@ -1,6 +1,7 @@
-using System.Windows;
-using System.Windows.Controls;
+using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.Dashboard;
+using System.Windows.Controls;
+using System.Windows;
 
 namespace KompasOS.UI.Views.Dashboard;
 
@@ -13,7 +14,7 @@ public partial class DashboardBuilderView : UserControl
         InitializeComponent();
         _vm = vm;
         DataContext = vm;
-        Loaded += async (_, _) => await vm.LoadAsync();
+        this.LoadWhenAttached(() => vm.LoadAsync());
         Unloaded += (_, _) => vm.Dispose();
     }
 

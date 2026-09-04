@@ -59,6 +59,9 @@ public sealed class ExportPreflightUseCase
         string exportType = "attendance",
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new ExportCorrectionResult(ExportCorrectionOutcome.UntrustedClock, null);
@@ -67,7 +70,7 @@ public sealed class ExportPreflightUseCase
                 PermissionCatalog.DbKey(Permission.CanManageExportCorrections), ct)
                 .ConfigureAwait(false))
         {
-            await _audit.WriteAsync("export.correction.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("export.correction.denied", actorId, auditScope, ct).ConfigureAwait(false);
             return new ExportCorrectionResult(ExportCorrectionOutcome.Denied, null);
         }
 
@@ -90,7 +93,7 @@ public sealed class ExportPreflightUseCase
 
         await _corrections.SaveAsync(TenantScope.Create(tenantId), entry, ct).ConfigureAwait(false);
         await _audit.WriteAsync(
-            $"EXPORT_CORRECTION_RECORDED:{entry.CorrectionId}:{fieldCode}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            $"EXPORT_CORRECTION_RECORDED:{entry.CorrectionId}:{fieldCode}", actorId, auditScope, ct).ConfigureAwait(false);
         return new ExportCorrectionResult(ExportCorrectionOutcome.Ok, entry);
     }
 

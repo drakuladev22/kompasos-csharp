@@ -193,7 +193,7 @@ public sealed class Employee : AggregateRoot
             var isStoreTier = position.IsStoreTier
                               || position.EffectiveSystemRole == SystemRole.StoreManager
                               || position.EffectiveSystemRole == SystemRole.Seller;
-            if (descriptor.IsCameraOnly && isStoreTier)
+            if (descriptor.IsAntiFraud && isStoreTier)
             {
                 _overrides.Remove(flag);
                 removed.Add(flag);
@@ -210,15 +210,50 @@ public sealed class Employee : AggregateRoot
     }
 
     /// <summary>
-    /// EFFEKTİV icazə: fərdi override → rol-defolt → <c>false</c>.
+    /// EFFEKTİV icazə: kamera-only hardlock → fərdi override → rol-defolt → <c>false</c>.
     /// SPEC §3: "Fərdi override rol-səviyyəli defolt icazədən üstün olur."
+    /// <para>
+    /// <b>Senior review #4 fix:</b> əvvəl burada camera-only yoxlaması YOX idi — yalnız
+    /// <see cref="ChangePosition"/> override-ları təmizləyirdi, POSITION-dan gələn flag-ə
+    /// (<c>Position.HasFlag</c>) isə heç kim toxunmurdu. Legacy/korlanmış positions sətri
+    /// (və ya DB-yə birbaşa yazılmış flag) Mağaza Menecerinə <c>can_issue_fines</c> verə
+    /// bilirdi. CLAUDE.md qırmızı xətti: Mağaza Meneceri/Satıcı qayıdış təsdiqi, vaxt
+    /// override-i və cərimə vermə flag-lərini HEÇ VAXT daşıya bilməz — ona görə yoxlama
+    /// SAXLANMA anında deyil, İSTİFADƏ anında da tətbiq olunur.
+    /// </para>
     /// </summary>
     public bool HasPermission(Permission permission, DateTimeOffset nowUtc)
     {
+        // Hardlock hər şeydən öncə: nə override, nə position flag-i onu aça bilməz.
+        if (IsAntiFraudForbidden(permission)) return false;
+
         if (_overrides.TryGetValue(permission, out var @override) && @override.IsActive(nowUtc))
             return @override.Effect == PermissionEffect.Grant;
+        // Naməlum rol (legacy DB) → fail-closed false; əvvəl birbaşa indexer
+        // KeyNotFoundException atırdı.
         return Position.HasFlag(permission)
-               || PermissionCatalog.DefaultsByRole[Position.EffectiveSystemRole].Contains(permission);
+               || PermissionGuard.HasDefault(Position.EffectiveSystemRole, permission);
+    }
+
+    /// <summary>
+    /// SEC-001 anti-fraud: anti-fraud flag store-tier rolda (Mağaza Meneceri, Satıcı və
+    /// «store-tier» işarəli custom rol) heç bir yolla effektiv ola bilməz.
+    /// Naməlum flag <see cref="PermissionCatalog.IsAntiFraud"/> tərəfindən anti-fraud
+    /// sayılır (fail-closed) — bilinməyən flag store-tier rola sızmasın.
+    /// <para>
+    /// <b>K-05:</b> əvvəl burada <c>IsCameraOnly</c> oxunurdu; həmin bayraq o vaxt
+    /// anti-fraud mənasını daşıyırdı. Bayraqlar üçə bölündükdən sonra doğru olan
+    /// <see cref="PermissionCatalog.IsAntiFraud"/>-dır — <c>IsCameraOnly</c> indi
+    /// «yalnız kamera rolunda ola bilər» deməkdir və burada işlədilsəydi qapı açılardı.
+    /// </para>
+    /// </summary>
+    private bool IsAntiFraudForbidden(Permission permission)
+    {
+        if (!PermissionCatalog.IsAntiFraud(permission)) return false;
+        var role = Position.EffectiveSystemRole;
+        return Position.IsStoreTier
+               || role == SystemRole.StoreManager
+               || role == SystemRole.Seller;
     }
 
     public int Priority => Position.Priority;

@@ -59,6 +59,35 @@ public sealed class AnnualLeaveRequest : AggregateRoot
             requestId, tenantId, employeeId, startDate, endDate, createdAt));
     }
 
+    /// <summary>
+    /// DB sətrindən BƏRPA (hidrasiya) — <c>Fine.Reconstitute</c> ilə eyni naxış.
+    /// <para>
+    /// <b>Qərar metodlarından KEÇMİR:</b> <see cref="Approve"/>/<see cref="Reject"/> hər çağırışda
+    /// <c>AnnualLeaveDecidedEvent</c> yazır və <see cref="EnsureDecidable"/> ilə «artıq qərar alıb»
+    /// yoxlamasına ilişərdi. Ona görə sahələr birbaşa doldurulur, konstruktorun yazdığı
+    /// <c>AnnualLeaveRequestedEvent</c> isə <see cref="AggregateRoot.DiscardEvents"/> ilə atılır —
+    /// bərpa «yeni sorğu yaradıldı» demək deyil.
+    /// </para>
+    /// </summary>
+    public static AnnualLeaveRequest Reconstitute(
+        Guid requestId, Guid tenantId, Guid employeeId,
+        DateOnly startDate, DateOnly endDate, DateTimeOffset createdAt,
+        AnnualLeaveStatus status,
+        decimal? deductedDays,
+        Guid? approvedBy,
+        DateTimeOffset? decidedAt,
+        string? decisionNote)
+    {
+        var req = new AnnualLeaveRequest(requestId, tenantId, employeeId, startDate, endDate, createdAt);
+        req.DiscardEvents();
+        req.Status = status;
+        req.DeductedDays = deductedDays;
+        req.ApprovedBy = approvedBy;
+        req.DecidedAt = decidedAt;
+        req.DecisionNote = decisionNote;
+        return req;
+    }
+
     public Guid Id { get; }
     public Guid TenantId { get; }
     public Guid EmployeeId { get; }

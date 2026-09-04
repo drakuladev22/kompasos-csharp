@@ -35,13 +35,17 @@ public sealed class Announcement : AggregateRoot
     /// <summary><c>announcements.message</c> DB CHECK-i (migrations/020: &gt;= 5).</summary>
     public const int MinMessageLength = 5;
 
+    /// <param name="startsOn">Bayram aralığının BAŞLANĞIC günü (DAXİLDİR) — <c>null</c> =
+    /// tarixsiz elan. <c>installer/migrations/002-announcement-date-range.sql</c>.</param>
+    /// <param name="endsOn">Aralığın BİTMƏ günü (DAXİLDİR) — <c>null</c> = son tarixsiz.</param>
     public Announcement(
         Guid announcementId, Guid tenantId, Guid createdBy,
         string titleAz, string message, AnnouncementScope scope,
         IReadOnlyCollection<Guid> targetStoreIds,
         DateTimeOffset createdAt, DateTimeOffset updatedAt,
         bool isActive = true,
-        DateTimeOffset? deactivatedAt = null, Guid? deactivatedBy = null)
+        DateTimeOffset? deactivatedAt = null, Guid? deactivatedBy = null,
+        DateOnly? startsOn = null, DateOnly? endsOn = null)
     {
         RequireUtc(createdAt, nameof(createdAt));
         RequireUtc(updatedAt, nameof(updatedAt));
@@ -70,6 +74,14 @@ public sealed class Announcement : AggregateRoot
                 "Geri çəkilmiş elan geri çəkilmə anını və şəxsini tələb edir.");
         if (deactivatedAt is DateTimeOffset dat) RequireUtc(dat, nameof(deactivatedAt));
 
+        // chk_announcements_date_range güzgüsü (migrations/002). Yalnız BİR uc verilməsi
+        // real haldır («bu tarixdən etibarən» / «bu tarixə qədər»); qadağan olunan yeganə
+        // hal bitmənin başlanğıcdan ƏVVƏL olmasıdır — belə aralıq heç bir günü tutmur və
+        // elan yaradıldığı andan görünməz olardı.
+        if (startsOn is DateOnly s && endsOn is DateOnly e && e < s)
+            throw new InvalidOperationException(
+                "Elanın bitmə tarixi başlanğıc tarixindən əvvəl ola bilməz.");
+
         Id = announcementId;
         TenantId = tenantId;
         CreatedBy = createdBy;
@@ -82,9 +94,40 @@ public sealed class Announcement : AggregateRoot
         IsActive = isActive;
         DeactivatedAt = deactivatedAt;
         DeactivatedBy = deactivatedBy;
+        StartsOn = startsOn;
+        EndsOn = endsOn;
 
         RecordEvent(new AnnouncementBroadcastEvent(
             announcementId, tenantId, createdBy, scope, targets.Count, createdAt));
+    }
+
+    /// <summary>
+    /// DB sətrindən BƏRPA (hidrasiya) — <c>ShiftSwapRequest.Reconstitute</c> ilə eyni naxış.
+    /// <para>
+    /// <b>Yeganə fərq hadisələrdədir:</b> konstruktor <c>AnnouncementBroadcastEvent</c> yazır,
+    /// bərpa isə «yeni elan yayıldı» demək DEYİL — hadisə
+    /// <see cref="AggregateRoot.DiscardEvents"/> ilə atılır. Əks halda kiosk ekranını hər
+    /// açanda bütün köhnə elanlar üçün bildiriş yayılardı.
+    /// </para>
+    /// <para>
+    /// <b>Konstruktorun yoxlamaları QƏSDƏN QALIR:</b> başlıq/mətn uzunluğu və əhatə-hədəf
+    /// uyğunluğu DB CHECK/trigger-lərinin güzgüsüdür — pozulmuş sətir SÜKUTLA göstərilməkdənsə
+    /// açıq xəta ilə bildirilməlidir (fail-loud).
+    /// </para>
+    /// </summary>
+    public static Announcement Reconstitute(
+        Guid announcementId, Guid tenantId, Guid createdBy,
+        string titleAz, string message, AnnouncementScope scope,
+        IReadOnlyCollection<Guid> targetStoreIds,
+        DateTimeOffset createdAt, DateTimeOffset updatedAt,
+        bool isActive, DateTimeOffset? deactivatedAt, Guid? deactivatedBy,
+        DateOnly? startsOn = null, DateOnly? endsOn = null)
+    {
+        var announcement = new Announcement(
+            announcementId, tenantId, createdBy, titleAz, message, scope, targetStoreIds,
+            createdAt, updatedAt, isActive, deactivatedAt, deactivatedBy, startsOn, endsOn);
+        announcement.DiscardEvents();
+        return announcement;
     }
 
     public Guid Id { get; }
@@ -99,6 +142,14 @@ public sealed class Announcement : AggregateRoot
     public bool IsActive { get; private set; }
     public DateTimeOffset? DeactivatedAt { get; private set; }
     public Guid? DeactivatedBy { get; private set; }
+
+    /// <summary>Bayram aralığının başlanğıcı (DAXİLDİR). <c>null</c> = tarixsiz elan.</summary>
+    public DateOnly? StartsOn { get; }
+    /// <summary>Bayram aralığının bitməsi (DAXİLDİR). <c>null</c> = son tarixsiz.</summary>
+    public DateOnly? EndsOn { get; }
+
+    /// <summary>Elanın tarix aralığı varmı — UI-da «bayram elanı» kimi işarələmək üçün.</summary>
+    public bool HasDateRange => StartsOn is not null || EndsOn is not null;
 
     /// <summary>Store-scoping: ALL həmişə görünür; STORE_LIST yalnız hədəfə uyğunsa.
     /// <c>storeId=null</c> (mərkəz ofis): STORE_LIST gizlənir, ALL yenə görünür.</summary>
@@ -115,6 +166,26 @@ public sealed class Announcement : AggregateRoot
         RequireUtc(now, nameof(now));
         if (visibilityDays <= 0) return true;
         return CreatedAt.AddDays(visibilityDays) > now;
+    }
+
+    /// <summary>
+    /// Tarix aralığı süzgəci (migrations/002 semantikası, HƏR İKİ UC DAXİLDİR).
+    /// <para>
+    /// <c>NULL/NULL</c> = tarixsiz elan → HƏMİŞƏ <c>true</c>, yəni miqrasiyadan əvvəlki
+    /// davranış olduğu kimi qalır. Yalnız başlanğıc = «bu tarixdən etibarən»; yalnız
+    /// bitmə = «bu tarixə qədər».
+    /// </para>
+    /// <para>
+    /// <b>Görünmə pəncərəsindən (<see cref="IsWithinVisibilityWindow"/>) AYRIDIR:</b> o,
+    /// elanın YAŞINA görə avtomatik gizlətmədir (Root parametri); bu isə müəllifin
+    /// qəsdən təyin etdiyi bayram aralığıdır. Hər ikisi eyni vaxtda tətbiq olunur.
+    /// </para>
+    /// </summary>
+    public bool IsWithinDateRange(DateOnly today)
+    {
+        if (StartsOn is DateOnly s && today < s) return false;
+        if (EndsOn is DateOnly e && today > e) return false;
+        return true;
     }
 
     /// <summary>Admin elanı geri çəkir — sətir SİLİNMİR (soft delete).</summary>

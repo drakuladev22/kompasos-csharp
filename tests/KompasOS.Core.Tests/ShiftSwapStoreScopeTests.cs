@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Application.Shifts;
@@ -74,7 +75,17 @@ public class ShiftSwapStoreScopeTests
     }
 
     private static ShiftSwapUseCase MakeUc() =>
-        new(new InMemoryRepo(), new FakeClock(), new NoopEvents(), new NoopAudit());
+        new(new InMemoryRepo(), new FakeClock(), new NoopEvents(), new NoopAudit(), new AllowAllPermissions());
+
+    /// <summary>Bu sinif mağaza sərhədini yoxlayır — səlahiyyət qapısı qəsdən açıqdır ki,
+    /// scope pozuntusunun icazə yoxlamasından ƏVVƏL atıldığı görünsün.</summary>
+    private sealed class AllowAllPermissions : IPermissionService
+    {
+        public Task<bool> HasPermissionAsync(Guid u, string k, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> CanGrantAsync(Guid a, Guid t, string k, CancellationToken ct = default) => Task.FromResult(true);
+        public Task GrantPermissionAsync(Guid a, Guid t, string k, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RevokePermissionAsync(Guid a, Guid t, string k, CancellationToken ct = default) => Task.CompletedTask;
+    }
 
     private sealed class InMemoryRepo : IShiftSwapRepository
     {
@@ -83,6 +94,35 @@ public class ShiftSwapStoreScopeTests
             Task.FromResult(_s.TryGetValue((t, id), out var v) ? v : null);
         public Task SaveAsync(ShiftSwapRequest r, CancellationToken ct = default)
         { _s[(r.TenantId, r.Id)] = r; return Task.CompletedTask; }
+
+        // İnterfeysin sonradan genişləndirilmiş üzvləri — real in-memory davranışla
+        // (boş `throw` yox, ki fake gələcək testlərdə də işlək qalsın).
+        public Task<IReadOnlyList<ShiftSwapRequest>> ListPendingAsync(
+            Guid tenantId, Guid? storeId = null, CancellationToken ct = default)
+        {
+            IReadOnlyList<ShiftSwapRequest> rows = _s.Values
+                .Where(r => r.TenantId == tenantId && r.Status == SwapStatus.PendingApproval)
+                .ToList();
+            return Task.FromResult(rows);
+        }
+
+        public Task<IReadOnlyList<ShiftSwapRequest>> ListForEmployeeAsync(
+            Guid tenantId, Guid employeeId, int limit, CancellationToken ct = default)
+        {
+            IReadOnlyList<ShiftSwapRequest> rows = _s.Values
+                .Where(r => r.TenantId == tenantId && r.EmployeeId == employeeId)
+                .Take(limit)
+                .ToList();
+            return Task.FromResult(rows);
+        }
+
+        public Task<ShiftSwapRequest?> FindOpenForDateAsync(
+            Guid tenantId, Guid employeeId, DateOnly targetDate, CancellationToken ct = default)
+            => Task.FromResult(_s.Values.FirstOrDefault(r =>
+                r.TenantId == tenantId &&
+                r.EmployeeId == employeeId &&
+                r.TargetDate == targetDate &&
+                r.Status == SwapStatus.PendingApproval));
     }
 
     private sealed class FakeClock : IServerClock

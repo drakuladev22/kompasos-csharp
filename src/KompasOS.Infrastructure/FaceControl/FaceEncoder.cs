@@ -99,7 +99,11 @@ public sealed class FaceEncoder : IDisposable
         // BGRA → Mat (H,W,4). Byte buffer-i Marshal.Copy ilə köçürürük — bütün OpenCvSharp
         // versiyalarında sabit API-dir (FromPixelData 4.x-də yenidir).
         using var bgra = new Mat(frame.Height, frame.Width, MatType.CV_8UC4);
-        System.Runtime.InteropServices.Marshal.Copy(frame.Bgra, 0, bgra.Data, frame.Bgra.Length);
+        // Native bufer ölçüsü qədər köçür — `frame.Bgra.Length` DEYİL. CameraFrame
+        // konstruktoru artıq invarianti yoxlayır, bu isə ikinci müdafiə qatıdır:
+        // uzunluq uyğunsuzluğu burada AccessViolation (tutulmayan çökmə) verirdi.
+        var byteCount = frame.ExpectedByteCount;
+        System.Runtime.InteropServices.Marshal.Copy(frame.Bgra, 0, bgra.Data, byteCount);
 
         using var bgr = new Mat();
         Cv2.CvtColor(bgra, bgr, ColorConversionCodes.BGRA2BGR);

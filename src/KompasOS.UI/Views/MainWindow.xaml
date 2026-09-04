@@ -8,11 +8,10 @@
         xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
         mc:Ignorable="d"
         Title="KompasOS"
-        Icon="/Assets/logo_32.png"
+        Icon="/Assets/logo_256.png"
         Height="800" Width="1280"
         MinWidth="640"
         MinHeight="480"
-        SizeChanged="MainWindow_SizeChanged"
         Background="{DynamicResource Bg.Content}"
         Foreground="{DynamicResource Text.Primary}"
         TextElement.FontFamily="{StaticResource Font.Sans}"
@@ -29,18 +28,23 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- =============== HEADER (Haulix AppHeader, 56px) =============== -->
-        <Grid Grid.Row="0">
-            <haulix:AppHeader x:Name="AppHeader"
-                              LogoSource="{DynamicResource Brand.Logo.Source.Small}"
-                              UnreadCount="0"
-                              UserInitials=""
-                              UserName="" />
-            <!-- Tema keçidi: header sağ kənarında (avatar-dan solda) — theme-toggle mövqeyi qorunur. -->
-            <shared:ThemeToggleButton HorizontalAlignment="Right"
-                                      VerticalAlignment="Center"
-                                      Margin="0,0,68,0" />
-        </Grid>
+        <!-- =============== HEADER (Haulix AppHeader, 64px) ===============
+             Auth-dan əvvəl və kiosk lockdown-da tamamilə gizlədilir — Kompas
+             "görmək = səlahiyyət" qaydası. LoginView öz ThemeToggle-ını göstərir.
+
+             TEMA KEÇİDİ: əvvəl burada header-in ÜSTÜNƏ overlay `ThemeToggleButton`
+             qoyulmuşdu və header-in öz zəng düyməsi ilə üst-üstə düşüb GÖRÜNMÜRDÜ.
+             İndi düymə `AppHeader`-in öz sağ blokunun içindədir. -->
+        <haulix:AppHeader Grid.Row="0"
+                          x:Name="AppHeader"
+                          LogoSource="{DynamicResource Brand.Logo.Source.Small}"
+                          UnreadCount="0"
+                          UserInitials="{Binding ActorInitials}"
+                          UserName="{Binding ActorDisplayName}"
+                          UserRole="{Binding ActorRoleLabel}"
+                          ProfileCommand="{Binding NavigateCommand}"
+                          ProfileCommandParameter="profile"
+                          Visibility="{Binding IsShellVisible, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- =============== MAIN AREA: Sidebar + Content =============== -->
         <Grid Grid.Row="1">
@@ -49,16 +53,24 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- SIDEBAR (Haulix AppSidebar, 240↔64, kiosk-da tamamilə gizli) -->
+            <!-- SIDEBAR (Haulix AppSidebar, 240↔64) — auth-siz və kiosk lockdown-da
+                 tamamilə gizli. IsShellVisible = IsAuthenticated && !IsKioskLocked. -->
             <haulix:AppSidebar Grid.Column="0"
                                x:Name="AppSidebar"
                                IsExpanded="{Binding IsSidebarExpanded, Mode=TwoWay}"
                                Items="{Binding NavItems}"
                                CurrentRoute="{Binding CurrentRoute}"
                                NavigateCommand="{Binding NavigateCommand}"
-                               Visibility="{Binding IsKioskLocked, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                               SignOutCommand="{Binding SignOutCommand}"
+                               Visibility="{Binding IsShellVisible, Converter={StaticResource BoolToVisibility}}" />
 
-            <!-- CONTENT AREA -->
+            <!-- CONTENT AREA
+                 Qeyd: burada Visibility gate QOYULMUR — CurrentView-un özü artıq
+                 NavigationService-in icazə guard-ından keçib (hər route öz
+                 RouteAccessPolicy-si ilə qeyd olunub, bax App.xaml.cs). Guard
+                 rədd edərsə naviqasiya baş vermir və CurrentView dəyişmir, ona görə
+                 icazəsiz məzmun buraya heç vaxt çatmır. Login/Recovery də məhz bu
+                 ContentControl-da göstərilir — gate qoysaq login ekranı da itərdi. -->
             <ContentControl Grid.Column="1"
                             Content="{Binding CurrentView}"
                             Padding="{StaticResource Padding.Lg}" />
@@ -72,11 +84,12 @@
                                      Margin="0,0,0,24" />
         </Grid>
 
-        <!-- =============== STATUS BAR (Haulix AppStatusBar, 32px) =============== -->
+        <!-- =============== STATUS BAR (Haulix AppStatusBar, 32px) ===============
+             Auth və shell açıqdırsa görünür — Login/Kiosk lockdown-da gizli. -->
         <haulix:AppStatusBar Grid.Row="2"
                              x:Name="AppStatusBar"
                              TenantName="KompasOS"
                              DbStatus="Aktiv"
-                             Visibility="{Binding IsKioskLocked, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                             Visibility="{Binding IsShellVisible, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </Window>

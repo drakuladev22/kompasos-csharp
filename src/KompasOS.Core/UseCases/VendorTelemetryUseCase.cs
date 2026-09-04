@@ -52,10 +52,13 @@ public sealed class VendorTelemetryUseCase
         int dailyActiveUsers, int totalFinesIssued, int syncConflicts, int crashCount,
         string appVersion, CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (_, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _localAudit.WriteAsync("vendor.telemetry.untrusted_clock", null, TenantScope.Root, ct).ConfigureAwait(false);
+            await _localAudit.WriteAsync("vendor.telemetry.untrusted_clock", null, auditScope, ct).ConfigureAwait(false);
             return new VendorTelemetryResult(VendorTelemetryOutcome.UntrustedClock, null);
         }
 
@@ -73,7 +76,7 @@ public sealed class VendorTelemetryUseCase
 
         await _localRepo.WriteAsync(telemetry, ct).ConfigureAwait(false);
         await _client.ReportTelemetryAsync(telemetry, ct).ConfigureAwait(false);
-        await _localAudit.WriteAsync($"vendor.telemetry.sent:{tenantId}:{periodEnd:O}", null, TenantScope.Root, ct)
+        await _localAudit.WriteAsync($"vendor.telemetry.sent:{tenantId}:{periodEnd:O}", null, auditScope, ct)
             .ConfigureAwait(false);
         return new VendorTelemetryResult(VendorTelemetryOutcome.Ok, telemetry);
     }

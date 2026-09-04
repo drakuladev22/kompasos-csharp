@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Application.Announcements;
@@ -109,6 +110,14 @@ public class AnnouncementUseCaseTests
             Guid t, Guid? storeId, DateTimeOffset now, int visibilityDays, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Announcement>>(Candidates);
         public Task SaveAsync(Announcement a, CancellationToken ct = default) { All[a.Id] = a; return Task.CompletedTask; }
+
+        /// <summary>Testdə tarix sütunlarının olub-olmaması ayrıca qurulur (002 miqrasiyası).</summary>
+        public bool DateRangeSupported { get; set; } = true;
+
+        public Task<IReadOnlyList<Announcement>> ListForManagementAsync(Guid t, int limit, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Announcement>>(All.Values.ToList());
+        public Task<bool> SupportsDateRangeAsync(CancellationToken ct = default) =>
+            Task.FromResult(DateRangeSupported);
     }
 
     private sealed class StaticClock : IServerClock

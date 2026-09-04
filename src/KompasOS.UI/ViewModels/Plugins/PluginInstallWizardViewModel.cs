@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -71,7 +71,28 @@ public partial class PluginInstallWizardViewModel : ObservableObject
 
     [ObservableProperty] private string? _preflightMessage;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public PluginInstallWizardViewModel(
         PluginManagementUseCase useCase,
@@ -285,7 +306,8 @@ public partial class PluginInstallWizardViewModel : ObservableObject
             message: $"«{ManifestName} v{ManifestVersion}» plugin-i quraşdırırsınız. Root olaraq " +
                      $"məsuliyyəti qəbul etdiyinizi ən azı {MinRootAckLength} simvolla təsdiqləyin " +
                      "(məsələn: «TƏSDIQ EDIRƏM Root olaraq»).",
-            minLength: MinRootAckLength);
+            minLength: MinRootAckLength,
+            hint: "Təsdiq mətni");
         if (string.IsNullOrEmpty(reason)) return;
 
         try

@@ -7,17 +7,22 @@
              Focusable="False"
              UseLayoutRounding="True">
     <!--
-        İşçi avatarı: `ImageSource` təyin olunsa şəkil (dairə kəsimi), yoxsa initials
-        (2 hərf) rəngli fon üzərində göstərilir. Fon rəngi initials-in stabil hash-indən
-        seçilir ki, eyni ad hər yerdə eyni rəngdə çıxsın. 1px subtle border hər iki
-        halda tətbiq olunur.
+        İşçi avatarı: `ImageSource` təyin olunsa şəkil, yoxsa initials (2 hərf) rəngli
+        fon üzərində göstərilir. Fon rəngi initials-in stabil hash-indən seçilir ki,
+        eyni ad hər yerdə eyni rəngdə çıxsın. 1px subtle border hər iki halda tətbiq olunur.
+
+        FORMA: Ellipse → Rectangle (RadiusX/Y = 10) — istifadəçi tələbi ilə proqramda
+        oval/dairə forma qalmır. Element ADLARI (`PhotoEllipse`) QƏSDƏN saxlanılıb:
+        code-behind onlara ada görə müraciət edir (`.Fill`, `.Visibility`) və `Rectangle`
+        da `Shape`-dir, ona görə həmin kod olduğu kimi işləyir.
     -->
     <Grid Width="{Binding Size, RelativeSource={RelativeSource AncestorType=UserControl}}"
           Height="{Binding Size, RelativeSource={RelativeSource AncestorType=UserControl}}">
         <!-- Initials fon (şəkil olmayanda göstərilir) — Shadow.Sm depth. -->
-        <Ellipse x:Name="InitialsBackground"
-                 Fill="{DynamicResource Brand.Amber}"
-                 Effect="{DynamicResource Shadow.Sm}" />
+        <Rectangle x:Name="InitialsBackground"
+                   RadiusX="10" RadiusY="10"
+                   Fill="{DynamicResource Brand.Amber}"
+                   Effect="{DynamicResource Shadow.Sm}" />
         <TextBlock x:Name="InitialsText"
                    HorizontalAlignment="Center"
                    VerticalAlignment="Center"
@@ -26,13 +31,15 @@
                    FontWeight="SemiBold"
                    Text="?" />
 
-        <!-- Şəkil (varsa üstə çıxır və ellipse ilə clip olunur) -->
-        <Ellipse x:Name="PhotoEllipse"
-                 Visibility="Collapsed" />
+        <!-- Şəkil (varsa üstə çıxır və yumşaq künclü kvadratla clip olunur) -->
+        <Rectangle x:Name="PhotoEllipse"
+                   RadiusX="10" RadiusY="10"
+                   Visibility="Collapsed" />
 
         <!-- Subtle border (hər iki halda) -->
-        <Ellipse Stroke="{DynamicResource Border.Subtle}"
-                 StrokeThickness="1"
-                 IsHitTestVisible="False" />
+        <Rectangle RadiusX="10" RadiusY="10"
+                   Stroke="{DynamicResource Border.Subtle}"
+                   StrokeThickness="1"
+                   IsHitTestVisible="False" />
     </Grid>
 </UserControl>

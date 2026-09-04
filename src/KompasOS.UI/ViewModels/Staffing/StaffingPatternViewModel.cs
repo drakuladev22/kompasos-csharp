@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -11,6 +11,8 @@ using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
 using Microsoft.Extensions.Logging;
 using SkiaSharp;
+
+using KompasOS.UI.Services;
 
 namespace KompasOS.UI.ViewModels.Staffing;
 
@@ -29,15 +31,35 @@ public partial class StaffingPatternViewModel : ObservableObject
     };
 
     private readonly StaffingPatternUseCase _useCase;
+    private readonly ICurrentActorContext _actor;
     private readonly ILogger<StaffingPatternViewModel> _log;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi</b> ve bu ekranda
+    /// <c>ICurrentActorContext</c> umumiyyetle inject edilmirdi, yeni tenant-i
+    /// oyrenmeyin HEC BIR yolu yox idi. Netice: sorgu bos GUID-li &#171;sirkete&#187; gedirdi
+    /// ve ekran hemise bos gorunurdu &#8212; xeta kimi yox, &#171;melumat yoxdur&#187; kimi.
+    /// </para>
+    /// <para>
+    /// Setter yalniz test/debug ucun saxlanilib.
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     [ObservableProperty] private Guid _storeId;
     [ObservableProperty] private int _basedOnWeeks = 8;
     [ObservableProperty] private ISeries[] _series = Array.Empty<ISeries>();
-    [ObservableProperty] private Axis[] _xAxes = Array.Empty<Axis>();
-    [ObservableProperty] private Axis[] _yAxes = Array.Empty<Axis>();
+    [ObservableProperty] private Axis[] _xAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
+    [ObservableProperty] private Axis[] _yAxes = KompasOS.UI.Controls.ChartAxisDefaults.Placeholder();
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _isEmpty;
     [ObservableProperty] private string? _statusMessage;
@@ -47,9 +69,11 @@ public partial class StaffingPatternViewModel : ObservableObject
 
     public StaffingPatternViewModel(
         StaffingPatternUseCase useCase,
+        ICurrentActorContext actor,
         ILogger<StaffingPatternViewModel> log)
     {
         _useCase = useCase;
+        _actor = actor;
         _log = log;
     }
 
@@ -121,7 +145,7 @@ public partial class StaffingPatternViewModel : ObservableObject
             {
                 Name = "Orta işçi sayı",
                 Values = byDay.Select(v => (double)v).ToArray(),
-                Fill = new SolidColorPaint(SKColor.Parse("#F5A623")),
+                Fill = new SolidColorPaint(SKColor.Parse("#DFFF4F")),
             },
         };
         XAxes = new[]

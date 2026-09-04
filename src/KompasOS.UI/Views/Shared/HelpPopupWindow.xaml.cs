@@ -19,7 +19,7 @@ public partial class HelpPopupWindow : Window
         Title = $"Yardım — {topic.Title}";
         TitleText.Text = topic.Title;
         RenderBody(topic.Body ?? string.Empty);
-        Owner = Application.Current?.MainWindow;
+        KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
     }
 
     private void Scrim_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => Close();

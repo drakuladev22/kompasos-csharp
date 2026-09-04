@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using System.Windows;
@@ -56,8 +56,22 @@ public partial class CatalogManagementViewModel : ObservableObject
     [ObservableProperty] private string _newLeaveTypeName = string.Empty;
     [ObservableProperty] private string _newLeaveTypeDurationMin = string.Empty;
 
-    /// <summary>SPEC: real ICurrentActorContext.TenantId gələnədək müvəqqəti debug scope.</summary>
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Kataloq sətirlərinin yazıldığı tenant.
+    /// <para>
+    /// <b>BUG FIX:</b> əvvəl sabit <c>Guid.Empty</c> idi — yəni HƏR tenant-in cərimə
+    /// növü boş GUID altında saxlanılırdı və çox-tenant quraşdırmada bir şirkətin
+    /// kataloqu digərində görünürdü. İndi login-dən gələn həqiqi scope oxunur;
+    /// setter yalnız test/debug üçün saxlanılıb.
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public bool CanEditWorkModes => HasFlag(Permission.CanManageWorkModes);
     public bool CanEditFineTypes => HasFlag(Permission.CanManageFineTypes);
@@ -71,9 +85,20 @@ public partial class CatalogManagementViewModel : ObservableObject
         _uc = uc; _actor = actor; _log = log;
     }
 
-    /// <summary>Rol-defolt yoxlaması (sidebar naviqasiyası ilə eyni məntiq — defence-in-depth).</summary>
-    private bool HasFlag(Permission p) =>
-        PermissionCatalog.DefaultsByRole[_actor.ActorRole].Contains(p);
+    /// <summary>
+    /// <b>BUG FIX (FineManagementViewModel.CanPublish ilə eyni sinif):</b> əvvəl
+    /// <c>PermissionCatalog.DefaultsByRole[_actor.ActorRole].Contains(p)</c> yazılmışdı —
+    /// yalnız ROL-DEFOLTU görürdü. Nəticədə:
+    /// <list type="bullet">
+    /// <item>fərdi GRANT almış istifadəçi tab-ı bağlı görürdü;</item>
+    /// <item>fərdi REVOKE olunmuş istifadəçi tab-ı açıq görüb klikləyəndə izahsız
+    /// <c>UnauthorizedAccessException</c> alırdı — domen override-a üstünlük verir;</item>
+    /// <item>indeksator (<c>[...]</c>) naməlum rol üçün <c>KeyNotFoundException</c> atırdı
+    /// və ekran tamamilə açılmırdı.</item>
+    /// </list>
+    /// <see cref="ICurrentActorContext.HasPermission"/> hər üçünü həll edir (deny &gt; grant &gt; rol-defolt).
+    /// </summary>
+    private bool HasFlag(Permission p) => _actor.HasPermission(p);
 
     public async Task LoadAsync()
     {
@@ -133,6 +158,30 @@ public partial class CatalogManagementViewModel : ObservableObject
         catch (Exception ex) { HandleError("İş rejimi əlavə", ex); }
     }
 
+    /// <summary>Mövcud iş rejiminin adını/qrafikini dəyişir — <see cref="WorkMode.Rename"/>
+    /// domendə vardı, çağırışçısı YOX idi (bax <see cref="SaveFineTypeEditAsync"/> şərhi).</summary>
+    [RelayCommand]
+    private async Task SaveWorkModeEditAsync(WorkModeRowViewModel? row)
+    {
+        if (row is null || !CanEditWorkModes) return;
+        var name = (row.EditName ?? string.Empty).Trim();
+        if (name.Length == 0) { Warn("İş rejimi adı boş ola bilməz."); return; }
+        try
+        {
+            row.Apply(name, (row.EditScheduleLabel ?? string.Empty).Trim());
+            await _uc.SaveWorkModeAsync(_actor.ActorId, row.Model);
+            row.EndEdit();
+            await LoadAsync();
+        }
+        catch (Exception ex) { HandleError("İş rejimi düzəlişi", ex); }
+    }
+
+    [RelayCommand]
+    private static void BeginEditWorkMode(WorkModeRowViewModel? row) => row?.BeginEdit();
+
+    [RelayCommand]
+    private static void CancelEditWorkMode(WorkModeRowViewModel? row) => row?.EndEdit();
+
     [RelayCommand]
     private async Task DeactivateWorkModeAsync(WorkModeRowViewModel? row)
     {
@@ -160,6 +209,51 @@ public partial class CatalogManagementViewModel : ObservableObject
         }
         catch (Exception ex) { HandleError("Cərimə növü əlavə", ex); }
     }
+
+    /// <summary>
+    /// MÖVCUD cərimə növünün adını və QİYMƏTİNİ dəyişir.
+    /// <para>
+    /// <b>NİYƏ ƏLAVƏ EDİLDİ:</b> əvvəl ekranda yalnız «Əlavə et» və «Deaktiv» vardı —
+    /// qiyməti dəyişmək üçün yeganə yol köhnə növü deaktiv edib eyni adla yenisini
+    /// yaratmaq idi. Bu, hesabatda eyni cərimənin iki fərqli sətir kimi görünməsinə və
+    /// kataloqun dublikatlarla dolmasına aparırdı. Domendə
+    /// <see cref="FineTypeCatalogItem.Update"/> ARTIQ VARDI, sadəcə heç kim çağırmırdı.
+    /// </para>
+    /// <para>
+    /// <b>KEÇMİŞ CƏRİMƏLƏRƏ TƏSİR ETMİR:</b> cərimə yaradılarkən məbləğ
+    /// <c>fines.amount</c>-a KÖÇÜRÜLÜR (bax <see cref="FineTypeCatalogItem.AmountForNewFine"/>);
+    /// kataloq sətri sonradan dəyişəndə köhnə cərimələr öz məbləğini saxlayır.
+    /// Əks halda qiymət düzəlişi keçmişə şamil olub audit izini pozardı.
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveFineTypeEditAsync(FineTypeRowViewModel? row)
+    {
+        if (row is null || !CanEditFineTypes) return;
+        var name = (row.EditName ?? string.Empty).Trim();
+        if (name.Length == 0) { Warn("Cərimə növü adı boş ola bilməz."); return; }
+        if (!TryParseMoney(row.EditAmountText, out var amount)) { Warn("Standart məbləğ düzgün deyil (məs. 5.00)."); return; }
+
+        if (amount != row.Amount &&
+            !Confirm($"«{row.Name}» növünün qiyməti {row.AmountText} → {amount} dəyişdirilsin?\n\n" +
+                     "Yalnız BUNDAN SONRA yazılacaq cərimələrə şamil olunur; keçmiş cərimələr dəyişmir."))
+            return;
+
+        try
+        {
+            row.Apply(name, amount);                      // domen validasiyası burada işləyir
+            await _uc.SaveFineTypeAsync(_actor.ActorId, row.Model);
+            row.EndEdit();
+            await LoadAsync();
+        }
+        catch (Exception ex) { HandleError("Cərimə növü düzəlişi", ex); }
+    }
+
+    [RelayCommand]
+    private static void BeginEditFineType(FineTypeRowViewModel? row) => row?.BeginEdit();
+
+    [RelayCommand]
+    private static void CancelEditFineType(FineTypeRowViewModel? row) => row?.EndEdit();
 
     [RelayCommand]
     private async Task DeactivateFineTypeAsync(FineTypeRowViewModel? row)
@@ -189,6 +283,32 @@ public partial class CatalogManagementViewModel : ObservableObject
         }
         catch (Exception ex) { HandleError("İcazə növü əlavə", ex); }
     }
+
+    /// <summary>Mövcud icazə növünün adını/standart müddətini dəyişir —
+    /// <see cref="LeaveTypeCatalogItem.Update"/> domendə vardı, çağırışçısı YOX idi.</summary>
+    [RelayCommand]
+    private async Task SaveLeaveTypeEditAsync(LeaveTypeRowViewModel? row)
+    {
+        if (row is null || !CanEditLeaveTypes) return;
+        var name = (row.EditName ?? string.Empty).Trim();
+        if (name.Length == 0) { Warn("İcazə növü adı boş ola bilməz."); return; }
+        if (!int.TryParse(row.EditDurationText, out var minutes) || minutes < 0)
+        { Warn("Standart müddət mənfi olmayan tam ədəd olmalıdır (dəqiqə)."); return; }
+        try
+        {
+            row.Apply(name, minutes);
+            await _uc.SaveLeaveTypeAsync(_actor.ActorId, row.Model);
+            row.EndEdit();
+            await LoadAsync();
+        }
+        catch (Exception ex) { HandleError("İcazə növü düzəlişi", ex); }
+    }
+
+    [RelayCommand]
+    private static void BeginEditLeaveType(LeaveTypeRowViewModel? row) => row?.BeginEdit();
+
+    [RelayCommand]
+    private static void CancelEditLeaveType(LeaveTypeRowViewModel? row) => row?.EndEdit();
 
     [RelayCommand]
     private async Task DeactivateLeaveTypeAsync(LeaveTypeRowViewModel? row)
@@ -223,35 +343,134 @@ public partial class CatalogManagementViewModel : ObservableObject
     }
 }
 
-public sealed class WorkModeRowViewModel
+// ─────────────────────────────────────────────────────────────────────────────
+// Sətir ViewModel-ləri.
+//
+// NİYƏ AYRI «Edit*» SAHƏLƏRİ, BİRBAŞA MODELƏ BINDING YOX: istifadəçi məbləği
+// yazarkən hər hərfdən sonra domen obyekti dəyişsəydi, «Ləğv et» düyməsi işləməzdi
+// və yarımçıq mətn («5.» kimi) domen validasiyasını partladardı. Redaktə mətni
+// AYRI saxlanılır, domenə YALNIZ «Yadda saxla» anında köçürülür.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public partial class WorkModeRowViewModel : ObservableObject
 {
-    public WorkModeRowViewModel(WorkMode wm) { _wm = wm; }
-    private readonly WorkMode _wm;
-    public Guid Id => _wm.Id;
-    public string Name => _wm.Name;
-    public string ScheduleLabel => _wm.ScheduleLabel;
-    public bool IsActive => _wm.IsActive;
-    public string StatusAz => _wm.IsActive ? "Aktiv" : "Deaktiv";
+    public WorkModeRowViewModel(WorkMode wm)
+    {
+        Model = wm;
+        _editName = wm.Name;
+        _editScheduleLabel = wm.ScheduleLabel;
+    }
+
+    public WorkMode Model { get; }
+    public Guid Id => Model.Id;
+    public string Name => Model.Name;
+    public string ScheduleLabel => Model.ScheduleLabel;
+    public bool IsActive => Model.IsActive;
+    public string StatusAz => Model.IsActive ? "Aktiv" : "Deaktiv";
+
+    [ObservableProperty] private bool _isEditing;
+    [ObservableProperty] private string _editName;
+    [ObservableProperty] private string _editScheduleLabel;
+
+    public void BeginEdit()
+    {
+        EditName = Model.Name;
+        EditScheduleLabel = Model.ScheduleLabel;
+        IsEditing = true;
+    }
+
+    public void EndEdit() => IsEditing = false;
+
+    public void Apply(string name, string scheduleLabel)
+    {
+        Model.Rename(name, scheduleLabel);
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(ScheduleLabel));
+        OnPropertyChanged(nameof(IsActive));
+        OnPropertyChanged(nameof(StatusAz));
+    }
 }
 
-public sealed class FineTypeRowViewModel
+public partial class FineTypeRowViewModel : ObservableObject
 {
-    public FineTypeRowViewModel(FineTypeCatalogItem ft) { _ft = ft; }
-    private readonly FineTypeCatalogItem _ft;
-    public Guid Id => _ft.Id;
-    public string Name => _ft.Name;
-    public string AmountText => _ft.StandardAmount.ToString();
-    public bool IsActive => _ft.IsActive;
-    public string StatusAz => _ft.IsActive ? "Aktiv" : "Deaktiv";
+    public FineTypeRowViewModel(FineTypeCatalogItem ft)
+    {
+        Model = ft;
+        _editName = ft.Name;
+        _editAmountText = ft.StandardAmount.ToDbString();
+    }
+
+    public FineTypeCatalogItem Model { get; }
+    public Guid Id => Model.Id;
+    public string Name => Model.Name;
+    public Money Amount => Model.StandardAmount;
+    public string AmountText => Model.StandardAmount.ToString();
+    public bool IsActive => Model.IsActive;
+    public string StatusAz => Model.IsActive ? "Aktiv" : "Deaktiv";
+
+    [ObservableProperty] private bool _isEditing;
+    [ObservableProperty] private string _editName;
+
+    /// <summary>Redaktə xanasının mətni. <see cref="Money.ToDbString"/> ilə doldurulur
+    /// («5.00»), <see cref="Money.ToString"/> ilə YOX — sonuncu «5.00 AZN» qaytarır və
+    /// istifadəçi yadda saxlayanda «AZN» sözü parse-ı sındırardı.</summary>
+    [ObservableProperty] private string _editAmountText;
+
+    public void BeginEdit()
+    {
+        EditName = Model.Name;
+        EditAmountText = Model.StandardAmount.ToDbString();
+        IsEditing = true;
+    }
+
+    public void EndEdit() => IsEditing = false;
+
+    public void Apply(string name, Money amount)
+    {
+        Model.Update(name, amount);
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(Amount));
+        OnPropertyChanged(nameof(AmountText));
+        OnPropertyChanged(nameof(IsActive));
+        OnPropertyChanged(nameof(StatusAz));
+    }
 }
 
-public sealed class LeaveTypeRowViewModel
+public partial class LeaveTypeRowViewModel : ObservableObject
 {
-    public LeaveTypeRowViewModel(LeaveTypeCatalogItem lt) { _lt = lt; }
-    private readonly LeaveTypeCatalogItem _lt;
-    public Guid Id => _lt.Id;
-    public string Name => _lt.Name;
-    public int DefaultDurationMinutes => _lt.DefaultDurationMinutes;
-    public bool IsActive => _lt.IsActive;
-    public string StatusAz => _lt.IsActive ? "Aktiv" : "Deaktiv";
+    public LeaveTypeRowViewModel(LeaveTypeCatalogItem lt)
+    {
+        Model = lt;
+        _editName = lt.Name;
+        _editDurationText = lt.DefaultDurationMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public LeaveTypeCatalogItem Model { get; }
+    public Guid Id => Model.Id;
+    public string Name => Model.Name;
+    public int DefaultDurationMinutes => Model.DefaultDurationMinutes;
+    public bool IsActive => Model.IsActive;
+    public string StatusAz => Model.IsActive ? "Aktiv" : "Deaktiv";
+
+    [ObservableProperty] private bool _isEditing;
+    [ObservableProperty] private string _editName;
+    [ObservableProperty] private string _editDurationText;
+
+    public void BeginEdit()
+    {
+        EditName = Model.Name;
+        EditDurationText = Model.DefaultDurationMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        IsEditing = true;
+    }
+
+    public void EndEdit() => IsEditing = false;
+
+    public void Apply(string name, int minutes)
+    {
+        Model.Update(name, minutes);
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(DefaultDurationMinutes));
+        OnPropertyChanged(nameof(IsActive));
+        OnPropertyChanged(nameof(StatusAz));
+    }
 }

@@ -1,5 +1,6 @@
-using System.Windows.Controls;
+using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.Digest;
+using System.Windows.Controls;
 
 namespace KompasOS.UI.Views.Digest;
 
@@ -9,6 +10,6 @@ public partial class ExecutiveDigestConfigView : UserControl
     {
         InitializeComponent();
         DataContext = vm;
-        Loaded += async (_, _) => await vm.LoadAsync();
+        this.LoadWhenAttached(() => vm.LoadAsync());
     }
 }

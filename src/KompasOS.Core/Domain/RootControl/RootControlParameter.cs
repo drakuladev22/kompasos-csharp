@@ -51,10 +51,45 @@ public static class RootControlCatalog
         new("tea_break_minutes", "Çay fasiləsi (dəq)", RootParamCategory.TimeAndAccess, RootParamType.Int, "15", "0", "60"),
         new("shift_auto_close_hours", "Unudulmuş şift avto-bağlanma (saat)", RootParamCategory.TimeAndAccess, RootParamType.Int, "24", "1", "72"),
 
-        // Cərimə
-        new("late_fine_percentage", "Gecikmə cərimə faizi (maaşdan %)", RootParamCategory.Fines, RootParamType.Decimal, "0.5", "0", "10"),
-        new("max_monthly_fine_percentage", "Aylıq max cərimə həddi (%)", RootParamCategory.Fines, RootParamType.Decimal, "15", "0", "100"),
-        new("auto_fine_triggers", "Avto-cərimə pozuntuları (JSON)", RootParamCategory.Fines, RootParamType.JsonArray, "[\"late\",\"no_face\"]"),
+        // ── Cərimə ───────────────────────────────────────────────────────────
+        // DİQQƏT: burada YALNIZ kodun HƏQİQƏTƏN oxuduğu açarlar olmalıdır.
+        // Əvvəl bu bölmədə `late_fine_percentage`, `max_monthly_fine_percentage` və
+        // `auto_fine_triggers` vardı — Root onları dəyişir, `system_limits`-ə yazılır,
+        // amma HEÇ BİR KOD oxumurdu (yoxlanılıb: 0 istifadə). Yəni operator cəriməni
+        // konfiqurasiya etdiyini düşünür, praktikada heç nə baş vermirdi. Silindilər.
+        //
+        // İki gecikmə növü AYRICA idarə olunur — hər biri dərəcə + hadisə tavanı ilə.
+        // Dərəcə 0 = həmin növ SÖNDÜRÜLÜB (BR-002: təyin edilməmiş dərəcə ilə avtomatik
+        // pul kəsmək hüquqi riskdir). Bax `LatenessFinePolicy`.
+
+        // 1) Fasilədən gecikmə — işçi icazə alıb çıxır, vaxtında qayıtmır.
+        new("DELAY_FINE_RATE_PER_MINUTE", "Fasilədən gecikmə — dəqiqə dəyəri (AZN)",
+            RootParamCategory.Fines, RootParamType.Decimal, "0.00", "0", "100"),
+        new("DELAY_FINE_MAX_PER_INCIDENT", "Fasilədən gecikmə — hadisə üzrə tavan (AZN, 0 = tavansız)",
+            RootParamCategory.Fines, RootParamType.Decimal, "0.00", "0", "10000"),
+
+        // 2) İşə gecikmə — növbənin başlanğıcına gecikmə (LATE_TOLERANCE_MINUTES güzəştindən sonra).
+        new("LATE_ARRIVAL_FINE_RATE_PER_MINUTE", "İşə gecikmə — dəqiqə dəyəri (AZN)",
+            RootParamCategory.Fines, RootParamType.Decimal, "0.00", "0", "100"),
+        new("LATE_ARRIVAL_FINE_MAX_PER_INCIDENT", "İşə gecikmə — hadisə üzrə tavan (AZN, 0 = tavansız)",
+            RootParamCategory.Fines, RootParamType.Decimal, "0.00", "0", "10000"),
+
+        // Güzəşt: bu dəqiqələr gecikmə sayılmır (hər iki növ üçün ayrı mexanizm —
+        // işə gecikmədə tolerantlıq, fasilədə isə icazənin öz `allowance`-ı).
+        new("LATE_TOLERANCE_MINUTES", "İşə gecikmə güzəşti (dəq)",
+            RootParamCategory.Fines, RootParamType.Int, "15", "0", "120"),
+
+        // Etiraz pəncərəsi — cərimə dərc olunandan sonra işçinin etiraz müddəti.
+        new("FINE_APPEAL_WINDOW_HOURS", "Cərimə etiraz pəncərəsi (saat)",
+            RootParamCategory.Fines, RootParamType.Int, "72", "24", "336"),
+
+        // Sahibkar payı — cərimə məbləğinin NECƏ BÖLÜNDÜYÜ. Yuxarıdakı dərəcələrdən
+        // FƏRQLİ olaraq bu parametr heç bir pul kəsintisini artırmır/azaltmır: işçidən
+        // tutulan yekun məbləğ (G sütunu) dəyişməz qalır, yalnız «Premiya və Cərimə»
+        // hesabatına üç sütun (pay %, pay məbləği, qalıq) əlavə olunur.
+        // Bax `FineSharePolicy`. 0 = bölgü göstərilmir.
+        new("FINE_OWNER_SHARE_PERCENT", "Cərimədən sahibkar payı (%, hesabatda göstərilir)",
+            RootParamCategory.Fines, RootParamType.Decimal, "0", "0", "100"),
 
         // Üz-tanıma
         new("face_quality_threshold", "Doğrulama keyfiyyət həddi", RootParamCategory.FaceRecognition, RootParamType.Decimal, "0.60", "0.30", "0.95"),
@@ -77,4 +112,15 @@ public static class RootControlCatalog
 
     public static IReadOnlyList<RootParameterDescriptor> ByCategory(RootParamCategory cat)
         => _all.FindAll(p => p.Category == cat);
+
+    /// <summary>
+    /// Açara görə deskriptor; tanınmasa <c>null</c>.
+    /// <para>
+    /// İnfrastruktur qatı bunu <c>system_limits.value_type</c> sütununu düzgün doldurmaq
+    /// üçün oxuyur (INTEGER / DECIMAL / BOOLEAN / TEXT). Naməlum açar üçün istisna ATILMIR:
+    /// kataloqdan silinmiş, lakin DB-də qalmış köhnə sətir yazını bloklamamalıdır.
+    /// </para>
+    /// </summary>
+    public static RootParameterDescriptor? TryFind(string key)
+        => _all.Find(p => string.Equals(p.Key, key, System.StringComparison.OrdinalIgnoreCase));
 }

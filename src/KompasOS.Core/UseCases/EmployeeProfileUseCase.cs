@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -71,6 +71,7 @@ public sealed class EmployeeProfileUseCase
             IsActive: subject.IsActive,
             HireDate: subject.HireDate,
             DateOfBirth: subject.DateOfBirth,
+            NotificationEmail: isSelf ? subject.NotificationEmail : null,
             IsSelf: isSelf);
     }
 
@@ -117,6 +118,13 @@ public sealed class EmployeeProfileUseCase
 /// <summary>
 /// Panelin göstərdiyi məlumat. <see cref="DateOfBirth"/> icazə süzgəcinin YAZILI izidir —
 /// gələcəkdə əlavə həssas sahələr (məs. ünvan) buraya daxil olarsa, süzgəc kodda tək yerdə tətbiq olunur.
+///
+/// <para>
+/// <see cref="NotificationEmail"/> YALNIZ öz profilində doldurulur, başqasının profilində
+/// həmişə <c>null</c>-dur. Səbəb eyni süzgəc prinsipidir: e-poçt şəxsi əlaqə məlumatıdır və
+/// onu görmək profilə baxmaq icazəsi ilə eyni şey deyil. Redaktə qapısı da buna söykənir —
+/// işçi yalnız ÖZ ünvanını dəyişir (<c>UserManagementUseCase.UpdateOwnContactAsync</c>).
+/// </para>
 /// </summary>
 public sealed record EmployeeProfileView(
     Guid EmployeeId,
@@ -128,4 +136,5 @@ public sealed record EmployeeProfileView(
     bool IsActive,
     DateOnly? HireDate,
     DateOnly? DateOfBirth,
+    string? NotificationEmail,
     bool IsSelf);

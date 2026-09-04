@@ -1,0 +1,128 @@
+#nullable enable
+using System.Collections.Frozen;
+using System.Collections.Generic;
+
+namespace KompasOS.Core.Domain.Policies;
+
+/// <summary>
+/// K-21 — hansı Root parametrinin HƏQİQƏTƏN oxunduğunu bildirir.
+///
+/// <para>
+/// <b>PROBLEM:</b> <see cref="SystemLimitKey"/>-də 235 parametr elan olunub, lakin onların
+/// yalnız 43-i hər hansı kod tərəfindən OXUNUR. Qalanları Root panelində görünür,
+/// dəyişdirilə bilir, bazaya yazılır — və HEÇ NƏ baş vermir. Heç bir xəta da verilmir.
+/// Sahibkar «gecikmə tolerantlığını 5 dəqiqə etdim» deyə bilər, halbuki həmin dəyər heç
+/// yerdə oxunmur.
+/// </para>
+///
+/// <para>
+/// <b>NİYƏ SİYAHI, «HAMISINI QOŞMAQ» DEYİL:</b> qoşulmamış parametrlərin əksəriyyəti hələ
+/// köçürülməmiş funksiyalara aiddir (illik məzuniyyət qaydaları, davranış analitikası,
+/// növbə bazarı və s.). Onları süni şəkildə «oxumaq» heç nəyi düzəltməzdi. Dürüst həll
+/// GÖRÜNÜRLÜKDÜR: istifadəçi hansı düyməyə basmağın nəticə verdiyini BİLMƏLİDİR.
+/// </para>
+///
+/// <para>
+/// <b>SİYAHI KÖHNƏLMİR:</b> <c>SystemLimitUsageTests</c> bütün <c>src/</c> ağacını skan edib
+/// bu dəsti REALLIQLA tutuşdurur — hər iki istiqamətdə. Yeni parametr oxunmağa başlayanda
+/// və ya oxunmaqdan çıxanda test sınır və siyahını yeniləməyi tələb edir.
+/// </para>
+/// </summary>
+public static class SystemLimitUsage
+{
+    /// <summary>Kodun HƏQİQƏTƏN oxuduğu parametrlər (mexaniki skan ilə törədilib).</summary>
+    public static readonly FrozenSet<SystemLimitKey> Wired = new HashSet<SystemLimitKey>
+    {
+        SystemLimitKey.AnnouncementVisibilityDays,
+        SystemLimitKey.AnnualLeaveCountsAsWorkedDay,
+        SystemLimitKey.AttritionAttendanceViolationWeight,
+        SystemLimitKey.AttritionFineTrendWeight,
+        SystemLimitKey.AttritionHighRiskThreshold,
+        SystemLimitKey.AttritionLeaveUsageWeight,
+        SystemLimitKey.AttritionNewHireRiskPoints,
+        SystemLimitKey.AttritionNewHireThresholdMonths,
+        SystemLimitKey.AttritionWindowMonths,
+        SystemLimitKey.BehaviorBaselineWindowDays,
+        SystemLimitKey.BehaviorPairCorrelationThreshold,
+        SystemLimitKey.BehaviorPairMinSharedDays,
+        SystemLimitKey.BehaviorPairSyncMinutes,
+        SystemLimitKey.DashboardGridColumns,
+        SystemLimitKey.DelayFineMaxPerIncident,
+        SystemLimitKey.DelayFineRatePerMinute,
+        SystemLimitKey.DualControlApprovalTimeoutMinutes,
+        SystemLimitKey.DualControlThresholdMinutes,
+        SystemLimitKey.FineAppealWindowHours,
+        // Y-35 (qalıq): terminal PIN throttle-ın hədd və müddəti. Əvvəl `InMemoryPinThrottle`
+        // üç dəyəri də hardcode edirdi (5 / 2 dəq / 15 dəq) — indi `KioskPinThrottlePolicy`
+        // per-tenant oxuyur. AÇAR PƏNCƏRƏNİ DƏ TƏYİN EDİR (SPEC: «pəncərə + kilid müddəti»).
+        SystemLimitKey.KioskStorePinLockoutMinutes,
+        SystemLimitKey.KioskStorePinMaxFailedAttempts,
+        SystemLimitKey.FineOwnerSharePercent,
+        SystemLimitKey.LaborBreakRequiredAfterHours,
+        SystemLimitKey.LaborMandatoryBreakMinutes,
+        SystemLimitKey.LaborMaxConsecutiveWorkDays,
+        SystemLimitKey.LaborMinRestHours,
+        SystemLimitKey.LateArrivalFineMaxPerIncident,
+        SystemLimitKey.LateArrivalFineRatePerMinute,
+        SystemLimitKey.LeaveAllowanceFixedMinutes,
+        SystemLimitKey.LeaveAllowanceSource,
+        SystemLimitKey.LunchBreakDurationMinutes,
+        SystemLimitKey.MonthlyLeaveMinutesLimit,
+        SystemLimitKey.NtpMaxDriftSeconds,
+        // Y-33: `OvertimeTrackingUseCase` artıq üç normanı da OXUYUR (əvvəl sinif sabiti idi —
+        // Root normanı endirəndə aşım saatı sükutla itirdi).
+        SystemLimitKey.OvertimeDailyNormHours,
+        SystemLimitKey.OvertimeNotifyThresholdHours,
+        SystemLimitKey.OvertimeWeeklyNormHours,
+        SystemLimitKey.NtpMaxRoundTripSeconds,
+        SystemLimitKey.NtpPollIntervalSeconds,
+        SystemLimitKey.NtpQueryTimeoutSeconds,
+        SystemLimitKey.NtpSampleTtlSeconds,
+        // Y-35: PIN kilid parametrləri canlı bazada VAR idi, amma heç bir kod onları
+        // oxumurdu — Root kilidi 60 dəqiqəyə qaldırırdı, sistem yenə 15-dən sonra açırdı.
+        // İndi `PinPolicy.LoadAsync` hər PIN cəhdində per-tenant oxuyur.
+        SystemLimitKey.PinLockoutMinutes,
+        SystemLimitKey.PinMaxFailedAttempts,
+        SystemLimitKey.ReportRangeMaxDays,
+        SystemLimitKey.SchedulerLeaseMinutes,
+        SystemLimitKey.SchedulerMaxAttempts,
+        SystemLimitKey.SchedulerNightlyHour,
+        SystemLimitKey.SchedulerPollIntervalMinutes,
+        // Y-32: xal etiraz pəncərəsi ölü açar idi (sabit 72) — indi `SalesPointsUseCase`
+        // onu award anında oxuyub sətrin özünə yazır.
+        SystemLimitKey.SalesPointsDisputeWindowHours,
+        // K-17 qalığı: qeydin YAZILMA yolu gələnə qədər uzunluq həddini heç kim oxumurdu —
+        // indi `ShiftHandoffUseCase.LeaveNoteAsync` onu tətbiq edir.
+        SystemLimitKey.ShiftHandoffNoteMaxChars,
+        SystemLimitKey.ShiftHandoffVisibilityHours,
+        SystemLimitKey.ShiftSwapHistoryPageSize,
+        SystemLimitKey.ShiftSwapMaxLeadDays,
+        // ── Y-41 / Y-39 (inteqrasiya + vendor paketi) ────────────────────────────
+        // Bu açarlar canlı bazada VAR idi və Root paneldə dəyişdirilirdi, lakin heç bir kod
+        // onları oxumurdu — «tənzimləmə var, təsiri yoxdur» halı.
+        //   DRIVE_*  → SystemLimitsDriveApiOptions (DriveApiClient taymaut/retry/token marjası)
+        //   ERP_REQUEST_TIMEOUT_SECONDS → HttpOneCConnectionTester (bağlantı testi taymautu)
+        //   TELEGRAM_REQUEST_TIMEOUT_SECONDS → TelegramSupportBot (sorğu başına taymaut)
+        //   LICENSE_*_OFFLINE_GRACE_DAYS → MTlsVendorLicenseClient (grace-in BİTMƏ həddi)
+        SystemLimitKey.DriveMaxRetries,
+        SystemLimitKey.DriveRequestTimeoutSeconds,
+        SystemLimitKey.DriveTokenRefreshMarginSeconds,
+        SystemLimitKey.ErpRequestTimeoutSeconds,
+        SystemLimitKey.LicenseDefaultOfflineGraceDays,
+        SystemLimitKey.LicenseMaxOfflineGraceDays,
+        SystemLimitKey.LicenseMinOfflineGraceDays,
+        SystemLimitKey.TelegramRequestTimeoutSeconds,
+        //   UPDATE_DOWNLOAD_TIMEOUT_SECONDS → AutoUpdateService (installer endirməsinin ÜMUMİ həddi)
+        SystemLimitKey.UpdateDownloadTimeoutSeconds,
+    }.ToFrozenSet();
+
+    /// <summary>
+    /// Bu parametrin dəyişdirilməsi real təsir göstərirmi?
+    /// <c>false</c> olarsa UI istifadəçini XƏBƏRDAR etməlidir.
+    /// </summary>
+    public static bool IsWired(SystemLimitKey key) => Wired.Contains(key);
+
+    /// <summary>Açar mətninə görə eyni yoxlama — UI kataloqu mətn açarla işləyir.</summary>
+    public static bool IsWired(string dbKey) =>
+        SystemLimitKeys.TryParse(dbKey, out var key) && Wired.Contains(key);
+}

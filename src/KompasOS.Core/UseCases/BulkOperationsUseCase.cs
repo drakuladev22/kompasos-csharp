@@ -61,13 +61,16 @@ public sealed class BulkOperationsUseCase
         Guid tenantId, Guid actorId, IReadOnlyList<BulkOperationItem> items,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (items.Count == 0)
             throw new InvalidOperationException("Toplu əməliyyat üçün ən azı bir sətir lazımdır.");
 
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync("bulk.untrusted_clock", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("bulk.untrusted_clock", actorId, auditScope, ct).ConfigureAwait(false);
             return AllFailed(items, "Server vaxtı doğrulanmayıb — toplu əməliyyat dayandırıldı.");
         }
 
@@ -105,7 +108,7 @@ public sealed class BulkOperationsUseCase
                     continue;
                 }
 
-                await ApplyAsync(actor, target, item, actorId, ct).ConfigureAwait(false);
+                await ApplyAsync(auditScope, actor, target, item, actorId, ct).ConfigureAwait(false);
                 pendingEvents.AddRange(target.CollectEvents());
                 await _employees.SaveAsync(target, ct).ConfigureAwait(false);
                 successCount++;
@@ -119,12 +122,15 @@ public sealed class BulkOperationsUseCase
         // Save-dən SONRA dispatch (AggregateRoot naxışı) — rollback yoxdursa da, ardıcıllıq qorunur.
         await _events.DispatchAllAsync(pendingEvents, ct).ConfigureAwait(false);
         await _audit.WriteAsync(
-            $"bulk.completed:{items.Count}:{successCount}:{failures.Count}", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            $"bulk.completed:{items.Count}:{successCount}:{failures.Count}", actorId, auditScope, ct).ConfigureAwait(false);
 
         return new BulkOperationResult(items.Count, successCount, failures.Count, failures);
     }
 
+    // Wave 7 audit tenant izolyasiyası: auditScope çağıran ExecuteAsync-dən ötürülür —
+    // daxili metodda tenant əlçatan deyildi və audit sətri tenant_id NULL düşürdü.
     private async Task ApplyAsync(
+        TenantScope auditScope,
         Employee actor, Employee target, BulkOperationItem item, Guid actorId, CancellationToken ct)
     {
         switch (item.Type)
@@ -149,7 +155,7 @@ public sealed class BulkOperationsUseCase
                     // Anti-fraud (SPEC §3): yeni rolda qadağan olan override-lar silindi.
                     // Bu, TƏHLÜKƏSİZLİK hadisəsidir — aqreqasiya edilən yekun sətirinə həll olunmur.
                     await _audit.WriteAsync(
-                        $"bulk.rolechange.overrides_removed:{target.Id}:{removed.Count}", actorId, TenantScope.Root, ct)
+                        $"bulk.rolechange.overrides_removed:{target.Id}:{removed.Count}", actorId, auditScope, ct)
                         .ConfigureAwait(false);
                 }
                 break;
@@ -205,7 +211,7 @@ public sealed record BulkOperationResult(
 
 /// <summary>
 /// İşçinin cari aylıq maaşını yazan port. <see cref="Employee"/> aqreqatı maaş sahəsi
-/// SAXLAMIR (bax <c>FineCalculationUseCase.IEmployeeSalaryStore</c> — maaş HƏMİŞƏ ayrıca
+/// SAXLAMIR (maaş HƏMİŞƏ ayrıca
 /// store-dan oxunub/yazılıb, PayslipData-nın BaseSalary-si ilə eyni qərar) — buna görə
 /// toplu maaş dəyişikliyi Employee-ni deyil, birbaşa bu portu çağırır.
 /// </summary>

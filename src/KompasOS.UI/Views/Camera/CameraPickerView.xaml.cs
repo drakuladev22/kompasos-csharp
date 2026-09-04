@@ -12,9 +12,13 @@ public partial class CameraPickerView : UserControl
         InitializeComponent();
         _vm = vm;
         DataContext = vm;
-        Loaded += async (_, _) => await _vm.RefreshAsync();
+        // `RefreshAsync` tam guard-lıdır (try/catch/finally) — `async void` handler-i
+        // çökdürən istisna sızmır, ona görə burada gözləmirik.
+        Loaded += (_, _) => _ = _vm.RefreshAsync();
         // View destroy olunanda preview manager-in native handle-ları buraxılmalıdır
         // (Python-era use-after-free bug-ının qarşısı — bax CameraManager.cs).
-        Unloaded += (_, _) => _vm.Dispose();
+        // Söndürmə BAŞLADILIR, GÖZLƏNİLMİR: `Unloaded` UI thread-də işləyir və nəticəni
+        // burada gözləmək bütün tətbiqi dondururdu (K-09).
+        Unloaded += (_, _) => _vm.BeginShutdown();
     }
 }

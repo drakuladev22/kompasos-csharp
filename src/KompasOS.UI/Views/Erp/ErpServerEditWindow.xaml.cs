@@ -24,7 +24,7 @@ public partial class ErpServerEditWindow : Window
     private ErpServerEditWindow(ErpServer? existing)
     {
         InitializeComponent();
-        Owner = Application.Current?.MainWindow;
+        KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
 
         ConnectorTypeBox.ItemsSource = new[]
         {

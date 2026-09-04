@@ -3,9 +3,13 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        KompasOS Light Theme — src/presentation/theme/tokens.py::LIGHT_THEME-dan
-        1:1 köçürülüb. Açar adları Python `color-*` tokenlərinin dotted-C#
-        variantlarıdır (Python `color-bg-primary` → `Bg.Primary`).
+        KompasOS Light Theme — tünd referansın («lime on near-black») işıqlı əkizi.
+
+        Tərcümə qaydası:
+          • fon/kart tərsinə çevrilir (qara→ağ), neytrallar eyni «isti-boz» oxda qalır;
+          • laym FON kimi qalır (düymə/aktiv chip) — üstündəki mətn yenə TÜND;
+          • laym MƏTN/İKON kimi işlənəndə ağ fonda oxunmur (1.1:1), ona görə
+            `Accent.Primary` işıqlıda kalibrlənmiş TÜND laym #4F6300-dur (≈7.4:1).
 
         Bu fayl və `KompasColors.Dark.xaml` PARALEL olmalıdır — hər açar hər
         iki faylda mütləq var, əks halda tema keçidində boş fırça (crash) olur.
@@ -13,40 +17,43 @@
 
     <!-- =========================== FONLAR =========================== -->
     <Color x:Key="Bg.PrimaryColor">#FFFFFFFF</Color>
-    <Color x:Key="Bg.SurfaceColor">#FFF2F2F4</Color>
+    <Color x:Key="Bg.SurfaceColor">#FFF2F2F0</Color>
     <Color x:Key="Bg.ElevatedColor">#FFFFFFFF</Color>
-    <Color x:Key="Bg.SunkenColor">#FFE8E8EA</Color>
-    <Color x:Key="Bg.ContentColor">#FFF5F5F7</Color>
+    <Color x:Key="Bg.SunkenColor">#FFE8E8E4</Color>
+    <Color x:Key="Bg.ContentColor">#FFF7F7F5</Color>
     <Color x:Key="Bg.CardColor">#FFFFFFFF</Color>
-    <!-- Data table zebra + hover — Bg.Surface-ə çox yaxın alt tonlar (Fluent 2 subtle stripe). -->
-    <Color x:Key="Bg.Surface.AltColor">#FFEDEDF0</Color>
-    <Color x:Key="Bg.HoverColor">#14000000</Color>
+    <!-- Data table zebra + hover — Bg.Surface-ə çox yaxın alt tonlar. -->
+    <Color x:Key="Bg.Surface.AltColor">#FFEDEDEA</Color>
+    <Color x:Key="Bg.HoverColor">#12000000</Color>
     <Color x:Key="Bg.SidebarColor">#FFFFFFFF</Color>
     <Color x:Key="Bg.HeaderColor">#FFFFFFFF</Color>
-    <Color x:Key="Bg.TitlebarColor">#FF1D1F24</Color>
+    <Color x:Key="Bg.TitlebarColor">#FF141414</Color>
     <Color x:Key="Bg.SplashColor">#FFFFFFFF</Color>
 
     <!-- =========================== MƏTN =========================== -->
-    <Color x:Key="Text.PrimaryColor">#FF0B1D3A</Color>
-    <Color x:Key="Text.SecondaryColor">#FF4A5568</Color>
-    <Color x:Key="Text.MutedColor">#FF5A6880</Color>
-    <Color x:Key="Text.DisabledColor">#FF6E7890</Color>
-    <Color x:Key="Text.PlaceholderColor">#FF677689</Color>
-    <Color x:Key="Text.OnAccentColor">#FFFFFFFF</Color>
-    <Color x:Key="Text.OnActionColor">#FFFFFFFF</Color>
+    <Color x:Key="Text.PrimaryColor">#FF0A0A0A</Color>
+    <Color x:Key="Text.SecondaryColor">#FF6B6B6B</Color>
+    <Color x:Key="Text.MutedColor">#FF5F5F5F</Color>
+    <Color x:Key="Text.DisabledColor">#FF8E8E8E</Color>
+    <Color x:Key="Text.PlaceholderColor">#FF7A7A7A</Color>
+    <!-- Laym səthin üstündəki mətn — hər iki temada TÜND. -->
+    <Color x:Key="Text.OnAccentColor">#FF0A0A0A</Color>
+    <Color x:Key="Text.OnActionColor">#FF0A0A0A</Color>
+    <!-- Bax Dark faylındakı izah: işıqlıda `State.*` TÜND tondur → üstündə AĞ mətn. -->
+    <Color x:Key="Text.OnSolidColor">#FFFFFFFF</Color>
 
     <!-- =========================== VURĞU (interaktiv) =========================== -->
-    <!-- Python `color-accent` işıqlıda AMBER-in kalibrlənmiş tünd variantı #9A5F00. -->
-    <Color x:Key="Accent.PrimaryColor">#FF9A5F00</Color>
-    <Color x:Key="Accent.HoverColor">#FF824F00</Color>
-    <Color x:Key="Accent.PressedColor">#FF6B4100</Color>
-    <Color x:Key="Accent.SubtleColor">#FFFDF3E0</Color>
+    <!-- Ağ fonda oxunan tünd laym (mətn/ikon/fokus üçün). -->
+    <Color x:Key="Accent.PrimaryColor">#FF4F6300</Color>
+    <Color x:Key="Accent.HoverColor">#FF3F5000</Color>
+    <Color x:Key="Accent.PressedColor">#FF2F3C00</Color>
+    <Color x:Key="Accent.SubtleColor">#FFF3FBD8</Color>
 
     <!-- =========================== ƏSAS HƏRƏKƏT DÜYMƏSİ =========================== -->
-    <!-- Python: LIGHT-də `color-action-bg` = BRAND_NAVY, DARK-də BRAND_AMBER. -->
-    <Color x:Key="Action.BgColor">#FF0B1D3A</Color>
-    <Color x:Key="Action.HoverColor">#FF16305C</Color>
-    <Color x:Key="Action.PressedColor">#FF071426</Color>
+    <!-- Düymə FONU hər iki temada eyni parlaq laymdır — brend tanınması buradadır. -->
+    <Color x:Key="Action.BgColor">#FFDFFF4F</Color>
+    <Color x:Key="Action.HoverColor">#FFD3F836</Color>
+    <Color x:Key="Action.PressedColor">#FFC0E822</Color>
 
     <!-- =========================== SEMANTİK =========================== -->
     <Color x:Key="State.SuccessColor">#FF1E7A46</Color>
@@ -58,43 +65,49 @@
     <Color x:Key="State.WarningBgColor">#FFFDF1DC</Color>
     <Color x:Key="State.DangerBgColor">#FFFDF1F1</Color>
     <Color x:Key="State.InfoBgColor">#FFE8F2FB</Color>
-    <Color x:Key="State.NeutralBgColor">#FFEFEFF1</Color>
+    <Color x:Key="State.NeutralBgColor">#FFEFEFEC</Color>
 
     <!-- =========================== STRUKTUR =========================== -->
-    <Color x:Key="Border.DefaultColor">#FF86868B</Color>
-    <Color x:Key="Border.StrongColor">#FF6E6E73</Color>
-    <Color x:Key="Border.SubtleColor">#FFDCDCE0</Color>
-    <Color x:Key="Border.CardColor">#FFEDEEF2</Color>
-    <Color x:Key="Border.SidebarColor">#FFE5E5EA</Color>
-    <Color x:Key="Border.HeaderColor">#FFE5E5EA</Color>
-    <Color x:Key="Border.DividerColor">#FFEFEFF1</Color>
+    <Color x:Key="Border.DefaultColor">#FF9A9A96</Color>
+    <Color x:Key="Border.StrongColor">#FF77776F</Color>
+    <Color x:Key="Border.SubtleColor">#FFE2E2DE</Color>
+    <Color x:Key="Border.CardColor">#FFE6E6E2</Color>
+    <Color x:Key="Border.SidebarColor">#FFE6E6E2</Color>
+    <Color x:Key="Border.HeaderColor">#FFE6E6E2</Color>
+    <Color x:Key="Border.DividerColor">#FFEDEDEA</Color>
 
-    <Color x:Key="Focus.RingColor">#FF9A5F00</Color>
-    <!-- Tünd səthdə (aktiv nav həbi) fokus halqası AMBER olmalıdır — dərin amber orada 2.39:1 verir. -->
-    <Color x:Key="Focus.RingOnDarkColor">#FFF5A623</Color>
+    <Color x:Key="Focus.RingColor">#FF4F6300</Color>
+    <!-- Tünd səthdə (aktiv nav həbi, titlebar) fokus halqası parlaq laym olmalıdır. -->
+    <Color x:Key="Focus.RingOnDarkColor">#FFDFFF4F</Color>
 
-    <Color x:Key="Overlay.ScrimColor">#990B1D3A</Color>
+    <Color x:Key="Overlay.ScrimColor">#99141414</Color>
 
     <!-- =========================== PIN (AAA kontrast) =========================== -->
     <Color x:Key="Pin.BgColor">#FFFFFFFF</Color>
-    <Color x:Key="Pin.TextColor">#FF0B1D3A</Color>
+    <Color x:Key="Pin.TextColor">#FF0A0A0A</Color>
 
     <!-- =========================== ÖRTÜK (shell) =========================== -->
-    <Color x:Key="Titlebar.BgColor">#FF1D1F24</Color>
-    <Color x:Key="Titlebar.TextColor">#FFDCE4F0</Color>
-    <Color x:Key="Titlebar.ControlColor">#FFA9B6CB</Color>
-    <Color x:Key="Titlebar.ControlHoverColor">#FF2B2F36</Color>
+    <Color x:Key="Titlebar.BgColor">#FF141414</Color>
+    <Color x:Key="Titlebar.TextColor">#FFE4E4E0</Color>
+    <Color x:Key="Titlebar.ControlColor">#FFAFAFA8</Color>
+    <Color x:Key="Titlebar.ControlHoverColor">#FF2B2B28</Color>
 
-    <Color x:Key="Nav.ItemTextColor">#FF33405C</Color>
-    <Color x:Key="Nav.ItemIconColor">#FF7B8AA3</Color>
+    <Color x:Key="Nav.ItemTextColor">#FF3A3A3A</Color>
+    <Color x:Key="Nav.ItemIconColor">#FF6B6B6B</Color>
+    <!-- Aktiv nav = TÜND dolu dairə/həb (dark-da ağ); içindəki ikon+mətn AĞ. -->
     <Color x:Key="Nav.ActiveTextColor">#FFFFFFFF</Color>
-    <!-- Hover fon: sidebar-in ağ fonunda çox az fərqli qalın çalar (2E3440 alfa 10%-ə uyğun). -->
-    <Color x:Key="Nav.HoverBgColor">#14000000</Color>
+    <Color x:Key="Nav.ActiveBgColor">#FF141414</Color>
+    <Color x:Key="Nav.HoverBgColor">#12000000</Color>
 
     <!-- =========================== QRAFİK / SKELET =========================== -->
-    <Color x:Key="Chart.BarColor">#FF0B1D3A</Color>
-    <Color x:Key="Skeleton.PrimaryColor">#FFE8E8EA</Color>
-    <Color x:Key="Skeleton.AltColor">#FFF0F0F2</Color>
+    <Color x:Key="Chart.BarColor">#FF141414</Color>
+    <Color x:Key="Skeleton.PrimaryColor">#FFE8E8E4</Color>
+    <Color x:Key="Skeleton.AltColor">#FFF0F0EC</Color>
+
+    <!-- =========================== BREND AKSENTİ (tema-adaptiv) =========================== -->
+    <!-- Bax Dark faylındakı izah: `Brand.Amber` tarixi addır, indi laymı daşıyır və
+         işıqlıda mütləq TÜND variantı olmalıdır (ikon/mətn kimi işlənir). -->
+    <Color x:Key="Brand.AmberColor">#FF4F6300</Color>
 
     <!-- ==================================================================== -->
     <!-- SolidColorBrush istinadları                                           -->
@@ -120,6 +133,7 @@
     <SolidColorBrush x:Key="Text.Placeholder" Color="{StaticResource Text.PlaceholderColor}" />
     <SolidColorBrush x:Key="Text.OnAccent" Color="{StaticResource Text.OnAccentColor}" />
     <SolidColorBrush x:Key="Text.OnAction" Color="{StaticResource Text.OnActionColor}" />
+    <SolidColorBrush x:Key="Text.OnSolid" Color="{StaticResource Text.OnSolidColor}" />
 
     <SolidColorBrush x:Key="Accent.Primary" Color="{StaticResource Accent.PrimaryColor}" />
     <SolidColorBrush x:Key="Accent.Hover" Color="{StaticResource Accent.HoverColor}" />
@@ -163,11 +177,14 @@
     <SolidColorBrush x:Key="Nav.ItemText" Color="{StaticResource Nav.ItemTextColor}" />
     <SolidColorBrush x:Key="Nav.ItemIcon" Color="{StaticResource Nav.ItemIconColor}" />
     <SolidColorBrush x:Key="Nav.ActiveText" Color="{StaticResource Nav.ActiveTextColor}" />
+    <SolidColorBrush x:Key="Nav.ActiveBg" Color="{StaticResource Nav.ActiveBgColor}" />
     <SolidColorBrush x:Key="Nav.HoverBg" Color="{StaticResource Nav.HoverBgColor}" />
 
     <SolidColorBrush x:Key="Chart.Bar" Color="{StaticResource Chart.BarColor}" />
     <SolidColorBrush x:Key="Skeleton.Primary" Color="{StaticResource Skeleton.PrimaryColor}" />
     <SolidColorBrush x:Key="Skeleton.Alt" Color="{StaticResource Skeleton.AltColor}" />
+
+    <SolidColorBrush x:Key="Brand.Amber" Color="{StaticResource Brand.AmberColor}" />
 
     <!-- =========================== BRAND LOGO (tema-adaptiv) =========================== -->
     <!-- Açıq fon üçün tünd loqo. Dark cütü `logo_dark.png` işə salır. -->
@@ -181,8 +198,8 @@
     <!-- =========================== LIQUID GLASS (Faza 8) =========================== -->
     <!-- Işıqlıda glass: off-white 80% + qara subtle border. Blur/highlight parametrləri
          Themes/LiquidGlass.xaml-a bağlıdır — DynamicResource ilə tema-adaptivdir. -->
-    <Color x:Key="Glass.BgColor">#CCF5F5F7</Color>
-    <Color x:Key="Glass.BorderColor">#40000000</Color>
+    <Color x:Key="Glass.BgColor">#CCFFFFFF</Color>
+    <Color x:Key="Glass.BorderColor">#26000000</Color>
     <Color x:Key="Glass.HighlightColor">#40FFFFFF</Color>
     <SolidColorBrush x:Key="Glass.Bg" Color="{StaticResource Glass.BgColor}" />
     <SolidColorBrush x:Key="Glass.Border" Color="{StaticResource Glass.BorderColor}" />

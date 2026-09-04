@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -30,13 +30,44 @@ public partial class PosThresholdViewModel : ObservableObject
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<PosThresholdViewModel> _log;
 
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public ObservableCollection<EmployeeChoice> Employees { get; } = new();
 
     /// <summary>Rol × Limit matrisi — skeleton. `IPosThresholdRepository.ListForTenantAsync`
     /// portu yaranana qədər in-memory işçi siyahısı üzərində scan edilir.</summary>
     public ObservableCollection<RoleMatrixRow> RoleMatrix { get; } = new();
+
+    /// <summary>Y-18 — işçi siyahısı + rol matrisi yükləməsinin nəsil sayğacı.</summary>
+    private readonly LoadGeneration _screenLoads = new();
+
+    /// <summary>
+    /// Y-18 — seçilmiş işçinin POS həddi. Köhnəlmiş nəticə burada birbaşa pul riskidir:
+    /// ekranda A işçisinin adı, sahələrdə isə B-nin endirim faizi qalsa, «Yadda saxla»
+    /// A-ya B-nin səlahiyyət həddini verir.
+    /// </summary>
+    private readonly LoadGeneration _thresholdLoads = new();
 
     [ObservableProperty] private EmployeeChoice? _selectedEmployee;
     [ObservableProperty] private PosPermissionThreshold? _current;
@@ -63,30 +94,44 @@ public partial class PosThresholdViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
+        var load = _screenLoads.Begin();
         try
         {
             IsBusy = true;
             var list = await _directory.ListActiveAsync(_actor.CurrentScope);
+
+            if (load.IsStale) return;
+
             Employees.Clear();
             foreach (var e in list.OrderBy(e => e.FullName))
                 Employees.Add(new EmployeeChoice(e.Id, e.FullName));
-            await BuildRoleMatrixAsync(list);
+            await BuildRoleMatrixAsync(list, load);
+
+            if (load.IsStale) return;
             StatusMessage = $"{Employees.Count} aktiv işçi.";
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "İşçi siyahısı alınmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 
-    private async Task BuildRoleMatrixAsync(IReadOnlyList<KompasOS.Core.Interfaces.EmployeeSummary> employees)
+    /// <summary>
+    /// Rol matrisi işçi-başına sorğu edir, ona görə uzun sürür. Y-18: hər sətri əlavə
+    /// etməzdən əvvəl bileti yoxlayırıq — yeni yükləmə başlayıbsa yarımçıq matris cari
+    /// (yeni) siyahının üstünə yazılmamalıdır.
+    /// </summary>
+    private async Task BuildRoleMatrixAsync(
+        IReadOnlyList<KompasOS.Core.Interfaces.EmployeeSummary> employees,
+        LoadGeneration.LoadToken load)
     {
         RoleMatrix.Clear();
         // Rol üzrə qruplaşdır → hər rol üçün mövcud POS həddləri yığ (aktoru öz-özünə oxumamağı UC-si təmin edir).
         foreach (var g in employees.GroupBy(e => e.Role).OrderBy(g => (int)g.Key))
         {
+            if (load.IsStale) return;
             var thresholds = new List<KompasOS.Core.Domain.PosThresholds.PosPermissionThreshold>();
             foreach (var emp in g)
             {
@@ -148,14 +193,23 @@ public partial class PosThresholdViewModel : ObservableObject
 
     private async Task LoadThresholdAsync()
     {
+        var load = _thresholdLoads.Begin();
+
         Current = null;
         HasExistingActive = false;
-        if (SelectedEmployee is null) return;
+        var employee = SelectedEmployee;
+        if (employee is null) return;
 
         try
         {
             IsBusy = true;
-            Current = await _useCase.GetThresholdAsync(ScopeTenantId, _actor.ActorId, SelectedEmployee.Id);
+            var threshold = await _useCase.GetThresholdAsync(ScopeTenantId, _actor.ActorId, employee.Id);
+
+            // Y-18: gözləmə müddətində başqa işçi seçilibsə bu hədd BAŞQA adamındır —
+            // yazsaydıq, «Yadda saxla» cari işçiyə yad səlahiyyət həddi tətbiq edərdi.
+            if (load.IsStale) return;
+
+            Current = threshold;
             if (Current is null)
             {
                 MaxDiscountPct = 0m;
@@ -177,13 +231,13 @@ public partial class PosThresholdViewModel : ObservableObject
             }
             StatusMessage = null;
         }
-        catch (UnauthorizedAccessException uex) { StatusMessage = uex.Message; }
+        catch (UnauthorizedAccessException uex) { if (!load.IsStale) StatusMessage = uex.Message; }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "POS həddi alınmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 
     [RelayCommand]

@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Catalog.CatalogManagementView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Catalog.CatalogManagementView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -23,10 +23,6 @@
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0">
                 <TextBlock Text="Kataloqlar" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
-                <TextBlock Text="İş Rejimləri, Cərimə Növləri, İcazə Növləri — hər tab öz səlahiyyəti ilə açılır. Silmə YOX, yalnız deaktiv (audit izi qorunur)."
-                           Style="{StaticResource Text.Caption}"
-                           Foreground="{DynamicResource Text.Secondary}"
-                           Margin="0,4,0,0" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                 <Button Style="{StaticResource MaterialDesignOutlinedButton}"
@@ -57,12 +53,19 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <!-- Yeni əlavə paneli -->
+                    <!--
+                      Yeni əlavə paneli.
+                      Y-58: qapı `Visibility`-dədir, `IsEnabled`-də YOX. Boz-lanmış forma
+                      «bu katalogda yazma əməliyyatı var, sənə qadağandır» faktını, sahə
+                      adları ilə birlikdə, hər baxıcıya göstərirdi — CLAUDE.md «UI never
+                      renders content a role isn't authorized for, even in a disabled state».
+                      İcazəsi olmayan istifadəçi kataloqu YALNIZ oxuyur.
+                    -->
                     <materialDesign:Card Grid.Row="0"
                                          Padding="{StaticResource Padding.Md}"
                                          UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                          Background="{DynamicResource Bg.Card}"
-                                         IsEnabled="{Binding CanEditWorkModes}"
+                                         Visibility="{Binding CanEditWorkModes, Converter={StaticResource BoolToVisibility}}"
                                          Margin="0,0,0,12">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -104,38 +107,92 @@
                                                          Background="{DynamicResource Bg.Card}"
                                                          Margin="0,0,0,8">
                                         <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource Text.Primary}" />
-                                                <TextBlock Text="{Binding ScheduleLabel}"
-                                                           Style="{StaticResource Text.Caption}"
-                                                           Foreground="{DynamicResource Text.Secondary}"
-                                                           Margin="0,2,0,0" />
-                                            </StackPanel>
-                                            <Grid Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                                                <haulix:StatusBadge Kind="Aktiv" Label="{Binding StatusAz}"
-                                                                    Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}" />
-                                                <haulix:StatusBadge Kind="Diqqət" Label="{Binding StatusAz}"
-                                                                    Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
-                                            </Grid>
-                                            <Button Grid.Column="2"
-                                                    Style="{StaticResource MaterialDesignOutlinedButton}"
-                                                    BorderBrush="{DynamicResource State.Danger}"
-                                                    Foreground="{DynamicResource State.Danger}"
-                                                    IsEnabled="{Binding IsActive}"
-                                                    Command="{Binding DataContext.DeactivateWorkModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    ToolTip="Deaktiv et (silinmir)">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <materialDesign:PackIcon Kind="ArchiveOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                    <TextBlock Text="Deaktiv" FontWeight="SemiBold" />
+                                            <!-- ═══ BAXIŞ REJİMİ ═══ -->
+                                            <Grid Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource Text.Primary}" />
+                                                    <TextBlock Text="{Binding ScheduleLabel}"
+                                                               Style="{StaticResource Text.Caption}"
+                                                               Foreground="{DynamicResource Text.Secondary}"
+                                                               Margin="0,2,0,0" />
                                                 </StackPanel>
-                                            </Button>
+                                                <Grid Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                    <haulix:StatusBadge Kind="Aktiv" Label="{Binding StatusAz}"
+                                                                        Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}" />
+                                                    <haulix:StatusBadge Kind="Diqqət" Label="{Binding StatusAz}"
+                                                                        Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                                                </Grid>
+                                                <Button Grid.Column="2"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        IsEnabled="{Binding IsActive}"
+                                                        Visibility="{Binding DataContext.CanEditWorkModes, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"
+                                                        Margin="0,0,8,0"
+                                                        ToolTip="Adı və qrafiki dəyiş"
+                                                        Command="{Binding DataContext.BeginEditWorkModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="PencilOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="Düzəliş" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="3"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        BorderBrush="{DynamicResource State.Danger}"
+                                                        Foreground="{DynamicResource State.Danger}"
+                                                        IsEnabled="{Binding IsActive}"
+                                                        Visibility="{Binding DataContext.CanEditWorkModes, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"
+                                                        Command="{Binding DataContext.DeactivateWorkModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip="Deaktiv et (silinmir)">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="ArchiveOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="Deaktiv" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+
+                                            <!-- ═══ REDAKTƏ REJİMİ ═══ -->
+                                            <Grid Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0"
+                                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                                         materialDesign:HintAssist.Hint="Ad"
+                                                         Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                                                         Margin="0,0,12,0" />
+                                                <TextBox Grid.Column="1"
+                                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                                         materialDesign:HintAssist.Hint="Qrafik (məs. 09:00–18:00)"
+                                                         Text="{Binding EditScheduleLabel, UpdateSourceTrigger=PropertyChanged}"
+                                                         Margin="0,0,12,0" />
+                                                <Button Grid.Column="2"
+                                                        Style="{StaticResource Button.Primary}"
+                                                        Margin="0,0,8,0"
+                                                        Command="{Binding DataContext.SaveWorkModeEditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="ContentSave" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="Yadda saxla" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="3"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        Command="{Binding DataContext.CancelEditWorkModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <TextBlock Text="Ləğv et" FontWeight="SemiBold" />
+                                                </Button>
+                                            </Grid>
                                         </Grid>
                                     </materialDesign:Card>
                                 </DataTemplate>
@@ -162,7 +219,7 @@
                                          Padding="{StaticResource Padding.Md}"
                                          UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                          Background="{DynamicResource Bg.Card}"
-                                         IsEnabled="{Binding CanEditFineTypes}"
+                                         Visibility="{Binding CanEditFineTypes, Converter={StaticResource BoolToVisibility}}"
                                          Margin="0,0,0,12">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -202,50 +259,108 @@
                                                          Background="{DynamicResource Bg.Card}"
                                                          Margin="0,0,0,8">
                                         <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Text="{Binding AmountText}"
-                                                       FontFamily="{StaticResource Font.Mono}"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource Text.Primary}"
-                                                       VerticalAlignment="Center"
-                                                       Margin="12,0" />
-                                            <Border Grid.Column="2"
-                                                    Padding="10,4"
-                                                    CornerRadius="{StaticResource Radius.Pill}"
-                                                    VerticalAlignment="Center"
-                                                    Margin="0,0,12,0">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="{DynamicResource State.Success}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsActive}" Value="False">
-                                                                <Setter Property="Background" Value="{DynamicResource State.Warning}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock Text="{Binding StatusAz}" Foreground="White"
-                                                           FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                            </Border>
-                                            <Button Grid.Column="3"
-                                                    Style="{StaticResource MaterialDesignOutlinedButton}"
-                                                    BorderBrush="{DynamicResource State.Danger}"
-                                                    Foreground="{DynamicResource State.Danger}"
-                                                    IsEnabled="{Binding IsActive}"
-                                                    Command="{Binding DataContext.DeactivateFineTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <materialDesign:PackIcon Kind="ArchiveOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                    <TextBlock Text="Deaktiv" FontWeight="SemiBold" />
-                                                </StackPanel>
-                                            </Button>
+                                            <!-- ═══ BAXIŞ REJİMİ ═══ -->
+                                            <Grid Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding AmountText}"
+                                                           FontFamily="{StaticResource Font.Mono}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Text.Primary}"
+                                                           VerticalAlignment="Center"
+                                                           Margin="12,0" />
+                                                <Border Grid.Column="2"
+                                                        Padding="10,4"
+                                                        CornerRadius="{StaticResource Radius.Pill}"
+                                                        VerticalAlignment="Center"
+                                                        Margin="0,0,12,0">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                                                    <Setter Property="Background" Value="{DynamicResource State.Warning}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding StatusAz}" Foreground="{DynamicResource Text.OnSolid}"
+                                                               FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
+                                                </Border>
+
+                                                <!-- Qiymət düzəlişi: yalnız AKTİV növ üçün — deaktiv növ yeni
+                                                     cərimədə onsuz da seçilə bilmir, qiymətini dəyişmək mənasızdır. -->
+                                                <Button Grid.Column="3"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        IsEnabled="{Binding IsActive}"
+                                                        Visibility="{Binding DataContext.CanEditFineTypes, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"
+                                                        Margin="0,0,8,0"
+                                                        ToolTip="Adı və standart məbləği dəyiş"
+                                                        Command="{Binding DataContext.BeginEditFineTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="PencilOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="Düzəliş" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="4"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        BorderBrush="{DynamicResource State.Danger}"
+                                                        Foreground="{DynamicResource State.Danger}"
+                                                        IsEnabled="{Binding IsActive}"
+                                                        Visibility="{Binding DataContext.CanEditFineTypes, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"
+                                                        Command="{Binding DataContext.DeactivateFineTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="ArchiveOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="Deaktiv" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+
+                                            <!-- ═══ REDAKTƏ REJİMİ ═══ -->
+                                            <Grid Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="180" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0"
+                                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                                         materialDesign:HintAssist.Hint="Ad"
+                                                         Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                                                         Margin="0,0,12,0" />
+                                                <TextBox Grid.Column="1"
+                                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                                         materialDesign:HintAssist.Hint="Standart məbləğ (5.00)"
+                                                         FontFamily="{StaticResource Font.Mono}"
+                                                         Text="{Binding EditAmountText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Margin="0,0,12,0" />
+                                                <Button Grid.Column="2"
+                                                        Style="{StaticResource Button.Primary}"
+                                                        Margin="0,0,8,0"
+                                                        Command="{Binding DataContext.SaveFineTypeEditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="ContentSave" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="Yadda saxla" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="3"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        Command="{Binding DataContext.CancelEditFineTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <TextBlock Text="Ləğv et" FontWeight="SemiBold" />
+                                                </Button>
+                                            </Grid>
                                         </Grid>
                                     </materialDesign:Card>
                                 </DataTemplate>
@@ -272,7 +387,7 @@
                                          Padding="{StaticResource Padding.Md}"
                                          UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                          Background="{DynamicResource Bg.Card}"
-                                         IsEnabled="{Binding CanEditLeaveTypes}"
+                                         Visibility="{Binding CanEditLeaveTypes, Converter={StaticResource BoolToVisibility}}"
                                          Margin="0,0,0,12">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -312,50 +427,105 @@
                                                          Background="{DynamicResource Bg.Card}"
                                                          Margin="0,0,0,8">
                                         <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1"
-                                                       Text="{Binding DefaultDurationMinutes, StringFormat='{}{0} dəq.'}"
-                                                       FontFamily="{StaticResource Font.Mono}"
-                                                       Foreground="{DynamicResource Text.Secondary}"
-                                                       VerticalAlignment="Center"
-                                                       Margin="12,0" />
-                                            <Border Grid.Column="2"
-                                                    Padding="10,4"
-                                                    CornerRadius="{StaticResource Radius.Pill}"
-                                                    VerticalAlignment="Center"
-                                                    Margin="0,0,12,0">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="{DynamicResource State.Success}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsActive}" Value="False">
-                                                                <Setter Property="Background" Value="{DynamicResource State.Warning}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock Text="{Binding StatusAz}" Foreground="White"
-                                                           FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
-                                            </Border>
-                                            <Button Grid.Column="3"
-                                                    Style="{StaticResource MaterialDesignOutlinedButton}"
-                                                    BorderBrush="{DynamicResource State.Danger}"
-                                                    Foreground="{DynamicResource State.Danger}"
-                                                    IsEnabled="{Binding IsActive}"
-                                                    Command="{Binding DataContext.DeactivateLeaveTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <materialDesign:PackIcon Kind="ArchiveOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                    <TextBlock Text="Deaktiv" FontWeight="SemiBold" />
-                                                </StackPanel>
-                                            </Button>
+                                            <!-- ═══ BAXIŞ REJİMİ ═══ -->
+                                            <Grid Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding DefaultDurationMinutes, StringFormat='{}{0} dəq.'}"
+                                                           FontFamily="{StaticResource Font.Mono}"
+                                                           Foreground="{DynamicResource Text.Secondary}"
+                                                           VerticalAlignment="Center"
+                                                           Margin="12,0" />
+                                                <Border Grid.Column="2"
+                                                        Padding="10,4"
+                                                        CornerRadius="{StaticResource Radius.Pill}"
+                                                        VerticalAlignment="Center"
+                                                        Margin="0,0,12,0">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="{DynamicResource State.Success}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                                                    <Setter Property="Background" Value="{DynamicResource State.Warning}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding StatusAz}" Foreground="{DynamicResource Text.OnSolid}"
+                                                               FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
+                                                </Border>
+                                                <Button Grid.Column="3"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        IsEnabled="{Binding IsActive}"
+                                                        Visibility="{Binding DataContext.CanEditLeaveTypes, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"
+                                                        Margin="0,0,8,0"
+                                                        ToolTip="Adı və standart müddəti dəyiş"
+                                                        Command="{Binding DataContext.BeginEditLeaveTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="PencilOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="Düzəliş" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="4"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        BorderBrush="{DynamicResource State.Danger}"
+                                                        Foreground="{DynamicResource State.Danger}"
+                                                        IsEnabled="{Binding IsActive}"
+                                                        Visibility="{Binding DataContext.CanEditLeaveTypes, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"
+                                                        Command="{Binding DataContext.DeactivateLeaveTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="ArchiveOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="Deaktiv" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+
+                                            <!-- ═══ REDAKTƏ REJİMİ ═══ -->
+                                            <Grid Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="180" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0"
+                                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                                         materialDesign:HintAssist.Hint="Ad"
+                                                         Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                                                         Margin="0,0,12,0" />
+                                                <TextBox Grid.Column="1"
+                                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                                         materialDesign:HintAssist.Hint="Standart müddət (dəq)"
+                                                         FontFamily="{StaticResource Font.Mono}"
+                                                         Text="{Binding EditDurationText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Margin="0,0,12,0" />
+                                                <Button Grid.Column="2"
+                                                        Style="{StaticResource Button.Primary}"
+                                                        Margin="0,0,8,0"
+                                                        Command="{Binding DataContext.SaveLeaveTypeEditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="ContentSave" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="Yadda saxla" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="3"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        Command="{Binding DataContext.CancelEditLeaveTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <TextBlock Text="Ləğv et" FontWeight="SemiBold" />
+                                                </Button>
+                                            </Grid>
                                         </Grid>
                                     </materialDesign:Card>
                                 </DataTemplate>

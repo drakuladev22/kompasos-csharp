@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain;
 using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Domain.SalesPoints;
 using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
@@ -24,15 +25,45 @@ public sealed class SalesPointsUseCase
     private readonly IServerClock _clock;
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _audit;
+    private readonly ISystemLimits _limits;
 
+    /// <param name="limits">
+    /// <b>Y-32 — MƏCBURİDİR:</b> <c>SALES_POINTS_DISPUTE_WINDOW_HOURS</c> Root parametri
+    /// əvvəl HEÇ KİM tərəfindən oxunmurdu — pəncərə sabit 72 saat idi və sahibkar dəyəri
+    /// dəyişəndə heç nə baş vermirdi (ölü açar). Etiraz pəncərəsi işçinin xalını (yəni
+    /// pulunu) mübahisə etmə hüququdur, ona görə mənbə opsional asılılıq ola bilməz.
+    /// </param>
     public SalesPointsUseCase(
         IPointsEntryRepository repo, IServerClock clock,
-        IDomainEventDispatcher events, IAuditLog audit)
+        IDomainEventDispatcher events, IAuditLog audit,
+        ISystemLimits limits)
     {
         _repo = repo;
         _clock = clock;
         _events = events;
         _audit = audit;
+        _limits = limits ?? throw new ArgumentNullException(nameof(limits));
+    }
+
+    /// <summary>
+    /// Y-32 — tenant-ın xal etiraz pəncərəsi (saat).
+    /// <para>
+    /// <b>Sətrin ÖZÜNƏ yazılır</b> (<see cref="PointsEntry.DisputeWindowHours"/>), çünki
+    /// pəncərə <c>awarded_at</c>-dan sayılır: sonradan dəyişən Root dəyəri ARTIQ yazılmış
+    /// sətirlərin müddətini geriyə dönüb uzatmamalı/qısaltmamalıdır (Python
+    /// <c>_dispute_window_hours</c> ilə eyni əsaslandırma).
+    /// </para>
+    /// <para>
+    /// Qüsurlu (≤0) dəyər SPEC defoltuna düşür — sıfır pəncərə işçinin etiraz hüququnu
+    /// tamamilə silərdi (cərimə pəncərəsi ilə eyni normallaşdırma).
+    /// </para>
+    /// </summary>
+    private async Task<int> ResolveDisputeWindowHoursAsync(TenantScope scope, CancellationToken ct)
+    {
+        var hours = await _limits
+            .GetIntAsync(scope, SystemLimitKey.SalesPointsDisputeWindowHours, ct)
+            .ConfigureAwait(false);
+        return hours > 0 ? hours : PointsEntry.DefaultDisputeWindowHours;
     }
 
     /// <summary>
@@ -43,7 +74,7 @@ public sealed class SalesPointsUseCase
         Guid tenantId, Guid employeeId, Guid storeId, int points,
         MatchConfidence confidence = MatchConfidence.ExactMatch,
         Guid? salesTransactionId = null, Money? grossAmount = null,
-        int disputeWindowHours = PointsEntry.DefaultDisputeWindowHours,
+        int? disputeWindowHours = null,
         CancellationToken ct = default)
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
@@ -56,20 +87,37 @@ public sealed class SalesPointsUseCase
         Guid tenantId, Guid employeeId, Guid storeId, int points,
         MatchConfidence confidence = MatchConfidence.ExactMatch,
         Guid? salesTransactionId = null, Money? grossAmount = null,
-        int disputeWindowHours = PointsEntry.DefaultDisputeWindowHours,
+        int? disputeWindowHours = null,
         CancellationToken ct = default) =>
         AwardInternalAsync(tenantId, employeeId, storeId, points, confidence, salesTransactionId, grossAmount, disputeWindowHours, ct);
 
+    /// <param name="disputeWindowHours"><c>null</c> = tenant parametrindən oxu (normal yol).
+    /// Açıq dəyər yalnız miqrasiya/idxal kimi sətrin öz tarixi pəncərəsi bilinən hallar üçündür.</param>
     private async Task<PointsResult> AwardInternalAsync(
         Guid tenantId, Guid employeeId, Guid storeId, int points,
         MatchConfidence confidence,
         Guid? salesTransactionId, Money? grossAmount,
-        int disputeWindowHours,
+        int? disputeWindowHours,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
+        // Senior review #19 fix: use-case-də range check yoxdur (aqreqat daxildə edir amma
+        // aqreqata çatanadək çağıran int.MinValue göndərə bilir). Ağıllı sərhəd:
+        // bir əməliyyatda 100 000 xaldan çox verilə bilməz (məntiqli iş aralığı).
+        if (points < -100_000 || points > 100_000)
+            throw new ArgumentOutOfRangeException(nameof(points),
+                $"Points sərhəddən kənardır ({points}). -100000..100000 aralığında olmalıdır.");
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new PointsResult(PointsOutcome.UntrustedClock, null);
+
+        // Y-32: pəncərə YARADILIŞ anında dondurulur — Root sonradan dəyəri dəyişsə artıq
+        // verilmiş xalların müddəti geriyə dönüb dəyişmir.
+        var effectiveWindowHours = disputeWindowHours
+            ?? await ResolveDisputeWindowHoursAsync(auditScope, ct).ConfigureAwait(false);
 
         PointsEntry entry;
         try
@@ -79,13 +127,13 @@ public sealed class SalesPointsUseCase
                 employeeId: employeeId, storeId: storeId,
                 points: points, awardedAt: now,
                 confidence: confidence, salesTransactionId: salesTransactionId,
-                grossAmount: grossAmount, disputeWindowHours: disputeWindowHours);
+                grossAmount: grossAmount, disputeWindowHours: effectiveWindowHours);
         }
         catch (InvalidPointsException) { return new PointsResult(PointsOutcome.InvalidPoints, null); }
         catch (InvalidOperationException) { return new PointsResult(PointsOutcome.InvalidInput, null); }
 
         await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("points.award", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("points.award", employeeId, auditScope, ct).ConfigureAwait(false);
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 
@@ -109,6 +157,8 @@ public sealed class SalesPointsUseCase
     private async Task<PointsResult> OpenDisputeInternalAsync(
         Guid tenantId, Guid entryId, string reason, CancellationToken ct)
     {
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new PointsResult(PointsOutcome.UntrustedClock, null);
@@ -123,6 +173,10 @@ public sealed class SalesPointsUseCase
         }
 
         await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
+        // BUG FIX (audit boşluğu): etiraz açılışı audit-ə YAZILMIRDI — yalnız `Award` yazırdı.
+        // CLAUDE.md §5 qırmızı xətti: "hər manual override, DB switch və ETİRAZ QƏRARI
+        // dəyişilməz audit log-a yazılır". Subyekt işçidir (etirazı o açır).
+        await _audit.WriteAsync($"points.dispute.opened:{entry.Id}", entry.EmployeeId, auditScope, ct).ConfigureAwait(false);
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 
@@ -149,6 +203,8 @@ public sealed class SalesPointsUseCase
         Guid tenantId, Guid entryId, int newPoints, Guid decidedBy, string reason,
         CancellationToken ct)
     {
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new PointsResult(PointsOutcome.UntrustedClock, null);
@@ -156,11 +212,19 @@ public sealed class SalesPointsUseCase
         var entry = await _repo.GetByIdAsync(tenantId, entryId, ct).ConfigureAwait(false);
         if (entry is null) return new PointsResult(PointsOutcome.NotFound, null);
 
+        var previousPoints = entry.Points;
+
         try { entry.Correct(newPoints, decidedBy, now, reason); }
         catch (InvalidPointsException) { return new PointsResult(PointsOutcome.InvalidPoints, entry); }
         catch (InvalidOperationException) { return new PointsResult(PointsOutcome.InvalidState, entry); }
 
         await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
+        // BUG FIX (audit boşluğu): `decidedBy` parametr kimi gəlirdi və HEÇ YERƏ yazılmırdı —
+        // "kim düzəltdi" sualı cavabsız qalırdı. Subyekt QƏRARI VERƏNDİR (etiraz qərarının
+        // məsuliyyət daşıyıcısı); köhnə/yeni dəyər action sətrində görünür.
+        await _audit.WriteAsync(
+            $"points.appeal.corrected:{entry.Id}:{previousPoints}->{newPoints}",
+            decidedBy, auditScope, ct).ConfigureAwait(false);
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 
@@ -187,6 +251,8 @@ public sealed class SalesPointsUseCase
         Guid tenantId, Guid entryId, Guid decidedBy, string reason,
         CancellationToken ct)
     {
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new PointsResult(PointsOutcome.UntrustedClock, null);
@@ -198,6 +264,10 @@ public sealed class SalesPointsUseCase
         catch (InvalidOperationException) { return new PointsResult(PointsOutcome.InvalidState, entry); }
 
         await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
+        // BUG FIX (audit boşluğu): tam ləğv — xalın effektiv dəyərini sıfırlayan ƏN SƏRT qərar,
+        // amma audit izi yox idi. Orijinal sətir silinmir (REVERSED status əlavə olunur),
+        // audit sətri isə "kim ləğv etdi"ni sabitləyir.
+        await _audit.WriteAsync($"points.appeal.reversed:{entry.Id}", decidedBy, auditScope, ct).ConfigureAwait(false);
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 
@@ -224,6 +294,8 @@ public sealed class SalesPointsUseCase
         Guid tenantId, Guid entryId, Guid decidedBy, string reason,
         CancellationToken ct)
     {
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new PointsResult(PointsOutcome.UntrustedClock, null);
@@ -235,6 +307,9 @@ public sealed class SalesPointsUseCase
         catch (InvalidOperationException) { return new PointsResult(PointsOutcome.InvalidState, entry); }
 
         await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
+        // BUG FIX (audit boşluğu): RƏDD qərarı da audit tələb edir — «kim nə istədi və kim
+        // imtina etdi» sualı sonradan cavablana bilməlidir (təsdiq qədər vacib, bəlkə daha da).
+        await _audit.WriteAsync($"points.appeal.rejected:{entry.Id}", decidedBy, auditScope, ct).ConfigureAwait(false);
         return new PointsResult(PointsOutcome.Ok, entry);
     }
 }

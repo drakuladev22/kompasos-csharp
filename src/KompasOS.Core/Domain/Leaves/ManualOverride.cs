@@ -96,10 +96,61 @@ public sealed class ManualOverride
             "sorğu avtomatik ləğv olundu, orijinal vaxt qüvvədə qaldı.");
     }
 
+    /// <summary>Neçə dəqiqədir ikinci təsdiq gözləyir (timeout ölçüsü).</summary>
+    /// <remarks>
+    /// BUG FIX: əvvəl <c>(int)</c> KƏSİRDİ — timeout həddi 60 dəqiqə olduqda 59:59 gözləmə
+    /// <c>59</c> sayılıb <see cref="LeaveRequest.ExpireOverride"/>-dan düşürdü və gözləyən
+    /// düzəliş bir dövr də «asılı» qalırdı. Tavan yuvarlaqlaşdırma fail-closed istiqamətdədir:
+    /// təsdiqsiz düzəliş vaxtında LƏĞV olunur, orijinal vaxt qüvvədə qalır (bax MinuteRounding).
+    /// </remarks>
     public int WaitingMinutes(DateTimeOffset now)
     {
         RequireUtc(now, nameof(now));
-        return (int)((now - SystemTime).TotalMinutes);
+        return MinuteRounding.CeilingMinutes(now - SystemTime);
+    }
+
+    /// <summary>
+    /// K-16 — <c>manual_time_overrides</c> sətrindən BƏRPA.
+    /// <para>
+    /// <b>Vəziyyət maşınından KEÇMİR:</b> <see cref="Approve"/>/<see cref="Reject"/> təkrar
+    /// icra edilsəydi hər oxunuşda «operator öz override-ını özü təsdiqləyə bilməz» kimi
+    /// qaydalar yenidən yoxlanardı və keçmişdə yazılmış sətir bugünkü qaydaya görə oxuna
+    /// bilməzdi. Naxış <c>Fine.Reconstitute</c> / <c>LeaveRequest.Reconstitute</c> ilə eynidir.
+    /// </para>
+    /// <para>
+    /// <b>Niyə bu metod indi lazım oldu:</b> C# tərəfdə override HEÇ VAXT DB-yə yazılmırdı və
+    /// oxunmurdu — <c>LeaveRequest.Reconstitute</c> <c>Override</c>-ı <c>null</c> qoyurdu.
+    /// Nəticədə 30+ dəqiqəlik düzəliş tətbiq ediləndən sonra proqram sətri yenidən oxuyanda
+    /// «gözləyən override yoxdur» görürdü: ikinci təsdiq FİZİKİ OLARAQ mümkün deyildi və
+    /// operator təkrar cəhd də edə bilmirdi (<c>RequireNoPendingOverride</c> yalnız yaddaşda
+    /// işləyirdi). Bax K-16.
+    /// </para>
+    /// </summary>
+    /// <param name="rejectedBy"><c>null</c> + dolu <paramref name="rejectedAt"/> = qərarı
+    /// İNSAN deyil, timeout verib (M-5).</param>
+    public static ManualOverride Reconstitute(
+        Guid operatorId,
+        DateTimeOffset systemTime,
+        DateTimeOffset overriddenTime,
+        string reason,
+        int deltaMinutes,
+        bool requiresDualControl,
+        Guid? approvedBy,
+        DateTimeOffset? approvedAt,
+        Guid? rejectedBy,
+        DateTimeOffset? rejectedAt,
+        string? rejectionReason)
+    {
+        var over = new ManualOverride(
+            operatorId, systemTime, overriddenTime, reason, deltaMinutes, requiresDualControl)
+        {
+            ApprovedBy = approvedBy,
+            ApprovedAt = approvedAt,
+            RejectedBy = rejectedBy,
+            RejectedAt = rejectedAt,
+            RejectionReason = rejectionReason,
+        };
+        return over;
     }
 
     private void WriteRejection(Guid? rejectedBy, DateTimeOffset rejectedAt, string reason)

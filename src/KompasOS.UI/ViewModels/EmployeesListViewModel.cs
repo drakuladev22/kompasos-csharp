@@ -3,12 +3,12 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
-using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using KompasOS.UI.Services;
+using KompasOS.UI.Services.Employees;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.UI.ViewModels;
@@ -32,6 +32,7 @@ public partial class EmployeesListViewModel : ObservableObject
 
     private readonly IEmployeeDirectory _directory;
     private readonly ICurrentActorContext _actor;
+    private readonly IEmployeeFormLauncher _form;
     private readonly ILogger<EmployeesListViewModel> _log;
     private readonly List<EmployeeSummary> _all = new();
 
@@ -45,12 +46,27 @@ public partial class EmployeesListViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
-    public EmployeesListViewModel(IEmployeeDirectory directory, ICurrentActorContext actor, ILogger<EmployeesListViewModel> log)
+    public EmployeesListViewModel(
+        IEmployeeDirectory directory,
+        ICurrentActorContext actor,
+        IEmployeeFormLauncher form,
+        ILogger<EmployeesListViewModel> log)
     {
         _directory = directory;
         _actor = actor;
+        _form = form;
         _log = log;
     }
+
+    /// <summary>
+    /// «GÖRMƏK = SƏLAHİYYƏT»: səlahiyyəti olmayan istifadəçi «Yeni işçi» düyməsini SÖNÜK
+    /// görmür — düymə vizual ağacda ÜMUMİYYƏTLƏ olmur. Əsl qapı
+    /// <c>UserManagementUseCase.CreateEmployeeAsync</c>-dədir.
+    /// </summary>
+    public bool CanCreateEmployees => _actor.HasPermission(Permission.CanManageEmployees);
+
+    /// <summary>Boş vəziyyət kartındakı düymə də eyni qaydaya tabedir (mətn <c>null</c> = düymə yoxdur).</summary>
+    public string? CreateActionText => CanCreateEmployees ? "Yeni işçi əlavə et" : null;
 
     public async Task LoadAsync()
     {
@@ -134,17 +150,37 @@ public partial class EmployeesListViewModel : ObservableObject
         _ => role.ToString(),
     };
 
-    /// <summary>Real "Yeni işçi" forması növbəti iterasiyada gəlir (komanda başçısının tapşırığı) —
-    /// indi yalnız bildiriş.</summary>
-    [RelayCommand]
-    private void CreateEmployee()
+    /// <summary>
+    /// «Yeni işçi» modalını açır və uğurdan sonra siyahını yeniləyir.
+    /// <para>
+    /// Ləğv edilibsə HEÇ NƏ dəyişmir — nə status mətni, nə də yenidən yükləmə. «Ləğv etdim,
+    /// amma nəsə oldu» ən çaşdırıcı haldır.
+    /// </para>
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanCreateEmployee))]
+    private async Task CreateEmployeeAsync()
     {
-        MessageBox.Show(
-            "Yeni işçi formu hələ hazır deyil — bu funksiya növbəti iterasiyada əlavə olunacaq.",
-            "Tezliklə",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information);
+        if (IsBusy) return;
+        try
+        {
+            IsBusy = true;
+            var createdName = await _form.ShowCreateAsync();
+            if (createdName is null) return;
+
+            await LoadAsync();
+            // LoadAsync öz status mətnini yazır — nəticə ondan SONRA göstərilir.
+            StatusMessage = $"«{createdName}» yaradıldı — siyahı yeniləndi.";
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Yeni işçi forması açılmadı");
+            // «Log-a baxın» istifadəçiyə heç nə demir — səbəb mətni göstərilir.
+            StatusMessage = "Yeni işçi forması açılmadı: " + ex.Message;
+        }
+        finally { IsBusy = false; }
     }
+
+    private bool CanCreateEmployee() => CanCreateEmployees;
 }
 
 /// <summary>Bir işçi sətrinin göstərim modeli (Ad/Vəzifə/Mağaza əvvəlcədən hesablanıb).</summary>

@@ -1,5 +1,6 @@
-using System.Windows;
+using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.Master;
+using System.Windows;
 
 namespace KompasOS.UI.Views.Master;
 
@@ -13,7 +14,7 @@ public partial class KillSwitchOrderWizardWindow : Window
     {
         InitializeComponent();
         DataContext = vm;
-        Loaded += async (_, _) => await vm.LoadTenantsAsync();
+        this.LoadWhenAttached(() => vm.LoadTenantsAsync());
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

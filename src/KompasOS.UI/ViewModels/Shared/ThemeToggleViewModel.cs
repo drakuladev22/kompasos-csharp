@@ -10,14 +10,26 @@ namespace KompasOS.UI.ViewModels.Shared;
 /// Titlebar-dakı tema keçidi düyməsi üçün kiçik VM: ikon + tooltip cari
 /// seçimə uyğun yenilənir, klik dövrü Light → Dark → System → Light.
 /// </summary>
-public sealed class ThemeToggleViewModel : INotifyPropertyChanged
+public sealed class ThemeToggleViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly IThemeService _themeService;
+    private readonly EventHandler<ThemeMode> _themeChangedHandler;
+    private bool _disposed;
 
     public ThemeToggleViewModel(IThemeService themeService)
     {
         _themeService = themeService;
-        _themeService.ThemeChanged += (_, _) => RaiseAll();
+        // Memory leak fix: anonim lambda saxlanılmasa abunəni kəsmək mümkün olmur;
+        // ThemeService singleton olduğu üçün hər VM əbədi yaşayırdı.
+        _themeChangedHandler = (_, _) => RaiseAll();
+        _themeService.ThemeChanged += _themeChangedHandler;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _themeService.ThemeChanged -= _themeChangedHandler;
     }
 
     public string IconKind => _themeService.Selection switch

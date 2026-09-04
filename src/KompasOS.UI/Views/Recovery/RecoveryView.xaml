@@ -3,7 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
-             Background="{DynamicResource Bg.Content}">
+             Background="{DynamicResource Bg.Content}"
+             Focusable="True">
+    <UserControl.InputBindings>
+        <!-- Esc key ilə Login-ə qayıt (bug fix — Recovery-dən çıxış yolu). -->
+        <KeyBinding Key="Escape" Command="{Binding BackToLoginCommand}" />
+    </UserControl.InputBindings>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
         <glass:GlassPanel MaxWidth="900" HorizontalAlignment="Left"
                           Padding="{StaticResource Padding.Md}"
@@ -17,13 +22,30 @@
 
             <!-- Başlıq + gizlilik xəbərdarlığı -->
             <StackPanel Margin="0,0,0,16">
-                <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="Lifebuoy" Width="32" Height="32"
-                                             Foreground="{DynamicResource Brand.Amber}" VerticalAlignment="Center" />
-                    <TextBlock Text="Bərpa Ekranı" Style="{StaticResource Text.PageTitle}"
-                               Foreground="{DynamicResource Text.Primary}"
-                               VerticalAlignment="Center" Margin="12,0,0,0" />
-                </StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Lifebuoy" Width="32" Height="32"
+                                                 Foreground="{DynamicResource Brand.Amber}" VerticalAlignment="Center" />
+                        <TextBlock Text="Bərpa Ekranı" Style="{StaticResource Text.PageTitle}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0" />
+                    </StackPanel>
+                    <!-- Bug fix: Recovery-dən Login-ə qayıdış yolu -->
+                    <Button Grid.Column="1"
+                            Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Command="{Binding BackToLoginCommand}"
+                            VerticalAlignment="Center"
+                            ToolTip="Login ekranına qayıt (Esc)">
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="ArrowLeft" Width="16" Height="16" VerticalAlignment="Center" />
+                            <TextBlock Text="Login-ə qayıt" Margin="6,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
                 <TextBlock Text="Bu ekran Ctrl+Shift+K ilə açıldı. Yalnız Root üçün nəzərdə tutulub."
                            Style="{StaticResource Text.Caption}"
                            Foreground="{DynamicResource Text.Secondary}"

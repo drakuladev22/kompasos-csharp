@@ -1,0 +1,324 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Reports.MonthlyReportsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Aylıq Hesabatlar" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}" />
+        </StackPanel>
+
+        <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                           Margin="0,4,12,0" TopicKey="monthly-reports" />
+
+        <!-- Dövr + mağaza/brend filtri. ŞİRKƏT seçimi burada DEYİL — o, başlıqdadır
+             (bax `AppHeader` şirkət seçicisi) və bütün ekranlar üçün BİR yerdən gəlir. -->
+        <materialDesign:Card Grid.Row="1" Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}"
+                             Margin="0,0,0,12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+
+                <!-- Tam Ay -->
+                <RadioButton Grid.Row="0" Grid.Column="0"
+                             GroupName="ReportPeriodMode"
+                             Content="Tam Ay"
+                             FontWeight="SemiBold"
+                             VerticalAlignment="Center"
+                             Margin="0,0,16,8"
+                             Foreground="{DynamicResource Text.Primary}"
+                             IsChecked="{Binding UseFullMonth}" />
+                <ComboBox Grid.Row="0" Grid.Column="1" Margin="0,0,8,8"
+                          materialDesign:HintAssist.Hint="İl"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          ItemsSource="{Binding YearChoices}"
+                          SelectedItem="{Binding SelectedYear}"
+                          IsEnabled="{Binding UseFullMonth}" />
+                <ComboBox Grid.Row="0" Grid.Column="2" Margin="0,0,8,8"
+                          materialDesign:HintAssist.Hint="Ay"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          ItemsSource="{Binding MonthChoices}"
+                          DisplayMemberPath="NameAz"
+                          SelectedItem="{Binding SelectedMonth}"
+                          IsEnabled="{Binding UseFullMonth}" />
+
+                <!-- Xüsusi aralıq — Root həddi (REPORT_RANGE_MAX_DAYS) BU yolda tətbiq olunur;
+                     hədd aşılarsa istifadəçi domen istisnasının öz mətnini görür. -->
+                <RadioButton Grid.Row="1" Grid.Column="0"
+                             GroupName="ReportPeriodMode"
+                             Content="Xüsusi aralıq"
+                             FontWeight="SemiBold"
+                             VerticalAlignment="Center"
+                             Margin="0,0,16,8"
+                             Foreground="{DynamicResource Text.Primary}"
+                             IsChecked="{Binding IsCustomRange}" />
+                <DatePicker Grid.Row="1" Grid.Column="1" Margin="0,0,8,8"
+                            materialDesign:HintAssist.Hint="Başlanğıc"
+                            Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                            SelectedDate="{Binding RangeStart}"
+                            IsEnabled="{Binding IsCustomRange}" />
+                <DatePicker Grid.Row="1" Grid.Column="2" Margin="0,0,8,8"
+                            materialDesign:HintAssist.Hint="Bitmə"
+                            Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                            SelectedDate="{Binding RangeEnd}"
+                            IsEnabled="{Binding IsCustomRange}" />
+
+                <!-- Mağaza filtri — ÜÇ səviyyə: «Bütün mağazalar» → BREND qrupları
+                     («Enza Home — 5 filial») → tək mağazalar. Siyahı aktorun store scope-una
+                     görə süzülür; brend qrupu YALNIZ görünən filiallardan yığılır. -->
+                <TextBlock Grid.Row="2" Grid.Column="0"
+                           Text="Mağaza"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Margin="0,0,16,0"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <ComboBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,8,0"
+                          materialDesign:HintAssist.Hint="Mağaza filtri"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          ItemsSource="{Binding StoreChoices}"
+                          DisplayMemberPath="NameAz"
+                          SelectedItem="{Binding SelectedStore}" />
+
+                <Button Grid.Row="0" Grid.Column="3" Grid.RowSpan="3"
+                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Command="{Binding RefreshPreviewCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                        VerticalAlignment="Center"
+                        MinWidth="170"
+                        ToolTip="Premiya və Cərimə faylının tərkibinə fayl yaratmadan bax">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Önbaxışı yenilə" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </materialDesign:Card>
+
+        <!--
+            İKİ AYRI İXRAC KARTI — «hər ikisini bir yerdə» düyməsi QƏSDƏN YOXDUR.
+            SPEC bölmə 6: fayllar ayrı məqsədə xidmət edir və QARIŞDIRILMAMALIDIR (səbəb
+            IMonthlyReportWriter başlığında: birləşmiş fayl mühasibə cərimə sütununu maaş
+            cədvəlinin yanında göstərərdi). Bu iki düyməni birləşdirən üçüncü düymə əlavə edilməməlidir.
+        -->
+        <!--
+            SCROLL: `BentoGrid` hüceyrə ölçüsündən (150) HESABLANMIŞ sabit hündürlük verir —
+            mövcud yerə görə kiçilmir. Root sessiyada filtr kartına «Şirkət» sətri əlavə
+            olunanda aşağıdakı kartlar pəncərəyə sığmayıb sadəcə KƏSİLİRDİ (istifadəçi
+            «Premiya və Cərimə faylını yüklə» düyməsini görmürdü). Scroll bunu forma
+            dəyişmədən həll edir; kiçik pəncərədə də bütün düymələr əlçatan qalır.
+            `Disabled` üfüqi scroll: kartlar eni onsuz da sütunlara görə bölür, üfüqi
+            sürüşdürmə yalnız qəza ilə yaranan 1-2 px üçün zolaq göstərərdi.
+        -->
+        <ScrollViewer Grid.Row="2"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="0,0,4,0">
+        <bento:BentoGrid Columns="3" Gap="12" CellSize="150"
+                         bento:BentoAnimations.Attach="True">
+
+            <!-- Önbaxış — YALNIZ FAYL 2 üçün; davamiyyət faylında cərimə məlumatı yoxdur -->
+            <bento:BentoCard bento:BentoGrid.CardSize="Large"
+                             Title="Önbaxış — Premiya və Cərimə"
+                             Icon="ClipboardTextSearchOutline">
+                <Grid>
+                    <StackPanel Visibility="{Binding HasPreview, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Secondary}">
+                            <Run Text="Dövr:" />
+                            <Run Text="{Binding PreviewPeriodLabel, Mode=OneWay}" FontWeight="SemiBold" />
+                            <Run Text=" • " />
+                            <Run Text="{Binding PreviewEmployeeCount, Mode=OneWay}" FontWeight="SemiBold" />
+                            <Run Text="işçi sətri" />
+                        </TextBlock>
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="{Binding IncludedFineCount, Mode=OneWay}"
+                                           FontFamily="{DynamicResource Font.Mono}"
+                                           FontSize="{StaticResource Font.Size.Lg}"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock Text="daxil edilən cərimə"
+                                           Style="{StaticResource Text.Caption}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="{Binding DeferredFineCount, Mode=OneWay}"
+                                           FontFamily="{DynamicResource Font.Mono}"
+                                           FontSize="{StaticResource Font.Size.Lg}"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource State.Warning}" />
+                                <TextBlock Text="təxirə salınan (etiraz pəncərəsi açıq)"
+                                           Style="{StaticResource Text.Caption}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="{Binding TotalFineText, Mode=OneWay}"
+                                           FontFamily="{DynamicResource Font.Mono}"
+                                           FontSize="{StaticResource Font.Size.Lg}"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock Text="cərimə cəmi (premiyadan tutulur)"
+                                           Style="{StaticResource Text.Caption}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Üst-üstə düşən dövr xəbərdarlığı — cümlə domendən hazır gəlir -->
+                        <Border Margin="0,12,0,0" Padding="{StaticResource Padding.Sm}"
+                                CornerRadius="{StaticResource Radius.Md}"
+                                Background="{DynamicResource Bg.Surface}"
+                                Visibility="{Binding OverlapNotice, Converter={StaticResource StringNotEmptyToVisibility}}">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="AlertOutline"
+                                                         Foreground="{DynamicResource State.Warning}"
+                                                         VerticalAlignment="Top" Margin="0,2,8,0" />
+                                <TextBlock Text="{Binding OverlapNotice}"
+                                           Style="{StaticResource Text.Caption}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           TextWrapping="Wrap" MaxWidth="420" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{Binding SharePolicyStatus}"
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,10,0,0" />
+                    </StackPanel>
+
+                    <shared:EmptyState IconKind="ClipboardTextSearchOutline"
+                                       Title="Önbaxış hazırlanmayıb"
+                                       Message="Dövr və mağaza seçib «Önbaxışı yenilə» düyməsini basın — fayl yaradılmadan neçə cərimənin daxil ediləcəyi görünəcək.">
+                        <shared:EmptyState.Style>
+                            <Style TargetType="shared:EmptyState">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasPreview}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </shared:EmptyState.Style>
+                    </shared:EmptyState>
+                </Grid>
+            </bento:BentoCard>
+
+            <!-- FAYL 1 — Davamiyyət -->
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="FAYL 1 — Davamiyyət"
+                             Icon="CalendarCheckOutline">
+                <StackPanel>
+                    <TextBlock Text="Norma/faktiki gün, off-day, icazəsiz qayıb. Cərimə məlumatı BU FAYLDA YOXDUR."
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               TextWrapping="Wrap" />
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Command="{Binding ExportAttendanceCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            HorizontalAlignment="Stretch"
+                            Margin="0,12,0,0"
+                            ToolTip="Davamiyyət .xlsx faylını diskə saxla">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <materialDesign:PackIcon Kind="FileExcelOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Davamiyyət faylını yüklə" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </bento:BentoCard>
+
+            <!-- FAYL 2 — Premiya və Cərimə (ixrac kilidi burada işləyir) -->
+            <bento:BentoCard bento:BentoGrid.CardSize="Small"
+                             Title="FAYL 2 — Premiya və Cərimə"
+                             Icon="CashSync">
+                <StackPanel>
+                    <TextBlock Text="Cərimə ƏSAS MAAŞDAN DEYİL, PREMİYADAN tutulur. Cərimə yalnız fayl diskə yazıldıqdan SONRA «ixrac olundu» işarələnir."
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               TextWrapping="Wrap" />
+                    <Button Style="{StaticResource Button.Primary}"
+                            Command="{Binding ExportBonusPenaltyCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            HorizontalAlignment="Stretch"
+                            Margin="0,12,0,0"
+                            ToolTip="Premiya və Cərimə .xlsx faylını diskə saxla">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <materialDesign:PackIcon Kind="FileExcelOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Premiya və Cərimə faylını yüklə" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+
+                    <!--
+                        AYRI ADDIM: Drive-a göndərmə fayl diskə yazıldıqdan SONRA aktivləşir və
+                        diskə yazılan EYNİ baytları göndərir. Bir düymədə birləşdirilsəydi, Drive
+                        nasazlığı bütün ixracı geri qaytarardı (bax VM: SendBonusPenaltyToDriveAsync).
+                    -->
+                    <Button Style="{StaticResource Button.Secondary}"
+                            Command="{Binding SendBonusPenaltyToDriveCommand}"
+                            HorizontalAlignment="Stretch"
+                            Margin="0,8,0,0"
+                            ToolTip="Diskə yazılmış hesabatı Google Drive-a yüklə və işçilərlə paylaş">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <materialDesign:PackIcon Kind="GoogleDrive" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Drive-a göndər (işçilərə paylaş)" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </bento:BentoCard>
+        </bento:BentoGrid>
+        </ScrollViewer>
+
+        <Border Grid.Row="3"
+                Background="{DynamicResource Bg.Surface}"
+                Padding="{StaticResource Padding.Sm}"
+                BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource Bg.Content}"
+                Margin="0,12,0,0"
+                CornerRadius="0,0,12,12">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Style="{StaticResource Text.Caption}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       TextWrapping="Wrap" />
+        </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
+                               Message="Hesabat hazırlanır…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+    </Grid>
+</UserControl>

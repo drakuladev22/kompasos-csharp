@@ -25,7 +25,6 @@ public sealed class SupabaseService : ISupabaseService
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseService> _log;
     private SupabaseClient? _restClient;
-    private NpgsqlDataSource? _pgSource;
     private readonly SemaphoreSlim _initGate = new(1, 1);
 
     public SupabaseService(IConfigManager config, ILogger<SupabaseService> log)
@@ -50,8 +49,17 @@ public sealed class SupabaseService : ISupabaseService
                 // Yol 1: Postgres birbaşa (üstünlüklü — SPEC-də seçilmiş yol)
                 if (!string.IsNullOrWhiteSpace(cfg.PostgresDsn))
                 {
-                    _pgSource ??= NpgsqlDataSource.Create(NormalizeDsn(cfg.PostgresDsn));
-                    await using var conn = await _pgSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+                    // Y-20 FIX: əvvəl burada yerli hovuz sahəsi «null-coalescing assignment» ilə
+                    // BİR DƏFƏ qurulur, HEÇ VAXT yenidən qurulmurdu. DB switch (Cloud ↔ Private Server)
+                    // icra olunduqdan sonra bu sağlamlıq yoxlaması hələ də KÖHNƏ bazaya `SELECT 1`
+                    // göndərirdi və operator keçidi uğurlu sanırdı. `ReloadAsync` konfiqurasiyanı
+                    // MƏCBURİ yenidən oxuyur: DSN dəyişibsə yeni hovuz qurulur, köhnəsi drain olunur —
+                    // yəni yoxlama HƏMİŞƏ hazırda aktiv olan bazaya gedir.
+                    var pgSource = await NpgsqlDataSourceProvider.For(_config)
+                        .ReloadAsync(cancellationToken).ConfigureAwait(false)
+                        ?? throw new InvalidOperationException(
+                            "PostgresDsn config-də var, lakin mərkəzi hovuz qurula bilmədi.");
+                    await using var conn = await pgSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
                     await using var cmd = new NpgsqlCommand("SELECT 1", conn);
                     var v = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
                     _log.LogInformation("Postgres HealthCheck OK (SELECT 1 → {Val})", v);
@@ -83,44 +91,9 @@ public sealed class SupabaseService : ISupabaseService
         }
     }
 
-    /// <summary>
-    /// URI formatını (<c>postgresql://user:pw@host:port/db?query</c>) Npgsql-in key=value
-    /// bağlantı sətrinə çevirir. Npgsql URI-ni birbaşa qəbul etmir.
-    /// </summary>
-    private static string NormalizeDsn(string dsn)
-    {
-        if (!dsn.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
-            !dsn.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
-        {
-            // Onsuz da Npgsql-uyğun key=value formatındadır.
-            return EnsureSslMode(dsn);
-        }
-
-        var uri = new Uri(dsn);
-        var b = new Npgsql.NpgsqlConnectionStringBuilder
-        {
-            Host = uri.Host,
-            Port = uri.Port > 0 ? uri.Port : 5432,
-            Database = uri.AbsolutePath.TrimStart('/'),
-            SslMode = Npgsql.SslMode.Require,
-        };
-        var userInfo = uri.UserInfo;
-        if (!string.IsNullOrEmpty(userInfo))
-        {
-            var parts = userInfo.Split(':', 2);
-            b.Username = Uri.UnescapeDataString(parts[0]);
-            if (parts.Length == 2) b.Password = Uri.UnescapeDataString(parts[1]);
-        }
-        // Sorğu sətrindən sslmode/timeout kimi əlavə key-ləri götür — əl ilə yığmaqla lazımi düymələri
-        // qorumaq üçün Npgsql-in öz mapping-inə güvənirik; naməlum düymələri əlavə etmək təhlükəli olduğu üçün
-        // buraxırıq.
-        return b.ConnectionString;
-    }
-
-    private static string EnsureSslMode(string dsn)
-    {
-        if (dsn.Contains("Ssl Mode=", StringComparison.OrdinalIgnoreCase) ||
-            dsn.Contains("SslMode=", StringComparison.OrdinalIgnoreCase)) return dsn;
-        return dsn.TrimEnd(';') + ";Ssl Mode=Require";
-    }
+    // Y-20 FIX: yerli `NormalizeDsn` + `EnsureSslMode` SİLİNDİ. Onlar
+    // <see cref="DsnConverter.ToNpgsql"/>-un təkrarı idi və İKİNCİ, müstəqil DSN normallaşdırma
+    // yolu yaratmışdılar: eyni config sətri iki fərqli bağlantı sətrinə çevrilə bilərdi, yəni
+    // «eyni DSN» müqayisəsi qırılardı və mərkəzi hovuz artıq paylaşılmazdı. İndi bütün proses
+    // TƏK çevirici işlədir (o, PENTEST FIX H-1 SSL sərtləşdirməsini də daşıyır).
 }

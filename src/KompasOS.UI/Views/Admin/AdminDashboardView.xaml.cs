@@ -9,6 +9,9 @@ public partial class AdminDashboardView : UserControl
     {
         InitializeComponent();
         DataContext = vm;
-        Loaded += async (_, _) => await vm.LoadAsync();
+        // `async (_, _) =>` YOX: o, gizli `async void`-dir və `LoadAsync` istisna atsa
+        // prosesi öldürürdü (K-12). `LoadAsync` indi tam guard-lıdır — başladırıq,
+        // gözləmirik; xəta ekranda `StatusMessage` kimi görünür.
+        Loaded += (_, _) => _ = vm.LoadAsync();
     }
 }

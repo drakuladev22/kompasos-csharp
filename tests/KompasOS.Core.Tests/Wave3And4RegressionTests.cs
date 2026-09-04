@@ -163,7 +163,7 @@ public class Wave3And4RegressionTests
         var uc = new AuditQueryUseCase(reader, audit, new FixedClock(T0), perms);
 
         var actor = Guid.NewGuid();
-        var result = await uc.SearchAsync(actor);
+        var result = await uc.SearchAsync(TenantScope.Create(Guid.NewGuid()), actor);
 
         Assert.Equal(AuditQueryOutcome.Ok, result.Outcome);
         Assert.Contains(audit.Actions, a => a.StartsWith("AUDIT_LOG_VIEWED:"));
@@ -251,7 +251,12 @@ public class Wave3And4RegressionTests
     public void SyncConflicts_Resolve_Requires_CameraOnly_Flag_Which_StoreManager_Cannot_Hold()
     {
         var descriptor = PermissionCatalog.ByPermission[Permission.CanResolveSyncConflicts];
-        Assert.True(descriptor.IsCameraOnly);
+        // K-05: bu flag canli bazada `is_camera_only` DEYIL, `excludes_camera_role`-dur --
+        // yeni kamera operatoru onu HEC VAXT dasiya bilmez. Magaza-pilleli qadaga ise
+        // `is_anti_fraud`-dan gelir.
+        Assert.True(descriptor.IsAntiFraud);
+        Assert.True(descriptor.ExcludesCameraRole);
+        Assert.False(descriptor.IsCameraOnly);
         Assert.DoesNotContain(SystemRole.StoreManager, descriptor.DefaultRoles);
     }
 
@@ -267,7 +272,7 @@ public class Wave3And4RegressionTests
         })
         {
             var d = PermissionCatalog.ByPermission[perm];
-            Assert.True(d.IsCameraOnly, $"{perm} CameraOnly olmalıdır.");
+            Assert.True(d.IsAntiFraud, $"{perm} anti-fraud olmalidir.");
             Assert.DoesNotContain(SystemRole.StoreManager, d.DefaultRoles);
             Assert.DoesNotContain(SystemRole.Seller, d.DefaultRoles);
         }
@@ -308,7 +313,7 @@ public class Wave3And4RegressionTests
         var audit = new ConcurrentAuditRecorder();
         var uc = new AuditQueryUseCase(reader, audit,
             new FixedClock(T0, TimeTrustLevel.Untrusted), perms);
-        var result = await uc.SearchAsync(Guid.NewGuid());
+        var result = await uc.SearchAsync(TenantScope.Create(Guid.NewGuid()), Guid.NewGuid());
         Assert.Equal(AuditQueryOutcome.UntrustedClock, result.Outcome);
         Assert.Contains(audit.Actions, a => a == "audit.view.untrusted_clock");
     }
@@ -341,7 +346,7 @@ public class Wave3And4RegressionTests
     [Fact]
     public async Task Reporting_OverlappingRange_ReturnsOverlapNoticeNotSilentDrop()
     {
-        var uc = new ReportingUseCase(new StaticReportLimits(90), new NoopAudit(), new FixedClock(T0));
+        var uc = new ReportingUseCase(new StaticReportLimits(90), new NoopAudit(), new FixedClock(T0), new ScratchFineRepo());
         var hr = new Employee(Guid.NewGuid(), Tenant, Position.CreateSystemRole(SystemRole.HrAdmin),
             new EmployeeName("HR", "Admin"), storeId: Store, hasPin: true);
         var emp = Guid.NewGuid();

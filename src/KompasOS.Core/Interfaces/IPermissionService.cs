@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
@@ -29,6 +30,29 @@ public interface IPermissionService
 #pragma warning restore CS0618
     }
 
+    /// <summary>
+    /// K-14 — bir istifadəçinin FƏRDİ override-larını (GRANT/DENY) oxuyur.
+    ///
+    /// <para>
+    /// <b>Niyə bu metod lazım oldu:</b> UI qatı fərdi icazələri
+    /// <c>ICurrentActorContext.SetOverrides</c> ilə saxlayır, LAKİN həmin metodun
+    /// produksiyada HEÇ BİR çağıranı yox idi — çünki override dəstini oxuyan port
+    /// ümumiyyətlə mövcud deyildi (yalnız tək-tək <see cref="HasPermissionAsync(TenantScope, Guid, string, CancellationToken)"/>
+    /// vardı). Nəticədə menyu və route qapıları YALNIZ rol-defoltuna görə qərar verirdi:
+    /// fərdi <c>DENY</c> tətbiq olunmurdu, fərdi <c>GRANT</c> isə görünmürdü.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Defolt implementasiya boş dəst qaytarır</b> — in-memory/test adapterləri override
+    /// etməyə məcbur deyil. Produksiya adapteri (<c>SupabasePermissionService</c>) bunu
+    /// MÜTLƏQ override edir; ayrıca test həmin faktı yoxlayır ki, boş defolt sükutla
+    /// produksiyaya sızmasın.
+    /// </para>
+    /// </summary>
+    Task<PermissionOverrideSet> ListOverridesAsync(
+        TenantScope tenantScope, Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult(PermissionOverrideSet.Empty);
+
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<bool> CanGrantAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default);
 
@@ -58,4 +82,29 @@ public interface IPermissionService
         return RevokePermissionAsync(actorId, targetId, permissionKey, cancellationToken);
 #pragma warning restore CS0618
     }
+}
+
+/// <summary>
+/// Bir istifadəçinin FƏRDİ icazə override-ları — rol-defoltunun ÜZƏRİNDƏ tətbiq olunur.
+///
+/// <para>
+/// <b>Prioritet:</b> <see cref="Denied"/> &gt; <see cref="Granted"/> &gt; rol-defoltu.
+/// «Qadağan» həmişə qazanır: eyni flag hər iki dəstdə görünsə (korlanmış sətir),
+/// nəticə QADAĞANdır — təhlükəsizlik qərarında şübhə həmişə məhdudlaşdırma xeyrinə həll olunur.
+/// </para>
+///
+/// <para>
+/// Müddəti bitmiş (<c>expires_at</c> keçmiş) override-lar buraya DÜŞMÜR — onları
+/// süzmək adapterin işidir, çünki «indi» anlayışı server saatına aiddir.
+/// </para>
+/// </summary>
+public sealed record PermissionOverrideSet(
+    IReadOnlySet<Permission> Granted,
+    IReadOnlySet<Permission> Denied)
+{
+    public static readonly PermissionOverrideSet Empty = new(
+        new HashSet<Permission>(), new HashSet<Permission>());
+
+    /// <summary>Heç bir fərdi override yoxdur — çağıran «yalnız rol-defoltu» deyə bilər.</summary>
+    public bool IsEmpty => Granted.Count == 0 && Denied.Count == 0;
 }

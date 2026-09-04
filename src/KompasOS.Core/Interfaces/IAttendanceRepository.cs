@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.Core.Interfaces;
 
@@ -47,16 +48,25 @@ public interface IAttendanceRepository
     Task SaveAsync(AttendanceRecord record, CancellationToken ct = default);
 }
 
-/// <summary>Gündəlik Tabel aqreqatı üçün oxu/yazı portu.</summary>
+/// <summary>
+/// Gündəlik Tabel aqreqatı üçün oxu/yazı portu.
+/// <para>
+/// <b>Batch B tamamlandı:</b> hər metod <see cref="TenantScope"/>-u MƏCBURİ qəbul edir.
+/// Dəyişiklik indi edildi, çünki port bu iterasiyaya qədər heç bir implementasiyaya və
+/// heç bir çağırana malik deyildi — imzanı sonradan, onlarla çağıran yarandıqdan sonra
+/// düzəltmək qat-qat bahalı olardı. Tabel audit-kritik sənəddir: mağaza id-si təsadüfən
+/// başqa tenant-a aid ola bilər, ona görə scope opsional ola bilməz.
+/// </para>
+/// </summary>
 public interface IDailyAttendanceSheetRepository
 {
-    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
-    Task<DailyAttendanceSheet?> GetForDayAsync(Guid storeId, DateOnly sheetDate, CancellationToken ct = default);
-    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
+    Task<DailyAttendanceSheet?> GetForDayAsync(
+        TenantScope tenantScope, Guid storeId, DateOnly sheetDate, CancellationToken ct = default);
+
     Task<IReadOnlyList<DailyAttendanceSheet>> ListUnconfirmedAsync(
-        Guid tenantId, DateOnly upToInclusive, CancellationToken ct = default);
-    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
-    Task SaveAsync(DailyAttendanceSheet sheet, CancellationToken ct = default);
+        TenantScope tenantScope, DateOnly upToInclusive, CancellationToken ct = default);
+
+    Task SaveAsync(TenantScope tenantScope, DailyAttendanceSheet sheet, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -65,6 +75,6 @@ public interface IDailyAttendanceSheetRepository
 /// </summary>
 public interface IAttendanceFactProvider
 {
-    /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
-    Task<IReadOnlyList<AttendanceFact>> FactsForAsync(Guid storeId, DateOnly sheetDate, CancellationToken ct = default);
+    Task<IReadOnlyList<AttendanceFact>> FactsForAsync(
+        TenantScope tenantScope, Guid storeId, DateOnly sheetDate, CancellationToken ct = default);
 }

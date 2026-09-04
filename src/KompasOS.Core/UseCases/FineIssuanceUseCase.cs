@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Attendance;   // TimeTrustLevel
 using KompasOS.Core.Domain.Fines;
 using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
@@ -11,10 +12,11 @@ namespace KompasOS.Core.UseCases;
 /// <summary>
 /// SPEC bölmə 4 — YENİ cərimə yaradılması axını (Python <c>fine_issuance_use_case.py</c> ekvivalenti).
 /// <para>
-/// <see cref="FineCalculationUseCase"/> yalnız məbləği hesablayır; bu use case
-/// hesablanmış məbləğdən (avtomatik gecikmə) və ya operator tərəfindən daxil edilmiş
-/// sərbəst məbləğdən (manual foto-sübutlu cərimə) FAKTIKI <see cref="Fine"/> aqreqatı
-/// yaradır, repo-ya yazır və domen hadisələrini dispatcher-ə göndərir.
+/// Məbləğ BU use case-də hesablanmır — hazır <see cref="Money"/> kimi ötürülür: ya gecikmə
+/// axınından (<c>LeaveVerificationUseCase</c> STEP 3), ya da operatorun seçdiyi cərimə
+/// növünün sabit məbləğindən (<c>fine_types.standard_amount</c>). Bu use case həmin
+/// məbləğdən FAKTIKI <see cref="Fine"/> aqreqatı yaradır, repo-ya yazır və domen
+/// hadisələrini dispatcher-ə göndərir.
 /// </para>
 /// <para>
 /// <b>İki mənbəyə fərqli metodlar:</b> <see cref="IssueAutoDelayAsync"/> (icazə sorğusuna
@@ -43,24 +45,73 @@ public sealed class FineIssuanceUseCase
     private readonly IDomainEventDispatcher _events;
     private readonly IServerClock _clock;
     private readonly IAuditLog _audit;
+    private readonly IPermissionService _permissions;
 
+    /// <param name="permissions">
+    /// Y-31 — MƏCBURİ asılılıq (nullable defolt DEYİL). Nullable defolt qoysaydıq,
+    /// yeni bir çağıran onu ötürməyi unutduqda cərimə yolu SÜKUTLA icazəsiz açılardı;
+    /// məcburi parametr həmin səhvi kompilyasiya vaxtına çəkir.
+    /// </param>
     public FineIssuanceUseCase(
         IFineRepository repo,
         IDomainEventDispatcher events,
         IServerClock clock,
-        IAuditLog audit)
+        IAuditLog audit,
+        IPermissionService permissions)
     {
         _repo = repo;
         _events = events;
         _clock = clock;
         _audit = audit;
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
     }
+
+    /// <summary>
+    /// 3-STEP axınının gecikmə cəriməsi üçün DETERMİNİST idempotentlik açarı.
+    /// <para>
+    /// <b>Niyə determinist:</b> AUTO_DELAY cəriməsini GUI forması deyil,
+    /// <c>LeaveVerificationUseCase</c> STEP 3-ü yaradır — orada "forma açılışında bir dəfə
+    /// yaradılan açar" naxışı YOXDUR. Açar mənbə qeydin ID-sindən yenidən hesablandığı üçün
+    /// təkrar cəhd (retry, ikiqat klik, proses çökdükdən sonra yenidən icra) EYNİ açarı verir
+    /// və <see cref="IFineRepository.FindByIdempotencyKeyAsync(TenantScope, Guid, CancellationToken)"/>
+    /// mövcud cəriməni qaytarır — İKİNCİ cərimə yaranmır.
+    /// </para>
+    /// <para>
+    /// Tenant də açara daxildir: iki tenant-ın <c>leave_request_id</c>-ləri nəzəri olaraq
+    /// üst-üstə düşsə belə açarlar ayrılır (repo axtarışı onsuz da tenant-scope-ludur — bu,
+    /// ikinci qat).
+    /// </para>
+    /// </summary>
+    public static Guid AutoDelayIdempotencyKey(Guid tenantId, Guid leaveRequestId)
+        => Domain.Ids.DeterministicGuid.Create(AutoDelayKeyNamespace, $"{tenantId:N}:{leaveRequestId:N}");
+
+    /// <summary>AUTO_DELAY açarlarının namespace-i — başqa determinist açar ailəsi ilə toqquşmasın.</summary>
+    private static readonly Guid AutoDelayKeyNamespace = new("6b1d4f2a-9c3e-4a71-8f05-2d7c6e0b4a19");
+
+    /// <summary>
+    /// AUTO_LATE_ARRIVAL üçün DETERMİNİST idempotentlik açarı —
+    /// <see cref="AutoDelayIdempotencyKey"/> ilə eyni naxış, mənbə sətri isə davamiyyət qeydidir.
+    /// <para>
+    /// Namespace AYRIdır: eyni UUID-nin təsadüfən həm <c>leave_request_id</c>, həm
+    /// <c>attendance_record_id</c> kimi görünməsi nəzəri olsa da, iki mənbənin açarları
+    /// toqquşsaydı biri digərinin cəriməsini «artıq mövcuddur» sayıb SÜKUTLA yaratmazdı.
+    /// </para>
+    /// </summary>
+    public static Guid LateArrivalIdempotencyKey(Guid tenantId, Guid attendanceRecordId)
+        => Domain.Ids.DeterministicGuid.Create(AutoLateArrivalKeyNamespace, $"{tenantId:N}:{attendanceRecordId:N}");
+
+    /// <summary>AUTO_LATE_ARRIVAL açarlarının namespace-i.</summary>
+    private static readonly Guid AutoLateArrivalKeyNamespace = new("0f3a7c58-2b64-4d19-9e0a-71c5d8b3f402");
 
     /// <summary>
     /// AUTO_DELAY — 3-STEP axınından gecikmə cəriməsi. Icazə sorğusuna bağlanır (bölmə 4).
     /// Foto sübutu MƏCBUR DEYİL; issuer null (avtomatik cərimə).
     /// <para>Batch D Wave 9: <see cref="StoreScope"/> ilə mağaza-səviyyəli assertion.</para>
     /// </summary>
+    /// <param name="issuedAt">Cərimənin yaradılış möhürü. <c>null</c> olduqda
+    /// <see cref="IServerClock"/>-dan oxunur. 3-STEP axını burada TƏSDİQ ANINI ötürür
+    /// (Python <c>issued_at=verified_at</c>): eyni əməliyyatın iki sətri (leave + fine)
+    /// auditdə fərqli saniyələrlə görünməməlidir.</param>
     public async Task<Fine> IssueAutoDelayAsync(
         StoreScope actorStoreScope,
         Guid tenantId,
@@ -70,6 +121,7 @@ public sealed class FineIssuanceUseCase
         Money amount,
         Guid idempotencyKey,
         int appealWindowHours = Fine.DefaultAppealWindowHours,
+        DateTimeOffset? issuedAt = null,
         CancellationToken ct = default)
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
@@ -80,11 +132,23 @@ public sealed class FineIssuanceUseCase
 
         var scope = TenantScope.Create(tenantId);
 
+        // BUG FIX (vaxt etibarlılığı): əvvəl saatın `Trust` dəyəri `var (now, _)` ilə ATILIRDI —
+        // bu, `TimeTrustLevel.Untrusted` saatı YOXLAMAYAN yeganə cərimə use case-i idi. Offline
+        // kiosk saxta möhürlə cərimə yaza bilər, 72-saatlıq etiraz pəncərəsi isə yazıldığı anda
+        // BİTMİŞ ola bilərdi. İndi `FineReviewUseCase.RequireTrustedNowAsync` ilə eyni naxış:
+        // audit + fail-closed istisna. Yoxlama repo oxusundan ƏVVƏLdir — etibarsız node DB-yə
+        // heç nə yazmır (və oxumur).
+        var trustedNow = await RequireTrustedNowAsync(scope, employeeId, "auto_delay", ct).ConfigureAwait(false);
+
         // İdempotentlik ön-yoxlaması: eyni açarla yazılmış cərimə varsa yenidən yaratmırıq.
+        // SÜRƏTLİ YOL — yarış-təhlükəsiz DEYİL (SELECT→INSERT atomik deyil); əsas zəmanət
+        // aşağıdakı `DuplicateFineSubmissionException` tutmasındadır (Python
+        // `ManualFineUseCase.issue()` ilə eyni iki-qatlı naxış).
         var existing = await _repo.FindByIdempotencyKeyAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
         if (existing is not null) return existing;
 
-        var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        // 3-STEP axını TƏSDİQ ANINI ötürür; ötürülmədikdə yoxlanmış server vaxtı.
+        var now = issuedAt ?? trustedNow;
 
         var fine = Fine.Issue(
             fineId: Guid.NewGuid(),
@@ -98,10 +162,95 @@ public sealed class FineIssuanceUseCase
             leaveRequestId: leaveRequestId,
             idempotencyKey: idempotencyKey);
 
-        await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
+        try
+        {
+            await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
+        }
+        catch (DuplicateFineSubmissionException)
+        {
+            // TOCTOU: SELECT-i keçmiş, lakin DB unikal indeksinə dəymiş ikinci sorğu.
+            // `ConcurrentVerificationConflictException` BURADA TUTULMUR — o, idempotentlik
+            // deyil, yarış qapağıdır və Saga kompensasiyasına sərbəst sızmalıdır.
+            var raced = await ReloadAfterDuplicateAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"fine.issue.auto_delay.duplicate_race:{raced.Id}", employeeId, scope, ct).ConfigureAwait(false);
+            return raced;
+        }
+
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
         // Audit istisna udmur (CLAUDE.md §5) — hardcoded sətir sabit kodlanmır, dbKey deyil.
-        await _audit.WriteAsync($"fine.issued.auto_delay:{fine.Id}", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.issued.auto_delay:{fine.Id}", employeeId, scope, ct).ConfigureAwait(false);
+        return fine;
+    }
+
+    /// <summary>
+    /// AUTO_LATE_ARRIVAL — İŞƏ gecikmə cəriməsi. Davamiyyət sətrinə bağlanır (STEP C təsdiqi).
+    /// Foto sübutu MƏCBUR DEYİL; issuer null (avtomatik cərimə) — pulu operator deyil, QAYDA kəsir.
+    /// <para>
+    /// <b><see cref="IssueAutoDelayAsync"/> ilə fərq yalnız MƏNBƏDƏDİR:</b> orada
+    /// <c>leave_request_id</c>, burada <c>attendance_record_id</c>. Vaxt etibarlılığı,
+    /// idempotentlik ön-yoxlaması, TOCTOU tutması və audit naxışı EYNİDİR — iki metod
+    /// bilərəkdən ayrıdır ki, mənbəyə-bağlı məcburi sahə sükutla düşməsin (DB CHECK-i də
+    /// eyni ayırmanı zorlayır, bax migration 001).
+    /// </para>
+    /// </summary>
+    /// <param name="attendanceRecordId">Cərimənin SÜBUT bazası — təsdiqlənmiş davamiyyət sətri.</param>
+    /// <param name="issuedAt">Təsdiq anı. <c>null</c> olduqda yoxlanmış server vaxtı.</param>
+    public async Task<Fine> IssueLateArrivalAsync(
+        StoreScope actorStoreScope,
+        Guid tenantId,
+        Guid employeeId,
+        Guid storeId,
+        Guid attendanceRecordId,
+        Money amount,
+        Guid idempotencyKey,
+        int appealWindowHours = Fine.DefaultAppealWindowHours,
+        DateTimeOffset? issuedAt = null,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        actorStoreScope.Assert(storeId, "fine.issue.auto_late_arrival");
+
+        var scope = TenantScope.Create(tenantId);
+
+        // Etibarsız saatda cərimə YAZILMIR — 72-saatlıq etiraz pəncərəsi saxta möhürlə
+        // başlaya bilməz (IssueAutoDelayAsync ilə eyni fail-closed qapı).
+        var trustedNow = await RequireTrustedNowAsync(scope, employeeId, "auto_late_arrival", ct).ConfigureAwait(false);
+
+        // SÜRƏTLİ YOL — yarış-təhlükəsiz deyil; əsas zəmanət aşağıdakı duplicate tutmasındadır.
+        var existing = await _repo.FindByIdempotencyKeyAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
+        if (existing is not null) return existing;
+
+        var now = issuedAt ?? trustedNow;
+
+        var fine = Fine.Issue(
+            fineId: Guid.NewGuid(),
+            tenantId: tenantId,
+            employeeId: employeeId,
+            storeId: storeId,
+            source: FineSource.AutoLateArrival,
+            amount: amount,
+            issuedAt: now,
+            appealWindowHours: appealWindowHours,
+            idempotencyKey: idempotencyKey,
+            attendanceRecordId: attendanceRecordId);
+
+        try
+        {
+            await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
+        }
+        catch (DuplicateFineSubmissionException)
+        {
+            // TOCTOU: SELECT-i keçmiş, lakin DB unikal indeksinə dəymiş ikinci sorğu.
+            // `ConcurrentVerificationConflictException` BURADA TUTULMUR — o, idempotentlik
+            // deyil, yarış qapağıdır və Saga kompensasiyasına sərbəst sızmalıdır.
+            var raced = await ReloadAfterDuplicateAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"fine.issue.auto_late_arrival.duplicate_race:{raced.Id}", employeeId, scope, ct).ConfigureAwait(false);
+            return raced;
+        }
+
+        await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.issued.auto_late_arrival:{fine.Id}", employeeId, scope, ct).ConfigureAwait(false);
         return fine;
     }
 
@@ -132,10 +281,22 @@ public sealed class FineIssuanceUseCase
 
         var scope = TenantScope.Create(tenantId);
 
+        // Y-31 — RUNTIME icazə qapısı. `PermissionCatalog`-da `can_issue_fines` yalnız
+        // CameraOperator-un defolt flag-idir (IsAntiFraud + IsCameraOnly), lakin KATALOQ
+        // yalnız DEFOLTU təsvir edir: fərdi GRANT/DENY override-ları və rol dəyişiklikləri
+        // effektiv icazəni dəyişir. Bu yolda əvvəl YALNIZ mağaza sərhədi (StoreScope) və
+        // saat etibarlılığı yoxlanılırdı — yəni `can_issue_fines` DAŞIMAYAN aktor da
+        // manual cərimə yaza bilirdi. Avtomatik yol (IssueAutoDelayAsync) qəsdən bu
+        // qapıdan keçmir: onu operator deyil, 3-STEP axını (sistem) başladır.
+        await RequireIssuePermissionAsync(scope, operatorId, ct).ConfigureAwait(false);
+
+        // BUG FIX (vaxt etibarlılığı): `var (now, _)` saatın etibarlılığını ATIRDI — bax
+        // IssueAutoDelayAsync şərhi. Manual cərimədə risk daha böyükdür: `issuedAt` tamamilə
+        // kioskun saatındandır və etiraz pəncərəsinin başlanğıcını təyin edir.
+        var now = await RequireTrustedNowAsync(scope, operatorId, "manual", ct).ConfigureAwait(false);
+
         var existing = await _repo.FindByIdempotencyKeyAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
         if (existing is not null) return existing;
-
-        var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
 
         var fine = Fine.Issue(
             fineId: Guid.NewGuid(),
@@ -151,10 +312,94 @@ public sealed class FineIssuanceUseCase
             photoEvidenceUrl: photoEvidenceUrl,
             idempotencyKey: idempotencyKey);
 
-        await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
+        try
+        {
+            await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
+        }
+        catch (DuplicateFineSubmissionException)
+        {
+            // D7/SEC-7 (Python `ManualFineUseCase.issue()` sətir 336-355 köçürməsi): operatorun
+            // ikiqat kliki. İSTİSNA ATMIRIQ — ekran "xəta" göstərsəydi operator ÜÇÜNCÜ dəfə
+            // basardı, yəni qorunmaq istədiyimiz dövrəni genişləndirərdik.
+            var raced = await ReloadAfterDuplicateAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"fine.issue.manual.duplicate_race:{raced.Id}", operatorId, scope, ct).ConfigureAwait(false);
+            return raced;
+        }
+
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"fine.issued.manual:{fine.Id}", operatorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.issued.manual:{fine.Id}", operatorId, scope, ct).ConfigureAwait(false);
         return fine;
+    }
+
+    // ─────────────────────────── köməkçilər ─────────────────────────── //
+
+    /// <summary>
+    /// Y-31 — manual cərimə üçün `can_issue_fines` effektiv icazəsi. Fail-closed:
+    /// icazə xidməti xəta atsa da cərimə YAZILMIR.
+    /// <para>
+    /// <b>Niyə audit sətri istisnadan ƏVVƏL yazılır:</b> bloklanmış cəhdin özü anti-fraud
+    /// siqnalıdır — «kim icazəsiz cərimə yazmağa çalışdı» sualı sonradan verilir.
+    /// </para>
+    /// </summary>
+    private async Task RequireIssuePermissionAsync(TenantScope scope, Guid operatorId, CancellationToken ct)
+    {
+        bool allowed;
+        try
+        {
+            allowed = await _permissions
+                .HasPermissionAsync(scope, operatorId, PermissionCatalog.DbKey(Permission.CanIssueFines), ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Fail-closed: icazə mənbəyi əlçatmazdırsa «icazə var» fərz etmirik.
+            await _audit.WriteAsync("fine.issue.manual.permission_unavailable", operatorId, scope, ct).ConfigureAwait(false);
+            throw new UnauthorizedFineIssuanceException(
+                "Cərimə icazəsi yoxlanıla bilmədi — cərimə yazılmadı (fail-closed).", ex);
+        }
+
+        if (!allowed)
+        {
+            await _audit.WriteAsync("fine.issue.manual.denied", operatorId, scope, ct).ConfigureAwait(false);
+            throw new UnauthorizedFineIssuanceException(
+                "Bu aktor `can_issue_fines` icazəsi daşımır — manual cərimə yazıla bilməz.");
+        }
+    }
+
+    /// <summary>
+    /// Etibarlı server vaxtı — `Untrusted` saatda cərimə YAZILMIR (fail-closed).
+    /// <para>
+    /// <b>Niyə istisna, `null` deyil:</b> hər iki metod <c>Task&lt;Fine&gt;</c> qaytarır və
+    /// çağıranlar (Saga addımı daxil) "cərimə var" invariantına söykənir. Eyni naxış
+    /// <c>FineReviewUseCase.RequireTrustedNowAsync</c>-dədir — audit sətri əvvəl yazılır ki,
+    /// bloklanmış cəhd izsiz qalmasın.
+    /// </para>
+    /// </summary>
+    private async Task<DateTimeOffset> RequireTrustedNowAsync(
+        TenantScope auditScope, Guid actorId, string action, CancellationToken ct)
+    {
+        var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+        {
+            await _audit.WriteAsync($"fine.issue.{action}.untrusted_clock", actorId, auditScope, ct).ConfigureAwait(false);
+            throw new InvalidOperationException(
+                "Server vaxtı doğrulanmayıb — cərimə yazılmadı (72-saatlıq etiraz pəncərəsi " +
+                "saxta möhürlə başlaya bilməz).");
+        }
+        return now;
+    }
+
+    /// <summary>
+    /// Unikal-indeks toqquşmasından sonra MÖVCUD sətri qaytarır (idempotent nəticə).
+    /// Tapılmazsa istisna sükutla udulmur: bu, DB zəmanətinin ÖZÜNÜN pozulmasıdır
+    /// (indeks var, sətir yoxdur) — Python `fine_management.py:354` ilə eyni.
+    /// </summary>
+    private async Task<Fine> ReloadAfterDuplicateAsync(TenantScope scope, Guid idempotencyKey, CancellationToken ct)
+    {
+        var raced = await _repo.FindByIdempotencyKeyAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
+        return raced ?? throw new InvalidOperationException(
+            "İdempotentlik zəmanəti pozuldu: unikal indeks toqquşdu, lakin mövcud cərimə " +
+            $"tapılmadı (açar {idempotencyKey}).");
     }
 
     // ─── Wave 9 backwards-compat: köhnə imzalar test/legacy hallar üçün AllStores(Root) ilə keçir.
@@ -169,7 +414,7 @@ public sealed class FineIssuanceUseCase
         IssueAutoDelayAsync(
             StoreScope.AllStores(TenantScope.Root),
             tenantId, employeeId, storeId, leaveRequestId, amount, idempotencyKey,
-            appealWindowHours, ct);
+            appealWindowHours, issuedAt: null, ct);
 
     [Obsolete("Wave 9: StoreScope overload istifadə et — mağaza sərhədi assertion tələb olunur.")]
     public Task<Fine> IssueManualAsync(

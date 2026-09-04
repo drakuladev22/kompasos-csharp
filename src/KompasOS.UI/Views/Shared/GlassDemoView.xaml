@@ -18,9 +18,9 @@
 
         <!-- Fon dekorasiyası (blur olunur ki, glass panellər üstündə yumşaq boya effekti göstərsin). -->
         <Canvas IsHitTestVisible="False">
-            <Ellipse Canvas.Left="120" Canvas.Top="60" Width="360" Height="360" Fill="#40F5A623" />
-            <Ellipse Canvas.Left="820" Canvas.Top="380" Width="480" Height="480" Fill="#4022D3EE" />
-            <Ellipse Canvas.Left="480" Canvas.Top="480" Width="280" Height="280" Fill="#40EF5A5A" />
+            <Rectangle Canvas.Left="120" Canvas.Top="60" Width="360" Height="360" RadiusX="48" RadiusY="48" Fill="#40DFFF4F" />
+            <Rectangle Canvas.Left="820" Canvas.Top="380" Width="480" Height="480" RadiusX="48" RadiusY="48" Fill="#4022D3EE" />
+            <Rectangle Canvas.Left="480" Canvas.Top="480" Width="280" Height="280" RadiusX="48" RadiusY="48" Fill="#40EF5A5A" />
         </Canvas>
 
         <StackPanel Margin="48" MaxWidth="1100" HorizontalAlignment="Left">
@@ -32,11 +32,11 @@
             <StackPanel Orientation="Horizontal" Margin="0,0,0,24">
                 <Button Content="Modalı aç" Click="OpenModal_Click"
                         Padding="20,10" Margin="0,0,12,0"
-                        Background="#F5A623" Foreground="#0F1B2D" BorderThickness="0"
+                        Background="#DFFF4F" Foreground="#0A0A0A" BorderThickness="0"
                         FontWeight="SemiBold" />
                 <Button Content="Toast göstər" Click="ShowToast_Click"
                         Padding="20,10" Margin="0,0,12,0"
-                        Background="#22D3EE" Foreground="#0F1B2D" BorderThickness="0"
+                        Background="#22D3EE" Foreground="#0A0A0A" BorderThickness="0"
                         FontWeight="SemiBold" />
                 <Button Content="Float toggle" Click="ToggleFloat_Click"
                         Padding="20,10"
@@ -53,13 +53,13 @@
                                Foreground="{DynamicResource Text.Primary}" Margin="0,8,0,16" />
                     <!-- Dummy bar chart -->
                     <StackPanel Orientation="Horizontal" Height="120" VerticalAlignment="Bottom">
-                        <Rectangle Width="24" Height="40" Fill="#F5A623" Margin="8,0" />
-                        <Rectangle Width="24" Height="72" Fill="#F5A623" Margin="8,0" />
-                        <Rectangle Width="24" Height="55" Fill="#F5A623" Margin="8,0" />
-                        <Rectangle Width="24" Height="90" Fill="#F5A623" Margin="8,0" />
-                        <Rectangle Width="24" Height="66" Fill="#F5A623" Margin="8,0" />
-                        <Rectangle Width="24" Height="104" Fill="#F5A623" Margin="8,0" />
-                        <Rectangle Width="24" Height="88" Fill="#F5A623" Margin="8,0" />
+                        <Rectangle Width="24" Height="40" Fill="#DFFF4F" Margin="8,0" />
+                        <Rectangle Width="24" Height="72" Fill="#DFFF4F" Margin="8,0" />
+                        <Rectangle Width="24" Height="55" Fill="#DFFF4F" Margin="8,0" />
+                        <Rectangle Width="24" Height="90" Fill="#DFFF4F" Margin="8,0" />
+                        <Rectangle Width="24" Height="66" Fill="#DFFF4F" Margin="8,0" />
+                        <Rectangle Width="24" Height="104" Fill="#DFFF4F" Margin="8,0" />
+                        <Rectangle Width="24" Height="88" Fill="#DFFF4F" Margin="8,0" />
                     </StackPanel>
                 </StackPanel>
             </lg:GlassPanel>
@@ -94,7 +94,7 @@
                            Margin="0,0,0,16" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="Bağla" Click="CloseModal_Click"
-                            Padding="16,8" Background="#F5A623" Foreground="#0F1B2D"
+                            Padding="16,8" Background="#DFFF4F" Foreground="#0A0A0A"
                             BorderThickness="0" FontWeight="SemiBold" />
                 </StackPanel>
             </StackPanel>

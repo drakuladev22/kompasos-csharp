@@ -49,9 +49,12 @@ public sealed class WebhookRegistryUseCase
         Guid tenantId, Guid actorId, string eventType, string targetUrl, string secret,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageWebhooks, ct).ConfigureAwait(false))
         {
-            await _audit.WriteAsync("webhook.register.denied", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("webhook.register.denied", actorId, auditScope, ct).ConfigureAwait(false);
             return new WebhookResult(WebhookOutcome.NotAuthorized, null);
         }
 
@@ -66,7 +69,7 @@ public sealed class WebhookRegistryUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("webhook.register.invalid", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("webhook.register.invalid", actorId, auditScope, ct).ConfigureAwait(false);
             return new WebhookResult(WebhookOutcome.InvalidInput, null);
         }
 
@@ -74,13 +77,16 @@ public sealed class WebhookRegistryUseCase
         await _repo.SaveAsync(TenantScope.Create(tenantId), webhook, secret, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(webhook.CollectEvents(), ct).ConfigureAwait(false);
         // AUDIT ACARI DAŞIMIR — audit ekranda oxunur.
-        await _audit.WriteAsync("webhook.registered", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("webhook.registered", actorId, auditScope, ct).ConfigureAwait(false);
         return new WebhookResult(WebhookOutcome.Ok, webhook);
     }
 
     public async Task<WebhookResult> SetActiveAsync(
         Guid tenantId, Guid actorId, Guid webhookId, bool isActive, CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         if (!await _permissions.HasPermissionAsync(TenantScope.Create(tenantId), actorId, Permission.CanManageWebhooks, ct).ConfigureAwait(false))
             return new WebhookResult(WebhookOutcome.NotAuthorized, null);
 
@@ -95,7 +101,7 @@ public sealed class WebhookRegistryUseCase
         if (isActive) webhook.Activate(actorId, now); else webhook.Deactivate(actorId, now);
         await _repo.UpdateActiveAsync(TenantScope.Create(tenantId), webhookId, isActive, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(webhook.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync(isActive ? "webhook.activated" : "webhook.deactivated", actorId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(isActive ? "webhook.activated" : "webhook.deactivated", actorId, auditScope, ct).ConfigureAwait(false);
         return new WebhookResult(WebhookOutcome.Ok, webhook);
     }
 }

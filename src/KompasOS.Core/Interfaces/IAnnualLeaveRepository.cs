@@ -35,4 +35,24 @@ public interface IAnnualLeaveRepository
     /// <summary>Balansa gün qaytarır (ləğv / erkən qayıdış).</summary>
     /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task RestoreBalanceAsync(Guid tenantId, Guid employeeId, int year, decimal days, CancellationToken ct = default);
+
+    /// <summary>
+    /// Balans sətrini OXUYUR (kiosk «İllik məzuniyyət» kartı, HR ekranları). Yazı yolu
+    /// <see cref="ConsumeBalanceAsync"/>-dədir — bu metod heç nə dəyişmir.
+    /// </summary>
+    /// <returns>
+    /// <c>null</c> — balans sətri YOXDUR, yəni HR bu işçi/il üçün hüquq hələ yazmayıb.
+    /// Bu, «0 gün» DEYİL və çağıran tərəf onları qarışdırmamalıdır: «0 gün qalıb» işçiyə
+    /// məzuniyyətini yandırdığını deyər, halbuki sətir sadəcə açılmayıb.
+    /// </returns>
+    /// <remarks>
+    /// <b>Default impl <see cref="NotSupportedException"/> atır</b> — <c>null</c> qaytarmaq
+    /// portu implement etməyən adapteri «balans yoxdur» kimi göstərərdi (fail-silent).
+    /// Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.
+    /// </remarks>
+    Task<AnnualLeaveBalance?> GetBalanceAsync(
+        Guid tenantId, Guid employeeId, int year, CancellationToken ct = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} `IAnnualLeaveRepository.GetBalanceAsync` portunu implement etmir — " +
+            "illik məzuniyyət balansı oxuna bilmir.");
 }

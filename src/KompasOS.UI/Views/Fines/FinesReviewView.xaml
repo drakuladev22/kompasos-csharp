@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Fines.FinesReviewView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Fines.FinesReviewView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -11,6 +11,8 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <!-- K-18: işçi etirazları — cərimə icmalından AYRI səlahiyyət, AYRI növbə. -->
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -22,10 +24,6 @@
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0">
                 <TextBlock Text="Cərimə İcmalı" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
-                <TextBlock Text="Aylıq icmalda gözləyən cərimələr — yalnız «Cərimələri filiallara göndər» icazəsi olanlar görür."
-                           Style="{StaticResource Text.Caption}"
-                           Foreground="{DynamicResource Text.Secondary}"
-                           Margin="0,4,0,0" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                 <Button Style="{StaticResource MaterialDesignOutlinedButton}"
@@ -41,7 +39,129 @@
             </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1" Margin="{StaticResource Padding.Md}">
+        <!-- ═══ K-18: İŞÇİ ETİRAZLARI ═══
+             «Görmək = səlahiyyət»: `Appeals` YALNIZ `can_approve_leave_appeal` flag-i olan
+             aktor üçün doldurulur (bax ViewModel.LoadAppealsAsync) — flag yoxdursa növbə
+             ümumiyyətlə OXUNMUR və bölmə yer tutmur. -->
+        <materialDesign:Card Grid.Row="1"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Control.Value}"
+                             Background="{DynamicResource Bg.Card}"
+                             BorderBrush="{DynamicResource State.Warning}"
+                             BorderThickness="1"
+                             Visibility="{Binding Appeals.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <materialDesign:PackIcon Kind="Gavel"
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,8,0"
+                                             Foreground="{DynamicResource State.Warning}" />
+                    <TextBlock Text="İşçi etirazları — qərar gözləyir"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource Text.Primary}" />
+                </StackPanel>
+                <TextBlock Text="Qərar verilənə qədər cərimə maaş hesabatına DÜŞMÜR. Müddəti keçmiş etiraz da qərar ala bilər — 72 saat işçinin göndərmə hüququdur, cavab vermə borcunun müddəti deyil."
+                           Style="{StaticResource Text.Caption}"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,0,0,10" />
+
+                <ItemsControl ItemsSource="{Binding Appeals}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="12,10"
+                                    Margin="0,0,0,6"
+                                    CornerRadius="{StaticResource Radius.Md}"
+                                    Background="{DynamicResource Bg.Surface}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Text.Primary}">
+                                            <Run Text="{Binding EmployeeName, Mode=OneWay}" />
+                                            <Run Text=" · " />
+                                            <Run Text="{Binding AmountText, Mode=OneWay}" />
+                                        </TextBlock>
+                                        <TextBlock Style="{StaticResource Text.Caption}"
+                                                   Foreground="{DynamicResource Text.Secondary}"
+                                                   Margin="0,2,0,0">
+                                            <Run Text="{Binding SourceText, Mode=OneWay}" />
+                                            <Run Text=" · Göndərilib: " /><Run Text="{Binding CreatedText, Mode=OneWay}" />
+                                            <Run Text=" · Gözləyir: " /><Run Text="{Binding WaitingText, Mode=OneWay}" />
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Reason, Mode=OneWay}"
+                                                   Style="{StaticResource Text.Caption}"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Text.Muted}"
+                                                   Margin="0,4,0,0" />
+                                    </StackPanel>
+
+                                    <Border Grid.Column="1"
+                                            Padding="10,4"
+                                            CornerRadius="{StaticResource Radius.Pill}"
+                                            VerticalAlignment="Center"
+                                            Margin="12,0">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource State.Warning}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource State.Danger}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding StatusAz, Mode=OneWay}"
+                                                   Foreground="{DynamicResource Text.OnSolid}"
+                                                   FontSize="{StaticResource Font.Size.Xs}"
+                                                   FontWeight="SemiBold" />
+                                    </Border>
+
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                BorderBrush="{DynamicResource State.Danger}"
+                                                Foreground="{DynamicResource State.Danger}"
+                                                Margin="0,0,8,0"
+                                                ToolTip="Etirazı rədd et — cərimə qüvvədə qalır (izah məcburidir)"
+                                                Command="{Binding DataContext.RejectAppealCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <materialDesign:PackIcon Kind="Close" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <TextBlock Text="Rədd et" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Style="{StaticResource Button.Primary}"
+                                                Background="{DynamicResource State.Success}"
+                                                BorderBrush="{DynamicResource State.Success}"
+                                                ToolTip="Etirazı qəbul et — cərimə ləğv və ya azaldılır"
+                                                Command="{Binding DataContext.ApproveAppealCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <materialDesign:PackIcon Kind="Check" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <TextBlock Text="Qəbul et" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- Cərimə icmalı YALNIZ `can_publish_fines` ilə. Yalnız etirazlara baxan HR_Admin
+             üçün bu bölmə render OLUNMUR — «boş növbə» göstərmək ona icmal səlahiyyəti
+             olduğu təəssüratını yaradardı. -->
+        <Grid Grid.Row="2" Margin="{StaticResource Padding.Md}"
+              Visibility="{Binding CanReviewFines, Converter={StaticResource BoolToVisibility}}">
             <DataGrid ItemsSource="{Binding PendingFines}"
                       IsReadOnly="True"
                       SelectionMode="Single"
@@ -117,7 +237,7 @@
                                Visibility="{Binding PendingFines.Count, Converter={StaticResource ZeroToVisibility}}" />
         </Grid>
 
-        <Border Grid.Row="2"
+        <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"
                 Padding="{StaticResource Padding.Md}"
                 BorderThickness="0,1,0,0"

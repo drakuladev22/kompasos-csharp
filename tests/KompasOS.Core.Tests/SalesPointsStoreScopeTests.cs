@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -76,7 +76,7 @@ public class SalesPointsStoreScopeTests
     }
 
     private static SalesPointsUseCase MakeUc() =>
-        new(new InMemoryRepo(), new FakeClock(), new NoopEvents(), new NoopAudit());
+        new(new InMemoryRepo(), new FakeClock(), new NoopEvents(), new NoopAudit(), new TunableSystemLimits());
 
     private sealed class InMemoryRepo : IPointsEntryRepository
     {

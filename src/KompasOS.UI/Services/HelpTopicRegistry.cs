@@ -80,6 +80,41 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "**Təhlükəsizlik:** Rol dəyişikliyi RoleGuard tərəfindən yoxlanılır — sərt " +
             "iyerarxiya: bərabər və ya yuxarı roldakı istifadəçini redaktə etmək olmaz.");
 
+        Add("leave-verification", "Qayıdış təsdiqi",
+            "İşçi «Qayıtdım» deyəndən sonra qayıdışı təsdiqləyirsiniz. Gecikmə cəriməsi " +
+            "TƏSDİQLƏNMİŞ faktiki qayıdış vaxtına görə hesablanır — düymənin basıldığı ana " +
+            "görə YOX. Vaxt səhvdirsə «Vaxtı düzəlt» ilə səbəb yazaraq dəyişin; 30 dəqiqədən " +
+            "böyük düzəliş ikinci təsdiqləyici (cüt nəzarət) tələb edir. Dərəcə Root Control-da " +
+            "0-dırsa gecikmə qeydə alınır, lakin pul cəriməsi yaranmır.");
+
+        Add("daily-attendance", "Gündəlik tabel",
+            "**Kim üçün:** Mağaza Meneceri, HR Admin, CEO, Root.\n\n" +
+            "Bir mağazanın bir gününə aid davamiyyət vərəqəsi. Statuslar (gəlib / gecikib / " +
+            "gəlməyib / məzuniyyətdə) səhər check-in və icazə qeydlərindən AVTOMATİK çıxarılır — " +
+            "əl ilə dəyişdirilə BİLMƏZ. Menecerin işi uyğunsuzluğu izah etmək və tabeli " +
+            "imzalamaqdır.\n\n" +
+            "**Uyğunsuzluq nədir:** plan «iş günü», fakt qeyd yoxdur → GƏLMƏYİB; plan " +
+            "«istirahət», amma işçi işdə görünüb → PLANSIZ İŞDƏ. Belə sətirlər qırmızı " +
+            "işarələnir; imzalamazdan əvvəl onlara qeyd yazın.\n\n" +
+            "**Təsdiq:** imza tarixi SERVER saatından götürülür, klik anından yox. İmzalanmış " +
+            "tabel yalnız İKİ ŞƏXS təsdiqi ilə geri açıla bilər — ikinci şəxs öz PIN kodunu " +
+            "daxil etməli və ən az 10 simvolluq səbəb yazılmalıdır. Hər geri açılış dəyişməz " +
+            "audit jurnalına düşür.");
+
+        Add("stores", "Filial (mağaza) reyestri",
+            "**Kim üçün:** Root, CEO (`can_manage_positions` hardlock: ROOT_CEO).\n\n" +
+            "Şirkətin filial siyahısı. Yeni filial açmaq, adı/brendi/ünvanı düzəltmək və " +
+            "bağlanan filialı sıradan çıxarmaq burada aparılır.\n\n" +
+            "**Kod dəyişmir:** filial kodu toplu idxal fayllarının işlətdiyi xarici açardır — " +
+            "yaradıldıqdan sonra redaktə oluna bilməz. Səhv kodla açılmış filial deaktiv " +
+            "edilib yenisi yaradılır.\n\n" +
+            "**Silmə YOXDUR:** davamiyyət, cərimə və tabel tarixçəsi filiala bağlıdır. " +
+            "Bağlanan filial yalnız DEAKTİV olunur — sətir bazada qalır, tarixçə sahibsiz " +
+            "qalmır.\n\n" +
+            "**Saat qurşağı real təsirlidir:** gündəlik tabelin «gün bitdimi» qərarı məhz " +
+            "filialın qurşağına görə verilir. Dəyər bazanın tanıdığı adlar siyahısından " +
+            "seçilir (məsələn «Asia/Baku») — sərbəst mətn qəbul edilmir.");
+
         Add("fines-review", "Cərimə baxış növbəsi",
             "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
             "İşçilər tərəfindən etirazı olan cərimələr burada baxılır. Hər cərimə üçün " +
@@ -98,6 +133,17 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "yaradıldıqda default sistem rolu (Employee/StoreManager/...) təyin edilməlidir. " +
             "İcazə flag-lərinin hardlock səviyyəsi (ROOT_ONLY, ROOT_CEO, s.) tənzimlənə " +
             "bilməz — struktur zəmanətdir.");
+
+        Add("announcements", "Elanlar",
+            "**Kim üçün:** «Elan yayımla» səlahiyyəti olanlar (defolt: Root, CEO, HR Admin; " +
+            "Root ayrıca şəxsə də verə bilər).\n\n" +
+            "Bütün filiallara və ya seçilmiş filiallara bir-tərəfli bildiriş göndərir — cavab " +
+            "verilmir. Bayram kimi hər il dəyişən günlər üçün başlanğıc/bitmə tarixi seçilə " +
+            "bilər: elan yalnız həmin aralıqda işçi ekranında görünür. Tarix boş buraxılsa " +
+            "elan tarixsizdir və geri çəkilənə qədər görünür.\n\n" +
+            "**Təhlükəsizlik:** elan SİLİNMİR — «Geri çək» yalnız yeni görüntülənməni dayandırır, " +
+            "sətir audit izi kimi qalır. Tarix sahələri bağlıdırsa bazada 002 miqrasiyası icra " +
+            "edilməyib; səbəb ekranın yuxarısında yazılır.");
 
         Add("profile", "İşçi profili",
             "**Kim üçün:** Bütün işçilər öz profillərini görür.\n\n" +
@@ -175,11 +221,44 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "(can_issue_fines) və nəşr (can_publish_fines) icazələri Camera Operator-a heç vaxt " +
             "verilmir — vəzifə ayrılığı.");
 
+        Add("monthly-reports", "Aylıq hesabatlar",
+            "**Kim üçün:** `can_export_reports` səlahiyyəti olanlar (HR Admin, CEO, Root).\n\n" +
+            "İki AYRI Excel faylı çıxarılır: «Davamiyyət» (norma/faktiki gün, off-day, qayıb) və " +
+            "«Premiya və Cərimə» (satış, xal, cərimə tutulması). Fayllar QƏSDƏN birləşdirilmir — " +
+            "cərimə əsas maaşdan deyil, premiyadan tutulur və bir sənəddə qarışsaydı mühasib " +
+            "cəriməni maaşdan çıxara bilərdi.\n\n" +
+            "Dövr «Tam Ay» və ya «Xüsusi aralıq» ola bilər; xüsusi aralıqda Root-un " +
+            "`REPORT_RANGE_MAX_DAYS` həddi tətbiq olunur.\n\n" +
+            "**Təhlükəsizlik:** cərimə fayla yalnız etiraz pəncərəsi bağlandıqda, qərarsız " +
+            "etirazı olmadıqda və əvvəllər ixrac edilmədikdə düşür. «İxrac olundu» işarəsi " +
+            "YALNIZ fayl diskə uğurla yazıldıqdan sonra qoyulur — əks halda cərimə " +
+            "tutulmadan «tutulub» sayılardı.");
+
         Add("campaigns", "Kampaniya dövrləri",
             "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
             "Bonus/xal kampaniyalarının vaxt dövrləri. Hər 6 ayda bir xal balansı sıfırlanır " +
             "(system_limits: points_reset_period_months) — kampaniya bu dövrə üst-üstə düşməli " +
             "planlaşdırılır.");
+
+        Add("tasks", "Tapşırıqlar",
+            "**Kim üçün:** filial lövhəsini `can_view_employee_reports`, tapşırıq yaratmağı isə " +
+            "`can_assign_tasks` səlahiyyəti olanlar görür. İkisi ayrıdır: lövhəni görən hər kəs " +
+            "iş verə bilməz.\n\n" +
+            "«Yeni tapşırıq» filiala və ya konkret şəxsə iş yazır. Filial seçiləndə tapşırıq " +
+            "həmin filialın MENECERİNƏ yazılır — sistem təxmini şəxs seçmir: menecer yoxdursa " +
+            "və ya bir neçədirsə, əməliyyat dayanır və səbəb göstərilir.\n\n" +
+            "«Mənim tapşırıqlarım» bölməsi səlahiyyət tələb etmir — orada yalnız sizə təyin " +
+            "olunmuş işlər görünür.\n\n" +
+            "**Təhlükəsizlik:** tapşırığı verən öz sübutunu özü təsdiqləyə bilməz; təsdiq ayrıca " +
+            "səlahiyyətdir (`can_approve_task_evidence`).");
+
+        Add("task-review", "Tapşırıq təsdiqi",
+            "**Kim üçün:** `can_approve_task_evidence` səlahiyyəti olanlar (Mağaza Meneceri, " +
+            "HR Admin, CEO, Root).\n\n" +
+            "Sübut göndərilmiş tapşırıqların növbəsi. Təsdiq tapşırığı bağlayır; rədd isə səbəb " +
+            "tələb edir və icraçıya yenidən göndərmə imkanı açır — sübut silinmir, auditdə qalır.\n\n" +
+            "**Təhlükəsizlik:** icraçı öz sübutunu təsdiqləyə/rədd edə bilməz (işçinin öz-düzəliş " +
+            "sorğusu da daxil). Növbə filial kəsimindədir: menecer başqa filialın sübutunu görmür.");
 
         Add("branding", "Tenant brendinq",
             "**Kim üçün:** CEO, Root.\n\n" +

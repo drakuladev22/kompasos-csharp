@@ -35,8 +35,20 @@ public class FaceControlGracefulDegradationTests
         Assert.False(svc.IsReady);
     }
 
+    /// <summary>
+    /// TƏHLÜKƏSİZLİK REQRESSİYASI: bu test əvvəl model yüklənmədikdə
+    /// <see cref="FaceGateOutcome.NotApplicable"/> gözləyirdi və beləliklə bir
+    /// zəifliyi SABİTLƏŞDİRİRDİ — <c>FaceControlUseCase.AllowsOperation</c>
+    /// <c>NotApplicable</c>-ı İCAZƏ sayır, yəni <c>arcface_r100.onnx</c> faylının
+    /// adını dəyişmək üz nəzarətini bütövlükdə söndürürdü (heç bir xəbərdarlıq olmadan).
+    /// <para>
+    /// İndi model nasazlığı <see cref="FaceGateOutcome.Blocked"/> qaytarır (fail-closed).
+    /// <c>NotApplicable</c> semantikası yalnız «bu işçiyə üz nəzarəti tətbiq olunmur»
+    /// (enrollment yoxdur) halına saxlanılır — o hal ayrıca testlə örtülüdür.
+    /// </para>
+    /// </summary>
     [Fact]
-    public async Task OnnxFaceControlService_Returns_NotApplicable_WhenModelsMissing()
+    public async Task OnnxFaceControlService_Returns_Blocked_WhenModelsMissing()
     {
         var dir = EmptyModelsDir();
         await using var cam = new CameraManager(NullLogger<CameraManager>.Instance);
@@ -49,7 +61,10 @@ public class FaceControlGracefulDegradationTests
 
         Assert.False(svc.IsAvailable);
         var r = await svc.VerifyAsync(Guid.NewGuid(), FaceGatePoint.StepA);
-        Assert.Equal(FaceGateOutcome.NotApplicable, r.Outcome);
+
+        Assert.Equal(FaceGateOutcome.Blocked, r.Outcome);
+        // Ən vacib təsdiq: model yoxdursa əməliyyat KEÇMƏMƏLİDİR.
+        Assert.False(KompasOS.Core.UseCases.FaceControlUseCase.AllowsOperation(r.Outcome));
     }
 
     [Fact]

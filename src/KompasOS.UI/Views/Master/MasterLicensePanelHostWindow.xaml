@@ -71,7 +71,7 @@
         <!-- GLASS SHELL: tab konteyneri glass panel-də (master host stili). -->
         <glass:GlassPanel Grid.Row="3" Padding="12">
             <TabControl SelectedIndex="{Binding SelectedTabIndex}"
-                        Style="{StaticResource MaterialDesignFilledTabControl}"
+                        Style="{StaticResource MaterialDesignTabControl}"
                         Background="Transparent">
                 <TabItem Header="TENANTS">
                     <ContentControl x:Name="TenantListHost" />

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace KompasOS.Core.Domain.Leaves;
 
@@ -12,6 +12,13 @@ namespace KompasOS.Core.Domain.Leaves;
 /// <para>
 /// <b>KRİTİK (bölmə 4):</b> cərimə YALNIZ təsdiqlənmiş FAKTİKİ qayıdış vaxtına əsaslanır —
 /// operatorun düyməni kliklədiyi vaxta YOX.
+/// </para>
+/// <para>
+/// <b>Y-22 — İKİ MƏNBƏ QADAĞASI:</b> bu düstur DB-dəki <c>calculate_leave_penalty()</c>
+/// trigger-i ilə SÖZBƏSÖZ eyni olmalıdır. Yuvarlaqlaşdırmaya güzəşt/tolerantlıq ƏLAVƏ
+/// EDİLMİR — belə bir sabit yalnız bu koddan keçən hadisələrə təsir edərdi və eyni qayıdış
+/// üçün iki fərqli məbləğ yaradardı. Tolerantlıq lazımdırsa <c>allowanceMinutes</c>
+/// (Root <c>LEAVE_ALLOWANCE_*</c>) istifadə olunur.
 /// </para>
 /// </summary>
 public readonly record struct LeavePenalty(
@@ -41,9 +48,33 @@ public readonly record struct LeavePenalty(
             // Bölmə 4 validasiya qaydası 1: sükutla 0-a yuvarlaqlaşdırmaq operator səhvini gizlədər.
             throw new ArgumentException("Qayıdış vaxtı sorğu vaxtından əvvəl ola bilməz.");
 
-        // DB-dəki `calculate_leave_penalty()` ilə eyni: CEIL saniyələr / 60.
+        // ─────────────────────────────────────────────────────────────────────
+        // Y-22 — 30 SANİYƏLİK «GRACE PERIOD» SİLİNDİ (İKİ MƏNBƏ BİRLƏŞDİRİLDİ).
+        //
+        // Əvvəl burada `elapsed = CEIL(max(0, saniyə − 30) / 60)` idi («senior
+        // review #13 fix»). Nə Python etalonu (`domain/value_objects/penalty.py`:
+        // «Yuxarı yuvarlaqlaşdırma: 30 saniyəlik gecikmə də 1 dəqiqə sayılır»),
+        // nə də DB-dəki `calculate_leave_penalty()` trigger-i belə bir güzəşt
+        // TANIMIR — hər ikisi düz `CEIL(saniyə / 60)`-dır.
+        //
+        // Nəticə EYNİ HADİSƏ ÜÇÜN İKİ FƏRQLİ MƏBLƏĞ idi: allowance=60,
+        // sorğu 15:00:00, qayıdış 16:00:30 → bu kod 60 dəqiqə (delay 0), DB
+        // trigger-i və Python isə 62 dəqiqə (elapsed 61, delay 1). Hansı yolun
+        // işlədiyindən asılı olaraq işçinin cibindən fərqli məbləğ çıxırdı.
+        //
+        // NİYƏ GÜZƏŞT SİLİNDİ, TRİGGER DƏYİŞDİRİLMƏDİ: (a) trigger bu repoda
+        // deyil — canlı bazadadır və miqrasiya olmadan onu «düzəltmək» mümkün
+        // deyil, yəni güzəşti saxlamaq iki mənbəni AÇIQ saxlamaq deməkdir;
+        // (b) güzəştin ÖZÜ tək tərəfli deviasiyadır — Python versiyasında heç
+        // vaxt olmayıb; (c) güzəşt qanuni ehtiyacdırsa onun yeri `allowance`
+        // parametridir (Root `LEAVE_ALLOWANCE_*` ilə idarə edir), hesablama
+        // düsturuna gizlədilmiş sabit deyil.
+        // ─────────────────────────────────────────────────────────────────────
         var elapsedSeconds = (actualReturnTime - requestedTime).TotalSeconds;
-        var elapsedMinutes = (int)Math.Ceiling(elapsedSeconds / 60d);
+        var elapsedMinutesLong = (long)Math.Ceiling(elapsedSeconds / 60d);
+        // Senior review #14 fix: mənfi drift halında int overflow → mənfi total.
+        // int sərhədini qoruyaq — ~4085 il gecikmə praktik imkansızdır.
+        var elapsedMinutes = (int)Math.Min(elapsedMinutesLong, int.MaxValue / 3);
         var delay = Math.Max(0, elapsedMinutes - allowanceMinutes);
         var total = allowanceMinutes + 2 * delay;
         return new LeavePenalty(elapsedMinutes, allowanceMinutes, delay, total);

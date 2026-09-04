@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Audit.AuditLogViewerView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Audit.AuditLogViewerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -16,10 +16,6 @@
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
             <TextBlock Text="Audit Log" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
-            <TextBlock Text="Kim, nə vaxt, hansı obyektə nə etdi. Baxışın özü də audit sətri yaradır."
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}"
-                       Margin="0,4,0,0" />
         </StackPanel>
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="audit" />
@@ -133,7 +129,7 @@
                     </DataGridTemplateColumn>
                 </DataGrid.Columns>
             </DataGrid>
-            <shared:EmptyState IconKind="HistoryOutline"
+            <shared:EmptyState IconKind="History"
                                Title="Nəticə yoxdur"
                                Message="Bu filter üzrə audit sətri tapılmadı. Filtri dəyişin və ya tarix aralığını genişləndirin."
                                Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />

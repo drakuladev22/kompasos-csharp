@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -33,10 +33,21 @@ public partial class EmployeeProfileViewModel : ObservableObject
     private readonly IEmployeeDirectory _directory;
     private readonly IEmployeeRepository _repo;
     private readonly EmployeeProfileUseCase _profile;
+    private readonly UserManagementUseCase _users;
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<EmployeeProfileViewModel> _log;
 
     public ObservableCollection<EmployeeChoice> Candidates { get; } = new();
+
+    /// <summary>Y-18 — namizəd siyahısının nəsil sayğacı.</summary>
+    private readonly LoadGeneration _candidateLoads = new();
+
+    /// <summary>
+    /// Y-18 — PROFİL yükləməsi. Burada köhnəlmiş nəticə ən ağır formadadır: ekranda bir
+    /// adamın adı, altında başqasının doğum tarixi/foto/e-poçtu görünə bilərdi — yəni
+    /// şəxsi məlumatın səhv şəxsə aid göstərilməsi.
+    /// </summary>
+    private readonly LoadGeneration _profileLoads = new();
 
     [ObservableProperty] private EmployeeChoice? _selected;
     [ObservableProperty] private string? _fullName;
@@ -50,33 +61,82 @@ public partial class EmployeeProfileViewModel : ObservableObject
     [ObservableProperty] private bool _hasPhotoPreview;
     [ObservableProperty] private bool _isSelf;
     [ObservableProperty] private bool _canSeeDateOfBirth;
+
+    /// <summary>
+    /// Redaktə olunan bildiriş e-poçtu. <b>Yalnız ÖZ profilində</b> doldurulur —
+    /// başqasının profilində <see cref="EmployeeProfileUseCase"/> onu <c>null</c> qaytarır
+    /// (e-poçt şəxsi əlaqə məlumatıdır, profilə baxmaq icazəsi onu görməyə icazə demək deyil).
+    /// </summary>
+    [ObservableProperty] private string? _notificationEmail;
+
+    /// <summary>
+    /// Yadda saxlanılmış son dəyər — «dəyişiklik varmı?» sualı üçün. Ayrıca saxlanılır ki,
+    /// istifadəçi heç nə yazmadan «Saxla» basanda boş yerə yazma və audit sətri yaranmasın.
+    /// </summary>
+    private string? _savedNotificationEmail;
+
+    /// <summary>«Saxla» düyməsi yalnız öz profilində və dəyər DƏYİŞƏNDƏ aktivdir.</summary>
+    public bool CanSaveContact =>
+        IsSelf && !IsBusy &&
+        !string.Equals(Normalize(NotificationEmail), Normalize(_savedNotificationEmail), StringComparison.Ordinal);
+
+    partial void OnNotificationEmailChanged(string? value) => SaveContactCommand.NotifyCanExecuteChanged();
+
+    private static string? Normalize(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
-    /// <summary>SPEC: real ICurrentActorContext.TenantId gələnədək müvəqqəti debug scope.</summary>
-    public Guid ScopeTenantId { get; set; } = Guid.Empty;
+    private Guid? _scopeTenantIdOverride;
+
+    /// <summary>
+    /// Bu ekranin sorgularinin getdiyi tenant.
+    ///
+    /// <para>
+    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
+    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
+    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
+    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
+    /// ona gore uzun muddet nezerden qacdi.
+    /// </para>
+    /// <para>
+    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
+    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
+    /// </para>
+    /// </summary>
+    public Guid ScopeTenantId
+    {
+        get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
+        set => _scopeTenantIdOverride = value;
+    }
 
     public EmployeeProfileViewModel(
         IEmployeeDirectory directory,
         IEmployeeRepository repo,
         EmployeeProfileUseCase profile,
+        UserManagementUseCase users,
         ICurrentActorContext actor,
         ILogger<EmployeeProfileViewModel> log)
     {
         _directory = directory;
         _repo = repo;
         _profile = profile;
+        _users = users;
         _actor = actor;
         _log = log;
     }
 
     public async Task LoadAsync()
     {
+        var load = _candidateLoads.Begin();
         try
         {
             IsBusy = true;
             StatusMessage = "Namizədlər yüklənir…";
             var list = await _directory.ListActiveAsync(_actor.CurrentScope);
+
+            // Y-18: şirkət keçidi/təkrar naviqasiya zamanı iki yükləmə üst-üstə düşə bilər;
+            // siyahını yalnız sonuncusu doldurur (əks halda dublikat namizədlər).
+            if (load.IsStale) return;
 
             Candidates.Clear();
             foreach (var s in list.OrderBy(s => s.FullName))
@@ -89,9 +149,9 @@ public partial class EmployeeProfileViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Namizədlər yüklənmədi");
-            StatusMessage = "Xəta: log-a baxın.";
+            if (!load.IsStale) StatusMessage = "Xəta: log-a baxın.";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
     }
 
     partial void OnSelectedChanged(EmployeeChoice? value) => _ = LoadProfileAsync();
@@ -99,20 +159,28 @@ public partial class EmployeeProfileViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadProfileAsync()
     {
+        var load = _profileLoads.Begin();
+
         Clear();
-        if (Selected is null) return;
+        var selected = Selected;
+        if (selected is null) return;
         try
         {
             IsBusy = true;
-            var subject = await _repo.GetByIdAsync(ScopeTenantId, Selected.Id);
+            var subject = await _repo.GetByIdAsync(ScopeTenantId, selected.Id);
             if (subject is null)
             {
-                StatusMessage = "Subject repository-də tapılmadı (in-memory scope boş ola bilər).";
+                if (!load.IsStale)
+                    StatusMessage = "Subject repository-də tapılmadı (in-memory scope boş ola bilər).";
                 return;
             }
 
             var viewer = _actor.ActorId == subject.Id ? subject : SynthActor();
             var view = await _profile.BuildViewAsync(viewer, subject);
+
+            // Y-18: seçim dəyişibsə bu profil BAŞQA işçiyə aiddir. Onu yazsaydıq ekranda
+            // bir adamın adı ilə başqasının şəxsi məlumatı görünərdi.
+            if (load.IsStale) return;
 
             FullName = view.FullName;
             RoleNameAz = view.RoleNameAz;
@@ -123,19 +191,81 @@ public partial class EmployeeProfileViewModel : ObservableObject
             StatusText = view.IsActive ? "Aktiv" : "Deaktiv";
             PhotoUrl = view.ProfilePhotoUrl;
             IsSelf = view.IsSelf;
+            NotificationEmail = view.NotificationEmail;
+            _savedNotificationEmail = view.NotificationEmail;
+            OnPropertyChanged(nameof(CanSaveContact));
             StatusMessage = IsSelf ? "Öz profiliniz." : "Admin baxışı.";
         }
         catch (UnauthorizedAccessException ex)
         {
             _log.LogInformation(ex, "Profil giriş rədd edildi");
-            StatusMessage = "İcazə yoxdur: bu profili görə bilmirsiniz.";
+            if (!load.IsStale) StatusMessage = "İcazə yoxdur: bu profili görə bilmirsiniz.";
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Profil yüklənmədi");
-            StatusMessage = "Xəta: log-a baxın.";
+            if (!load.IsStale) StatusMessage = "Xəta: log-a baxın.";
         }
-        finally { IsBusy = false; }
+        finally { if (!load.IsStale) IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Öz bildiriş e-poçtunu yadda saxlayır.
+    ///
+    /// <para>
+    /// <b>Niyə ayrı use-case metodu (<c>UpdateOwnContactAsync</c>), <c>UpdateProfileAsync</c>
+    /// deyil:</b> sonuncu <see cref="Permission.CanManageEmployees"/> tələb edir və bu, başqasının
+    /// profili üçün doğrudur. Lakin həmin qapı adi işçinin ÖZ e-poçtunu düzəltməsini də
+    /// bloklayırdı — səhv ünvana görə aylıq hesabatı heç vaxt almayan işçi onu özü düzəldə
+    /// bilmirdi. Yeni yolda icazə bayrağı yox, KİMLİK yoxlanılır.
+    /// </para>
+    ///
+    /// <para>
+    /// Ad, mağaza və vəzifə burada DƏYİŞDİRİLMİR — onlar HR/Admin qərarıdır (səbəb
+    /// <c>UserManagementUseCase.UpdateOwnContactAsync</c> başlığında).
+    /// </para>
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanSaveContact))]
+    private async Task SaveContactAsync()
+    {
+        if (!IsSelf || Selected is null) return;
+
+        try
+        {
+            IsBusy = true;
+            var actor = await _repo.GetByIdAsync(ScopeTenantId, _actor.ActorId);
+            if (actor is null)
+            {
+                StatusMessage = "Sessiya işçisi tapılmadı — yenidən daxil olun.";
+                return;
+            }
+
+            var saved = await _users.UpdateOwnContactAsync(
+                ScopeTenantId, actor, _actor.ActorId, NotificationEmail);
+
+            // Domendən QAYIDAN dəyər göstərilir, yazdığımız yox: `SetNotificationEmail`
+            // trim edir və boş sətri `null`-a çevirir, yəni ekrandakı mətn bazadakı ilə
+            // eyni olmalıdır — əks halda istifadəçi «saxlandı» görüb fərqli dəyər saxlayar.
+            NotificationEmail = saved.NotificationEmail;
+            _savedNotificationEmail = saved.NotificationEmail;
+            OnPropertyChanged(nameof(CanSaveContact));
+            StatusMessage = "Bildiriş e-poçtu yadda saxlanıldı.";
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            // Domen mətni OLDUĞU KİMİ göstərilir — orada nə etmək lazım olduğu yazılıb.
+            StatusMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Bildiriş e-poçtu saxlanılmadı");
+            StatusMessage = $"Saxlanılmadı: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+            OnPropertyChanged(nameof(CanSaveContact));
+        }
     }
 
     private void Clear()
@@ -144,6 +274,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
         HireDateText = null; DateOfBirthText = null; StatusText = null;
         PhotoUrl = null; PhotoPreview = null; HasPhotoPreview = false;
         IsSelf = false; CanSeeDateOfBirth = false;
+        NotificationEmail = null; _savedNotificationEmail = null;
     }
 
     /// <summary>Self-edit foto upload — client-side preview + byte[] hazır.
@@ -204,10 +335,24 @@ public partial class EmployeeProfileViewModel : ObservableObject
             PhotoPreview = bmp;
             HasPhotoPreview = true;
 
-            // TODO(port): EmployeeProfileUseCase.UpdateProfilePhotoAsync(subjectId, bytes)
-            // əlavə olunduqda burada çağırılacaq. Hazırda foto sessiya-daxili preview kimi qalır;
-            // team-lead-ə bildir: port genişlənməsi lazımdır (foto storage + Employee.SetProfilePhotoUrl).
-            StatusMessage = $"Ön-baxış hazırdır ({bytes.Length / 1024} KB). Server yazımı port genişləndikdə aktivləşəcək.";
+            // PARİTET QEYDİ (TODO deyil): profil şəkli üçün yükləmə qatı Python
+            // versiyasında da QƏSDƏN yoxdur — bax `presentation/controllers/profile.py::_on_photo`
+            // və `presentation/app.py::_kiosk_photo_notice`. Səbəb orada belə izah olunur:
+            // `employees.profile_photo_url` Supabase Storage üçün nəzərdə tutulub, lakin
+            // tətbiqdəki yeganə yükləmə qatı (Google Drive, miqrasiya 002) YALNIZ cərimə
+            // sübutuna bağlıdır və `fines` sətrinə istinad edir. Lokal fayl yolunu URL kimi
+            // yazsaydıq, şəkil yalnız BİR kompüterdə görünərdi — yəni bazada "var" görünüb
+            // praktikada olmazdı.
+            //
+            // Mətn Python-dakı ilə EYNİ saxlanılır (Python-un özü də bunu iki yerdə
+            // qəsdən eyniləşdirir): işçi eyni sualın cavabını kioskda və panel profilində
+            // fərqli eşitsəydi, birinin nasaz olduğunu düşünərdi.
+            //
+            // C# əlavəsi: ön-baxış göstərilir ki, istifadəçi seçdiyi faylı görsün.
+            StatusMessage =
+                "Profil şəkli üçün yükləmə hələ konfiqurasiya edilməyib. " +
+                "Şəkli administratorunuz təyin edə bilər. " +
+                $"(Seçilmiş fayl ön-baxışda göstərilir — {bytes.Length / 1024} KB)";
         }
         catch (Exception ex)
         {

@@ -92,6 +92,9 @@ public sealed class AnnualLeaveUseCase
         Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var scope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new AnnualLeaveResult(AnnualLeaveOutcome.UntrustedClock, null);
@@ -101,7 +104,7 @@ public sealed class AnnualLeaveUseCase
             tenantId, employeeId, startDate, endDate, ct).ConfigureAwait(false);
         if (overlap is not null)
         {
-            await _audit.WriteAsync("annual.submit.overlap", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.submit.overlap", employeeId, scope, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.OverlapsApproved, overlap);
         }
 
@@ -117,13 +120,13 @@ public sealed class AnnualLeaveUseCase
         catch (InvalidOperationException)
         {
             // endDate < startDate
-            await _audit.WriteAsync("annual.submit.invalid_range", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.submit.invalid_range", employeeId, scope, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidRange, null);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.submit.pending", employeeId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("annual.submit.pending", employeeId, scope, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 
@@ -159,6 +162,9 @@ public sealed class AnnualLeaveUseCase
         Guid tenantId, Guid requestId, Guid approverId, decimal deductedDays,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var scope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new AnnualLeaveResult(AnnualLeaveOutcome.UntrustedClock, null);
@@ -173,7 +179,7 @@ public sealed class AnnualLeaveUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("annual.approve.invalid_state_or_self", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.approve.invalid_state_or_self", approverId, scope, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
@@ -185,7 +191,7 @@ public sealed class AnnualLeaveUseCase
                 .ConfigureAwait(false);
             if (!ok)
             {
-                await _audit.WriteAsync("annual.approve.balance_insufficient", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+                await _audit.WriteAsync("annual.approve.balance_insufficient", approverId, scope, ct).ConfigureAwait(false);
                 return new AnnualLeaveResult(AnnualLeaveOutcome.InsufficientBalance, request);
             }
         }
@@ -196,16 +202,44 @@ public sealed class AnnualLeaveUseCase
         }
         catch (InvalidOperationException)
         {
-            // Bu vaxta qədər self/terminal qapıları keçib — negativ gün, yəni deductedDays < 0.
+            // Senior review #17 fix: RestoreBalance uğursuz olsa balans consumed qalır.
+            // Retry x3 + eksponensial backoff. Hamısı uğursuz olsa audit-də CRITICAL — admin
+            // əl ilə düzəltmək üçün. Cari `_audit` interfeysi CRITICAL səviyyə tutmur, ona
+            // görə xüsusi audit event tipi yazırıq (`annual.approve.balance_leak`).
             if (deductedDays > 0m)
-                await _repo.RestoreBalanceAsync(tenantId, request.EmployeeId, request.StartDate.Year, deductedDays, ct)
-                    .ConfigureAwait(false);
+            {
+                var restored = false;
+                for (int attempt = 1; attempt <= 3 && !restored; attempt++)
+                {
+                    try
+                    {
+                        await _repo.RestoreBalanceAsync(tenantId, request.EmployeeId, request.StartDate.Year, deductedDays, ct)
+                            .ConfigureAwait(false);
+                        restored = true;
+                    }
+                    catch
+                    {
+                        if (attempt < 3)
+                            await Task.Delay(TimeSpan.FromMilliseconds(200 * attempt), ct).ConfigureAwait(false);
+                    }
+                }
+                if (!restored)
+                {
+                    await _audit.WriteAsync(
+                        $"annual.approve.balance_leak:{deductedDays}days", approverId, scope, ct)
+                        .ConfigureAwait(false);
+                }
+            }
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
+        // Senior review #18 fix: audit dispatch-dən ƏVVƏL yazılır. Əvvəllər dispatch
+        // throw etsə audit atlanırdı — "onay olub, izi yoxdur" compliance boşluğu.
+        // İndi audit save-dən dərhal sonra yazılır; dispatch handler xətası audit-i
+        // pozmur (bax `InProcessDomainEventDispatcher` #34 fix — handler exception log-a düşür).
+        await _audit.WriteAsync("annual.approve.granted", approverId, scope, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.approve.granted", approverId, TenantScope.Root, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 
@@ -233,6 +267,9 @@ public sealed class AnnualLeaveUseCase
         Guid tenantId, Guid requestId, Guid approverId, string documentReference,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var scope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new AnnualLeaveResult(AnnualLeaveOutcome.UntrustedClock, null);
@@ -247,13 +284,13 @@ public sealed class AnnualLeaveUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("annual.sick.invalid", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.sick.invalid", approverId, scope, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.sick.approved", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("annual.sick.approved", approverId, scope, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 
@@ -282,6 +319,9 @@ public sealed class AnnualLeaveUseCase
         Guid tenantId, Guid requestId, Guid approverId, string reason,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var scope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new AnnualLeaveResult(AnnualLeaveOutcome.UntrustedClock, null);
@@ -293,13 +333,13 @@ public sealed class AnnualLeaveUseCase
         try { request.Reject(approverId, now, reason); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("annual.reject.invalid", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.reject.invalid", approverId, scope, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.reject.done", approverId, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("annual.reject.done", approverId, scope, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 
@@ -328,6 +368,9 @@ public sealed class AnnualLeaveUseCase
         Guid tenantId, Guid requestId, Guid cancelledBy, string reason, DateOnly today,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var scope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new AnnualLeaveResult(AnnualLeaveOutcome.UntrustedClock, null);
@@ -340,7 +383,7 @@ public sealed class AnnualLeaveUseCase
         try { restored = request.CancelApproved(cancelledBy, now, reason, today); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("annual.cancel.invalid", cancelledBy, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.cancel.invalid", cancelledBy, scope, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
@@ -349,7 +392,7 @@ public sealed class AnnualLeaveUseCase
                 .ConfigureAwait(false);
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("annual.cancel.done", cancelledBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("annual.cancel.done", cancelledBy, scope, ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
     }
 }

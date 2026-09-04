@@ -41,6 +41,32 @@ public interface IEmployeeDirectory
         return ListActiveAsync(cancellationToken);
 #pragma warning restore CS0618
     }
+
+    /// <summary>
+    /// BİR FİLİALIN aktiv işçiləri. «Filiala tapşırıq» axınında filialın MƏSUL şəxsini
+    /// (<see cref="SystemRole.StoreManager"/>) tapmaq üçün yeganə etibarlı oxu yoludur.
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca metod, <see cref="ListActiveAsync(TenantScope, CancellationToken)"/>-ın
+    /// nəticəsini süzmək DEYİL:</b> həmin sorğu <c>ORDER BY 2 LIMIT 200</c> ilə bağlanıb
+    /// (<c>SupabaseEmployeeDirectory</c>). 200-dən çox işçisi olan kirayəçidə filialın meneceri
+    /// sadəcə siyahıya DÜŞMƏYƏ BİLƏR və kod «bu filialda menecer yoxdur» nəticəsinə gələr —
+    /// yəni səhv, amma tamamilə inandırıcı görünən cavab. Süzgəc SQL-də olmalıdır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Default impl QƏSDƏN <see cref="NotSupportedException"/> atır, boş siyahı QAYTARMIR:</b>
+    /// boş siyahı bu axında «filiala menecer təyin edilməyib» kimi oxunur və istifadəçini
+    /// mövcud olmayan problemi həll etməyə göndərir. Naxış qaynağı:
+    /// <see cref="ITaskRepository.ListOpenForAssigneeAsync"/>.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<EmployeeSummary>> ListActiveByStoreAsync(
+        TenantScope tenantScope, Guid storeId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} `IEmployeeDirectory.ListActiveByStoreAsync` portunu implement etmir — " +
+            "filialın işçiləri oxuna bilmir. Boş siyahı QAYTARILMIR: o, «filiala menecer təyin " +
+            "edilməyib» kimi oxunardı və istifadəçi olmayan nasazlığı düzəltməyə çalışardı.");
 }
 
 /// <summary>

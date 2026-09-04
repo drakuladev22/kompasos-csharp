@@ -44,6 +44,9 @@ public sealed class EmployeeDocumentsUseCase
         DateOnly? expiryDate, bool isBlocking,
         CancellationToken ct = default)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             throw new InvalidOperationException("Untrusted clock — sənəd əlavə edilə bilməz.");
@@ -64,7 +67,7 @@ public sealed class EmployeeDocumentsUseCase
 
         await _repo.SaveAsync(TenantScope.Create(tenantId), doc, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(doc.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee_document.added", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee_document.added", actor.Id, auditScope, ct).ConfigureAwait(false);
         return doc;
     }
 
@@ -82,7 +85,7 @@ public sealed class EmployeeDocumentsUseCase
 
         doc.Update(docNumber, expiryDate, isBlocking, now);
         await _repo.SaveAsync(scope, doc, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee_document.updated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee_document.updated", actor.Id, scope, ct).ConfigureAwait(false);
         return doc;
     }
 
@@ -99,7 +102,7 @@ public sealed class EmployeeDocumentsUseCase
 
         doc.AttachFile(fileRef, now);
         await _repo.SaveAsync(scope, doc, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee_document.file_attached", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee_document.file_attached", actor.Id, scope, ct).ConfigureAwait(false);
         return doc;
     }
 
@@ -116,7 +119,7 @@ public sealed class EmployeeDocumentsUseCase
 
         doc.Deactivate(reason, actor.Id, now);
         await _repo.SaveAsync(scope, doc, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("employee_document.deactivated", actor.Id, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("employee_document.deactivated", actor.Id, scope, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -126,6 +129,11 @@ public sealed class EmployeeDocumentsUseCase
     public async Task<IReadOnlyList<EmployeeDocument>> ListExpiringAsync(
         Guid tenantId, int warningDays = 14, CancellationToken ct = default)
     {
+        // Fail-open: unauthenticated / pre-login halında tenant boş ola bilər —
+        // TenantScope.Create bunu SEC-008 pozuntusu kimi qəbul edir. Ekran açılıb
+        // "rol siyahısı yüklənmədi" göstərməkdənsə boş nəticə qaytarırıq.
+        if (tenantId == Guid.Empty) return System.Array.Empty<EmployeeDocument>();
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return System.Array.Empty<EmployeeDocument>();

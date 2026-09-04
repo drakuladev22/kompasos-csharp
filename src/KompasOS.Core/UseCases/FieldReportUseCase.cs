@@ -72,6 +72,9 @@ public sealed class FieldReportUseCase
         int minDetailLength,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new FieldReportResult(FieldReportOutcome.UntrustedClock, null);
@@ -89,13 +92,13 @@ public sealed class FieldReportUseCase
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("field_report.submit.invalid", reportedBy, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("field_report.submit.invalid", reportedBy, auditScope, ct).ConfigureAwait(false);
             return new FieldReportResult(FieldReportOutcome.InvalidInput, null);
         }
 
         await _repo.SaveAsync(report, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(report.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("field_report.submit.recorded", reportedBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("field_report.submit.recorded", reportedBy, auditScope, ct).ConfigureAwait(false);
         return new FieldReportResult(FieldReportOutcome.Ok, report);
     }
 
@@ -177,6 +180,9 @@ public sealed class FieldReportUseCase
         int minNoteLength,
         CancellationToken ct)
     {
+        // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new FieldReportResult(FieldReportOutcome.UntrustedClock, null);
@@ -187,12 +193,12 @@ public sealed class FieldReportUseCase
         try { report.Close(status, closedBy, note, now, minNoteLength); }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("field_report.close.invalid", closedBy, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("field_report.close.invalid", closedBy, auditScope, ct).ConfigureAwait(false);
             return new FieldReportResult(FieldReportOutcome.InvalidState, report);
         }
 
         await _repo.SaveAsync(report, ct).ConfigureAwait(false);
-        await _audit.WriteAsync($"field_report.close.{status}", closedBy, TenantScope.Root, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"field_report.close.{status}", closedBy, auditScope, ct).ConfigureAwait(false);
         return new FieldReportResult(FieldReportOutcome.Ok, report);
     }
 }

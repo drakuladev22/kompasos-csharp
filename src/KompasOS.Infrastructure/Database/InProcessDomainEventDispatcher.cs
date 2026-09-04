@@ -27,14 +27,26 @@ public sealed class InProcessDomainEventDispatcher : IDomainEventDispatcher
     public async Task DispatchAllAsync(IReadOnlyList<IDomainEvent> events, CancellationToken cancellationToken = default)
     {
         if (events.Count == 0) return;
-        List<Exception>? errors = null;
+        // Senior review #34 fix: bir handler-in throw etməsi digər handler-ləri (xüsusilə
+        // audit-i) BLOK ETMİR — hamısı çağırılır. Cəmi log-a yazılır AMMA yuxarıya
+        // throw olunmur (əvvəl AggregateException throw idi → UseCase catch etməsə
+        // istifadəçi "xəta" görürdü halbuki aggregate onsuz da save olunub və audit
+        // də yazılıb). Real xəta yolu: `IDomainEventDispatchLog` növbəti iterasiyada.
         foreach (var evt in events)
         {
             var handlerInterface = typeof(IDomainEventHandler<>).MakeGenericType(evt.GetType());
             var enumerableType = typeof(IEnumerable<>).MakeGenericType(handlerInterface);
             if (_sp.GetService(enumerableType) is not System.Collections.IEnumerable handlers) continue;
+
+            // DİQQƏT: MS.DI `IEnumerable<T>` üçün null yox, BOŞ enumerable qaytarır.
+            // Hazırda layihədə `IDomainEventHandler<>` implement edən sinif YOXDUR və
+            // heç biri DI-ə register olunmayıb — yəni bu dispatcher-in 62 çağırış yerinin
+            // hamısı sükutla no-op idi (icazə təsdiqi, cərimə, audit hadisələri itirdi).
+            // Ən azı görünən iz buraxaq ki, handler əlavə etməyi unutmaq səssiz qalmasın.
+            var handlerCount = 0;
             foreach (var handler in handlers)
             {
+                handlerCount++;
                 try
                 {
                     var task = (Task?)handlerInterface.GetMethod("HandleAsync")!
@@ -43,13 +55,19 @@ public sealed class InProcessDomainEventDispatcher : IDomainEventDispatcher
                 }
                 catch (Exception ex)
                 {
-                    _log.LogError(ex, "Domain event handler xəta: {Event}, handler={Handler}",
+                    // Handler xətası audit-i və başqa handler-ləri bloklamır.
+                    _log.LogError(ex, "DOMAIN_EVENT_HANDLER_FAILED event={Event} handler={Handler}",
                         evt.GetType().Name, handler.GetType().Name);
-                    (errors ??= new()).Add(ex);
                 }
             }
+
+            if (handlerCount == 0)
+            {
+                _log.LogWarning(
+                    "DOMAIN_EVENT_NO_HANDLER event={Event} — hadisə heç kim tərəfindən emal edilmədi (sükutla itdi).",
+                    evt.GetType().Name);
+            }
         }
-        if (errors is not null) throw new AggregateException(errors);
     }
 }
 

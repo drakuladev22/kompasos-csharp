@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Erp.ErpConnectionView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Erp.ErpConnectionView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -19,10 +19,6 @@
         <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
             <TextBlock Text="1C Server bağlantıları" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
-            <TextBlock Text="Çox-serverli 1C reyestri. Yalnız Root/CEO idarə edə bilər (can_manage_erp_servers)."
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}"
-                       Margin="0,4,0,0" />
         </StackPanel>
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="erp" />

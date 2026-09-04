@@ -28,8 +28,6 @@ public sealed class SupabaseBackupCatalog : TenantScopedRepositoryBase, IBackupC
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseBackupCatalog> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _initGate = new(1, 1);
     private bool? _tableExists;
 
     public SupabaseBackupCatalog(IConfigManager config, ILogger<SupabaseBackupCatalog> log)
@@ -40,17 +38,12 @@ public sealed class SupabaseBackupCatalog : TenantScopedRepositoryBase, IBackupC
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _initGate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _initGate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 
     private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
@@ -82,9 +75,14 @@ public sealed class SupabaseBackupCatalog : TenantScopedRepositoryBase, IBackupC
 
         // Ən son yaradılan əvvəl — restore ekranı üstdə ən təzə bərpa nöqtəsini göstərir.
         // `LIMIT` parametrləşdirilib: use case-in `DefaultHistoryLimit`-i (system_limits-ə köçürüləcək).
+        // FAZA 6 / C-19: canlıda `retention_days` YOXDUR — saxlama müddəti mütləq TARİX kimi
+        // (`retention_until date`, NOT NULL) saxlanılır. Domen isə GÜN SAYI gözləyir, ona görə
+        // fərq SQL-də hesablanır. Mənfi dəyər (müddəti keçmiş nüsxə) 0-a sıxılır: domen
+        // «mənfi saxlama» anlayışını tanımır.
         await using var cmd = new NpgsqlCommand(@"
-            SELECT id, tenant_id, storage_ref, size_bytes, checksum,
-                   backup_type, created_at, retention_days
+            SELECT id, tenant_id, storage_ref, COALESCE(size_bytes, 0), checksum,
+                   backup_type, created_at,
+                   GREATEST((retention_until - created_at::date), 0) AS retention_days
               FROM kompasos.backup_records
              WHERE (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
              ORDER BY created_at DESC
@@ -134,7 +132,7 @@ public sealed class SupabaseBackupCatalog : TenantScopedRepositoryBase, IBackupC
 /// </para>
 /// <para>
 /// <b>Wave 9 Batch B tenant scope:</b> hər INSERT-də <c>OpenScopedAsync</c> ilə GUC-lar
-/// qurulur; restore izi <c>backup_restore_events</c>-ə də scope daxilində yazılır.
+/// qurulur; restore izi də scope daxilində yazılır (<c>backup_records.restored_at/by</c>).
 /// </para>
 /// </summary>
 public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBackupOperations
@@ -148,8 +146,6 @@ public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBack
 
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseBackupOperations> _log;
-    private NpgsqlDataSource? _source;
-    private readonly SemaphoreSlim _initGate = new(1, 1);
     private bool? _tableExists;
 
     public SupabaseBackupOperations(IConfigManager config, ILogger<SupabaseBackupOperations> log)
@@ -160,17 +156,12 @@ public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBack
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
     {
-        if (_source is not null) return _source;
-        await _initGate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_source is not null) return _source;
-            var cfg = await _config.LoadAsync(ct).ConfigureAwait(false);
-            if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) return null;
-            _source = NpgsqlDataSource.Create(DsnConverter.ToNpgsql(cfg.PostgresDsn!));
-            return _source;
-        }
-        finally { _initGate.Release(); }
+        // Y-15: bağlantı hovuzu ARTIQ per-repozitoriya deyil. Mərkəzi
+        // NpgsqlDataSourceProvider proses üzrə TƏK NpgsqlDataSource saxlayır (Supabase pooler
+        // sessiya limiti tükənmirdi deyə UI donmurdu) və DSN dəyişəndə köhnəsini drain edir.
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        return src;
     }
 
     private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
@@ -219,13 +210,16 @@ public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBack
             backupType, now, retentionDays: DefaultRetentionDays);
 
         // `created_at` göndərilmir — TIME-1 trigger yazır (`enforce_server_created_at`).
+        // FAZA 6 / C-19: `retention_days` → `retention_until` (date, NOT NULL).
+        // Tarix SERVER saatından hesablanır (`CURRENT_DATE`), klient saatından yox — saxlama
+        // müddəti manipulyasiya oluna bilən lokal saata bağlanmamalıdır.
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.backup_records
                 (id, tenant_id, storage_ref, size_bytes, checksum,
-                 backup_type, retention_days)
+                 backup_type, retention_until)
             VALUES
                 (@id, @tenantId, @storageRef, @sizeBytes, @checksum,
-                 @backupType, @retentionDays)", session.Connection);
+                 @backupType, CURRENT_DATE + @retentionDays)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = id;
         cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@storageRef", NpgsqlDbType.Text).Value = storageRef;
@@ -275,28 +269,37 @@ public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBack
 
         // Real `pg_restore` icraçısı burada DEYİL — Python miqrasiyasında `NightlyBackupService`
         // öz process supervisor-u ilə həyata keçirir. Bu port yalnız iz saxlayır.
-        try
-        {
-            await using var cmd = new NpgsqlCommand(@"
-                INSERT INTO kompasos.backup_restore_events
-                    (id, tenant_id, backup_id, target_dsn_fingerprint, actor_id)
-                VALUES
-                    (@id, @tenantId, @backupId, @dsnFingerprint, @actorId)", session.Connection);
-            cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = Guid.NewGuid();
-            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = record.TenantId;
-            cmd.Parameters.Add("@backupId", NpgsqlDbType.Uuid).Value = record.Id;
-            // DSN plain-text kimi yazılmır (parol sızdıra bilər) — SHA-256 barmaq izi.
-            cmd.Parameters.Add("@dsnFingerprint", NpgsqlDbType.Text).Value = Sha256Hex(targetDsn);
-            cmd.Parameters.Add("@actorId", NpgsqlDbType.Uuid).Value = actorId;
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-        catch (PostgresException ex) when (ex.SqlState == "42P01")
-        {
-            // Cədvəl yoxdur — restore yolu backup metadata-dan asılıdır, izləmə deyil.
-            _log.LogWarning("backup_restore_events cədvəli yoxdur; restore izi yalnız loga düşdü. tenant={Tenant} backup={Backup}",
-                record.TenantId, record.Id);
-        }
+        // FAZA 6 / T-17: `kompasos.backup_restore_events` canlı sxemdə YOXDUR. Bərpa izinin
+        // real yeri elə `backup_records` sətrinin özüdür — orada `restored_at` və
+        // `restored_by` sütunları var, yəni «kim, nə vaxt, hansı nöqtəyə bərpa etdi» sualı
+        // tam cavablanır. Köhnə kod isə `42P01`-i tutub yalnız WARNING yazırdı — audit izi
+        // faktiki olaraq HEÇ YERƏ düşmürdü.
+        //
+        // Hədəf DSN barmaq izi sətirdə saxlanmır (uyğun sütun yoxdur) — o, jurnala düşür;
+        // DSN-in özü heç vaxt açıq yazılmır, çünki parol daşıya bilər.
+        await using var cmd = new NpgsqlCommand(MarkRestoredSql, session.Connection);
+        cmd.Parameters.Add("@backupId", NpgsqlDbType.Uuid).Value = record.Id;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = record.TenantId;
+        cmd.Parameters.Add("@actorId", NpgsqlDbType.Uuid).Value = actorId;
+        var rows = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (rows == 0)
+            throw new InvalidOperationException(
+                $"Bərpa izi yazıla bilmədi — `kompasos.backup_records` sətri tapılmadı (backup={record.Id:D}). "
+                + "Audit izi olmadan bərpa tamamlanmış sayıla bilməz.");
+
+        _log.LogInformation(
+            "BACKUP_RESTORE_RECORDED tenant={Tenant} backup={Backup} actor={Actor} targetDsn={Fingerprint}",
+            record.TenantId, record.Id, actorId, Sha256Hex(targetDsn));
     }
+
+    /// <summary>
+    /// Bərpa izinin yazılması — canlı sxemdə ayrıca hadisə cədvəli yoxdur, iz
+    /// <c>backup_records</c> sətrinin <c>restored_at</c>/<c>restored_by</c> sütunlarındadır.
+    /// </summary>
+    public const string MarkRestoredSql = @"
+        UPDATE kompasos.backup_records
+           SET restored_at = now(), restored_by = @actorId
+         WHERE id = @backupId AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)";
 
     private static string Sha256Hex(string value)
     {

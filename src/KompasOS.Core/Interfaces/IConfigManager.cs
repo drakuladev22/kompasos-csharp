@@ -34,4 +34,9 @@ public sealed record KompasConfig(
     string DeviceUuid,
     // SPEC SEC-005: PIN Argon2id-də pepper (heç vaxt açıq mətnlə saxlanmır — kompasos.config AES-256-GCM içindədir).
     string? HashPepper = null,
-    string? HashPepperPrevious = null);
+    string? HashPepperPrevious = null,
+    // Python `ApplicationContext.tenant_id` ekvivalenti — bu quraşdırma hansı tenant-ə
+    // bağlıdır. TenantId olmadan SELECT-lər RLS-siz Root scope-a düşür və cross-tenant
+    // sızma riski yaradır. Onboarding zamanı təchizatçıdan gələn və ya lisenziyalı
+    // dəyər. Null qalırsa proqram SETUP_WIZARD route-una düşməlidir.
+    System.Guid? TenantId = null);

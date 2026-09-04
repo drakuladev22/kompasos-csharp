@@ -14,6 +14,12 @@ namespace KompasOS.Core.Tests;
 public class MorningCheckInTests
 {
     private static readonly Guid Emp = new("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    private static readonly Guid Store = new("cccccccc-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+
+    // Y-04 (qalıq): Root scope-lu `StartAsync(Guid, string, ct)` overload-u SİLİNDİ —
+    // testlər də real tenant/store scope-u ilə işləyir. (CS0618 fayl başında söndürülüb.)
+    private static readonly StoreScope Scope = StoreScope.SingleStore(
+        TenantScope.ForTests(new Guid("dddddddd-bbbb-bbbb-bbbb-bbbbbbbbbbbb")), Store);
 
     [Fact]
     public async Task UntrustedClock_BlocksAll()
@@ -25,7 +31,7 @@ public class MorningCheckInTests
             new AlwaysAllowedFace(),
             new NoopAttendance(),
             new NoopAudit());
-        var r = await uc.StartAsync(Emp, "1234");
+        var r = await uc.StartAsync(Scope, Emp, Store, "1234");
         Assert.Equal(CheckInOutcome.UntrustedClock, r.Outcome);
     }
 
@@ -39,7 +45,7 @@ public class MorningCheckInTests
             new AlwaysAllowedFace(),
             new NoopAttendance(),
             new NoopAudit());
-        var r = await uc.StartAsync(Emp, "0000");
+        var r = await uc.StartAsync(Scope, Emp, Store, "0000");
         Assert.Equal(CheckInOutcome.InvalidPin, r.Outcome);
     }
 
@@ -53,7 +59,7 @@ public class MorningCheckInTests
             new BlockedFace(),
             new NoopAttendance(),
             new NoopAudit());
-        var r = await uc.StartAsync(Emp, "1234");
+        var r = await uc.StartAsync(Scope, Emp, Store, "1234");
         Assert.Equal(CheckInOutcome.FaceRejected, r.Outcome);
     }
 
@@ -68,7 +74,7 @@ public class MorningCheckInTests
             new AlwaysAllowedFace(),
             att,
             new NoopAudit());
-        var r = await uc.StartAsync(Emp, "1234");
+        var r = await uc.StartAsync(Scope, Emp, Store, "1234");
         Assert.Equal(CheckInOutcome.PendingOperatorApproval, r.Outcome);
         Assert.NotNull(r.AttendanceId);
     }
@@ -105,8 +111,10 @@ public class MorningCheckInTests
     private sealed class NoopAttendance : IAttendanceStore
     {
         public Task<Guid> CreatePendingAsync(Guid e, DateTimeOffset s, CancellationToken ct = default) => Task.FromResult(Guid.NewGuid());
-        public Task<bool> VerifyAsync(Guid a, Guid o, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<AttendanceVerifyResult> VerifyAsync(Guid a, Guid o, CancellationToken ct = default)
+            => Task.FromResult(new AttendanceVerifyResult(true, null, null, null, false, 0));
         public Task<bool> RejectAsync(Guid a, Guid o, string r, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> RevertVerificationAsync(Guid a, Guid o, CancellationToken ct = default) => Task.FromResult(true);
     }
     private sealed class NoopAudit : IAuditLog { public Task WriteAsync(string a, Guid? s, CancellationToken ct = default) => Task.CompletedTask; }
 }

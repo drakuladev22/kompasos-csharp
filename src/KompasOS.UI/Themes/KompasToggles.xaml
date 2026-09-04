@@ -1,0 +1,280 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        «PROQRAMDA OVAL HEÇ NƏ» — Slider və Switch düyməcikləri (thumb).
+
+        NİYƏ TAM ŞABLON — «BasedOn», fırça override-ı və ya MD açarını üzərindən yazmaq YOX:
+        MaterialDesign-in Slider/Switch şablonlarında thumb ELLIPSE-dir və şablonun
+        içində SABİT (`StaticResource`) stillə bağlıdır. `StaticResource` istinadı MD-nin
+        ÖZ lüğəti parse olunanda həll olunur, ona görə həmin açarı sonradan bizim lüğətdə
+        yenidən təyin etmək HEÇ NƏYƏ TƏSİR ETMİR — thumb yenə dairə qalır. Yeganə etibarlı
+        yol şablonu özümüzün yazmasıdır.
+
+        ⚠ BUNU «SADƏCƏ FIRÇANI DƏYİŞƏK» İLƏ ƏVƏZ ETMƏK MÜMKÜN DEYİL. Rəng override-ı
+        `Ellipse`-i kvadrat etmir; `MaterialDesignSwitchToggleButton` açarını bizim
+        lüğətdə yenidən elan etmək isə yalnız BİZİM view-lara təsir edər və kitabxananın
+        öz daxili istifadələri ilə səssizcə ayrılar. Ona görə burada YENİ açar adları
+        (`Slider.Square`, `ToggleSwitch.Square`) işlədilir — `Button.Icon.Square` ilə eyni
+        xətt: istinadlar greplənə bilir və MD versiyası dəyişəndə səssizcə sınmır.
+
+        SAXLANILAN DAVRANIŞLAR (MD-dən itirilməməli olanlar):
+          • `IsEnabled=False` → sönük görünüş + `Cursor=No`;
+          • klaviatura fokusu → `Focus.Ring` halqası;
+          • sürüklənmə (`IsDragging`) və hover üçün ayrıca vizual cavab;
+          • Slider-də tick-lər (`TickPlacement`/`TickFrequency`) işləməyə davam edir.
+
+        TOXUNUŞ SAHƏSİ KİÇİLMİR: `Thumb` kontrolunun ÖZÜ 28×28-dir, görünən kvadrat isə
+        18×18 və mərkəzdədir. Şablonun kökündəki `Background="Transparent"` sayəsində
+        hit-test 18 px-lik görünən hissəyə deyil, bütöv 28×28-ə düşür — yəni dartma
+        sahəsi formadan 10 px BÖYÜKdür.
+
+        Radiuslar SABİT RƏQƏM DEYİL, jetondandır (`Radius.Sm` = 4).
+    -->
+
+    <!-- ================= SLIDER ================= -->
+
+    <!--
+        Rail (yol) — nazik 4 px zolaq: soldakı DOLU hissə aksent, sağdakı BOŞ hissə neytral.
+
+        ⚠ BU BÖLGÜ ESTETİK SEÇİM DEYİL — DƏYƏRİN DOĞRU GÖSTƏRİLMƏSİDİR. GERİ QAYTARMAYIN.
+        MaterialDesign şablonunda yolun HAMISI aksent rəngdə idi, yəni dəyər 0 olsa belə
+        slider «tam dolu» görünürdü — kontrol öz dəyərini YANLIŞ göstərirdi. `pos-thresholds`
+        kimi ekranda (endirim faizi həddi) bu, həddin səhv oxunmasına apara bilərdi.
+        İki ayrı `RepeatButton` stili məhz buna görədir: `RailFilled` = `Track`-ın
+        DecreaseRepeatButton-u (0-dan cari dəyərə qədər), `RailEmpty` = IncreaseRepeatButton
+        (cari dəyərdən maksimuma qədər). Vahid rəngə qayıtmaq baqı geri gətirər.
+    -->
+    <Style x:Key="Slider.Square.RailFilled" TargetType="{x:Type RepeatButton}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type RepeatButton}">
+                    <Border Height="4"
+                            VerticalAlignment="Center"
+                            CornerRadius="{StaticResource Radius.Sm}"
+                            Background="{DynamicResource Accent.Primary}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Slider.Square.RailEmpty" TargetType="{x:Type RepeatButton}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type RepeatButton}">
+                    <Border Height="4"
+                            VerticalAlignment="Center"
+                            CornerRadius="{StaticResource Radius.Sm}"
+                            Background="{DynamicResource Border.Subtle}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Slider.Square.Thumb" TargetType="{x:Type Thumb}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Focusable" Value="False" />
+        <!-- Hit-test qutusu: 28×28. Görünən kvadrat 18×18 (aşağıda) — forma kiçilir,
+             TOXUNUŞ SAHƏSİ YOX. -->
+        <Setter Property="Width" Value="28" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Thumb}">
+                    <!-- Şəffaf fon MƏCBURİDİR: onsuz boş sahə hit-test almır və
+                         dartma yalnız 18 px-lik görünən hissədən işləyərdi. -->
+                    <Grid Background="Transparent">
+                        <Border x:Name="Visual"
+                                Width="18" Height="18"
+                                CornerRadius="{StaticResource Radius.Sm}"
+                                Background="{DynamicResource Accent.Primary}"
+                                BorderBrush="{DynamicResource Accent.Primary}"
+                                BorderThickness="1"
+                                SnapsToDevicePixels="True" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Visual" Property="Background" Value="{DynamicResource Accent.Hover}" />
+                            <Setter TargetName="Visual" Property="BorderBrush" Value="{DynamicResource Accent.Hover}" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Visual" Property="Background" Value="{DynamicResource Accent.Pressed}" />
+                            <Setter TargetName="Visual" Property="BorderBrush" Value="{DynamicResource Accent.Pressed}" />
+                            <Setter TargetName="Visual" Property="Width" Value="22" />
+                            <Setter TargetName="Visual" Property="Height" Value="22" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Slider.Square" TargetType="{x:Type Slider}">
+        <Setter Property="Foreground" Value="{DynamicResource Accent.Primary}" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Focusable" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Slider}">
+                    <Border x:Name="RootBorder"
+                            Background="Transparent"
+                            Padding="0,2">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TickBar x:Name="TopTick"
+                                     Grid.Row="0"
+                                     Height="4"
+                                     Margin="0,0,0,2"
+                                     Placement="Top"
+                                     Visibility="Collapsed"
+                                     Fill="{DynamicResource Border.Strong}"
+                                     SnapsToDevicePixels="True" />
+
+                            <Grid Grid.Row="1" Height="28">
+                                <Track x:Name="PART_Track">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Style="{StaticResource Slider.Square.RailFilled}"
+                                                      Command="Slider.DecreaseLarge" />
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Style="{StaticResource Slider.Square.RailEmpty}"
+                                                      Command="Slider.IncreaseLarge" />
+                                    </Track.IncreaseRepeatButton>
+                                    <Track.Thumb>
+                                        <Thumb Style="{StaticResource Slider.Square.Thumb}" />
+                                    </Track.Thumb>
+                                </Track>
+                            </Grid>
+
+                            <TickBar x:Name="BottomTick"
+                                     Grid.Row="2"
+                                     Height="4"
+                                     Margin="0,2,0,0"
+                                     Placement="Bottom"
+                                     Visibility="Collapsed"
+                                     Fill="{DynamicResource Border.Strong}"
+                                     SnapsToDevicePixels="True" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- Tick-lər: `TickPlacement` MD-dəki kimi işləməyə davam edir. -->
+                        <Trigger Property="TickPlacement" Value="TopLeft">
+                            <Setter TargetName="TopTick" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="TickPlacement" Value="BottomRight">
+                            <Setter TargetName="BottomTick" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="TickPlacement" Value="Both">
+                            <Setter TargetName="TopTick" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="BottomTick" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="RootBorder" Property="BorderBrush" Value="{DynamicResource Focus.Ring}" />
+                            <Setter TargetName="RootBorder" Property="BorderThickness" Value="1" />
+                            <Setter TargetName="RootBorder" Property="CornerRadius" Value="{StaticResource Radius.Sm}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- İmplicit: hər `Slider` avtomatik kvadrat thumb alır — yeni ekran yazan
+         hər kəs qaydanı özü xatırlamamalıdır. -->
+    <Style TargetType="{x:Type Slider}" BasedOn="{StaticResource Slider.Square}" />
+
+    <!-- ================= SWITCH (ToggleButton) ================= -->
+
+    <!--
+        `MaterialDesignSwitchToggleButton` əvəzi. Açar adı QƏSDƏN yeni-dir (MD açarını
+        üzərindən yazmaq əvəzinə) — `Button.Icon.Square` ilə eyni naxış: istinad
+        greplənə bilir və kitabxana versiyası dəyişəndə səssizcə sınmır.
+
+        ⚠ KAPSUL (track) DA KVADRATDIR — TƏSDİQLƏNİB, GERİ QAYTARMAYIN.
+        İlkin tapşırıqda «track formasına toxunma» yazılmışdı; həmin şərt SLIDER-in nazik
+        yoluna aiddir (o, həqiqətən dəyişməyib). Switch-də isə «track» kapsulun ÖZÜDÜR:
+        həb formalı kapsulun içində kvadrat düyməcik həm uyğunsuz görünür, həm də ekranda
+        OVAL qalmağa davam edir — yəni «proqramda oval heç nə» tələbi pozulur.
+        Ona görə kapsul da `Radius.Sm` alır. Bu sapma team-lead tərəfindən açıq təsdiqlənib.
+    -->
+    <Style x:Key="ToggleSwitch.Square" TargetType="{x:Type ToggleButton}">
+        <!-- 44×28 = toxunuş hədəfi (`TouchTarget.Min` = 44 eninə görə); görünən kapsul
+             40×22-dir və mərkəzdədir. -->
+        <Setter Property="Width" Value="44" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="True" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ToggleButton}">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Track"
+                                Width="40" Height="22"
+                                CornerRadius="{StaticResource Radius.Sm}"
+                                Background="{DynamicResource Bg.Sunken}"
+                                BorderBrush="{DynamicResource Border.Strong}"
+                                BorderThickness="1"
+                                SnapsToDevicePixels="True" />
+                        <Border x:Name="Knob"
+                                Width="14" Height="14"
+                                HorizontalAlignment="Left"
+                                Margin="6,0,0,0"
+                                CornerRadius="{StaticResource Radius.Sm}"
+                                Background="{DynamicResource Text.Secondary}"
+                                SnapsToDevicePixels="True" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent.Primary}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent.Primary}" />
+                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                            <Setter TargetName="Knob" Property="Margin" Value="0,0,6,0" />
+                            <!-- Laym kapsulun üstündə düyməcik TÜND olmalıdır. -->
+                            <Setter TargetName="Knob" Property="Background" Value="{DynamicResource Text.OnAccent}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent.Primary}" />
+                            <Setter TargetName="Knob" Property="Background" Value="{DynamicResource Text.Primary}" />
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsChecked" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent.Hover}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent.Hover}" />
+                            <Setter TargetName="Knob" Property="Background" Value="{DynamicResource Text.OnAccent}" />
+                        </MultiTrigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Focus.Ring}" />
+                            <Setter TargetName="Track" Property="BorderThickness" Value="2" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                            <Setter Property="Cursor" Value="No" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

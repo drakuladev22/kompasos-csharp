@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Audit;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using Xunit;
@@ -15,13 +16,17 @@ namespace KompasOS.Core.Tests;
 public class AuditQueryUseCaseTests
 {
     private static readonly Guid Actor = Guid.NewGuid();
+    // Wave 7: SearchAsync tenant scope qəbul edir — audit sətri tenant-a bağlanır.
+#pragma warning disable CS0618 // test bootstrap
+    private static readonly TenantScope Scope = TenantScope.ForTests(Guid.NewGuid());
+#pragma warning restore CS0618
     private static readonly DateTimeOffset T0 = new(2026, 5, 1, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
     public async Task Denies_When_No_Permission()
     {
         var uc = new AuditQueryUseCase(new StubReader(), new StubAudit(), new StubClock(T0), new StubPerms(false));
-        var r = await uc.SearchAsync(Actor);
+        var r = await uc.SearchAsync(Scope, Actor);
         Assert.Equal(AuditQueryOutcome.Denied, r.Outcome);
         Assert.Null(r.Page);
     }
@@ -31,7 +36,7 @@ public class AuditQueryUseCaseTests
     {
         var uc = new AuditQueryUseCase(new StubReader(), new StubAudit(),
             new StubClock(T0, TimeTrustLevel.Untrusted), new StubPerms(true));
-        var r = await uc.SearchAsync(Actor);
+        var r = await uc.SearchAsync(Scope, Actor);
         Assert.Equal(AuditQueryOutcome.UntrustedClock, r.Outcome);
     }
 
@@ -40,7 +45,7 @@ public class AuditQueryUseCaseTests
     {
         var reader = new StubReader();
         var uc = new AuditQueryUseCase(reader, new StubAudit(), new StubClock(T0), new StubPerms(true));
-        var r = await uc.SearchAsync(Actor,
+        var r = await uc.SearchAsync(Scope, Actor,
             filters: new AuditFilter(Limit: 100_000),
             maxPageSizeOverride: 200);
         Assert.Equal(AuditQueryOutcome.Ok, r.Outcome);
@@ -51,7 +56,7 @@ public class AuditQueryUseCaseTests
     public async Task Negative_Offset_Is_Normalized_To_Zero()
     {
         var uc = new AuditQueryUseCase(new StubReader(), new StubAudit(), new StubClock(T0), new StubPerms(true));
-        var r = await uc.SearchAsync(Actor, new AuditFilter(Limit: 10, Offset: -5));
+        var r = await uc.SearchAsync(Scope, Actor, new AuditFilter(Limit: 10, Offset: -5));
         Assert.Equal(0, r.Page!.Filters.Offset);
     }
 
@@ -60,7 +65,7 @@ public class AuditQueryUseCaseTests
     {
         var audit = new StubAudit();
         var uc = new AuditQueryUseCase(new StubReader(), audit, new StubClock(T0), new StubPerms(true));
-        await uc.SearchAsync(Actor);
+        await uc.SearchAsync(Scope, Actor);
         Assert.Contains(audit.Entries, e => e.Action.StartsWith("AUDIT_LOG_VIEWED"));
     }
 
@@ -70,7 +75,7 @@ public class AuditQueryUseCaseTests
         var reader = new StubReader(total: 500,
             entries: Enumerable.Range(0, 50).Select(i => MakeEntry(i)).ToList());
         var uc = new AuditQueryUseCase(reader, new StubAudit(), new StubClock(T0), new StubPerms(true));
-        var r = await uc.SearchAsync(Actor, new AuditFilter(Limit: 50, Offset: 0));
+        var r = await uc.SearchAsync(Scope, Actor, new AuditFilter(Limit: 50, Offset: 0));
         Assert.True(r.Page!.HasMore);
     }
 
@@ -80,8 +85,23 @@ public class AuditQueryUseCaseTests
         var uc = new AuditQueryUseCase(
             new StubReader(actions: new[] { "PIN_OK", "FINE_ISSUED" }),
             new StubAudit(), new StubClock(T0), new StubPerms(false));
-        var actions = await uc.AvailableActionsAsync(Actor);
+        var actions = await uc.AvailableActionsAsync(Scope, Actor);
         Assert.Empty(actions);
+    }
+
+    /// <summary>
+    /// Y-05 REQRESSIYA: tenant-siz overload-lar BLOKLANIB. Bu test sınsa, kimsə audit
+    /// oxusunu yenidən kirayəçi kontekstsiz çağıra bilən hala qaytarıb.
+    /// </summary>
+    [Fact]
+    public async Task Y05_Tenantless_AvailableActions_Overload_Throws()
+    {
+        var uc = new AuditQueryUseCase(
+            new StubReader(actions: new[] { "PIN_OK" }),
+            new StubAudit(), new StubClock(T0), new StubPerms(true));
+#pragma warning disable CS0618 // bloklanmış imzanın MƏHZ bloklu qaldığını yoxlayırıq
+        await Assert.ThrowsAsync<InvalidOperationException>(() => uc.AvailableActionsAsync(Actor));
+#pragma warning restore CS0618
     }
 
     [Fact]

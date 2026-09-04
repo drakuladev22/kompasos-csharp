@@ -9,6 +9,7 @@ public partial class DeveloperConsoleView : UserControl
     {
         InitializeComponent();
         DataContext = vm;
-        Loaded += async (_, _) => await vm.LoadAsync();
+        // Gizli `async void` YOX — `LoadAsync` tam guard-lıdır, başladırıq və gözləmirik.
+        Loaded += (_, _) => _ = vm.LoadAsync();
     }
 }

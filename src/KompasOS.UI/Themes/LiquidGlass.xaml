@@ -21,7 +21,11 @@
         <GradientStop Offset="0.55" Color="#00FFFFFF" />
     </LinearGradientBrush>
 
-    <!-- ===================== Glass.Panel — ümumi yarı-şəffaf panel ===================== -->
+    <!-- ===================== Glass.Panel — ümumi yarı-şəffaf panel =====================
+         Qeyd: Border.Child-i Style Setter-i vasitəsi ilə TƏYİN ETMİRİK — WPF-də Style
+         shared-singleton olduğu üçün eyni Border obyekti bir neçə control-a çatanda
+         "eyni uşaq iki valideynə" xətası (və ya Setter.Property NRE) atılır. Sheen
+         effekti GlassPanel/GlassModal ControlTemplate-ində manual əlavə olunur. -->
     <Style x:Key="Glass.Panel" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource Glass.Bg}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Glass.Border}" />
@@ -30,24 +34,13 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Effect">
             <Setter.Value>
-                <!-- Border.Effect blur yalnız fonu deyil, uşaqları da bulanıq göstərir —
-                     bu style-a sheen-dən başqa uşaq QOYULMUR. Content-i UserControl
-                     bu Border-in üstündə ayrı ContentPresenter kimi qoyur. -->
                 <BlurEffect Radius="24" KernelType="Gaussian" RenderingBias="Performance" />
-            </Setter.Value>
-        </Setter>
-        <Setter Property="Child">
-            <Setter.Value>
-                <Border CornerRadius="{StaticResource Radius.Panel}"
-                        Background="{StaticResource Glass.SheenBrush}"
-                        IsHitTestVisible="False" />
             </Setter.Value>
         </Setter>
         <Style.Triggers>
             <Trigger Property="lg:LiquidGlass.ForcedSolid" Value="True">
                 <Setter Property="Effect" Value="{x:Null}" />
                 <Setter Property="Background" Value="{DynamicResource Bg.Card}" />
-                <Setter Property="Child" Value="{x:Null}" />
             </Trigger>
         </Style.Triggers>
     </Style>
@@ -112,6 +105,10 @@
                     <Grid>
                         <Border Style="{DynamicResource Glass.Panel}"
                                 lg:LiquidGlass.ForcedSolid="{Binding IsForcedSolid, RelativeSource={RelativeSource TemplatedParent}}" />
+                        <!-- Sheen overlay — hər template instance-da yeni Border. -->
+                        <Border CornerRadius="{StaticResource Radius.Panel}"
+                                Background="{StaticResource Glass.SheenBrush}"
+                                IsHitTestVisible="False" />
                         <ContentPresenter Margin="{TemplateBinding Padding}" />
                     </Grid>
                 </ControlTemplate>
@@ -135,6 +132,10 @@
                               MaxWidth="720">
                             <Border Style="{DynamicResource Glass.Modal}"
                                     lg:LiquidGlass.ForcedSolid="{Binding IsForcedSolid, RelativeSource={RelativeSource TemplatedParent}}" />
+                            <!-- Sheen overlay — hər template instance-da yeni Border. -->
+                            <Border CornerRadius="{StaticResource Radius.Modal}"
+                                    Background="{StaticResource Glass.SheenBrush}"
+                                    IsHitTestVisible="False" />
                             <StackPanel Margin="{TemplateBinding Padding}" MinWidth="360">
                                 <TextBlock Text="{Binding Title, RelativeSource={RelativeSource TemplatedParent}}"
                                            FontSize="20" FontWeight="SemiBold"

@@ -66,17 +66,34 @@ public sealed class Position
     public bool IsStoreTier { get; }
     public bool IsActive { get; private set; }
 
-    /// <summary>Rol enum-un bütöv siyahı üzərindən ciddi iyerarxiya (Root=0 ... Seller=6).</summary>
+    /// <summary>
+    /// Rol enum-unun sıra nömrəsi (Root=0 … Seller=6) — YALNIZ GÖRÜNTÜ SIRALAMASI ÜÇÜN.
+    /// <para>
+    /// <b>Bu, İYERARXİYA PİLLƏSİ DEYİL</b> (Y-01). Pillə <see cref="RolePriority"/>-dədir və
+    /// beş dəyərlidir: HR_Admin, Mağaza Meneceri və Kamera Nəzarətçisi EYNİ pillədədir.
+    /// Səlahiyyət müqayisəsi üçün <see cref="Outranks"/> / <see cref="RoleGuard.CanActOn"/>
+    /// istifadə et — bu propertini müqayisədə işlətmək məhz düzəldilən qüsurdur.
+    /// </para>
+    /// </summary>
     public int Priority => (int)EffectiveSystemRole;
 
     /// <summary>Bu rola verilmiş flag-lərin oxu-yönlü görüntüsü.</summary>
     public IReadOnlySet<Permission> GrantedFlags => _grantedFlags;
 
-    /// <summary>Strict Hierarchy Guard — bərabər pillə <c>false</c> qaytarır.</summary>
+    /// <summary>
+    /// Strict Hierarchy Guard — bərabər pillə <c>false</c> qaytarır.
+    /// <para>
+    /// <b>Y-01:</b> müqayisə əvvəl <see cref="Priority"/> (0…6) üzərində idi, yəni yeddi ayrı
+    /// pillə sayılırdı və <c>StoreManager(4).Outranks(CameraOperator(5))</c> <c>true</c>
+    /// qaytarırdı — Mağaza Meneceri <see cref="AssertMayBeEditedBy"/> qapısından keçib kamera
+    /// operatorunun flag dəstinə toxuna bilirdi. İndi pillə <see cref="RolePriority"/>-dən
+    /// gəlir (Python <c>_DEFAULT_PRIORITIES</c> və canlı <c>positions.priority</c> 0..4 ilə eyni).
+    /// </para>
+    /// </summary>
     public bool Outranks(Position other)
     {
         if (other is null) throw new ArgumentNullException(nameof(other));
-        return Priority < other.Priority;
+        return RolePriority.Outranks(EffectiveSystemRole, other.EffectiveSystemRole);
     }
 
     /// <summary>
@@ -97,15 +114,42 @@ public sealed class Position
             throw new UnauthorizedAccessException(
                 $"Flag verilə bilməz ({decision.ReasonCode}): {decision.Message}");
 
-        // Kamera-only və store-tier custom rol qorumaları (SPEC §3 SEC-001):
+        // Anti-fraud və store-tier custom rol qorumaları (SPEC §3 SEC-001):
         // custom rol öz "camera-type"/"store-tier" işarəsi ilə də sistem rolun
         // hərfi qadağasına düşməlidir.
+        //
+        // K-05: `CanGrant` yalnız SİSTEM rolunu görür; custom vəzifənin öz
+        // `IsCameraType`/`IsStoreTier` işarəsi ona çatmır. Python-dakı T6 dərsi məhz budur:
+        // prioritet-3 custom rol `HR_ADMIN` kimi görünüb anti-fraud qapısını yan keçirdi.
+        // Ona görə hər üç qayda BURADA da, custom işarələr nəzərə alınmaqla təkrarlanır.
         var descriptor = PermissionCatalog.ByPermission[permission];
-        if (descriptor.IsCameraOnly && (IsStoreTier || EffectiveSystemRole == SystemRole.StoreManager
-                                                    || EffectiveSystemRole == SystemRole.Seller))
+        var storeCapable = IsStoreTier || EffectiveSystemRole.IsStoreTier();
+        var cameraCapable = IsCameraType || EffectiveSystemRole.IsCameraType();
+
+        if (descriptor.IsAntiFraud && storeCapable)
         {
             throw new UnauthorizedAccessException(
-                "Kamera-only flag store-tier rola verilə bilməz (SEC-001).");
+                "Anti-fraud flag store-tier rola verilə bilməz (SEC-001).");
+        }
+
+        if (descriptor.ExcludesCameraRole && cameraCapable)
+        {
+            throw new UnauthorizedAccessException(
+                "Bu flag kamera-tipli rola verilə bilməz — cəriməni YARADAN ilə TƏSDİQ EDƏN " +
+                "eyni şəxs ola bilməz (SEC-001).");
+        }
+
+        if (descriptor.IsCameraOnly && !cameraCapable)
+        {
+            throw new UnauthorizedAccessException(
+                "Bu flag yalnız kamera-tipli rollarda ola bilər (SEC-001).");
+        }
+
+        if (permission == Permission.CanApproveDualControlOverride && cameraCapable)
+        {
+            throw new UnauthorizedAccessException(
+                "Kamera-tipli rol cüt nəzarət təsdiqini daşıya bilməz — operator öz " +
+                "override-ını özü təsdiqləyərdi (SEC-001).");
         }
 
         _grantedFlags.Add(permission);
