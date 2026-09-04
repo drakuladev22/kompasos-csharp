@@ -33,6 +33,8 @@ public static class SystemLimitUsage
     /// <summary>Kodun HƏQİQƏTƏN oxuduğu parametrlər (mexaniki skan ilə törədilib).</summary>
     public static readonly FrozenSet<SystemLimitKey> Wired = new HashSet<SystemLimitKey>
     {
+        // Y-34 — ExceptionEngineUseCase.RunRulesAsync (qayda başına tapıntı həddi)
+        SystemLimitKey.ExceptionMaxFindingsPerRule,
         // Y-24 — LeaveVerificationUseCase.CheckQuotaAsync (gündəlik fasilə sayğacı)
         SystemLimitKey.LunchBreakDailyCount,
         SystemLimitKey.TeaBreakDailyCount,

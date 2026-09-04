@@ -28,15 +28,30 @@ public sealed class ExceptionEngineUseCase
     private readonly IServerClock _clock;
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _audit;
+    private readonly Domain.Policies.ISystemLimits _limits;
+    private readonly IPermissionService _permissions;
 
+    /// <param name="limits">
+    /// Y-34 — <c>EXCEPTION_MAX_FINDINGS_PER_RULE</c> həddi. Bu port olmadan qayda icrası
+    /// hədsiz olardı: səhv konfiqurasiya edilmiş bir qayda minlərlə tapıntı verib inbox-u
+    /// və bildiriş kanalını boğardı.
+    /// </param>
+    /// <param name="permissions">
+    /// Y-34 — <c>can_view_exceptions</c> qapısı. Əvvəl inbox HEÇ BİR icazə yoxlaması
+    /// olmadan oxunurdu, yəni flag kataloqda vardı və heç nə etmirdi.
+    /// </param>
     public ExceptionEngineUseCase(
         IExceptionRepository repo, IServerClock clock,
-        IDomainEventDispatcher events, IAuditLog audit)
+        IDomainEventDispatcher events, IAuditLog audit,
+        Domain.Policies.ISystemLimits limits,
+        IPermissionService permissions)
     {
         _repo = repo;
         _clock = clock;
         _events = events;
         _audit = audit;
+        _limits = limits ?? throw new ArgumentNullException(nameof(limits));
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
     }
 
     /// <summary>Yeni istisna tapıntısı — dedupe açarı ilə eyni sətir mövcuddursa YENİDƏN yaratmır.</summary>
@@ -136,10 +151,85 @@ public sealed class ExceptionEngineUseCase
         return new ExceptionReviewResult(ExceptionEngineOutcome.Ok, record);
     }
 
-    public Task<IReadOnlyList<ExceptionRecord>> ListInboxAsync(
+    public async Task<IReadOnlyList<ExceptionRecord>> ListInboxAsync(
         Guid tenantId, ExceptionSeverity minSeverity, int pageSize,
-        CancellationToken ct = default) =>
-        _repo.ListOpenAsync(tenantId, minSeverity, pageSize, ct);
+        Guid actorId,
+        CancellationToken ct = default)
+    {
+        var scope = TenantScope.Create(tenantId);
+
+        // Y-34 — İCAZƏ QAPISI. Əvvəl inbox heç bir yoxlama olmadan oxunurdu: istisna
+        // sətirləri konkret işçinin adı, filialı və davranış təfərrüatını daşıyır, yəni
+        // icazəsiz baxış HR məlumatına açıq giriş demək idi.
+        if (!await _permissions
+                .HasPermissionAsync(scope, actorId, PermissionCatalog.DbKey(Permission.CanViewExceptions), ct)
+                .ConfigureAwait(false))
+        {
+            await _audit.WriteAsync("exception.inbox.denied", actorId, scope, ct).ConfigureAwait(false);
+            return Array.Empty<ExceptionRecord>();
+        }
+
+        return await _repo.ListOpenAsync(tenantId, minSeverity, pageSize, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// FAZA 6 / Y-34 — QAYDA REYESTRİNİ icra edir və tapıntıları istisnaya çevirir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> motor AŞKARLAMIRDI — yalnız «əl ilə istisna yaz» metodu vardı.
+    /// Qayda reyestri, icra hesabatı və tapıntı həddi ümumiyyətlə yox idi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Hər tapıntı adi <see cref="RaiseAsync"/> yolundan keçir</b> — yəni dedupe, audit
+    /// və hadisə yayımı avtomatik tapıntılara da eyni cür tətbiq olunur. Ayrı «sürətli»
+    /// yol yazsaydıq, planlaşdırılmış aşkarlama hər gecə eyni sətri təkrar yaradardı.
+    /// </para>
+    /// </summary>
+    /// <returns>
+    /// İcra hesabatı — hansı qayda neçə tapıntı verdi, hansı kəsildi, hansı çökdü.
+    /// Planlayıcı bunu loglayır; «tapıntı yoxdur» ilə «qayda çökdü» qarışmamalıdır.
+    /// </returns>
+    public async Task<EngineRunReport> RunRulesAsync<TFacts>(
+        Guid tenantId,
+        ExceptionRuleRegistry<TFacts> registry,
+        TFacts facts,
+        CancellationToken ct = default)
+    {
+        if (registry is null) throw new ArgumentNullException(nameof(registry));
+
+        var scope = TenantScope.Create(tenantId);
+
+        int maxPerRule;
+        try
+        {
+            maxPerRule = await _limits
+                .GetIntAsync(scope, Domain.Policies.SystemLimitKey.ExceptionMaxFindingsPerRule, ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Hədd oxuna bilmirsə İCRA DAYANIR. «Oxunmadı, deməli hədsiz» qərarı məhz
+            // qorunmaq istədiyimiz halı (inbox-un dolması) yaradardı.
+            await _audit.WriteAsync("exception.run.limits_unavailable", Guid.Empty, scope, ct).ConfigureAwait(false);
+            throw;
+        }
+
+        var (report, findings) = registry.Evaluate(facts, maxPerRule);
+
+        foreach (var (source, finding) in findings)
+        {
+            await RaiseAsync(
+                tenantId, source, finding.EmployeeId, finding.StoreId, finding.Detail,
+                finding.Severity, finding.Context, finding.DedupeKey, ct).ConfigureAwait(false);
+        }
+
+        await _audit.WriteAsync(
+            $"EXCEPTION_ENGINE_RUN:rules={report.RulesRun}:accepted={report.TotalAccepted}:failed={report.RulesFailed}",
+            Guid.Empty, scope, ct).ConfigureAwait(false);
+
+        return report;
+    }
 }
 
 public enum ExceptionEngineOutcome

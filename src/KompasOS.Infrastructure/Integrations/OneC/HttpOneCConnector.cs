@@ -6,44 +6,86 @@ using Microsoft.Extensions.Logging;
 
 namespace KompasOS.Infrastructure.Integrations.OneC;
 
-/// <summary>SPEC Faza 7 — 1C HTTP/OData connector.</summary>
+// ═══════════════════════════════════════════════════════════════════════════
+// FAZA 6 / Y-44 — SÜKUTLU «UĞUR» YOLU BAĞLANDI
+// ───────────────────────────────────────────────────────────────────────────
+// NƏ SINMIŞDI: üç konnektorun `SyncSalesPointsAsync`-i bir INFO log yazıb
+// `Task.CompletedTask` qaytarırdı — yəni «1C sinxron başladı» yazılır, HEÇ NƏ
+// baş vermir və çağıran UĞUR alırdı. Hazırda çağıran yoxdur, lakin ilk çağıran
+// əlavə olunan gün sistem satışların gəldiyinə İNANARDI: xal hesablanmaz, satış
+// icmalı boş qalar və heç bir xəta görünməzdi.
+//
+// NİYƏ TAM İMPLEMENTASİYA BU DƏYİŞİKLİKDƏ DEYİL: Python etalonu
+// (`infrastructure/erp/one_c_connector.py` + `erp/sales.py`) tək metod deyil, AYRICA
+// ALT-SİSTEMDİR — `OneCServerConfig` (deşifrə olunmuş bağlantı), `fetch_sales`
+// (kursor + səhifələmə + 429/5xx retry), `SalesTransactionRepository` (idempotent
+// yazma), `PostgresMatchDirectory` (mağaza/satıcı uyğunlaşdırması, ad oxşarlığı) və
+// «Şübhəli Satışlar» növbəsi. Üstəlik cari port imzası (`SyncSalesPointsAsync(tenantId)`)
+// həmin dizayna UYĞUN DEYİL: Python modeli SERVER-başınadır və kursor daşıyır,
+// bu isə tenant-başınadır və vəziyyətsizdir. Uydurma implementasiya yazmaq səhv
+// data modelini kodda bərkidərdi.
+//
+// ONA GÖRƏ: metodlar UCADAN dayanır. Bu, funksiyanı «yox» etmir — o, onsuz da yox
+// idi; sadəcə yoxluğu GÖRÜNƏN edir. Eyni naxış layihədə mövcud olmayan cədvəllər
+// üçün də tətbiq olunub (`NotSupportedException` + səbəb).
+//
+// TAMAMLAMAQ ÜÇÜN LAZIM OLANLAR (migration-architect üçün):
+//   1. Portun `erp_servers` sətrinə (server_id + kursor) köçürülməsi;
+//   2. OData sənəd/sahə müqaviləsi (hansı sənəd, hansı sahələr);
+//   3. `sales_transactions` idempotent yazma + uyğunlaşdırma qaydaları.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// <summary>SPEC Faza 7 — 1C HTTP/OData connector. Y-44: sinxron hələ portlanmayıb.</summary>
 public sealed class HttpOneCConnector : IOneCConnector
 {
     private readonly ILogger<HttpOneCConnector> _log;
     public HttpOneCConnector(ILogger<HttpOneCConnector> log) => _log = log;
     public string TypeCode => "Http";
+
     public Task SyncSalesPointsAsync(Guid tenantId, CancellationToken cancellationToken = default)
     {
-        _log.LogInformation("1C HTTP sinxron başladı: tenant={Tenant}", tenantId);
-        // Real impl sonrakı iterasiyada: HttpClient + OData sorğuları.
-        return Task.CompletedTask;
+        _log.LogError("ONEC_SYNC_NOT_IMPLEMENTED type={Type} tenant={Tenant}", TypeCode, tenantId);
+        throw new NotSupportedException(OneCSyncNotPorted.Message("HTTP/OData"));
     }
 }
 
-/// <summary>SPEC Faza 7 — 1C COM (yalnız Windows) connector.</summary>
+/// <summary>SPEC Faza 7 — 1C COM (yalnız Windows) connector. Y-44: sinxron hələ portlanmayıb.</summary>
 public sealed class ComOneCConnector : IOneCConnector
 {
     private readonly ILogger<ComOneCConnector> _log;
     public ComOneCConnector(ILogger<ComOneCConnector> log) => _log = log;
     public string TypeCode => "Com";
+
     public Task SyncSalesPointsAsync(Guid tenantId, CancellationToken cancellationToken = default)
     {
-        _log.LogInformation("1C COM sinxron başladı: tenant={Tenant}", tenantId);
-        return Task.CompletedTask;
+        _log.LogError("ONEC_SYNC_NOT_IMPLEMENTED type={Type} tenant={Tenant}", TypeCode, tenantId);
+        throw new NotSupportedException(OneCSyncNotPorted.Message("COM (V83.COMConnector)"));
     }
 }
 
-/// <summary>SPEC Faza 7 — 1C fayl mübadiləsi (CSV/XML export/import).</summary>
+/// <summary>SPEC Faza 7 — 1C fayl mübadiləsi. Y-44: sinxron hələ portlanmayıb.</summary>
 public sealed class FileExchangeConnector : IOneCConnector
 {
     private readonly ILogger<FileExchangeConnector> _log;
     public FileExchangeConnector(ILogger<FileExchangeConnector> log) => _log = log;
     public string TypeCode => "File";
+
     public Task SyncSalesPointsAsync(Guid tenantId, CancellationToken cancellationToken = default)
     {
-        _log.LogInformation("1C File sinxron başladı: tenant={Tenant}", tenantId);
-        return Task.CompletedTask;
+        _log.LogError("ONEC_SYNC_NOT_IMPLEMENTED type={Type} tenant={Tenant}", TypeCode, tenantId);
+        throw new NotSupportedException(OneCSyncNotPorted.Message("Fayl mübadiləsi (CSV/XML)"));
     }
+}
+
+/// <summary>Y-44 — üç konnektorun ORTAQ, aydın xəta mətni.</summary>
+internal static class OneCSyncNotPorted
+{
+    public static string Message(string channel) =>
+        $"1C satış sinxronizasiyası ({channel}) hələ C#-a köçürülməyib. "
+        + "Bağlantı TESTİ işləyir (ErpConnectionTester), lakin satış sənədlərinin "
+        + "gətirilməsi — kursor, səhifələmə, idempotent yazma və satıcı uyğunlaşdırması — "
+        + "ayrıca alt-sistemdir. Bu metod SÜKUTLA uğur qaytarmır ki, sistem satışların "
+        + "gəldiyinə yanlış inanmasın.";
 }
 
 /// <summary>

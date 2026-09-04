@@ -86,7 +86,11 @@ public class ExceptionEngineUseCaseTests
         TimeTrustLevel trust = TimeTrustLevel.ServerVerified)
     {
         return new ExceptionEngineUseCase(repo,
-            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit());
+            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit(),
+            // Y-34: bu sinif dedupe/status məntiqini yoxlayır — hədd və icazə qapıları
+            // açıq saxlanılır; onların özləri `ExceptionRuleRegistryTests`-dədir.
+            new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
+            TestPermissions.AllowAll());
     }
 
     private sealed class Repo : IExceptionRepository
