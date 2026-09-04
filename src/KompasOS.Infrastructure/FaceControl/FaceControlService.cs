@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -27,6 +28,18 @@ public sealed class OnnxFaceControlService : IFaceControlService
 
     public bool IsAvailable => _encoder.IsReady;
 
+    /// <summary>
+    /// Köhnə (scope-suz) yol — FAZA 6 / Y-10-dan sonra ROOT scope ilə işləyir.
+    /// <para>
+    /// Root scope RLS filtrini ATIR, yəni bu yol bütün kirayəçilərin sətrini görə bilər.
+    /// Ona görə port səviyyəsində <c>[Obsolete]</c>-dir: yeni çağırışlar scope-lu
+    /// overload-a keçməlidir.
+    /// </para>
+    /// </summary>
     public Task<FaceGateResult> VerifyAsync(Guid userId, FaceGatePoint point, CancellationToken cancellationToken = default)
-        => _verification.VerifyAsync(userId, point, cancellationToken);
+        => _verification.VerifyAsync(TenantScope.Root, userId, point, cancellationToken);
+
+    public Task<FaceGateResult> VerifyAsync(
+        TenantScope scope, Guid userId, FaceGatePoint point, CancellationToken cancellationToken = default)
+        => _verification.VerifyAsync(scope, userId, point, cancellationToken);
 }

@@ -1,0 +1,106 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.FaceControl.FaceEnrollmentView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Üz Qeydiyyatı" Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap"
+                           Text="Qeydiyyat işçinin ÖZÜ tərəfindən aparıla bilməz və admin öz üzünü də qeydiyyata sala bilməz — proses ikinci şəxsin iştirakını tələb edir. Möhlətin bitməsi kiosk əməliyyatlarını bloklamır; yalnız «İstisnalar» siyahısına sətir yazır." />
+            </StackPanel>
+            <Button Grid.Column="1" VerticalAlignment="Top"
+                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Yenilə" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Qeydiyyatsız işçilər -->
+        <DataGrid Grid.Row="1"
+                  Margin="{StaticResource Padding.Md}"
+                  ItemsSource="{Binding Unenrolled}"
+                  SelectedItem="{Binding Selected}"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  SelectionMode="Single"
+                  CanUserAddRows="False"
+                  HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="İşçi" Binding="{Binding FullName}" Width="260" />
+                <DataGridTextColumn Header="İşə qəbul" Binding="{Binding HireDateText}" Width="120" />
+                <!--
+                  Möhlət sayğacı ViewModel-də HESABLANMIR — use case-dən gəlir. Ekranda
+                  hesablasaydıq eyni qayda iki yerdə yaşayardı və Root dəyəri dəyişəndə
+                  burada «3 gün qalıb» yazılarkən istisna artıq yaranmış olardı.
+                -->
+                <DataGridTextColumn Header="Möhlət" Binding="{Binding DeadlineText}" Width="*">
+                    <DataGridTextColumn.CellStyle>
+                        <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource State.Danger}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGridTextColumn.CellStyle>
+                </DataGridTextColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <!--
+          Qeydiyyat paneli. Qapı `Visibility`-dədir, `IsEnabled`-də YOX — boz panel də
+          «belə bir əməliyyat var və sənə qadağandır» faktını sızdırır (CLAUDE.md).
+        -->
+        <materialDesign:Card Grid.Row="2"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             Visibility="{Binding CanEnroll, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="Qeydiyyat" Style="{StaticResource Text.SectionTitle}"
+                           Foreground="{DynamicResource Text.Primary}" Margin="0,0,0,8" />
+                <TextBlock Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
+                           Text="Seçilmiş işçi kameraya baxmalıdır. Beş kadr toplanır, canlılıq yoxlanılır və orta vektor şifrələnmiş şəkildə saxlanılır." />
+                <CheckBox Margin="0,12,0,0"
+                          IsChecked="{Binding AllowReEnrollment}"
+                          Content="Yenidən qeydiyyat (mövcud etalon vektorun üstündən yaz)" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                            Command="{Binding EnrollCommand}"
+                            IsEnabled="{Binding CanStartEnrollment}"
+                            Content="Qeydiyyatı başlat" />
+                </StackPanel>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- Status -->
+        <TextBlock Grid.Row="3"
+                   Margin="{StaticResource Padding.Md}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   TextWrapping="Wrap"
+                   Text="{Binding StatusMessage}" />
+    </Grid>
+</UserControl>

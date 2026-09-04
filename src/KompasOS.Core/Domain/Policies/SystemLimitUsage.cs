@@ -42,6 +42,8 @@ public static class SystemLimitUsage
         SystemLimitKey.AdminPanelSessionIdleTimeoutMinutes,
         SystemLimitKey.AdminPanelSessionAbsoluteTimeoutHours,
         SystemLimitKey.CameraDashboardSessionAbsoluteTimeoutHours,
+        // Y-10 — FaceEnrollmentUseCase.GraceForAsync / BuildOverdueFactsAsync
+        SystemLimitKey.FaceEnrollmentGraceDays,
         SystemLimitKey.AnnouncementVisibilityDays,
         SystemLimitKey.AnnualLeaveCountsAsWorkedDay,
         // Y-28 — AnnualLeaveEntitlementService.LoadAsync / CountDeductibleDaysAsync

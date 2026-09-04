@@ -178,7 +178,9 @@ public sealed class MorningCheckInUseCase
 
         // Uğurlu PIN — sayğac sıfırlanır (PinAuthUseCase ilə eyni davranış).
         await _creds.UpdateAttemptsAsync(scope, employeeId, 0, null, ct).ConfigureAwait(false);
-        var face = await _face.VerifyAsync(employeeId, FaceGatePoint.StepA, ct).ConfigureAwait(false);
+        // Y-10: scope ÖTÜRÜLÜR — etalon üz vektoru RLS ilə qorunan `employees` sətrindədir.
+        // Scope-suz çağırış heç nə tapmayib «qeydiyyat yoxdur» qaytarardi.
+        var face = await _face.VerifyAsync(scope, employeeId, FaceGatePoint.StepA, ct).ConfigureAwait(false);
 
         // TƏHLÜKƏSİZLİK FIX (fail-open → fail-closed):
         // Əvvəl yalnız `Locked` və `Blocked` bloklanırdı — enum-un 8 dəyərindən 2-si.

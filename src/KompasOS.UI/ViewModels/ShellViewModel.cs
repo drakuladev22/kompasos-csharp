@@ -333,6 +333,11 @@ public partial class ShellViewModel : ObservableObject
         // orada QALIRDI — HR-in onu görəcəyi yer yox idi.
         if (Has(Permission.CanManageLeaveBalances))
             org.Add(new NavItem("annual-leave-approvals", "İllik Məzuniyyət", "CalendarCheck"));
+        // Y-10 — üz nəzarəti faktiki olaraq mövcud deyildi: qeydiyyatı aparacaq ekran yox idi,
+        // ona görə heç bir işçinin etalon vektoru olmurdu və üz qapısı hər kəs üçün əbədi
+        // «tətbiq olunmur» qaytarırdı.
+        if (Has(Permission.CanManageEmployees))
+            org.Add(new NavItem("face-enrollment", "Üz Qeydiyyatı", "FaceRecognition"));
 
         // İnteqrasiya / Konfiqurasiya
         if (Has(Permission.CanManageErpServers))

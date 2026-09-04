@@ -48,6 +48,10 @@ public class ProductionRepositoryRegistrationTests
         "InMemorySessionManager",
         // Y-63 — boş whitelist: `IsMasterActorAsync` həmişə false, panel heç vaxt açılmır.
         "InMemoryMasterAuthGuard",
+        // Y-10 — üz vəziyyəti RAM-da: etalon vektor heç yerə yazılmırdı (heç kim qeydiyyatlı
+        // sayılmırdı) və uyğunsuzluq sayğacı/kilid müddəti proses yenidən başlayanda
+        // sıfırlanırdı — yəni kilidi aşmaq üçün tətbiqi bağlayıb açmaq kifayət idi.
+        "InMemoryFaceState",
     };
 
     private static string AppSourcePath()

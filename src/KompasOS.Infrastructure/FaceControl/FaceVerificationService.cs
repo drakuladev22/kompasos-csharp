@@ -42,8 +42,15 @@ public sealed class FaceVerificationService
         _policy = policy ?? FaceControlPolicy.Default;
     }
 
-    public async Task<FaceGateResult> VerifyAsync(Guid employeeId, FaceGatePoint point, CancellationToken cancellationToken = default)
+    /// <param name="scope">
+    /// FAZA 6 / Y-10 — etalon vektor və kilid sayğacları RLS ilə qorunan `employees`
+    /// sətrindədir; scope-suz oxu ya heç nə tapmır, ya da bütün kirayəçiləri görür.
+    /// </param>
+    public async Task<FaceGateResult> VerifyAsync(
+        TenantScope scope, Guid employeeId, FaceGatePoint point, CancellationToken cancellationToken = default)
     {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+
         // TƏHLÜKƏSİZLİK FIX: əvvəl burada `NotApplicable` qaytarılırdı və
         // `FaceControlUseCase.AllowsOperation` onu İCAZƏ sayırdı. Nəticədə
         // `arcface_r100.onnx` faylının adını dəyişmək (və ya modelin yüklənməməsi)
@@ -54,7 +61,7 @@ public sealed class FaceVerificationService
         // NASAZLIĞIDIR və fail-closed olmalıdır.
         if (!_encoder.IsReady)
         {
-            await _audit.WriteAsync($"face.{point}.models_unavailable", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.{point}.models_unavailable", employeeId, scope, cancellationToken).ConfigureAwait(false);
             _log.LogCritical(
                 "FACE_MODELS_UNAVAILABLE point={Point} employee={Emp} — ONNX modelləri yüklənməyib; " +
                 "üz nəzarəti fail-closed rejimdədir (giriş bloklanır). Assets/models qovluğunu yoxla.",
@@ -63,7 +70,7 @@ public sealed class FaceVerificationService
         }
 
         // Bənd 15: cari face_locked_until yoxlanır
-        var s = await _state.GetAsync(employeeId, cancellationToken).ConfigureAwait(false);
+        var s = await _state.GetAsync(scope, employeeId, cancellationToken).ConfigureAwait(false);
         if (s.LockedUntilUtc is DateTimeOffset until && until > DateTimeOffset.UtcNow)
         {
             return new FaceGateResult(FaceGateOutcome.Locked, 0, $"Kilidli — {until:HH:mm}-dək.");
@@ -86,7 +93,7 @@ public sealed class FaceVerificationService
         var liveness = _antiSpoofing.ScoreSequence(frames);
         if (liveness < _policy.MinLivenessScore)
         {
-            await _audit.WriteAsync($"face.{point}.liveness_failed", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.{point}.liveness_failed", employeeId, scope, cancellationToken).ConfigureAwait(false);
             return new FaceGateResult(FaceGateOutcome.Blocked, liveness, "Liveness aşağı.");
         }
 
@@ -103,7 +110,7 @@ public sealed class FaceVerificationService
             return new FaceGateResult(FaceGateOutcome.Retry, 0, "Üz aşkarlanmadı (sayğaca daxil olmur).");
         }
 
-        var reference = await _state.GetReferenceEmbeddingAsync(employeeId, cancellationToken).ConfigureAwait(false);
+        var reference = await _state.GetReferenceEmbeddingAsync(scope, employeeId, cancellationToken).ConfigureAwait(false);
         if (reference is null)
         {
             return new FaceGateResult(FaceGateOutcome.NotApplicable, 0, "Reference embedding yoxdur — enrollment lazımdır.");
@@ -112,14 +119,14 @@ public sealed class FaceVerificationService
         var similarity = FaceEncoder.CosineSimilarity(probe, reference);
         if (similarity >= _policy.MatchTolerance)
         {
-            await _state.OnMatchAsync(employeeId, similarity, cancellationToken).ConfigureAwait(false);
-            await _audit.WriteAsync($"face.{point}.matched", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
+            await _state.OnMatchAsync(scope, employeeId, similarity, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.{point}.matched", employeeId, scope, cancellationToken).ConfigureAwait(false);
             return new FaceGateResult(FaceGateOutcome.Allowed, similarity, null);
         }
 
         // MISMATCH — sayğac artır, kilid həddi çatdıqda LOCKED
-        var newMismatch = await _state.OnMismatchAsync(employeeId, similarity, cancellationToken).ConfigureAwait(false);
-        await _audit.WriteAsync($"face.{point}.mismatch:{newMismatch}", employeeId, TenantScope.Root, cancellationToken).ConfigureAwait(false);
+        var newMismatch = await _state.OnMismatchAsync(scope, employeeId, similarity, cancellationToken).ConfigureAwait(false);
+        await _audit.WriteAsync($"face.{point}.mismatch:{newMismatch}", employeeId, scope, cancellationToken).ConfigureAwait(false);
         if (newMismatch >= _policy.MismatchLockoutThreshold)
         {
             return new FaceGateResult(FaceGateOutcome.Locked, similarity, "Kilidlər həddi çatdı.");
@@ -138,6 +145,23 @@ public interface IFaceState
     Task<float[]?> GetReferenceEmbeddingAsync(Guid employeeId, CancellationToken cancellationToken = default);
     Task OnMatchAsync(Guid employeeId, double similarity, CancellationToken cancellationToken = default);
     Task<int> OnMismatchAsync(Guid employeeId, double similarity, CancellationToken cancellationToken = default);
+
+    // ── FAZA 6 / Y-10: TENANT-SCOPE-LU yol ──────────────────────────────────────────
+    // Etalon vektor və kilid sayğacları RLS ilə qorunan `employees` sətrindədir; scope-suz
+    // oxu ya heç nə tapmır, ya da bütün kirayəçiləri görür. Default impl-lər köhnə yola
+    // düşür ki, in-memory/test adapterləri override etməyə məcbur olmasın.
+
+    Task<FaceStateSnapshot> GetAsync(TenantScope scope, Guid employeeId, CancellationToken ct = default)
+        => GetAsync(employeeId, ct);
+
+    Task<float[]?> GetReferenceEmbeddingAsync(TenantScope scope, Guid employeeId, CancellationToken ct = default)
+        => GetReferenceEmbeddingAsync(employeeId, ct);
+
+    Task OnMatchAsync(TenantScope scope, Guid employeeId, double similarity, CancellationToken ct = default)
+        => OnMatchAsync(employeeId, similarity, ct);
+
+    Task<int> OnMismatchAsync(TenantScope scope, Guid employeeId, double similarity, CancellationToken ct = default)
+        => OnMismatchAsync(employeeId, similarity, ct);
 }
 
 public sealed record FaceStateSnapshot(int ConsecutiveMismatches, int DailyFailCount, DateTimeOffset? LockedUntilUtc);

@@ -47,15 +47,33 @@ public sealed class FaceControlUseCase
     /// insan qapısına yönləndirir.
     /// </para>
     /// </summary>
-    public async Task<FaceGateDecision> VerifyAsync(
+    public Task<FaceGateDecision> VerifyAsync(
         Guid userId, FaceGatePoint point,
         double? lowConfidenceThresholdOverride = null,
         CancellationToken ct = default)
+        => VerifyAsync(TenantScope.Root, userId, point, lowConfidenceThresholdOverride, ct);
+
+    /// <summary>
+    /// FAZA 6 / Y-10 — TENANT-SCOPE-LU qapı.
+    ///
+    /// <para>
+    /// Əvvəl bütün üz audit sətirləri <see cref="TenantScope.Root"/> ilə yazılırdı, yəni
+    /// <c>tenant_id</c> NULL düşürdü: «bu kirayəçidə üz qapısı nə vaxt işləyib» sualina
+    /// audit cavab VERƏ BİLMİRDİ. Etalon vektor da RLS ilə qorunan sətrdədir — scope
+    /// olmadan onu oxumaq mümkün deyil.
+    /// </para>
+    /// </summary>
+    public async Task<FaceGateDecision> VerifyAsync(
+        TenantScope scope, Guid userId, FaceGatePoint point,
+        double? lowConfidenceThresholdOverride = null,
+        CancellationToken ct = default)
     {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
         {
-            await _audit.WriteAsync($"face.verify.untrusted_clock:{point}", userId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.verify.untrusted_clock:{point}", userId, scope, ct).ConfigureAwait(false);
             return new FaceGateDecision(FaceGateOutcome.ManualApprovalRequired, 0.0, point,
                 "Server saatı doğrulanmayıb — manual təsdiq axını.", now);
         }
@@ -63,12 +81,12 @@ public sealed class FaceControlUseCase
         if (!_face.IsAvailable)
         {
             // Bənd 5 — kamera nasazlığında SESSIZ PIN-only YOX, eskalasiya.
-            await _audit.WriteAsync($"face.verify.camera_unavailable:{point}", userId, TenantScope.Root, ct).ConfigureAwait(false);
+            await _audit.WriteAsync($"face.verify.camera_unavailable:{point}", userId, scope, ct).ConfigureAwait(false);
             return new FaceGateDecision(FaceGateOutcome.ManualApprovalRequired, 0.0, point,
                 "Kamera əlçatmazdır — manual təsdiq axını.", now);
         }
 
-        var result = await _face.VerifyAsync(userId, point, ct).ConfigureAwait(false);
+        var result = await _face.VerifyAsync(scope, userId, point, ct).ConfigureAwait(false);
         var lowThreshold = lowConfidenceThresholdOverride ?? DefaultLowConfidenceThreshold;
 
         // Bənd 12: allowed sətirdə bal aşağı-etibar zolağındadırsa nişanlanır.
@@ -77,7 +95,7 @@ public sealed class FaceControlUseCase
             normalizedOutcome = FaceGateOutcome.AllowedLowConfidence;
 
         await _audit.WriteAsync(
-            $"face.verify.{normalizedOutcome}:{point}:{result.Score:F3}", userId, TenantScope.Root, ct).ConfigureAwait(false);
+            $"face.verify.{normalizedOutcome}:{point}:{result.Score:F3}", userId, scope, ct).ConfigureAwait(false);
 
         return new FaceGateDecision(normalizedOutcome, result.Score, point, result.Reason, now);
     }

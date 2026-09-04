@@ -321,9 +321,25 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Infrastructure.FaceControl.AntiSpoofingService>(sp =>
                     new KompasOS.Infrastructure.FaceControl.AntiSpoofingService(
                         sp.GetRequiredService<ILogger<KompasOS.Infrastructure.FaceControl.AntiSpoofingService>>(), modelsDir));
-                services.AddSingleton<KompasOS.Infrastructure.FaceControl.IFaceState, KompasOS.Infrastructure.FaceControl.InMemoryFaceState>();
+                // Y-10 SWAP: üz vəziyyəti RAM-da idi — etalon vektor HEÇ YERƏ yazılmırdı
+                // (yəni heç kim qeydiyyatlı sayılmırdı) və uyğunsuzluq sayğacı/kilid müddəti
+                // proqram YENİDƏN BAŞLADILDIQDA sıfırlanırdı: kilidi aşmaq üçün tətbiqi
+                // bağlayıb açmaq kifayət idi.
+                services.AddSingleton<KompasOS.Infrastructure.Security.SecretCipher>(
+                    _ => KompasOS.Infrastructure.Security.SecretCipher.Default());
+                services.AddSingleton<KompasOS.Infrastructure.Database.SupabaseFaceEnrollmentStore>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IFaceEnrollmentWriter>(
+                    sp => sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseFaceEnrollmentStore>());
+                services.AddSingleton<KompasOS.Core.Interfaces.IFaceEnrollmentDirectory>(
+                    sp => sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseFaceEnrollmentStore>());
+                services.AddSingleton<KompasOS.Infrastructure.FaceControl.IFaceState,
+                    KompasOS.Infrastructure.Database.SupabaseFaceState>();
                 services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceVerificationService>();
                 services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceEnrollmentService>();
+                // Y-10: qeydiyyat servisi TAM yazılmışdı, lakin ÇAĞIRANI yox idi — bu adapter
+                // onu Core portuna bağlayır.
+                services.AddSingleton<KompasOS.Core.Interfaces.IFaceCaptureService,
+                    KompasOS.Infrastructure.FaceControl.OnnxFaceCaptureService>();
                 services.AddSingleton<IFaceControlService, KompasOS.Infrastructure.FaceControl.OnnxFaceControlService>();
 
                 // Camera picker — DI ilə hər dəfə yeni instans (preview üçün öz CameraManager-ini
@@ -862,6 +878,7 @@ public partial class App : Application
                 // Y-28: HR illik məzuniyyət təsdiq ekranı — `AnnualLeaveUseCase` tam yazılmışdı,
                 // amma heç bir ekran onu çağırmırdı: işçinin kioskdan göndərdiyi sorğu bazada qalırdı.
                 services.AddSingleton<KompasOS.UI.ViewModels.Leaves.AnnualLeaveApprovalsViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.FaceControl.FaceEnrollmentViewModel>();
                 // Y-31 — manual cərimə ekranı (IssueManualAsync-in produksiya çağıranı).
                 services.AddSingleton<KompasOS.UI.ViewModels.Fines.ManualFineIssueViewModel>();
                 // ⚠ `TaskWorkflowUseCase` QEYDİYYATI ÇATIŞMIRDI — və bu, tapşırıq
@@ -895,6 +912,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.Campaigns.CampaignPeriodsView>();
                 services.AddSingleton<KompasOS.UI.Views.Exports.ExportCorrectionsView>();
                 services.AddSingleton<KompasOS.UI.Views.Leaves.AnnualLeaveApprovalsView>();
+                services.AddSingleton<KompasOS.UI.Views.FaceControl.FaceEnrollmentView>();
                 services.AddSingleton<KompasOS.UI.Views.Fines.ManualFineIssueView>();
 
                 // Wave 3 — 14 yeni UC + 6 yeni view
@@ -910,6 +928,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.DeveloperConsoleUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.SupportChatUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FaceControlUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.FaceEnrollmentUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FaceDuplicatesUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.ExportPreflightUseCase>();
 

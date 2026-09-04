@@ -129,6 +129,10 @@ public static class ProductionRoutePolicies
         // flag-dədir (`ShellViewModel.RefreshNavItems`); ayrılsa `MenuRouteParityTests` sınar.
         new("annual-leave-approvals", typeof(Views.Leaves.AnnualLeaveApprovalsView),
             RouteAccessPolicy.AnyOf(Permission.CanManageLeaveBalances)),
+        // Y-10 — üz qeydiyyatı. Bənd 1: qeydiyyat `can_manage_employees` tələb edir; use case
+        // eyni flag-i RUNTIME-də yenidən yoxlayır və ÖZÜNƏ qeydiyyatı ayrıca bloklayır.
+        new("face-enrollment", typeof(Views.FaceControl.FaceEnrollmentView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageEmployees)),
 
         // ── Wave 3 ───────────────────────────────────────────────────────────
         new("staffing", typeof(Views.Staffing.StaffingPatternView),
