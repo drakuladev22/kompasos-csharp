@@ -1,0 +1,228 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.AnnualLeave;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Policies;
+using KompasOS.Core.Interfaces;
+
+namespace KompasOS.Core.Application.AnnualLeave;
+
+/// <summary>
+/// FAZA 6 / Y-28 — illik məzuniyyət hüququnun HESABLANMASI.
+///
+/// <para>
+/// <b>Nə sınmışdı:</b> on <c>ANNUAL_LEAVE_*</c> Root parametrindən yalnız BİRİ
+/// (<c>ANNUAL_LEAVE_COUNTS_AS_WORKED_DAY</c>) oxunurdu. Baza haqq, staj əlavəsi, köçürmə
+/// tavanı, «istifadə et ya itir» son tarixi, accrual ritmi/dərəcəsi və gün-sayma rejimi
+/// heç bir kod tərəfindən oxunmurdu — Root panelində dəyişdirilməsi HEÇ NƏYƏ təsir etmirdi.
+/// Bu sinif həmin doqquz parametri oxuyub <see cref="AnnualLeavePolicy"/>-yə ötürən yeganə
+/// yerdir.
+/// </para>
+///
+/// <para>
+/// <b>Niyə ayrıca sinif, <see cref="AnnualLeaveUseCase"/>-in içi deyil:</b> use case bir
+/// SORĞUnun vəziyyət keçidini idarə edir (submit/approve/reject/cancel); hüquq isə işçinin
+/// İLLİK vəziyyətidir və sorğudan asılı olmadan lazımdır — kiosk balans kartı, HR icmalı və
+/// il dönümü provisioning-i eyni hesablamanı istəyir. Use case-in içinə qoysaydıq, balans
+/// göstərmək üçün sorğu vəziyyət maşınını çağırmaq lazım gələrdi.
+/// </para>
+/// </summary>
+public sealed class AnnualLeaveEntitlementService
+{
+    private readonly ISystemLimits _limits;
+    private readonly IEmployeeRepository _employees;
+    private readonly IAnnualLeaveRepository _repo;
+
+    public AnnualLeaveEntitlementService(
+        ISystemLimits limits, IEmployeeRepository employees, IAnnualLeaveRepository repo)
+    {
+        _limits = limits ?? throw new ArgumentNullException(nameof(limits));
+        _employees = employees ?? throw new ArgumentNullException(nameof(employees));
+        _repo = repo ?? throw new ArgumentNullException(nameof(repo));
+    }
+
+    /// <summary>
+    /// İşçinin <paramref name="year"/> ili üçün tam hüquq mənzərəsi.
+    /// </summary>
+    /// <param name="asOf">
+    /// Hesablama anı — staj və accrual bu tarixə görə ölçülür. Keçmiş il üçün çağırılanda
+    /// ilin son günü verilməlidir ki, tam il hesablansın.
+    /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// İşçi tapılmasa atılır — «baza haqq» qaytarmaq səssizcə YANLIŞ rəqəm verərdi
+    /// (staj əlavəsi olan işçi az, olmayan çox alardı) və heç kim səhvi görməzdi.
+    /// </exception>
+    public async Task<AnnualLeaveEntitlement> ComputeAsync(
+        TenantScope scope, Guid tenantId, Guid employeeId, int year, DateOnly asOf,
+        CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+
+        var employee = await _employees.GetByIdAsync(tenantId, employeeId, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException(
+                $"İllik məzuniyyət hüququ hesablana bilmir: {employeeId} işçisi tapılmadı.");
+
+        var settings = await LoadAsync(scope, ct).ConfigureAwait(false);
+
+        // İşə qəbul tarixi bilinmirsə staj əlavəsi HESABLANMIR — naməlum tarixi «bu gün»
+        // saymaq işçini 0 stajlı, «çox köhnə» saymaq isə maksimum bonuslu göstərərdi.
+        // Hər ikisi uydurmadır; parametr oxunmayan hal kimi baza haqda qalırıq.
+        var hireDate = employee.HireDate;
+        var entitled = hireDate is null
+            ? AnnualLeavePolicy.EntitlementFor(settings.BaseDays, asOf, asOf, 0, 0m, 0m)
+            : AnnualLeavePolicy.EntitlementFor(
+                settings.BaseDays, hireDate.Value, asOf,
+                settings.SeniorityPeriodYears, settings.SeniorityBonusDays, settings.SeniorityBonusMaxDays);
+
+        var accrued = AnnualLeavePolicy.AccruedByDate(
+            entitled, settings.AccrualPeriod, settings.AccrualRateDaysPerPeriod, year, asOf);
+
+        var balance = await _repo.GetBalanceAsync(tenantId, employeeId, year, ct).ConfigureAwait(false);
+        var carried = balance?.CarriedOverDays ?? 0m;
+        var used = balance?.UsedDays ?? 0m;
+
+        var deadline = AnnualLeavePolicy.CarryoverDeadline(
+            year, settings.CarryoverDeadlineMonth, settings.CarryoverDeadlineDay);
+        var carryUsable = AnnualLeavePolicy.CarryoverStillUsable(asOf, deadline);
+
+        return new AnnualLeaveEntitlement(
+            TenantId: tenantId,
+            EmployeeId: employeeId,
+            Year: year,
+            AsOf: asOf,
+            HireDate: hireDate,
+            EntitledDays: entitled,
+            AccruedDays: accrued,
+            CarriedOverDays: carried,
+            UsedDays: used,
+            CarryoverCapDays: settings.CarryoverMaxDays,
+            CarryoverDeadline: deadline,
+            CarryoverStillUsable: carryUsable,
+            AccrualPeriod: settings.AccrualPeriod,
+            DayCountMode: settings.DayCountMode,
+            BalanceRowExists: balance is not null);
+    }
+
+    /// <summary>
+    /// İl dönümündə növbəti ilə KÖÇÜRÜLƏCƏK gün sayı: <paramref name="year"/> ilinin
+    /// istifadə edilməmiş qalığı, <c>ANNUAL_LEAVE_CARRYOVER_MAX_DAYS</c> tavanı ilə kəsilmiş.
+    /// <para>
+    /// Balans sətri yoxdursa 0 qaytarılır — «hüquq yazılmayıb» ilə «hamısını istifadə edib»
+    /// köçürmə baxımından eyni nəticə verir (köçürüləsi qalıq yoxdur), ona görə burada
+    /// fərqləndirmə tələb olunmur.
+    /// </para>
+    /// </summary>
+    public async Task<decimal> ComputeCarryOverAsync(
+        TenantScope scope, Guid tenantId, Guid employeeId, int year, CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+
+        var balance = await _repo.GetBalanceAsync(tenantId, employeeId, year, ct).ConfigureAwait(false);
+        if (balance is null) return 0m;
+
+        var cap = await _limits.GetDecimalAsync(scope, SystemLimitKey.AnnualLeaveCarryoverMaxDays, ct)
+            .ConfigureAwait(false);
+        return AnnualLeavePolicy.CarryOver(balance.RemainingDays, cap);
+    }
+
+    /// <summary>
+    /// Sorğu aralığının balansdan ÇIXILACAQ gün sayı — <c>ANNUAL_LEAVE_DAY_COUNT_MODE</c>-a görə.
+    /// <see cref="AnnualLeaveUseCase"/> təsdiq anında bunu istifadə edir.
+    /// </summary>
+    public async Task<decimal> CountDeductibleDaysAsync(
+        TenantScope scope, DateOnly startDate, DateOnly endDate, CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+
+        var raw = await _limits.GetStringAsync(scope, SystemLimitKey.AnnualLeaveDayCountMode, ct)
+            .ConfigureAwait(false);
+        return AnnualLeavePolicy.CountLeaveDays(startDate, endDate, AnnualLeavePolicy.ParseDayCountMode(raw));
+    }
+
+    /// <summary>Doqquz Root parametrinin BİR yerdən oxunması.</summary>
+    internal async Task<AnnualLeaveSettings> LoadAsync(TenantScope scope, CancellationToken ct)
+    {
+        var baseDays = await _limits.GetDecimalAsync(scope, SystemLimitKey.AnnualLeaveBaseEntitlementDays, ct).ConfigureAwait(false);
+        var periodYears = await _limits.GetIntAsync(scope, SystemLimitKey.AnnualLeaveSeniorityPeriodYears, ct).ConfigureAwait(false);
+        var bonusDays = await _limits.GetDecimalAsync(scope, SystemLimitKey.AnnualLeaveSeniorityBonusDays, ct).ConfigureAwait(false);
+        var bonusMax = await _limits.GetDecimalAsync(scope, SystemLimitKey.AnnualLeaveSeniorityBonusMaxDays, ct).ConfigureAwait(false);
+        var carryMax = await _limits.GetDecimalAsync(scope, SystemLimitKey.AnnualLeaveCarryoverMaxDays, ct).ConfigureAwait(false);
+        var deadlineMonth = await _limits.GetIntAsync(scope, SystemLimitKey.AnnualLeaveCarryoverDeadlineMonth, ct).ConfigureAwait(false);
+        var deadlineDay = await _limits.GetIntAsync(scope, SystemLimitKey.AnnualLeaveCarryoverDeadlineDay, ct).ConfigureAwait(false);
+        var periodRaw = await _limits.GetStringAsync(scope, SystemLimitKey.AnnualLeaveAccrualPeriod, ct).ConfigureAwait(false);
+        var rate = await _limits.GetDecimalAsync(scope, SystemLimitKey.AnnualLeaveAccrualRateDaysPerPeriod, ct).ConfigureAwait(false);
+        var modeRaw = await _limits.GetStringAsync(scope, SystemLimitKey.AnnualLeaveDayCountMode, ct).ConfigureAwait(false);
+
+        // Baza haqq 0-dırsa fallback-a düşürük: burada 0 «limitsiz» sentineli DEYİL, çünki
+        // «illik məzuniyyət hüququ yoxdur» real siyasət deyil — dəyər sadəcə yazılmayıb.
+        if (baseDays <= 0m) baseDays = DefaultDecimal(SystemLimitKey.AnnualLeaveBaseEntitlementDays);
+
+        return new AnnualLeaveSettings(
+            baseDays, periodYears, bonusDays, bonusMax, carryMax,
+            deadlineMonth, deadlineDay,
+            AnnualLeavePolicy.ParsePeriod(periodRaw), rate,
+            AnnualLeavePolicy.ParseDayCountMode(modeRaw));
+    }
+
+    private static decimal DefaultDecimal(SystemLimitKey key)
+        => decimal.TryParse(DefaultLimits.Get(key), System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0m;
+}
+
+/// <summary>Oxunmuş <c>ANNUAL_LEAVE_*</c> parametrləri (daxili daşıyıcı).</summary>
+internal sealed record AnnualLeaveSettings(
+    decimal BaseDays,
+    int SeniorityPeriodYears,
+    decimal SeniorityBonusDays,
+    decimal SeniorityBonusMaxDays,
+    decimal CarryoverMaxDays,
+    int CarryoverDeadlineMonth,
+    int CarryoverDeadlineDay,
+    AccrualPeriod AccrualPeriod,
+    decimal AccrualRateDaysPerPeriod,
+    LeaveDayCountMode DayCountMode);
+
+/// <summary>
+/// İşçinin bir il üçün hüquq mənzərəsi — GÖSTƏRMƏ və qərar üçün, aqreqat deyil.
+/// </summary>
+public sealed record AnnualLeaveEntitlement(
+    Guid TenantId,
+    Guid EmployeeId,
+    int Year,
+    DateOnly AsOf,
+    DateOnly? HireDate,
+    decimal EntitledDays,
+    decimal AccruedDays,
+    decimal CarriedOverDays,
+    decimal UsedDays,
+    decimal CarryoverCapDays,
+    DateOnly CarryoverDeadline,
+    bool CarryoverStillUsable,
+    AccrualPeriod AccrualPeriod,
+    LeaveDayCountMode DayCountMode,
+    bool BalanceRowExists)
+{
+    /// <summary>Ümumi hüquq — illik haqq + keçirilmiş günlər.</summary>
+    public decimal TotalDays => EntitledDays + CarriedOverDays;
+
+    /// <summary>Qalan gün (ilin sonuna). Mənfi olmur.</summary>
+    public decimal RemainingDays => Math.Max(0m, TotalDays - UsedDays);
+
+    /// <summary>
+    /// İNDİ istifadə edilə bilən gün — <see cref="RemainingDays"/>-dən fərqlidir.
+    /// <para>
+    /// Aylıq/rüblük accrual-da işçi ilin əvvəlində hələ bütün haqqını QAZANMAYIB; köçürülmüş
+    /// günlər isə son tarixdən sonra YANIR. Bu ikisini nəzərə almasaydıq, iyunda 21 gün
+    /// təsdiq edib ilin sonunda mənfi balans alardıq.
+    /// </para>
+    /// </summary>
+    public decimal AvailableNowDays
+    {
+        get
+        {
+            var pool = AccruedDays + (CarryoverStillUsable ? CarriedOverDays : 0m);
+            return Math.Max(0m, pool - UsedDays);
+        }
+    }
+}

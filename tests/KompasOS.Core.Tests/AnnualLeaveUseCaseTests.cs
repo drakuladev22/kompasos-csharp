@@ -173,7 +173,8 @@ public class AnnualLeaveUseCaseTests
         TimeTrustLevel trust = TimeTrustLevel.ServerVerified)
     {
         return new AnnualLeaveUseCase(repo,
-            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit());
+            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit(),
+            TestAnnualLeave.Service(repo));
     }
 
     private sealed class Repo : IAnnualLeaveRepository

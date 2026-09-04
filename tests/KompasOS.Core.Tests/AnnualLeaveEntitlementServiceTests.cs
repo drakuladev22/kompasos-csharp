@@ -1,0 +1,238 @@
+using System;
+using System.Collections.Concurrent;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Application.AnnualLeave;
+using KompasOS.Core.Domain.AnnualLeave;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Policies;
+using KompasOS.Core.Interfaces;
+using Xunit;
+
+namespace KompasOS.Core.Tests;
+
+/// <summary>
+/// FAZA 6 / Y-28 — doqquz <c>ANNUAL_LEAVE_*</c> Root parametrinin ƏSLİNDƏ oxunduğunu sübut edir.
+/// <para>
+/// Bu testlərin əsas dəyəri budur: əvvəl parametrləri Root panelində dəyişmək HEÇ NƏYƏ
+/// təsir etmirdi. Hər test bir parametri defoltdan fərqli qoyur və nəticənin DƏYİŞDİYİNİ
+/// yoxlayır — yəni dəyər həqiqətən oxunub hesablamaya girir.
+/// </para>
+/// </summary>
+public class AnnualLeaveEntitlementServiceTests
+{
+    private static readonly Guid Tenant = new("aaaaaaaa-1111-1111-1111-000000000028");
+    private static readonly Guid Emp = new("bbbbbbbb-1111-1111-1111-000000000028");
+    private static readonly TenantScope Scope = TenantScope.ForTests(Tenant);
+    private static readonly DateOnly Hire = new(2015, 6, 1);
+
+    private static (AnnualLeaveEntitlementService Service, BalanceRepo Repo) Make(
+        DateOnly? hireDate = null,
+        params (SystemLimitKey Key, string Value)[] overrides)
+    {
+        var repo = new BalanceRepo();
+        var employees = new TestAnnualLeave.StubEmployees();
+        employees.Add(Tenant, Emp, hireDate ?? Hire);
+        var limits = overrides.Length == 0
+            ? TestAnnualLeave.DefaultLimits()
+            : new TestAnnualLeave.OverrideLimits(overrides);
+        return (TestAnnualLeave.Service(repo, limits, employees), repo);
+    }
+
+    // ─────────────── parametrlərin oxunması ───────────────
+
+    [Fact]
+    public async Task Base_entitlement_and_seniority_come_from_root_parameters()
+    {
+        // Defolt: 21 baza + (2015→2026 = 11 il / 5 = 2 dövr) × 1 gün = 23.
+        var (svc, _) = Make();
+        var e = await svc.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 12, 31));
+
+        Assert.Equal(23m, e.EntitledDays);
+        Assert.Equal(Hire, e.HireDate);
+    }
+
+    [Fact]
+    public async Task Changing_the_base_days_parameter_changes_the_entitlement()
+    {
+        var (svc, _) = Make(null, (SystemLimitKey.AnnualLeaveBaseEntitlementDays, "30.00"));
+        var e = await svc.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 12, 31));
+
+        Assert.Equal(32m, e.EntitledDays);   // 30 + 2 dövr
+    }
+
+    [Fact]
+    public async Task Changing_the_seniority_bonus_changes_the_entitlement()
+    {
+        var (svc, _) = Make(null,
+            (SystemLimitKey.AnnualLeaveSeniorityPeriodYears, "2"),
+            (SystemLimitKey.AnnualLeaveSeniorityBonusDays, "3.00"),
+            (SystemLimitKey.AnnualLeaveSeniorityBonusMaxDays, "9.00"));
+
+        var e = await svc.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 12, 31));
+
+        // 11 il / 2 = 5 dövr × 3 = 15 gün, tavan 9 → 21 + 9.
+        Assert.Equal(30m, e.EntitledDays);
+    }
+
+    [Fact]
+    public async Task Accrual_period_parameter_drives_the_accrued_days()
+    {
+        var (svc, _) = Make(null, (SystemLimitKey.AnnualLeaveAccrualPeriod, "MONTHLY"));
+        var e = await svc.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 3, 15));
+
+        // 23 hüquq / 12 ay = 1.92 (yuvarlaqlaşdırılmış) × 3 tamamlanmış ay.
+        Assert.Equal(AccrualPeriod.Monthly, e.AccrualPeriod);
+        Assert.Equal(5.76m, e.AccruedDays);
+        Assert.Equal(23m, e.EntitledDays);
+    }
+
+    /// <summary>İllik ritmdə haqq ilin əvvəlində TAM verilir — accrual bölünmür.</summary>
+    [Fact]
+    public async Task Annual_period_grants_everything_immediately()
+    {
+        var (svc, _) = Make();
+        var e = await svc.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 1, 2));
+
+        Assert.Equal(23m, e.AccruedDays);
+    }
+
+    [Fact]
+    public async Task Carryover_deadline_parameters_are_read()
+    {
+        var (svc, _) = Make(null,
+            (SystemLimitKey.AnnualLeaveCarryoverDeadlineMonth, "6"),
+            (SystemLimitKey.AnnualLeaveCarryoverDeadlineDay, "15"));
+
+        var e = await svc.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 6, 1));
+
+        Assert.Equal(new DateOnly(2026, 6, 15), e.CarryoverDeadline);
+        Assert.True(e.CarryoverStillUsable);
+    }
+
+    [Fact]
+    public async Task Carried_over_days_expire_after_the_deadline()
+    {
+        var (svc, repo) = Make();   // defolt son tarix 31 mart
+        repo.Set(new AnnualLeaveBalance(Tenant, Emp, 2026, 23m, CarriedOverDays: 5m, UsedDays: 0m));
+
+        var before = await svc.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 3, 31));
+        var after = await svc.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 4, 1));
+
+        Assert.Equal(28m, before.AvailableNowDays);   // 23 qazanılmış + 5 köçürülmüş
+        Assert.Equal(23m, after.AvailableNowDays);    // köçürülmüş 5 gün YANDI
+        Assert.Equal(28m, after.RemainingDays);       // ilin ümumi qalığı isə dəyişmir
+    }
+
+    // ─────────────── köçürmə ───────────────
+
+    [Fact]
+    public async Task Carry_over_is_capped_by_the_root_parameter()
+    {
+        var (svc, repo) = Make(null, (SystemLimitKey.AnnualLeaveCarryoverMaxDays, "3.00"));
+        repo.Set(new AnnualLeaveBalance(Tenant, Emp, 2026, 21m, 0m, UsedDays: 11m));  // 10 qalıq
+
+        var carried = await svc.ComputeCarryOverAsync(Scope, Tenant, Emp, 2026);
+
+        Assert.Equal(3m, carried);
+    }
+
+    /// <summary>Balans sətri yoxdursa köçürüləsi qalıq da yoxdur — 0, exception deyil.</summary>
+    [Fact]
+    public async Task Carry_over_without_a_balance_row_is_zero()
+    {
+        var (svc, _) = Make();
+        Assert.Equal(0m, await svc.ComputeCarryOverAsync(Scope, Tenant, Emp, 2026));
+    }
+
+    // ─────────────── gün sayma rejimi ───────────────
+
+    /// <summary>1–10 iyul 2026: 8 iş günü (4–5 və 11 həftəsonu), 10 təqvim günü.</summary>
+    [Fact]
+    public async Task Day_count_mode_parameter_switches_working_and_calendar_days()
+    {
+        var start = new DateOnly(2026, 7, 1);
+        var end = new DateOnly(2026, 7, 10);
+
+        var (working, _) = Make();
+        var (calendar, _) = Make(null, (SystemLimitKey.AnnualLeaveDayCountMode, "CALENDAR_DAYS"));
+
+        Assert.Equal(8m, await working.CountDeductibleDaysAsync(Scope, start, end));
+        Assert.Equal(10m, await calendar.CountDeductibleDaysAsync(Scope, start, end));
+    }
+
+    [Fact]
+    public async Task Unknown_day_count_mode_is_rejected_loudly()
+    {
+        var (svc, _) = Make(null, (SystemLimitKey.AnnualLeaveDayCountMode, "BUSINESS_HOURS"));
+
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            svc.CountDeductibleDaysAsync(Scope, new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10)));
+    }
+
+    // ─────────────── fail-closed ───────────────
+
+    /// <summary>
+    /// Tapılmayan işçi üçün «baza haqq» qaytarmaq stajlı işçiyə AZ gün verərdi və heç kim
+    /// səhvi görməzdi — ona görə səssiz nəticə əvəzinə exception.
+    /// </summary>
+    [Fact]
+    public async Task Unknown_employee_throws_instead_of_returning_a_plausible_number()
+    {
+        var (svc, _) = Make();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.ComputeAsync(Scope, Tenant, Guid.NewGuid(), 2026, new DateOnly(2026, 6, 1)));
+    }
+
+    /// <summary>İşə qəbul tarixi bilinmirsə staj UYDURULMUR — yalnız baza haqq.</summary>
+    [Fact]
+    public async Task Missing_hire_date_yields_the_base_entitlement_only()
+    {
+        var repo = new BalanceRepo();
+        var employees = new TestAnnualLeave.StubEmployees();
+        employees.Add(Tenant, Emp, hireDate: null);
+        var svc2 = TestAnnualLeave.Service(repo, TestAnnualLeave.DefaultLimits(), employees);
+
+        var e = await svc2.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 12, 31));
+
+        Assert.Null(e.HireDate);
+        Assert.Equal(21m, e.EntitledDays);
+    }
+
+    /// <summary>
+    /// Baza haqq 0 yazılıbsa bu «limitsiz» sentineli DEYİL — «illik məzuniyyət hüququ yoxdur»
+    /// real siyasət deyil, dəyər sadəcə yazılmayıb. Fallback defolta düşür.
+    /// </summary>
+    [Fact]
+    public async Task Zero_base_days_falls_back_to_the_default_not_to_zero_entitlement()
+    {
+        var (svc, _) = Make(null, (SystemLimitKey.AnnualLeaveBaseEntitlementDays, "0.00"));
+        var e = await svc.ComputeAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 12, 31));
+
+        Assert.Equal(23m, e.EntitledDays);
+    }
+
+    // ─────────────── qoşqu ───────────────
+
+    private sealed class BalanceRepo : IAnnualLeaveRepository
+    {
+        private readonly ConcurrentDictionary<int, AnnualLeaveBalance> _balances = new();
+
+        public void Set(AnnualLeaveBalance b) => _balances[b.Year] = b;
+
+        public Task<AnnualLeaveBalance?> GetBalanceAsync(Guid t, Guid e, int year, CancellationToken ct = default)
+            => Task.FromResult(_balances.TryGetValue(year, out var b) ? b : null);
+
+        public Task<AnnualLeaveRequest?> GetByIdAsync(Guid t, Guid id, CancellationToken ct = default)
+            => Task.FromResult<AnnualLeaveRequest?>(null);
+        public Task<AnnualLeaveRequest?> FindOverlappingApprovedAsync(
+            Guid t, Guid e, DateOnly s, DateOnly en, CancellationToken ct = default)
+            => Task.FromResult<AnnualLeaveRequest?>(null);
+        public Task SaveAsync(AnnualLeaveRequest r, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> ConsumeBalanceAsync(Guid t, Guid e, int y, decimal d, CancellationToken ct = default)
+            => Task.FromResult(true);
+        public Task RestoreBalanceAsync(Guid t, Guid e, int y, decimal d, CancellationToken ct = default)
+            => Task.CompletedTask;
+    }
+}

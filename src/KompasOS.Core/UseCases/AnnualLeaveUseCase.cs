@@ -47,15 +47,24 @@ public sealed class AnnualLeaveUseCase
     private readonly IServerClock _clock;
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _audit;
+    private readonly AnnualLeaveEntitlementService _entitlements;
 
+    /// <param name="entitlements">
+    /// FAZA 6 / Y-28 — MƏCBURİ asiliıq (opsional deyil). Əvvəllər təsdiqlənən gün sayı
+    /// çağırandan gəlirdi və heç yerdə yoxlanmırdı; indi tarix aralığından hesablanır.
+    /// Opsional etmək DI-da unudulan qeydiyyatı səssizcə köhnə (yoxlamasız) davranışa
+    /// qaytarardı — məcburi parametr onu KOMPİLYASIYA xətasına çevirir.
+    /// </param>
     public AnnualLeaveUseCase(
         IAnnualLeaveRepository repo, IServerClock clock,
-        IDomainEventDispatcher events, IAuditLog audit)
+        IDomainEventDispatcher events, IAuditLog audit,
+        AnnualLeaveEntitlementService entitlements)
     {
         _repo = repo;
         _clock = clock;
         _events = events;
         _audit = audit;
+        _entitlements = entitlements ?? throw new ArgumentNullException(nameof(entitlements));
     }
 
     // ─────────────────────────── SORĞU YARADILIŞI ─────────────────────────── //
@@ -136,6 +145,26 @@ public sealed class AnnualLeaveUseCase
     /// <see cref="AnnualLeaveRequest.EnsureDecidable"/> keçir; balans azaldıqdan SONRA aqreqat mutasiya edilir.</summary>
     public async Task<AnnualLeaveResult> ApproveAsync(
         StoreScope actorStoreScope, Guid employeeStoreId,
+        Guid tenantId, Guid requestId, Guid approverId,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        actorStoreScope.Assert(employeeStoreId, "annual.approve");
+        return await ApproveInternalAsync(tenantId, requestId, approverId, null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Təsdiq + HR-in ƏL İLƏ təyin etdiyi gün sayı (yarım gün, qismən istifadə və s.).
+    /// <para>
+    /// <b><paramref name="deductedDays"/> aralığın izah etdiyindən ÇOX ola BİLMƏZ.</b> Əvvəllər
+    /// bu rəqəm heç yerdə yoxlanmırdı — UI-dan gələn səhv (və ya qəsdən böyüdülmüş) dəyər
+    /// işçinin balansını istənilən qədər boşalda bilərdi. Çox olsa əməliyyat SƏSSİZCƏ
+    /// kiçildilmir, <see cref="AnnualLeaveOutcome.DeductionExceedsRange"/> ilə RƏDD edilir:
+    /// səssiz kiçiltmə HR-ə «təsdiqlədim» deyib fərqli rəqəm yazardı.
+    /// </para>
+    /// </summary>
+    public async Task<AnnualLeaveResult> ApproveAsync(
+        StoreScope actorStoreScope, Guid employeeStoreId,
         Guid tenantId, Guid requestId, Guid approverId, decimal deductedDays,
         CancellationToken ct = default)
     {
@@ -158,8 +187,12 @@ public sealed class AnnualLeaveUseCase
         return ApproveInternalAsync(tenantId, requestId, approverId, deductedDays, ct);
     }
 
+    /// <param name="deductedDays">
+    /// <c>null</c> — sorğunun tarix aralığından HESABLA (adi yol).
+    /// Dəyər — HR-in əl ilə verdiyi say; aralığın izah etdiyindən çox olsa RƏDD edilir.
+    /// </param>
     private async Task<AnnualLeaveResult> ApproveInternalAsync(
-        Guid tenantId, Guid requestId, Guid approverId, decimal deductedDays,
+        Guid tenantId, Guid requestId, Guid approverId, decimal? deductedDays,
         CancellationToken ct)
     {
         // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
@@ -184,10 +217,34 @@ public sealed class AnnualLeaveUseCase
         }
 
         // Balans azaltması — şərti UPDATE. Balans kifayət etmirsə heç bir sətir dəyişmir.
-        if (deductedDays > 0m)
+        // FAZA 6 / Y-28 — ÇIXILACAQ GÜN SAYI. Aralığın izah etdiyi maksimum HƏMİŞƏ
+        // hesablanır; əl ilə verilmiş dəyər yalnız ondan ƏSKİK ola bilər (yarım gün,
+        // qismən istifadə). Çox olsa səssiz kiçiltmə ƏVƏZİNƏ rədd edilir.
+        var maxDeductible = await _entitlements
+            .CountDeductibleDaysAsync(scope, request.StartDate, request.EndDate, ct)
+            .ConfigureAwait(false);
+
+        decimal effectiveDays;
+        if (deductedDays is null)
+        {
+            effectiveDays = maxDeductible;
+        }
+        else if (deductedDays.Value < 0m || deductedDays.Value > maxDeductible)
+        {
+            await _audit.WriteAsync(
+                $"annual.approve.deduction_out_of_range:{deductedDays.Value}/{maxDeductible}",
+                approverId, scope, ct).ConfigureAwait(false);
+            return new AnnualLeaveResult(AnnualLeaveOutcome.DeductionExceedsRange, request);
+        }
+        else
+        {
+            effectiveDays = deductedDays.Value;
+        }
+
+        if (effectiveDays > 0m)
         {
             var ok = await _repo.ConsumeBalanceAsync(
-                tenantId, request.EmployeeId, request.StartDate.Year, deductedDays, ct)
+                tenantId, request.EmployeeId, request.StartDate.Year, effectiveDays, ct)
                 .ConfigureAwait(false);
             if (!ok)
             {
@@ -198,7 +255,7 @@ public sealed class AnnualLeaveUseCase
 
         try
         {
-            request.Approve(approverId, now, deductedDays);
+            request.Approve(approverId, now, effectiveDays);
         }
         catch (InvalidOperationException)
         {
@@ -206,14 +263,14 @@ public sealed class AnnualLeaveUseCase
             // Retry x3 + eksponensial backoff. Hamısı uğursuz olsa audit-də CRITICAL — admin
             // əl ilə düzəltmək üçün. Cari `_audit` interfeysi CRITICAL səviyyə tutmur, ona
             // görə xüsusi audit event tipi yazırıq (`annual.approve.balance_leak`).
-            if (deductedDays > 0m)
+            if (effectiveDays > 0m)
             {
                 var restored = false;
                 for (int attempt = 1; attempt <= 3 && !restored; attempt++)
                 {
                     try
                     {
-                        await _repo.RestoreBalanceAsync(tenantId, request.EmployeeId, request.StartDate.Year, deductedDays, ct)
+                        await _repo.RestoreBalanceAsync(tenantId, request.EmployeeId, request.StartDate.Year, effectiveDays, ct)
                             .ConfigureAwait(false);
                         restored = true;
                     }
@@ -226,7 +283,7 @@ public sealed class AnnualLeaveUseCase
                 if (!restored)
                 {
                     await _audit.WriteAsync(
-                        $"annual.approve.balance_leak:{deductedDays}days", approverId, scope, ct)
+                        $"annual.approve.balance_leak:{effectiveDays}days", approverId, scope, ct)
                         .ConfigureAwait(false);
                 }
             }
@@ -406,6 +463,12 @@ public enum AnnualLeaveOutcome
     OverlapsApproved = 4,
     InvalidState = 5,
     InsufficientBalance = 6,
+
+    /// <summary>
+    /// FAZA 6 / Y-28 — əl ilə verilmiş gün sayı sorğu aralığının izah etdiyindən ÇOXdur
+    /// (və ya mənfidir). Balansa TOXUNULMUR.
+    /// </summary>
+    DeductionExceedsRange = 7,
 }
 
 public sealed record AnnualLeaveResult(AnnualLeaveOutcome Outcome, AnnualLeaveRequest? Request);

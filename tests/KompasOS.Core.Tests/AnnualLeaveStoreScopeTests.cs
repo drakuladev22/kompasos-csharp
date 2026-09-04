@@ -117,7 +117,8 @@ public class AnnualLeaveStoreScopeTests
     // ─────────────────────────── köməkçilər ─────────────────────────── //
 
     private static AnnualLeaveUseCase MakeUc(Repo repo) =>
-        new(repo, new StaticClock(T0, TimeTrustLevel.ServerVerified), new NoopDispatcher(), new NoopAudit());
+        new(repo, new StaticClock(T0, TimeTrustLevel.ServerVerified), new NoopDispatcher(), new NoopAudit(),
+            TestAnnualLeave.Service(repo));
 
     private sealed class Repo : IAnnualLeaveRepository
     {

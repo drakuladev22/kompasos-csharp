@@ -384,6 +384,10 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.Interfaces.IAnnualLeaveRepository,
                     KompasOS.Infrastructure.Database.SupabaseAnnualLeaveRepository>();
                 services.AddSingleton<KompasOS.Core.Application.Leaves.LeaveVerificationUseCase>();
+                // Y-28: hüquq hesablayıcısı — doqquz `ANNUAL_LEAVE_*` Root parametrini oxuyan
+                // YEGANƏ yer. `AnnualLeaveUseCase` onu MƏCBURİ aslılıq kimi alır, yoxsa təsdiq
+                // anında çıxılacaq gün sayı yenə çağırandan gələrdi.
+                services.AddSingleton<KompasOS.Core.Application.AnnualLeave.AnnualLeaveEntitlementService>();
                 services.AddSingleton<KompasOS.Core.Application.AnnualLeave.AnnualLeaveUseCase>();
 
                 // Növbə planlaması + dəyişmə (Python `shift_scheduling.py` portu).
