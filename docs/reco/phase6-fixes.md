@@ -151,59 +151,72 @@ həll edilib.
 | Y-65 | `ViewLoadHook` — `Loaded += async` naxışı əvəzləndi |
 | Y-13, Y-14, Y-36, Y-46, Y-50, Y-51 | FAZA 5-də artıq DÜZƏLİB kimi qeyd edilmişdi |
 
-## QİSMƏN — 6
+
+---
+
+# YEKUN VƏZİYYƏT — 2026-09-04 (sessiyanın sonu)
+
+Yuxarıdakı «QİSMƏN — 6» və «HƏLƏ REAL — 18» cədvəlləri re-triaj ANINA aiddir. Aşağıdakı
+cədvəl həmin 24 bəndin bu sessiyada nə olduğunu göstərir.
+
+| Kateqoriya | Re-triaj (04.09 səhər) | Sessiyanın sonu |
+|---|---|---|
+| DÜZƏLİB | 41 | **62** |
+| QİSMƏN | 6 | **1** |
+| HƏLƏ REAL | 18 | **2** (hər ikisi qəsdən — aşağıda) |
+
+Test sayı: **2711 → 2978**, hamısı yaşıl; build hər commit-də təmiz.
+
+## Bu sessiyada bağlananlar
+
+| # | Nə edildi |
+|---|---|
+| **Y-05** | Audit oxusu tenant-scope-ludur; `WHERE 1=1` → `WHERE tenant_id = @tenantId`. Root fail-closed rədd edilir; mövcud olmayan `actor_name` sütunu `NULL::text` ilə əvəzlənib (əks halda runtime 42703) |
+| **Y-06** | `SupabaseAuthSessionStore` + `PersistentSessionManager` + `SessionLifecycleService`. Müddət MONOTON saatla ölçülür — saatı geri çəkməklə sessiyanı uzatmaq mümkün deyil |
+| **Y-10** | Üz qeydiyyatı ekranı, `SupabaseFaceEnrollmentStore` (AES-256-GCM), `SupabaseFaceState` (atomik sayğac), `FaceEnrollmentPolicy` + `OverdueFaceEnrollmentRule`. `InMemoryFaceState` istehsalatda QADAĞANdır |
+| **Y-11** | `IEmployeeRepository` → `SupabaseEmployeeRepository`; `InMemoryEmployeeRepository` SİLİNDİ |
+| **Y-16** | `MainThreadWatchdog` — dispatcher-dən AYRI ölçü, donma anında özü də donmur |
+| **Y-24 / Y-25** | `BreakKind` + `LeaveQuotaPolicy` + `SupabaseLeaveQuotaReader` (atomik `ON CONFLICT … count_used + 1`) |
+| **Y-26** | `WorkDateResolver` — gecə növbəsi; Windows saat qurşağı ID-si rədd edilir |
+| **Y-27** | `SupabaseAttendanceRepository` — `(employee_id, work_date)` upsert, tranzaksiya içində `FOR UPDATE` |
+| **Y-28** | `AnnualLeavePolicy` + `AnnualLeaveEntitlementService` (9 Root parametri) + HR təsdiq ekranı. Çıxılan gün aralıqdan HESABLANIR |
+| **Y-31** | Manual cərimə ekranı |
+| **Y-34** | `ExceptionRuleRegistry` + `EngineRunReport` + tapıntı həddi |
+| **Y-38** | Telegram bildiriş dekoratorları (log-a PII sızması bağlandı) |
+| **Y-42** | `SupabaseUpdateManifestStore` — pinlənmiş hədəf, sonra `stable` kanal; semantik versiya müqayisəsi |
+| **Y-45** | ERP parolu şifrələnib `password_encrypted`-ə yazılır — UI-dan repository-yə qədər uçdan-uca |
+| **Y-48** | `PendingCountAsync` fail-closed; `FlushAsync` qalığı məhdud müddət gözləyir |
+| **Y-49** | `installer/migrations/003-db-switch-and-reminders.sql` — 4 cədvəl + RLS |
+| **Y-62** | Export düzəlişləri ekranı |
+| **Y-63** | `CertificateMasterAuthGuard` + `MasterPanelLauncher` + `--master` bayrağı |
+
+## QƏSDƏN AÇIQ QALANLAR — 2
+
+Hər ikisi **funksiya PORTUdur**, qüsur deyil. İkisində də saxta implementasiya YAZILMADI;
+əvəzinə kod SÜKUTLA UĞUR qaytarmır.
+
+| # | Vəziyyət | Niyə uydurulmadı |
+|---|---|---|
+| **Y-44** | Üç 1C konnektoru (Http/Com/File) `NotSupportedException` atır | Python qarşılığı bütöv altsistemdir (kursor səhifələmə, retry, idempotent `sales_transactions`, satıcı uyğunlaşdırma). Cari port imzası `SyncSalesPointsAsync(tenantId)` həmin dizaynı DAŞIMIR — «işləyən kimi görünən» stub satış məlumatını sükutla itirərdi |
+| **Y-48** | Postgres tərəfindəki sync worker | Buferin `operation_type`/`payload` müqaviləsi C# tərəfində təyin edilməyib; ümumi replay yazmaq həmin müqaviləni UYDURMAQ olardı. **Qalıq risk aşağıdır:** `FlushAsync` fail-closed — worker yoxdursa DB keçidi DAYANIR, offline yazılar İTMİR. Diqqət: bu, lokal SQLite buferi deyil — `OfflineBufferDrainService` onu boşaldır və işləyir |
+
+## QİSMƏN — 1
 
 | # | Düzəlib | Qalır |
 |---|---|---|
-| Y-10 | Model nasazlığı artıq `Blocked` (fail-closed) — ONNX faylının adını dəyişməklə üz nəzarətini söndürmək mümkün deyil | Face enrollment/doğrulama EKRANI yoxdur (`Views/`-də Face qovluğu yox); `FaceEnrollmentGrace` oxunmur |
-| Y-28 | `AnnualLeaveBalance` + `GetBalanceAsync` (Supabase impl ilə); işçi sorğusu qoşulub | `ANNUAL_LEAVE_ACCRUAL_PERIOD` oxunmur — il dönümü/accrual hesablanmır, HR təsdiq ekranı yoxdur |
-| Y-45 | Sxem uyğunlaşdı (`password_encrypted`, `sync_interval_seconds`, `status`) | `password_encrypted`-ə REAL şifrəli dəyər yazan yol yoxdur → 1C-yə autentifikasiya mümkün deyil |
-| Y-47 | Poison sətir növbəni bloklamır (`attempt_count < max` süzgəci + DLQ siyahısı) | Eksponensial backoff sütunu (`next_attempt_at`) yoxdur — uğursuz sətir dərhal yenidən cəhd edilir |
-| Y-58 | İcazə səthi daşıyan düymələr `Visibility`-yə keçdi | Qalan 10 `IsEnabled` iş-axını vəziyyətidir (`CanEditNow`, `CanStartShift`, `CanExecuteSwitch`) — icazə səthi DEYİL, praktiki olaraq bağlı sayıla bilər |
-| Y-31 | Runtime icazə qapısı (bu sessiya) | Manual cərimə EKRANI yoxdur |
+| **Y-47** | Poison sətir növbəni bloklamır (`attempt_count < max` süzgəci + DLQ siyahısı) | Eksponensial backoff sütunu (`next_attempt_at`) yoxdur — uğursuz sətir növbəti turda dərhal yenidən cəhd edilir. Sətir növbəni bloklamadığı üçün təsir performansdadır, düzgünlükdə deyil |
 
-## HƏLƏ REAL — 18
+## Bağlanmış sayılan, lakin QEYD tələb edən
 
-### Ucuz və təsirli (S)
-
-| # | Nə lazımdır | Qeyd |
-|---|---|---|
-| **Y-11** | `App.xaml.cs:270` DI qeydiyyatını `InMemoryEmployeeRepository` → `SupabaseEmployeeRepository`-yə keçir | ⚠️ **Real impl ARTIQ YAZILIB** (`SupabaseEmployeeRepository.cs:60`), sadəcə qoşulmayıb. Hazırda `UserManagementUseCase`, `BulkOperationsUseCase`, `PerformanceReviewsUseCase`, `DashboardLayoutUseCase` boş, fail-open lüğətlə işləyir |
-| **Y-63** | `nav.Register("master…")` + Master-tier menyu elementi | 5 ekran (host pəncərəsi, kill-switch sihirbazı, abunə siyahısı və s.) yazılıb, açıla bilmir |
-| **Y-62** | `ExportPreflightUseCase.RecordCorrectionAsync` üçün UI | `CanManageExportCorrections` flag-inin UI qarşılığı yoxdur |
-
-### Təhlükəsizlik / dayanıqlılıq (M–L)
-
-| # | Nə lazımdır |
+| # | Qeyd |
 |---|---|
-| **Y-06** | `IAuthSessionStore` implementasiyası + wiring. Domen (`AuthSession`, `HasIdleTimeout`) və limitlər (`ADMIN_PANEL_SESSION_IDLE_TIMEOUT_MINUTES`=30, `…ABSOLUTE_TIMEOUT_HOURS`=8) HAZIRDIR; yeganə `ISessionManager` impl-i `InMemorySessionManager`-dır və timeout tətbiq etmir |
-| **Y-16** | `MainThreadWatchdog` + proses supervizoru — `PerformanceMonitor` UI thread-in ÖZÜNDƏ (`CompositionTarget.Rendering`) işləyir, yəni donma anında monitor da dayanır |
-| **Y-42** | `IUpdateManifestStore`-un Postgres impl-i (`app_versions`, `app_version_tenant_targets` cədvəlləri canlı sxemdə VAR, istifadəsizdir) |
+| **Y-58** | İcazə səthi daşıyan bütün düymələr `Visibility`-yə keçdi. Qalan 10 `ISEnabled` iş-axını vəziyyətidir (`CanEditNow`, `CanStartShift`, `CanExecuteSwitch`) — rol səlahiyyəti sızdırmır |
+| **Y-10** | `AllowsOperation` hələ `NotApplicable`-ı buraxır. Bu, indi ŞÜURLU qərardır: qeydiyyat self-service deyil, bloklama işçini başqasının hərəkətsizliyinə görə cəzalandırardı. Qeydiyyatsız işçilər artıq `OverdueFaceEnrollmentRule` ilə GÖRÜNÜR |
 
-### Vaxt / pul portları (Paket 4 — L)
+## Bilinən boşluqlar (sənədləşdirilib, gizlədilməyib)
 
-| # | Nə lazımdır |
-|---|---|
-| **Y-24** | `BreakKind` / gündəlik fasilə sayğacı — `LUNCH_BREAK_DAILY_COUNT`, `TEA_BREAK_DAILY_COUNT` hazırda heç nə etmir |
-| **Y-25** | Aylıq icazə istifadəsi — `MONTHLY_LEAVE_MINUTES_LIMIT` icazə axınında yoxlanılmır (yalnız risk skorlamasında oxunur) |
-| **Y-26** | `ResolveWorkDate` — gecə növbəsində iş günü səhv təyin olunur |
-| **Y-27** | `IAttendanceRepository` implementasiyası — `AssessLateness`, `MarkUnauthorizedAbsence`, `EscalateTimeout` produksiyada İCRA OLUNMUR |
-
-### Funksionallıq boşluqları (L–XL)
-
-| # | Nə lazımdır |
-|---|---|
-| **Y-34** | ExceptionEngine qayda reyestri (`RegisterRule` / `RuleOutcome` / `EngineRunReport`) + `CanViewExceptions` qapısı |
-| **Y-38** | Real bildiriş kanalı — `LogBasedOpsNotifiers` yalnız log yazır və `email={ContactEmail}` PII-ni log-a çıxarır |
-| **Y-44** | 1C konnektorların real implementasiyası — Http/Com/File üçü də `Task.CompletedTask` stub; `SyncSalesPointsAsync` çağıranı SIFIR |
-| **Y-48** | Sync worker — `FlushAsync` yalnız `flush_requested_at` yazır, onu oxuyan proses yoxdur (`erp/sync_worker.py` qarşılığı) |
-| **Y-49** | 4 cədvəlin DDL miqrasiyası: `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`. **Kod tərəfi hazır və düzgündür** (fail-closed, aydın xəta mesajı ilə) — `installer/migrations/`-də hazırda yalnız 2 fayl var |
-| Y-10 / Y-28 / Y-31 UI yarıları | yuxarıdakı «QİSMƏN» cədvəlinə bax |
-
-## Tövsiyə olunan sıra
-
-1. **Y-11** — bir sətir DI dəyişikliyi, ən yüksək təsir/xərc nisbəti (fail-open işçi reyestri bağlanır).
-2. **Y-49** — tək DDL miqrasiyası dörd axını (DB switch, read-only rejim, offline buffer, ödəniş xatırlatması) eyni anda canlandırır.
-3. **Y-06** — sessiya timeout-u; domen hazırdır, yalnız store + wiring lazımdır.
-4. **Y-63 + Y-62** — yazılmış, lakin əlçatmaz ekranların naviqasiyaya bağlanması.
-5. **Paket 4 (Y-24…Y-27)** — vaxt/pul portları, ən böyük blok.
+- **Rəsmi bayram təqvimi yoxdur** — `AnnualLeavePolicy.CountLeaveDays` `WORKING_DAYS` rejimində
+  yalnız şənbə/bazarı çıxarır. Bayram günü balansdan çıxır, yəni işçinin əleyhinədir. Təqvim
+  portu əlavə ediləndə həmin metod onu da qəbul etməlidir.
+- **`installer/migrations/003`-ün canlı bazada icrası** — kod tərəfi hazırdır və cədvəllər
+  olmayanda fail-closed davranır; DDL Supabase SQL Editor-dan tətbiq edilməlidir.
