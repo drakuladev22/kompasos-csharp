@@ -114,7 +114,7 @@ public partial class ErpConnectionViewModel : ObservableObject
                 ScopeTenantId, _actor.ActorId,
                 draft.ServerName, draft.ConnectorType, draft.Host, draft.Port,
                 draft.Infobase, draft.Username, draft.NewPassword ?? SecretHandle.None,
-                draft.SyncIntervalSeconds);
+                draft.SyncIntervalSeconds, draft.PlainPassword);
             HandleOutcome(result.Outcome, result.Test, "Server yaradıldı.");
             await LoadAsync();
         }
@@ -142,7 +142,7 @@ public partial class ErpConnectionViewModel : ObservableObject
                 draft.Infobase, draft.Username,
                 // Şifrə dəyişilmədi → köhnəni saxla (SecretHandle-i domendən daşıyırıq).
                 draft.NewPassword ?? row.Server.Password,
-                draft.SyncIntervalSeconds);
+                draft.SyncIntervalSeconds, draft.PlainPassword);
             HandleOutcome(result.Outcome, result.Test, "Server yeniləndi.");
             await LoadAsync();
         }
@@ -296,4 +296,15 @@ public sealed record ErpServerDraft(
     string Username,
     /// <summary>`null` = «şifrəni dəyişmə» (edit modu). Yeni server üçün icazə verilir.</summary>
     SecretHandle? NewPassword,
-    int SyncIntervalSeconds);
+    int SyncIntervalSeconds,
+    /// <summary>
+    /// Y-45 — ŞİFRƏLƏNMƏK ÜÇÜN açıq parol. KEÇİCİDİR: yalnız pəncərədən repozitoriyaya
+    /// gedən yolda mövcuddur, aqreqata (<c>ErpServer</c>) HEÇ VAXT yazılmır və orada
+    /// yalnız maskalı <see cref="SecretHandle"/> qalır (SEC-016).
+    /// <para>
+    /// <b>Niyə lazım oldu:</b> pəncərə açıq mətni dərhal atırdı, ona görə
+    /// <c>erp_servers.password_encrypted</c> HEÇ VAXT doldurulmurdu — 1C-yə autentifikasiya
+    /// mümkün deyildi. Eyni naxış artıq <c>SupabaseWebhookRepository.SaveAsync(..., plainSecret, ...)</c>-dədir.
+    /// </para>
+    /// </summary>
+    string? PlainPassword = null);

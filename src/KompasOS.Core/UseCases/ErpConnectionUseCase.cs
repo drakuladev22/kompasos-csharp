@@ -58,7 +58,7 @@ public sealed class ErpConnectionUseCase
     public async Task<ErpServerResult> CreateAsync(
         Guid tenantId, Guid actorId, string serverName, ErpConnectorType type,
         string host, int port, string infobase, string username, SecretHandle password,
-        int syncIntervalSeconds, CancellationToken ct = default)
+        int syncIntervalSeconds, string? plainPassword = null, CancellationToken ct = default)
     {
         // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
         var auditScope = TenantScope.Create(tenantId);
@@ -101,7 +101,10 @@ public sealed class ErpConnectionUseCase
             return new ErpServerResult(ErpOutcome.NotActivatable, server, test);
         }
 
-        await _repo.SaveAsync(TenantScope.Create(tenantId), server, ct).ConfigureAwait(false);
+        // Y-45 — açıq parol (varsa) repozitoriyaya ötürülür: yalnız orada AES-256-GCM
+        // ilə şifrələnib `password_encrypted`-ə yazılır. `null` olduqda mövcud şifrəli
+        // dəyər TOXUNULMUR — «adı dəyiş» əməliyyatı parolu silməməlidir.
+        await _repo.SaveAsync(TenantScope.Create(tenantId), server, plainPassword, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(server.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync("erp.server.added", actorId, auditScope, ct).ConfigureAwait(false);
         return new ErpServerResult(ErpOutcome.Ok, server, test);
@@ -111,7 +114,7 @@ public sealed class ErpConnectionUseCase
     public async Task<ErpServerResult> UpdateAsync(
         Guid tenantId, Guid actorId, Guid serverId, string serverName, ErpConnectorType type,
         string host, int port, string infobase, string username, SecretHandle password,
-        int syncIntervalSeconds, CancellationToken ct = default)
+        int syncIntervalSeconds, string? plainPassword = null, CancellationToken ct = default)
     {
         // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
         var auditScope = TenantScope.Create(tenantId);
@@ -150,7 +153,10 @@ public sealed class ErpConnectionUseCase
         }
 
         await _repo.BackupAsync(TenantScope.Create(tenantId), serverId, ct).ConfigureAwait(false);
-        await _repo.SaveAsync(TenantScope.Create(tenantId), server, ct).ConfigureAwait(false);
+        // Y-45 — açıq parol (varsa) repozitoriyaya ötürülür: yalnız orada AES-256-GCM
+        // ilə şifrələnib `password_encrypted`-ə yazılır. `null` olduqda mövcud şifrəli
+        // dəyər TOXUNULMUR — «adı dəyiş» əməliyyatı parolu silməməlidir.
+        await _repo.SaveAsync(TenantScope.Create(tenantId), server, plainPassword, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(server.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync("erp.server.updated", actorId, auditScope, ct).ConfigureAwait(false);
         return new ErpServerResult(ErpOutcome.Ok, server, test);

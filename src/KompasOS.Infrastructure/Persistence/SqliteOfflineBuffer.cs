@@ -61,12 +61,31 @@ public sealed class SqliteOfflineBuffer : IOfflineBuffer
                 enqueued_at    TEXT NOT NULL,
                 synced_at      TEXT,
                 attempt_count  INTEGER NOT NULL DEFAULT 0,
-                last_error     TEXT
+                last_error     TEXT,
+                -- Y-47: novbeti cehde icaze verilen en erken an (ISO-8601 roundtrip formati).
+                -- NULL = derhal (yeni setir, hec vaxt cehd edilmeyib).
+                next_attempt_at TEXT
             );
             CREATE INDEX IF NOT EXISTS ix_pending_status
                 ON pending_operations(synced_at) WHERE synced_at IS NULL;
         ";
         cmd.ExecuteNonQuery();
+
+        // Y-47 — MİQRASİYA: mövcud quraşdırmalarda cədvəl artıq var və
+        // `CREATE TABLE IF NOT EXISTS` sütunu ƏLAVƏ ETMİR. SQLite `ADD COLUMN IF NOT
+        // EXISTS` dəstəkləmir, ona görə cəhd edilir və "duplicate column" xətası udulur —
+        // əks halda hər açılışda çökərdi.
+        try
+        {
+            using var migrate = conn.CreateCommand();
+            migrate.CommandText = "ALTER TABLE pending_operations ADD COLUMN next_attempt_at TEXT";
+            migrate.ExecuteNonQuery();
+            _log.LogInformation("SqliteOfflineBuffer: `next_attempt_at` sütunu əlavə edildi (Y-47).");
+        }
+        catch (SqliteException ex) when (ex.Message.Contains("duplicate column", StringComparison.OrdinalIgnoreCase))
+        {
+            // Sütun artıq var — normal hal.
+        }
         _log.LogInformation("SqliteOfflineBuffer initialized at {Path}", _connectionString);
     }
 
@@ -98,6 +117,41 @@ public sealed class SqliteOfflineBuffer : IOfflineBuffer
     /// </summary>
     public const int PoisonAttemptThreshold = 10;
 
+    /// <summary>
+    /// Y-47 — eksponensial backoff-un BAZA addımı.
+    /// <para>
+    /// <b>Nə sınmışdı:</b> uğursuz sətir DƏRHAL yenidən cəhd edilirdi. Serverin qısa
+    /// kəsintisində drain dövrəsi eyni sətri saniyələrlə döyəcəkləyir, `attempt_count`
+    /// bir neçə saniyəyə 10-a çatır və sətir «poison» sayılıb növbədən çıxarılırdı —
+    /// halbuki server 30 saniyədən sonra qayıdacaqdı. Yəni kəsinti uzunluğundan ASILI
+    /// OLMAYARAQ audit sətirləri itirdi.
+    /// </para>
+    /// </summary>
+    public static readonly TimeSpan BackoffBase = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Backoff tavanı. Tavan olmasaydı 10-cu cəhd 5×2^9 ≈ 42 dəqiqəyə çıxardı və sətir
+    /// server qayıtsa belə uzun müddət gözləyərdi.
+    /// </summary>
+    public static readonly TimeSpan BackoffCap = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Növbəti cəhdə qədər gözləmə: <c>BackoffBase × 2^(attempt-1)</c>, tavanla kəsilir.
+    /// <para>
+    /// <b>Saf funksiya</b> — hər sərhəd halı test edilə bilər. Jitter ƏLAVƏ EDİLMİR:
+    /// bufer TƏK prosesdədir (bir kiosk), yəni «thundering herd» probleminin əsası yoxdur;
+    /// təsadüfilik isə davranışı testə dayanıqsız edərdi.
+    /// </para>
+    /// </summary>
+    public static TimeSpan BackoffFor(int attemptCount)
+    {
+        if (attemptCount <= 0) return TimeSpan.Zero;
+        // 2^30-dan sonra `double` dəqiqliyi itər; onsuz da tavan çoxdan tətbiq olunub.
+        var shift = Math.Min(attemptCount - 1, 30);
+        var delay = TimeSpan.FromTicks(BackoffBase.Ticks * (1L << shift));
+        return delay > BackoffCap ? BackoffCap : delay;
+    }
+
     public async Task<IReadOnlyList<BufferedOperation>> ListPendingAsync(int limit = 100, CancellationToken cancellationToken = default)
     {
         var list = new List<BufferedOperation>();
@@ -114,10 +168,15 @@ public sealed class SqliteOfflineBuffer : IOfflineBuffer
             FROM pending_operations
             WHERE synced_at IS NULL
               AND attempt_count < $maxAttempts
+              -- Y-47: backoff. Vaxtı hələ çatmamış sətir növbədə QALIR, lakin bu dövrədə
+              -- GÖTÜRÜLMÜR — əks halda eyni sətir saniyələrlə döyəcəklənib bir neçə
+              -- saniyəyə «poison» həddinə çatardı.
+              AND (next_attempt_at IS NULL OR next_attempt_at <= $now)
             ORDER BY id
             LIMIT $lim";
         cmd.Parameters.AddWithValue("$lim", limit);
         cmd.Parameters.AddWithValue("$maxAttempts", PoisonAttemptThreshold);
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -198,12 +257,39 @@ public sealed class SqliteOfflineBuffer : IOfflineBuffer
             await using var conn = new SqliteConnection(_connectionString);
             await conn.OpenAsync(cancellationToken).ConfigureAwait(false);
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "UPDATE pending_operations SET attempt_count=attempt_count+1, last_error=$err WHERE id=$id";
+            // Y-47 — backoff SQL-in İÇİNDƏ hesablanır ki, `attempt_count`-un yeni dəyəri
+            // ilə uzlaşsın. Əvvəlcə oxuyub sonra yazsaydıq, iki paralel drain dövrəsi eyni
+            // köhnə sayı oxuyub eyni gecikməni yazardı (oxu-yaz yarışı).
+            cmd.CommandText = @"
+                UPDATE pending_operations
+                   SET attempt_count   = attempt_count + 1,
+                       last_error      = $err,
+                       next_attempt_at = $nextAttempt
+                 WHERE id = $id";
             cmd.Parameters.AddWithValue("$err", error);
             cmd.Parameters.AddWithValue("$id", id);
+
+            // Cari sayı oxumaq əvəzinə gözləmə həmin sətir üçün ayrıca sorğu ilə tapılır —
+            // SQLite `UPDATE`-də hesablanmış dəyəri ifadə kimi qaytara bilmədiyi üçün.
+            var attempts = await ReadAttemptCountAsync(conn, id, cancellationToken).ConfigureAwait(false) + 1;
+            cmd.Parameters.AddWithValue(
+                "$nextAttempt",
+                DateTimeOffset.UtcNow.Add(BackoffFor(attempts)).ToString("O", CultureInfo.InvariantCulture));
+
             await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
         finally { _writeGate.Release(); }
+    }
+
+    /// <summary>Y-47 — backoff hesablaması üçün cari cəhd sayı.</summary>
+    private static async Task<int> ReadAttemptCountAsync(
+        SqliteConnection conn, long id, CancellationToken ct)
+    {
+        await using var read = conn.CreateCommand();
+        read.CommandText = "SELECT attempt_count FROM pending_operations WHERE id=$id";
+        read.Parameters.AddWithValue("$id", id);
+        var value = await read.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return value is null or DBNull ? 0 : Convert.ToInt32(value);
     }
 
     public async Task<OfflineBufferStats> GetStatsAsync(CancellationToken cancellationToken = default)

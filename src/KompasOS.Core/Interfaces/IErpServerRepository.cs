@@ -33,6 +33,37 @@ public interface IErpServerRepository
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
     Task SaveAsync(ErpServer server, CancellationToken ct = default);
 
+    /// <summary>
+    /// FAZA 6 / Y-45 — serveri PAROLLA birlikdə yazır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> port müqaviləsi plain parolu ÜMUMİYYƏTLƏ daşımırdı, ona görə
+    /// <c>erp_servers.password_encrypted</c> yeni sətirdə boş yazılır və heç vaxt
+    /// doldurulmurdu. Sxem düzəlişindən sonra «Admin serveri yadda saxlaya bilmir» hissəsi
+    /// həll olunmuşdu, lakin «1C-yə autentifikasiya mümkün deyil» hissəsi qalırdı: konnektor
+    /// parolsuz qoşulmağa çalışırdı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Parol aqreqatda SAXLANMIR</b> (SPEC SEC-016 naxışı — <see cref="ErpServer"/>
+    /// yalnız «parol təyin edilibmi» bayrağını daşıyır). O, yalnız bu metodun parametri
+    /// kimi mövcuddur və birbaşa şifrələnib DB-yə yazılır.
+    /// </para>
+    ///
+    /// <para>
+    /// <paramref name="plainPassword"/> <c>null</c> olduqda mövcud şifrəli parol
+    /// TOXUNULMUR — «adı dəyiş» kimi adi bir əməliyyat parolu SİLMƏMƏLİDİR.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Defolt implementasiya</b> parolu ATIR və köhnə yola düşür ki, in-memory/test
+    /// adapterləri dəyişməsin; Postgres adapteri onu override edir.
+    /// </para>
+    /// </summary>
+    Task SaveAsync(
+        TenantScope tenantScope, ErpServer server, string? plainPassword, CancellationToken ct = default)
+        => SaveAsync(tenantScope, server, ct);
+
     Task SaveAsync(TenantScope tenantScope, ErpServer server, CancellationToken ct = default)
     {
 #pragma warning disable CS0618

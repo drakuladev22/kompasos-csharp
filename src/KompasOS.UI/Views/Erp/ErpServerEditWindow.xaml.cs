@@ -77,10 +77,22 @@ public partial class ErpServerEditWindow : Window
             return;
         }
 
+        // Y-45 — açıq parol KEÇİCİ olaraq qaytarılır ki, Infrastructure onu şifrələyib
+        // `password_encrypted`-ə yaza bilsin. Əvvəl mətn burada atılırdı və sütun HEÇ VAXT
+        // doldurulmurdu, yəni 1C-yə autentifikasiya mümkün deyildi.
+        //
+        // Mətn NƏ aqreqata, NƏ log-a düşür; domendə yalnız maskalı `SecretHandle` qalır
+        // (SEC-016). Eyni güzəşt webhook sirri yolunda da qəbul edilib: `SecureString`
+        // Npgsql-ə birbaşa verilə bilmir, ona görə şifrələmə anına qədər idarə olunan
+        // sətir qaçılmazdır.
         SecretHandle? newPassword = null;
+        string? plainPassword = null;
         var secure = PasswordBox.SecurePassword;
         if (secure.Length > 0)
-            newPassword = ConsumeToHandle(secure);
+        {
+            plainPassword = ToPlain(secure);
+            newPassword = MaskOf(plainPassword);
+        }
 
         Result = new ErpServerDraft(
             name, type,
@@ -89,7 +101,8 @@ public partial class ErpServerEditWindow : Window
             InfobaseBox.Text?.Trim() ?? string.Empty,
             UsernameBox.Text?.Trim() ?? string.Empty,
             newPassword,
-            sync);
+            sync,
+            plainPassword);
         DialogResult = true;
     }
 
@@ -102,26 +115,31 @@ public partial class ErpServerEditWindow : Window
     }
 
     /// <summary>
-    /// <c>SecureString</c>-dan MASKA-nı çıxarır və plain-text-i dərhal sıfırlayır. Nəticə <see cref="SecretHandle"/>-dir,
-    /// deməli domendə plain-text görünmür (SEC-016).
+    /// <c>SecureString</c>-dan açıq mətni çıxarır. Ara BSTR bufer <c>finally</c>-də
+    /// SIFIRLANIR (<see cref="Marshal.ZeroFreeBSTR"/>) — idarə olunmayan yaddaşda iz qalmır.
     /// </summary>
-    private static SecretHandle ConsumeToHandle(SecureString secure)
+    private static string ToPlain(SecureString secure)
     {
         IntPtr bstr = IntPtr.Zero;
         try
         {
             bstr = Marshal.SecureStringToBSTR(secure);
-            var plain = Marshal.PtrToStringBSTR(bstr) ?? string.Empty;
-            var suffix = plain.Length <= 4 ? plain : plain[^4..];
-            var mask = new string('•', 8) + suffix;
-            // Plain-i əldə saxlamırıq — yalnız maskalı handle qaytarılır. Şifrələnmiş yazma
-            // Infrastructure-in ayrıca vəzifəsidir (ISecretCipher); bu ekran onun mənbəyi deyil.
-            return new SecretHandle(mask, DateTimeOffset.UtcNow);
+            return Marshal.PtrToStringBSTR(bstr) ?? string.Empty;
         }
         finally
         {
             if (bstr != IntPtr.Zero) Marshal.ZeroFreeBSTR(bstr);
         }
+    }
+
+    /// <summary>
+    /// Domendə saxlanılan MASKA. Son dörd simvol qalır ki, istifadəçi hansı parolu
+    /// yazdığını tanısın; qalan hissə görünmür (SEC-016).
+    /// </summary>
+    private static SecretHandle MaskOf(string plain)
+    {
+        var suffix = plain.Length <= 4 ? plain : plain[^4..];
+        return new SecretHandle(new string('•', 8) + suffix, DateTimeOffset.UtcNow);
     }
 
     public static ErpServerDraft? Prompt(ErpServer? existing)

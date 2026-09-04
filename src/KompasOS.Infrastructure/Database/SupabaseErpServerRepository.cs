@@ -153,6 +153,16 @@ public sealed class SupabaseErpServerRepository : TenantScopedRepositoryBase, IE
         await EnsureTableAsync(conn, "erp_servers", ct).ConfigureAwait(false);
 
         await using var cmd = new NpgsqlCommand(UpsertSql, conn);
+        BindUpsertParameters(cmd, server);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Hər iki upsert variantının ORTAQ parametrləri. Tək yerdə saxlanılır ki, yeni sütun
+    /// əlavə ediləndə bir variantda unudulmasın (parollu yol yalnız `@password` əlavə edir).
+    /// </summary>
+    private static void BindUpsertParameters(NpgsqlCommand cmd, ErpServer server)
+    {
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = server.Id;
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = server.TenantId;
         cmd.Parameters.Add("@name", NpgsqlDbType.Text).Value = server.ServerName;
@@ -165,11 +175,10 @@ public sealed class SupabaseErpServerRepository : TenantScopedRepositoryBase, IE
         cmd.Parameters.Add("@status", NpgsqlDbType.Text).Value = StatusToDb(server.Status);
         cmd.Parameters.Add("@created", NpgsqlDbType.TimestampTz).Value = server.CreatedAtUtc;
         cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = server.CreatedBy;
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Yazı sorğusu — canlı sütun dəsti.
+    /// Yazı sorğusu — PAROLSUZ variant (Y-45-dən əvvəlki davranış).
     /// <c>password_encrypted</c> NOT NULL olduğu üçün YENİ sətirdə boş sətirlə doldurulur,
     /// DO UPDATE siyahısına isə QƏSDƏN salınmır: mövcud şifrəli parol üzərinə boş dəyər
     /// yazılsaydı, adi bir «adı dəyiş» əməliyyatı serverin parolunu SİLƏRDİ.
@@ -194,6 +203,69 @@ public sealed class SupabaseErpServerRepository : TenantScopedRepositoryBase, IE
             sync_interval_seconds = EXCLUDED.sync_interval_seconds,
             status                = EXCLUDED.status,
             updated_at            = now()";
+
+    /// <summary>
+    /// FAZA 6 / Y-45 — PAROLLU yazı. Fərq yalnız <c>password_encrypted</c>-dədir: o, həm
+    /// INSERT-də, həm <c>DO UPDATE</c>-də yazılır.
+    /// <para>
+    /// Ayrı SQL sabiti saxlanılır (şərti parametr yerinə), çünki <c>DO UPDATE</c> siyahısı
+    /// SQL mətninin özündədir — dinamik qurmaq sorğunun plan keşini pozar və mətnin
+    /// testlə kilidlənməsini çətinləşdirərdi.
+    /// </para>
+    /// </summary>
+    public const string UpsertWithPasswordSql = @"
+        INSERT INTO kompasos.erp_servers
+            (id, tenant_id, server_name, connector_type, host, port, infobase, username,
+             password_encrypted, sync_interval_seconds, status, created_at, created_by)
+        VALUES
+            (@id, @t, @name, @type, @host, @port, @info, @user,
+             @password, @interval, @status, @created, @by)
+        ON CONFLICT (id) DO UPDATE SET
+            server_name           = EXCLUDED.server_name,
+            connector_type        = EXCLUDED.connector_type,
+            host                  = EXCLUDED.host,
+            port                  = EXCLUDED.port,
+            infobase              = EXCLUDED.infobase,
+            username              = EXCLUDED.username,
+            password_encrypted    = EXCLUDED.password_encrypted,
+            sync_interval_seconds = EXCLUDED.sync_interval_seconds,
+            status                = EXCLUDED.status,
+            updated_at            = now()";
+
+    /// <inheritdoc />
+    public async Task SaveAsync(
+        TenantScope tenantScope, ErpServer server, string? plainPassword, CancellationToken ct = default)
+    {
+        // Parol verilmiyibsə köhnə (parola toxunmayan) yola düşürük — «adı dəyiş»
+        // əməliyyatı parolu silməməlidir.
+        if (plainPassword is null)
+        {
+            await SaveAsync(tenantScope, server, ct).ConfigureAwait(false);
+            return;
+        }
+
+        AssertTenantScope(tenantScope);
+        AssertTenantMatch(tenantScope, server.TenantId, "erp_server.save_with_password");
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
+
+        // AES-256-GCM. Açıq parol NƏ log-a, NƏ aqreqata, NƏ də istisna mətninə düşür.
+        var encrypted = _cipher.Encrypt(plainPassword);
+
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(UpsertWithPasswordSql, session.Connection);
+        BindUpsertParameters(cmd, server);
+        cmd.Parameters.Add("@password", NpgsqlDbType.Text).Value = encrypted;
+
+        var affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (affected == 0)
+            throw new InvalidOperationException(
+                $"ERP server yazılmadı (id={server.Id}) — RLS scope uyğunsuzluğu ehtimalı.");
+
+        _log.LogInformation("ERP_SERVER_PASSWORD_SAVED server={Server}", server.Id);
+    }
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task BackupAsync(Guid tenantId, Guid serverId, CancellationToken ct = default) =>
