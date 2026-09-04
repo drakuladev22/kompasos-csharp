@@ -1,18 +1,21 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 -- KompasOS — 003-db-switch-and-reminders.sql
--- FAZA 6 / Y-49 — DÖRD ÇATIŞMAYAN CƏDVƏL
+-- FAZA 6 / Y-49 — BEŞ ÇATIŞMAYAN CƏDVƏL
 -- ─────────────────────────────────────────────────────────────────────────────
--- Məqsəd: C# kod tərəfi bu dörd cədvəl üçün TAM və DÜZGÜN yazılıb (tenant
+-- Məqsəd: C# kod tərəfi bu beş cədvəl üçün TAM və DÜZGÜN yazılıb (tenant
 --         filtri, fail-closed guard-lar, idempotent upsert-lər), lakin cədvəllər
---         canlı sxemdə YOXDUR. Nəticədə hər dörd axın runtime-da `NotSupportedException`
+--         canlı sxemdə YOXDUR. Nəticədə həmin axınlar runtime-da `NotSupportedException`
 --         ilə dayanır:
 --
 --           kompasos.db_endpoints         → DB keçidi (Cloud ↔ Özəl Server) BAŞLAYA BİLMİR
 --           kompasos.read_only_flags      → texniki xidmət pəncərəsində read-only rejim QURULA BİLMİR
 --           kompasos.offline_buffer       → keçidin «tam boşaltma» ön şərti ÖLÇÜLƏ BİLMİR
 --           kompasos.payment_reminders_log→ ödəniş xatırlatmalarının idempotentlik jurnalı YOXDUR
+--           kompasos.public_holidays      → illik məzuniyyət sayımı bayram gününü İŞ GÜNÜ sayır
 --
---         Dördü də DB-keçid + ödəniş axınındadır, ona görə TƏK miqrasiya ilə gəlir.
+--         İlk dördü DB-keçid + ödəniş axınındadır; beşincisi sonradan (bayram
+--         təqvimi) əlavə olundu və eyni fayla qoyuldu ki, canlı bazaya TƏK
+--         icra ilə getsin — iki ayrı fayl birinin unudulmasına yol açardı.
 --
 -- ⚠️ NİYƏ SÜKUTLA DAVAM ETMƏK OLMAZDI (kod tərəfindəki qərarın izahı):
 --   • `db_endpoints` yoxdursa və kod sükutla boş siyahı qaytarsaydı, operator
@@ -25,6 +28,10 @@
 --     «bufer tam boşaldı» qərarı verilər və SİNXRONLAŞMAMIŞ offline yazılar itərdi.
 --   • `payment_reminders_log` yoxdursa və `WasSentAsync` sükutla `false` qaytarsaydı,
 --     hər planlayıcı turunda MÜŞTƏRİYƏ TƏKRAR ödəniş xatırlatması gedərdi.
+--   • `public_holidays` İSTİSNADIR — onun yoxluğu sükutla keçir və bu, QƏSDƏNdir:
+--     bayramsız gün sayımı YENƏ DÜZGÜNDÜR (sadəcə işçiyə bir az az əlverişli),
+--     istisna isə təqvimi doldurulmamış hər kirayəçidə məzuniyyət təsdiqini TAM
+--     dayandırardı. Qoruma öz istifadəçisini cəzalandırmamalıdır.
 --
 -- İdempotentlik: bütün addımlar `IF NOT EXISTS` ilədir — fayl təkrar icra oluna
 --   bilər, ikinci icra heç nə dəyişmir və SINMIR.
@@ -42,11 +49,12 @@
 -- HİSSƏ 0 — ƏVVƏL: mövcud vəziyyəti oxu (heç nə dəyişmir)
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- Gözlənilən: 0 sətir (dörd cədvəlin heç biri yoxdur)
+-- Gözlənilən: 0 sətir (beş cədvəlin heç biri yoxdur)
 SELECT table_name
   FROM information_schema.tables
  WHERE table_schema = 'kompasos'
-   AND table_name IN ('db_endpoints', 'read_only_flags', 'offline_buffer', 'payment_reminders_log')
+   AND table_name IN ('db_endpoints', 'read_only_flags', 'offline_buffer',
+                      'payment_reminders_log', 'public_holidays')
  ORDER BY table_name;
 
 -- RLS köməkçiləri mövcuddurmu (gözlənilən: 2 sətir)
@@ -258,7 +266,60 @@ CREATE POLICY master_only ON kompasos.payment_reminders_log
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- 5) SONRA: yoxlama (uğursuzluqda transaksiya geri qayıdır)
+-- 5) kompasos.public_holidays — rəsmi bayram təqvimi
+-- ═══════════════════════════════════════════════════════════════════════════
+--
+-- ⚠️ NİYƏ LAZIMDIR: `AnnualLeavePolicy.CountLeaveDays` WORKING_DAYS rejimində
+--    yalnız şənbə/bazarı çıxarırdı. Rəsmi bayram günü işçinin balansından
+--    SİLİNİRDİ — yəni qayda işçinin ƏLEYHİNƏ səhv edirdi.
+--
+-- ⚠️ NİYƏ KODA YAZILMADI: Azərbaycanda bayram tarixləri hər il fərmanla təyin
+--    olunur (Novruz/Qurban dəyişir, həftəsonuna düşən bayram iş gününə
+--    KEÇİRİLİR). Koda yazılmış siyahı hər yanvar köhnələrdi və düzəlişi
+--    hazırlayıcıdan asılı olardı.
+--
+-- Cədvəl BOŞ qalsa nə olur: heç nə sınmır — hesablama bayramsız davam edir
+--   (mövcud davranışın eynisi). `SupabaseHolidayCalendar` qəsdən istisna ATMIR;
+--   `IsConfiguredAsync` isə bu fərqi ekranda GÖRÜNƏN edir.
+-- ─────────────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS kompasos.public_holidays (
+    tenant_id    uuid        NOT NULL,
+    holiday_date date        NOT NULL,
+    title_az     text        NOT NULL,
+    -- Həftəsonuna düşdüyü üçün KEÇİRİLMİŞ iş günü: audit «niyə məhz bu gün
+    -- bayramdır?» sualına cavab tapmalıdır.
+    is_observed  boolean     NOT NULL DEFAULT FALSE,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    created_by   uuid,
+
+    -- PK-nin İÇİNDƏ tenant_id: eyni tarix müxtəlif kirayəçilərdə fərqli ola
+    -- bilər (filial şəbəkəsi başqa ölkədə də işləyə bilər).
+    CONSTRAINT public_holidays_pkey PRIMARY KEY (tenant_id, holiday_date),
+    CONSTRAINT chk_public_holidays_title CHECK (char_length(TRIM(BOTH FROM title_az)) >= 2)
+);
+
+COMMENT ON TABLE kompasos.public_holidays IS
+    'Rəsmi bayram təqvimi (per-tenant). Boş qalsa illik məzuniyyət gün sayımı '
+    'bayramsız davam edir — bu, işçinin əleyhinədir, lakin heç nəyi sındırmır.';
+
+-- Sorğu HƏMİŞƏ aralıq üzrədir (`holiday_date BETWEEN @from AND @to`) — PK
+-- onsuz da bu formanı örtür, lakin açıq indeks niyyəti sənədləşdirir.
+CREATE INDEX IF NOT EXISTS ix_public_holidays_tenant_date
+    ON kompasos.public_holidays (tenant_id, holiday_date);
+
+ALTER TABLE kompasos.public_holidays ENABLE ROW LEVEL SECURITY;
+-- FORCE — qalan dörd cədvəllə EYNİ: onsuz cədvəlin SAHİBİ (Supabase-də `postgres`)
+-- RLS-i yan keçir və bir kirayəçinin təqvimi digərinə görünə bilər.
+ALTER TABLE kompasos.public_holidays FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON kompasos.public_holidays;
+CREATE POLICY tenant_isolation ON kompasos.public_holidays
+    USING      (tenant_id = public.current_tenant_id() OR public.current_is_master())
+    WITH CHECK (tenant_id = public.current_tenant_id() OR public.current_is_master());
+
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 6) SONRA: yoxlama (uğursuzluqda transaksiya geri qayıdır)
 -- ═══════════════════════════════════════════════════════════════════════════
 DO $$
 DECLARE
@@ -270,31 +331,34 @@ BEGIN
     SELECT COUNT(*) INTO v_tables
       FROM information_schema.tables
      WHERE table_schema = 'kompasos'
-       AND table_name IN ('db_endpoints', 'read_only_flags', 'offline_buffer', 'payment_reminders_log');
+       AND table_name IN ('db_endpoints', 'read_only_flags', 'offline_buffer',
+                          'payment_reminders_log', 'public_holidays');
 
     SELECT COUNT(*) INTO v_rls
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'kompasos'
-       AND c.relname IN ('db_endpoints', 'read_only_flags', 'offline_buffer', 'payment_reminders_log')
+       AND c.relname IN ('db_endpoints', 'read_only_flags', 'offline_buffer',
+                         'payment_reminders_log', 'public_holidays')
        AND c.relrowsecurity;
 
     SELECT COUNT(*) INTO v_policies
       FROM pg_policies
      WHERE schemaname = 'kompasos'
-       AND tablename IN ('db_endpoints', 'read_only_flags', 'offline_buffer', 'payment_reminders_log');
+       AND tablename IN ('db_endpoints', 'read_only_flags', 'offline_buffer',
+                         'payment_reminders_log', 'public_holidays');
 
     SELECT COUNT(*) INTO v_uq
       FROM pg_indexes
      WHERE schemaname = 'kompasos'
        AND indexname = 'uq_db_endpoints_one_active_per_tenant';
 
-    IF v_tables <> 4 THEN
-        RAISE EXCEPTION 'Dörd cədvəldən yalnız % yaradıldı.', v_tables;
+    IF v_tables <> 5 THEN
+        RAISE EXCEPTION 'Beş cədvəldən yalnız % yaradıldı.', v_tables;
     END IF;
-    IF v_rls <> 4 THEN
+    IF v_rls <> 5 THEN
         RAISE EXCEPTION 'RLS yalnız % cədvəldə aktivdir — RLS-siz cədvəl cross-tenant açıqdır!', v_rls;
     END IF;
-    IF v_policies < 4 THEN
+    IF v_policies < 5 THEN
         RAISE EXCEPTION 'Policy sayı gözləniləndən azdır: %', v_policies;
     END IF;
     IF v_uq = 0 THEN
@@ -307,9 +371,12 @@ BEGIN
     RAISE NOTICE '  kompasos.read_only_flags       ✓ (RLS)';
     RAISE NOTICE '  kompasos.offline_buffer        ✓ (RLS + qismən indeks)';
     RAISE NOTICE '  kompasos.payment_reminders_log ✓ (RLS: yalnız master)';
+    RAISE NOTICE '  kompasos.public_holidays       ✓ (RLS + aralıq indeksi)';
     RAISE NOTICE '─────────────────────────────────────────────';
     RAISE NOTICE 'İndi DB keçidi, read-only rejim, bufer ölçməsi və ödəniş';
     RAISE NOTICE 'xatırlatmaları runtime-da NotSupportedException atmır.';
+    RAISE NOTICE 'Bayram təqvimi BOŞDUR — doldurulana qədər illik məzuniyyət';
+    RAISE NOTICE 'sayımı bayramsız davam edir (səhv deyil, sadəcə az əlverişli).';
 END $$;
 
 COMMIT;
@@ -323,59 +390,17 @@ COMMIT;
 --
 --   SELECT sync_status, COUNT(*) FROM kompasos.offline_buffer GROUP BY 1;
 --   SELECT COUNT(*) FROM kompasos.payment_reminders_log;
+--   SELECT COUNT(*) FROM kompasos.public_holidays;
 --
 -- BEGIN;
+--   DROP TABLE IF EXISTS kompasos.public_holidays;
 --   DROP TABLE IF EXISTS kompasos.payment_reminders_log;
 --   DROP TABLE IF EXISTS kompasos.offline_buffer;
 --   DROP TABLE IF EXISTS kompasos.read_only_flags;
 --   DROP TABLE IF EXISTS kompasos.db_endpoints;
 -- COMMIT;
 --
--- Geri qaytardıqdan sonra dörd axın yenidən `NotSupportedException` atacaq —
--- bu, QƏSDƏN belədir (sükutla yanlış davranışdansa açıq dayanma).
+-- Geri qaytardıqdan sonra ilk dörd axın yenidən `NotSupportedException` atacaq —
+-- bu, QƏSDƏN belədir (sükutla yanlış davranışdansa açıq dayanma). Bayram
+-- təqviminin silinməsi isə heç nəyi dayandırmır, yalnız sayımı bayramsız edir.
 -- ═══════════════════════════════════════════════════════════════════════════
-
-
--- ═══════════════════════════════════════════════════════════════════════════
--- HİSSƏ 5 — kompasos.public_holidays (FAZA 6, illik məzuniyyət gün sayımı)
--- ═══════════════════════════════════════════════════════════════════════════
---
--- ⚠️ NİYƏ LAZIMDIR: `AnnualLeavePolicy.CountLeaveDays` WORKING_DAYS rejimində
---    yalnız şənbə/bazarı çıxarırdı. Rəsmi bayram günü işçinin balansından
---    SİLİNİRDİ — yəni qayda işçinin ƏLEYHİNƏ səhv edirdi.
---
--- ⚠️ NİYƏ KODA YAZILMADI: Azərbaycanda bayram tarixləri hər il fərmanla təyin
---    olunur (Novruz/Qurban dəyişir, həftəsonuna düşən bayram iş gününə
---    KEÇİRİLİR). Koda yazılmış siyahı hər yanvar köhnələrdi.
---
--- Cədvəl BOŞ qalsa nə olur: heç nə sınmır — hesablama bayramsız davam edir
---   (mövcud davranışın eynisi). `IHolidayCalendar` qəsdən istisna ATMIR,
---   çünki təqvimi doldurulmamış kirayəçidə məzuniyyət təsdiqi tam dayanardı.
-
-CREATE TABLE IF NOT EXISTS kompasos.public_holidays (
-    tenant_id    uuid        NOT NULL,
-    holiday_date date        NOT NULL,
-    title_az     text        NOT NULL,
-    -- Həftəsonuna düşdüyü üçün KEÇİRİLMİŞ iş günü: audit «niyə bu gün
-    -- bayramdır?» sualına cavab tapmalıdır.
-    is_observed  boolean     NOT NULL DEFAULT FALSE,
-    created_at   timestamptz NOT NULL DEFAULT now(),
-    created_by   uuid,
-
-    CONSTRAINT public_holidays_pkey PRIMARY KEY (tenant_id, holiday_date),
-    CONSTRAINT chk_public_holidays_title CHECK (char_length(TRIM(BOTH FROM title_az)) >= 2)
-);
-
-COMMENT ON TABLE kompasos.public_holidays IS
-    'Rəsmi bayram təqvimi (per-tenant). Boş qalsa illik məzuniyyət gün sayımı '
-    'bayramsız davam edir — bu, işçinin əleyhinədir, lakin heç nəyi sındırmır.';
-
-CREATE INDEX IF NOT EXISTS idx_public_holidays_range
-    ON kompasos.public_holidays (tenant_id, holiday_date);
-
-ALTER TABLE kompasos.public_holidays ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS public_holidays_tenant_isolation ON kompasos.public_holidays;
-CREATE POLICY public_holidays_tenant_isolation ON kompasos.public_holidays
-    USING (tenant_id = public.current_tenant_id() OR public.current_is_master())
-    WITH CHECK (tenant_id = public.current_tenant_id() OR public.current_is_master());
