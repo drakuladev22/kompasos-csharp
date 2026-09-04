@@ -859,6 +859,9 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Campaigns.CampaignPeriodsViewModel>();
                 // Y-62 — export manual düzəlişləri (ExportPreflightUseCase-in UI qarşılığı).
                 services.AddSingleton<KompasOS.UI.ViewModels.Exports.ExportCorrectionsViewModel>();
+                // Y-28: HR illik məzuniyyət təsdiq ekranı — `AnnualLeaveUseCase` tam yazılmışdı,
+                // amma heç bir ekran onu çağırmırdı: işçinin kioskdan göndərdiyi sorğu bazada qalırdı.
+                services.AddSingleton<KompasOS.UI.ViewModels.Leaves.AnnualLeaveApprovalsViewModel>();
                 // Y-31 — manual cərimə ekranı (IssueManualAsync-in produksiya çağıranı).
                 services.AddSingleton<KompasOS.UI.ViewModels.Fines.ManualFineIssueViewModel>();
                 // ⚠ `TaskWorkflowUseCase` QEYDİYYATI ÇATIŞMIRDI — və bu, tapşırıq
@@ -891,6 +894,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.Fines.FineManagementView>();
                 services.AddSingleton<KompasOS.UI.Views.Campaigns.CampaignPeriodsView>();
                 services.AddSingleton<KompasOS.UI.Views.Exports.ExportCorrectionsView>();
+                services.AddSingleton<KompasOS.UI.Views.Leaves.AnnualLeaveApprovalsView>();
                 services.AddSingleton<KompasOS.UI.Views.Fines.ManualFineIssueView>();
 
                 // Wave 3 — 14 yeni UC + 6 yeni view

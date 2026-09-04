@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.AnnualLeave;
@@ -100,6 +101,45 @@ public sealed class SupabaseAnnualLeaveRepository : TenantScopedRepositoryBase, 
         AddTenant(cmd, scope);
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? ReadRequest(r) : null;
+    }
+
+    /// <summary>
+    /// FAZA 6 / Y-28 — təsdiq gözləyən sorğular, ƏN TƏCİLİ əvvəldə.
+    /// <para>
+    /// Sıralama <c>start_date</c>-ə görədir, <c>created_at</c>-ə görə yox: HR üçün təcili olan
+    /// <b>başlama tarixi yaxınlaşan</b> sorğudur — keçən həftə yazılmış, amma üç ay sonraya
+    /// olan sorğu deyil.
+    /// </para>
+    /// <para>
+    /// Bağlantı yoxdursa boş siyahı DEYİL, istisna: «təsdiq gözləyən yoxdur» ilə
+    /// «baza qoşulmayıb» tamamilə fərqli hallardır və ikincisi görünməsə HR işçinin
+    /// sorğusunu ITIRDİYİNİ bilməz.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<AnnualLeaveRequest>> ListPendingAsync(
+        Guid tenantId, int limit = 200, CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — təsdiq gözləyən məzuniyyət sorğuları oxuna bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            SelectColumns + @" WHERE status = 'PENDING_APPROVAL'
+                                 AND (@t::uuid IS NULL OR tenant_id = @t)
+                               ORDER BY start_date, created_at
+                               LIMIT @lim", session.Connection);
+        AddTenant(cmd, scope);
+        cmd.Parameters.Add("@lim", NpgsqlDbType.Integer).Value = Math.Clamp(limit, 1, 1000);
+
+        var rows = new List<AnnualLeaveRequest>();
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false)) rows.Add(ReadRequest(r));
+        return rows;
     }
 
     /// <summary>DSN yoxdursa açıq istisna — məzuniyyət qərarının sükutla itməsinə icazə yoxdur.</summary>

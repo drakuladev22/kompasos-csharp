@@ -1,0 +1,117 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Leaves.AnnualLeaveApprovalsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="İllik Məzuniyyət Təsdiqləri" Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap"
+                           Text="Balansdan çıxılacaq gün sayı sorğunun tarix aralığından HESABLANIR — aşağıdakı «Hesablanan» sütunu. Əl ilə yalnız daha AZ gün yazmaq olar (yarım gün, qismən istifadə)." />
+            </StackPanel>
+            <Button Grid.Column="1" VerticalAlignment="Top"
+                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Yenilə" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Təsdiq gözləyən sorğular -->
+        <DataGrid Grid.Row="1"
+                  Margin="{StaticResource Padding.Md}"
+                  ItemsSource="{Binding Pending}"
+                  SelectedItem="{Binding Selected}"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  SelectionMode="Single"
+                  CanUserAddRows="False"
+                  HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="220" />
+                <DataGridTextColumn Header="Aralıq" Binding="{Binding Range}" Width="190" />
+                <!--
+                  «Hesablanan» sütunu Y-28-in mərkəzidir: əvvəllər bu rəqəm HEÇ YERDƏ
+                  görünmürdü, çünki sistem onu hesablamırdı — HR sərbəst rəqəm yazırdı.
+                -->
+                <DataGridTextColumn Header="Hesablanan" Binding="{Binding ComputedDaysText}" Width="120" />
+                <!--
+                  Balans sətri yoxdursa «0 gün» YAZILMIR — o, işçiyə məzuniyyətini
+                  yandırdığını deyərdi, halbuki sətir sadəcə açılmayıb.
+                -->
+                <DataGridTextColumn Header="Balans" Binding="{Binding BalanceText}" Width="*" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <!--
+          Qərar paneli. Qapı `Visibility`-dədir, `IsEnabled`-də YOX — boz panel də
+          «belə bir əməliyyat var və sənə qadağandır» faktını sızdırır (CLAUDE.md:
+          «even in a disabled state»). İcazəsiz baxıcı yalnız siyahını görür.
+        -->
+        <materialDesign:Card Grid.Row="2"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             Visibility="{Binding CanDecide, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="Qərar" Style="{StaticResource Text.SectionTitle}"
+                           Foreground="{DynamicResource Text.Primary}" Margin="0,0,0,8" />
+                <WrapPanel>
+                    <TextBox Text="{Binding ManualDaysText, UpdateSourceTrigger=PropertyChanged}"
+                             Width="200" Margin="0,0,12,12"
+                             materialDesign:HintAssist.Hint="Gün sayı (boş = hesablanan)" />
+                    <TextBox Text="{Binding SickDocumentReference, UpdateSourceTrigger=PropertyChanged}"
+                             Width="260" Margin="0,0,12,12"
+                             materialDesign:HintAssist.Hint="Xəstəlik vərəqəsi (sənəd №)" />
+                </WrapPanel>
+                <TextBox Text="{Binding DecisionNote, UpdateSourceTrigger=PropertyChanged}"
+                         AcceptsReturn="True" MinLines="2" TextWrapping="Wrap"
+                         materialDesign:HintAssist.Hint="Rədd səbəbi (rədd üçün məcburi)" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Margin="0,0,8,0"
+                            Command="{Binding RejectCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Content="Rədd et" />
+                    <!-- Xəstəlik icazəsi balansdan gün ÇIXARMIR — ona görə ayrıca düymədir. -->
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Margin="0,0,8,0"
+                            Command="{Binding ApproveAsSickCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Content="Xəstəlik icazəsi" />
+                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                            Command="{Binding ApproveCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Content="Təsdiqlə" />
+                </StackPanel>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- Status -->
+        <TextBlock Grid.Row="3"
+                   Margin="{StaticResource Padding.Md}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   TextWrapping="Wrap"
+                   Text="{Binding StatusMessage}" />
+    </Grid>
+</UserControl>

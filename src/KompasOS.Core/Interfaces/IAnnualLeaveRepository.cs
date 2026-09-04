@@ -50,6 +50,28 @@ public interface IAnnualLeaveRepository
     /// portu implement etməyən adapteri «balans yoxdur» kimi göstərərdi (fail-silent).
     /// Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.
     /// </remarks>
+    /// <summary>
+    /// FAZA 6 / Y-28 — TƏSDİQ GÖZLƏYƏN sorğular (HR təsdiq ekranı).
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca metod, bütün sorğuları oxuyub süzmək deyil:</b> gözləyən sorğular
+    /// ilə həll edilmişlər arasındakı nisbət vaxt keçdikcə 100:1 olur — süzgəc UI-da olsaydı
+    /// ekran illik arşivi çəkib sonra 99%-ni atardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Default impl <see cref="NotSupportedException"/> atır</b> — boş siyahı HR-ə
+    /// «təsdiq gözləyən yoxdur» deyib işçinin sorğusunu GÖRÜNMƏZ edərdi.
+    /// </para>
+    /// </summary>
+    /// <param name="limit">Bir səhifədə maksimum sətir — sərhədsiz sorğu UI-ı dondura bilər.</param>
+    Task<IReadOnlyList<AnnualLeaveRequest>> ListPendingAsync(
+        Guid tenantId, int limit = 200, CancellationToken ct = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} `IAnnualLeaveRepository.ListPendingAsync` portunu implement etmir — " +
+            "təsdiq gözləyən illik məzuniyyət sorğuları oxuna bilmir. Boş siyahı QAYTARILMIR: " +
+            "o, «təsdiq gözləyən yoxdur» kimi oxunardı.");
+
     Task<AnnualLeaveBalance?> GetBalanceAsync(
         Guid tenantId, Guid employeeId, int year, CancellationToken ct = default)
         => throw new NotSupportedException(

@@ -125,6 +125,10 @@ public static class ProductionRoutePolicies
         // (`ShellViewModel.RefreshNavItems`); ayrılsa `MenuRouteParityTests` sınar.
         new("export-corrections", typeof(Views.Exports.ExportCorrectionsView),
             RouteAccessPolicy.AnyOf(Permission.CanManageExportCorrections)),
+        // Y-28 — HR illik məzuniyyət təsdiqləri. Marşrut qapısı menyu qapısı ilə EYNİ
+        // flag-dədir (`ShellViewModel.RefreshNavItems`); ayrılsa `MenuRouteParityTests` sınar.
+        new("annual-leave-approvals", typeof(Views.Leaves.AnnualLeaveApprovalsView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageLeaveBalances)),
 
         // ── Wave 3 ───────────────────────────────────────────────────────────
         new("staffing", typeof(Views.Staffing.StaffingPatternView),

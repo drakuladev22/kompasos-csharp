@@ -328,6 +328,11 @@ public partial class ShellViewModel : ObservableObject
         // HR aylıq tabeldəki səhvi düzəltmək üçün yeganə yol bazaya əl ilə müdaxilə olardı.
         if (Has(Permission.CanManageExportCorrections))
             org.Add(new NavItem("export-corrections", "Export Düzəlişləri", "FileDocumentEditOutline"));
+        // Y-28 — `can_manage_leave_balances` flag-i kataloqda vardı, use case və repository
+        // hazır idi, UI qarşılığı YOX idi: işçinin illik məzuniyyət sorğusu bazaya düşüb
+        // orada QALIRDI — HR-in onu görəcəyi yer yox idi.
+        if (Has(Permission.CanManageLeaveBalances))
+            org.Add(new NavItem("annual-leave-approvals", "İllik Məzuniyyət", "CalendarCheck"));
 
         // İnteqrasiya / Konfiqurasiya
         if (Has(Permission.CanManageErpServers))
