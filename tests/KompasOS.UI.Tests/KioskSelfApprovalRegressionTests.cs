@@ -211,7 +211,7 @@ public class KioskSelfApprovalRegressionTests
                 Repo, clock, new NoopDispatcher(), new NoopAudit(),
                 new FineIssuanceUseCase(new StubFineRepo(), new NoopDispatcher(), clock, new NoopAudit(), new AllowAllPermissions()),
                 new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
-                new AllowAllPermissions());
+                new AllowAllPermissions(), TestLeaveQuotas.Unlimited);
 
             var appeals = new FineAppealUseCase(
                 new StubFineRepo(), new StubAppealRepo(), new AllowAllPermissions(),

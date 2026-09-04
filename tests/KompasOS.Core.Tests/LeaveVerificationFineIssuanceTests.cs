@@ -543,7 +543,7 @@ public class LeaveVerificationFineIssuanceTests
             leaves, clock, new NoopDispatcher(), audit,
             new FineIssuanceUseCase(fines, new NoopDispatcher(), clock, audit, AlwaysAllowPermissions.Instance),
             new StubLimits(ratePerMinute),
-            permissions);
+            permissions, TestLeaveQuotas.Unlimited);
         return (uc, fines, leaves);
     }
 
@@ -555,7 +555,8 @@ public class LeaveVerificationFineIssuanceTests
             new StubLimits(rate, maxPerIncident),
             // Bu sinif cərimə/saga davranışını yoxlayır — səlahiyyət qapısı açıq saxlanılır;
             // qapının özü `LeaveVerificationPermissionGateTests`-də sınanır.
-            TestPermissions.AllowAll());
+            TestPermissions.AllowAll(),
+            TestLeaveQuotas.Unlimited);
 
     /// <summary>Root parametrlərini imitasiya edir: gecikmə dərəcəsi + hadisə tavanı + etiraz pəncərəsi.</summary>
     private sealed class StubLimits : ISystemLimits

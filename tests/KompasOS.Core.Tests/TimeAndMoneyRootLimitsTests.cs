@@ -563,7 +563,7 @@ public class TimeAndMoneyRootLimitsTests
         var uc = new LeaveVerificationUseCase(
             leaves, clock, new NoopDispatcher(), audit,
             new FineIssuanceUseCase(fines, new NoopDispatcher(), clock, audit, AlwaysAllowPermissions.Instance),
-            limits, TestPermissions.AllowAll());
+            limits, TestPermissions.AllowAll(), TestLeaveQuotas.Unlimited);
         return (uc, fines, leaves);
     }
 

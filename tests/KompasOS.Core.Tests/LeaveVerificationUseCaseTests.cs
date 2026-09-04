@@ -153,7 +153,8 @@ public class LeaveVerificationUseCaseTests
             new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
             // Səlahiyyət qapısı burada mövzu deyil — onun öz testləri
             // `LeaveVerificationPermissionGateTests`-dədir.
-            TestPermissions.AllowAll());
+            TestPermissions.AllowAll(),
+            TestLeaveQuotas.Unlimited);
     }
 
     private sealed class StubFineRepo : IFineRepository

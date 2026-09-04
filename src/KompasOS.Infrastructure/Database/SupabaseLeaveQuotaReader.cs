@@ -1,0 +1,184 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Leaves;
+using KompasOS.Core.Infrastructure;
+using KompasOS.Core.Interfaces;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace KompasOS.Infrastructure.Database;
+
+/// <summary>
+/// FAZA 6 / Y-24 + Y-25 — <see cref="ILeaveQuotaReader"/>-in Postgres portu.
+///
+/// <para>
+/// Üç canlı cədvəldən oxuyur: <c>kompasos.leave_types</c> (<c>break_kind</c>),
+/// <c>kompasos.daily_break_usage</c> (gündəlik sayğac) və <c>kompasos.leave_requests</c>
+/// (aylıq cəm); qurşaq isə <c>kompasos.stores.timezone</c>-dan gəlir.
+/// </para>
+///
+/// <para>
+/// <b>Hamısı MÖVCUDDUR</b> — bu tapıntıda çatışmayan cədvəl deyil, KODdur: dörd Root
+/// parametri (<c>LUNCH_BREAK_DAILY_COUNT</c>, <c>TEA_BREAK_DAILY_COUNT</c>,
+/// <c>MONTHLY_LEAVE_MINUTES_LIMIT</c>) heç bir yerdən oxunmurdu, sayğac cədvəli isə
+/// heç vaxt yazılmırdı.
+/// </para>
+/// </summary>
+public sealed class SupabaseLeaveQuotaReader : TenantScopedRepositoryBase, ILeaveQuotaReader
+{
+    private readonly IConfigManager _config;
+    private readonly ILogger<SupabaseLeaveQuotaReader> _log;
+
+    public SupabaseLeaveQuotaReader(IConfigManager config, ILogger<SupabaseLeaveQuotaReader> log)
+    {
+        _config = config ?? throw new ArgumentNullException(nameof(config));
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+    }
+
+    public const string SelectBreakKindSql = @"
+        SELECT break_kind FROM kompasos.leave_types
+         WHERE id = @typeId AND tenant_id = @tenantId";
+
+    public const string SelectBreaksStartedSql = @"
+        SELECT COALESCE(count_used, 0) FROM kompasos.daily_break_usage
+         WHERE tenant_id = @tenantId AND employee_id = @employeeId
+           AND usage_date = @usageDate AND break_type = @breakType";
+
+    /// <summary>
+    /// Sayğacın artırılması. <c>ON CONFLICT</c> açarı cədvəlin unikal düsturu ilə eynidir —
+    /// paralel iki kiosk kliki halında ikinci INSERT sətri UPDATE-ə çevrilir və sayğac
+    /// İTMİR (ayrı-ayrı SELECT+UPDATE ilə yazsaydıq, klassik oxu-yaz yarışı yaranardı).
+    /// </summary>
+    public const string UpsertBreakUsageSql = @"
+        INSERT INTO kompasos.daily_break_usage
+            (id, tenant_id, employee_id, usage_date, break_type, count_used, last_used_at)
+        VALUES (gen_random_uuid(), @tenantId, @employeeId, @usageDate, @breakType, 1, @startedAt)
+        ON CONFLICT (tenant_id, employee_id, usage_date, break_type) DO UPDATE SET
+            count_used   = kompasos.daily_break_usage.count_used + 1,
+            last_used_at = EXCLUDED.last_used_at";
+
+    /// <summary>
+    /// Ayın istifadə cəmi. <c>total_minutes</c> YALNIZ tamamlanmış (qayıdışı təsdiqlənmiş)
+    /// sətirlərdə doludur — açıq icazə hələ «istifadə olunmuş» sayılmır, çünki müddəti
+    /// məlum deyil. <c>COALESCE</c> boş ayda 0 verir.
+    /// </summary>
+    public const string SelectMonthlyUsedSql = @"
+        SELECT COALESCE(SUM(total_minutes), 0)::int
+          FROM kompasos.leave_requests
+         WHERE tenant_id = @tenantId
+           AND employee_id = @employeeId
+           AND total_minutes IS NOT NULL
+           AND requested_time >= @monthStart
+           AND requested_time <  @monthEnd";
+
+    public const string SelectStoreTimeZoneSql = @"
+        SELECT timezone FROM kompasos.stores
+         WHERE id = @storeId AND tenant_id = @tenantId";
+
+    public async Task<BreakKind> GetBreakKindAsync(
+        TenantScope tenantScope, Guid leaveTypeId, CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(SelectBreakKindSql, session.Connection);
+        cmd.Parameters.Add("@typeId", NpgsqlDbType.Uuid).Value = leaveTypeId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantScope.TenantId;
+
+        var value = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        // Növ tapılmadı VƏ YA break_kind NULL — hər iki halda adi icazə növüdür.
+        return value is null or DBNull ? BreakKind.None : BreakKindExtensions.FromDbLabel((string)value);
+    }
+
+    public async Task<int> GetBreaksStartedAsync(
+        TenantScope tenantScope, Guid employeeId, DateOnly usageDate, BreakKind kind,
+        CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+        var label = kind.ToDbLabel();
+        if (label is null) return 0;   // adi icazə sayğaca düşmür
+
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(SelectBreaksStartedSql, session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantScope.TenantId;
+        cmd.Parameters.Add("@employeeId", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@usageDate", NpgsqlDbType.Date).Value = usageDate;
+        cmd.Parameters.Add("@breakType", NpgsqlDbType.Text).Value = label;
+
+        var value = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return value is null or DBNull ? 0 : Convert.ToInt32(value);
+    }
+
+    public async Task RecordBreakStartedAsync(
+        TenantScope tenantScope, Guid employeeId, DateOnly usageDate, BreakKind kind,
+        DateTimeOffset startedAt, CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+        var label = kind.ToDbLabel();
+        if (label is null) return;
+
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(UpsertBreakUsageSql, session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantScope.TenantId;
+        cmd.Parameters.Add("@employeeId", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@usageDate", NpgsqlDbType.Date).Value = usageDate;
+        cmd.Parameters.Add("@breakType", NpgsqlDbType.Text).Value = label;
+        cmd.Parameters.Add("@startedAt", NpgsqlDbType.TimestampTz).Value = startedAt;
+
+        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<int> GetMonthlyUsedMinutesAsync(
+        TenantScope tenantScope, Guid employeeId, int year, int month,
+        CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
+
+        // Ay sərhədləri YARI-AÇIQdır: [ayın 1-i, növbəti ayın 1-i). «Ayın son günü 23:59:59»
+        // yazsaydıq, həmin saniyədən sonrakı sətirlər heç bir aya düşməzdi.
+        var monthStart = new DateTimeOffset(year, month, 1, 0, 0, 0, TimeSpan.Zero);
+        var monthEnd = monthStart.AddMonths(1);
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(SelectMonthlyUsedSql, session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantScope.TenantId;
+        cmd.Parameters.Add("@employeeId", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@monthStart", NpgsqlDbType.TimestampTz).Value = monthStart;
+        cmd.Parameters.Add("@monthEnd", NpgsqlDbType.TimestampTz).Value = monthEnd;
+
+        var value = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return value is null or DBNull ? 0 : Convert.ToInt32(value);
+    }
+
+    public async Task<string?> GetStoreTimeZoneAsync(
+        TenantScope tenantScope, Guid storeId, CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(SelectStoreTimeZoneSql, session.Connection);
+        cmd.Parameters.Add("@storeId", NpgsqlDbType.Uuid).Value = storeId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantScope.TenantId;
+
+        var value = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return value is null or DBNull ? null : (string)value;
+    }
+
+    private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct) =>
+        await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+}

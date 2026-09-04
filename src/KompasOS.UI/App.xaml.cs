@@ -287,6 +287,12 @@ public partial class App : Application
                 // HEÇ VAXT icra olunmurdu.
                 services.AddSingleton<KompasOS.Core.Interfaces.IAttendanceRepository,
                     KompasOS.Infrastructure.Database.SupabaseAttendanceRepository>();
+                // Y-24/Y-25 — icazə kvotası: gündəlik fasilə sayğacı (daily_break_usage),
+                // aylıq icazə cəmi (leave_requests.total_minutes) və filialın saat qurşağı.
+                // Bu port qoşulmadan LUNCH_BREAK_DAILY_COUNT / TEA_BREAK_DAILY_COUNT /
+                // MONTHLY_LEAVE_MINUTES_LIMIT parametrləri ölü qalırdı.
+                services.AddSingleton<KompasOS.Core.Interfaces.ILeaveQuotaReader,
+                    KompasOS.Infrastructure.Database.SupabaseLeaveQuotaReader>();
                 // Vaxt ölçmə — Python attendance_events cədvəlinə yazan Postgres logger
                 // (fail-open: cədvəl yoxdursa app log-a düşür, tətbiq çökmür).
                 services.AddSingleton<KompasOS.Core.Interfaces.IAttendanceEventLogger,

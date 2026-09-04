@@ -55,12 +55,19 @@ public sealed class LeaveVerificationUseCase
     /// DI qurğusu deyil.</param>
     /// <param name="limits">Gecikmə dərəcəsi (BR-002) və etiraz pəncərəsi Root parametrləri.</param>
     private readonly IPermissionService _permissions;
+    private readonly ILeaveQuotaReader _quotas;
 
+    /// <param name="quotas">
+    /// Y-24/Y-25 — gündəlik fasilə sayğacı, aylıq icazə cəmi və filialın saat qurşağı.
+    /// MƏCBURİDİR: nullable olsaydı, qoşulmayan qurulma sükutla LİMİTSİZ işləyərdi —
+    /// yəni Root-un təyin etdiyi hədd səssizcə qüvvədən düşərdi.
+    /// </param>
     public LeaveVerificationUseCase(
         ILeaveRequestRepository repo, IServerClock clock,
         IDomainEventDispatcher events, IAuditLog audit,
         FineIssuanceUseCase fines, ISystemLimits limits,
-        IPermissionService permissions)
+        IPermissionService permissions,
+        ILeaveQuotaReader quotas)
     {
         _repo = repo;
         _clock = clock;
@@ -71,6 +78,7 @@ public sealed class LeaveVerificationUseCase
         // MƏCBURİ (nullable deyil): opsional olsaydı, qoşulmayan qurulma sükutla
         // fail-open olardı — yəni icazəsiz operator PUL kəsintisi yarada bilərdi.
         _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
+        _quotas = quotas ?? throw new ArgumentNullException(nameof(quotas));
     }
 
     /// <summary>
@@ -180,6 +188,15 @@ public sealed class LeaveVerificationUseCase
         var allowancePolicy = await ResolveAllowancePolicyAsync(scope, ct).ConfigureAwait(false);
         var effectiveAllowance = allowancePolicy.Resolve(allowanceMinutes);
 
+        // ── Y-24 / Y-25 — KVOTA QAPISI ────────────────────────────────────────
+        // Yoxlama aqreqat yaradılmazdan ƏVVƏLdir: sətri yaradıb sonra rədd etsək,
+        // `SaveAsync`-ə çatmasa belə hadisə toplanar və audit izi «açıldı» deyərdi.
+        var quota = await CheckQuotaAsync(
+            scope, employeeId, storeId, leaveTypeId, effectiveAllowance, serverTime, ct)
+            .ConfigureAwait(false);
+        if (quota.Outcome != LeaveVerificationOutcome.Ok)
+            return new LeaveOpenResult(quota.Outcome, null);
+
         KompasOS.Core.Domain.Leaves.LeaveRequest request;
         try
         {
@@ -198,10 +215,123 @@ public sealed class LeaveVerificationUseCase
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
+
+        // Y-24: sayğac icazə YAZILDIQDAN sonra artırılır. Əvvəl artırsaydıq və `SaveAsync`
+        // sınsaydı, işçi heç vaxt götürmədiyi fasiləni «istifadə etmiş» sayılardı.
+        // Sayğac yazısı özü sınsa icazə GERİ ALINMIR — o, artıq faktdır; hal loglanır və
+        // növbəti yoxlamada sayğac bir addım geridə qalır (fasilə itirməkdənsə bir dəfə
+        // artıq icazə vermək daha az zərərlidir).
+        if (quota.BreakKind != Domain.Leaves.BreakKind.None)
+        {
+            try
+            {
+                await _quotas.RecordBreakStartedAsync(
+                    scope, employeeId, quota.UsageDate, quota.BreakKind, serverTime, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                await _audit.WriteAsync("leave.step1.break_counter_failed", employeeId, scope, ct)
+                    .ConfigureAwait(false);
+            }
+        }
+
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync("leave.step1.opened", employeeId, scope, ct).ConfigureAwait(false);
         return new LeaveOpenResult(LeaveVerificationOutcome.Ok, request);
     }
+
+    /// <summary>
+    /// Y-24 / Y-25 — açılış kvotasının yoxlanması.
+    ///
+    /// <para>
+    /// <b>Fail-CLOSED, lakin yalnız KVOTA sualında:</b> sayğac/cəm oxuna bilmirsə icazə
+    /// AÇILMIR (<see cref="LeaveVerificationOutcome.QuotaUnavailable"/>). Əks halda şəbəkə
+    /// kəsintisi Root-un qoyduğu hər həddi müvəqqəti qüvvədən salardı — və məhz kəsinti
+    /// anında limitsiz fasilə mümkün olardı.
+    /// </para>
+    /// <para>
+    /// <b>Hədd TƏYİN EDİLMƏYİBSƏ (0) yoxlama YOXDUR</b> — bax
+    /// <see cref="Domain.Leaves.LeaveQuotaPolicy"/>: sıfır «qadağan» deyil, «hədd yoxdur».
+    /// </para>
+    /// </summary>
+    private async Task<QuotaDecision> CheckQuotaAsync(
+        TenantScope scope, Guid employeeId, Guid storeId, Guid? leaveTypeId,
+        int requestedMinutes, DateTimeOffset serverTime, CancellationToken ct)
+    {
+        try
+        {
+            // Yerli gün — Y-26. UTC günü işlətsəydik, gecə yarısından sonrakı fasilə
+            // əvvəlki günün sayğacına düşərdi (Bakı UTC+4).
+            var tzId = await _quotas.GetStoreTimeZoneAsync(scope, storeId, ct).ConfigureAwait(false);
+            var tz = Domain.Attendance.WorkDateResolver.TimeZoneFor(tzId ?? string.Empty);
+            var usageDate = Domain.Attendance.WorkDateResolver.Resolve(serverTime, tz);
+
+            // ── Y-25: aylıq dəqiqə həddi ──
+            var monthlyLimit = await _limits
+                .GetIntAsync(scope, SystemLimitKey.MonthlyLeaveMinutesLimit, ct).ConfigureAwait(false);
+            if (monthlyLimit > 0)
+            {
+                var used = await _quotas
+                    .GetMonthlyUsedMinutesAsync(scope, employeeId, usageDate.Year, usageDate.Month, ct)
+                    .ConfigureAwait(false);
+                if (Domain.Leaves.LeaveQuotaPolicy.WouldExceedMonthlyLimit(monthlyLimit, used, requestedMinutes))
+                {
+                    await _audit.WriteAsync("leave.step1.monthly_limit_reached", employeeId, scope, ct)
+                        .ConfigureAwait(false);
+                    return new QuotaDecision(
+                        LeaveVerificationOutcome.MonthlyLimitReached,
+                        Domain.Leaves.BreakKind.None, usageDate);
+                }
+            }
+
+            // ── Y-24: gündəlik fasilə sayı ──
+            var kind = leaveTypeId is Guid typeId
+                ? await _quotas.GetBreakKindAsync(scope, typeId, ct).ConfigureAwait(false)
+                : Domain.Leaves.BreakKind.None;
+
+            if (kind != Domain.Leaves.BreakKind.None)
+            {
+                var dailyLimit = await _limits.GetIntAsync(scope, DailyCountKey(kind), ct).ConfigureAwait(false);
+                if (dailyLimit > 0)
+                {
+                    var usedToday = await _quotas
+                        .GetBreaksStartedAsync(scope, employeeId, usageDate, kind, ct).ConfigureAwait(false);
+                    if (Domain.Leaves.LeaveQuotaPolicy.IsDailyBreakLimitReached(dailyLimit, usedToday))
+                    {
+                        await _audit.WriteAsync("leave.step1.break_limit_reached", employeeId, scope, ct)
+                            .ConfigureAwait(false);
+                        return new QuotaDecision(
+                            LeaveVerificationOutcome.BreakLimitReached, kind, usageDate);
+                    }
+                }
+            }
+
+            return new QuotaDecision(LeaveVerificationOutcome.Ok, kind, usageDate);
+        }
+        catch (Exception)
+        {
+            await _audit.WriteAsync("leave.step1.quota_unavailable", employeeId, scope, ct)
+                .ConfigureAwait(false);
+            return new QuotaDecision(
+                LeaveVerificationOutcome.QuotaUnavailable,
+                Domain.Leaves.BreakKind.None,
+                DateOnly.FromDateTime(serverTime.UtcDateTime));
+        }
+    }
+
+    private static SystemLimitKey DailyCountKey(Domain.Leaves.BreakKind kind) => kind switch
+    {
+        Domain.Leaves.BreakKind.Lunch => SystemLimitKey.LunchBreakDailyCount,
+        Domain.Leaves.BreakKind.Tea => SystemLimitKey.TeaBreakDailyCount,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Fasilə növü deyil."),
+    };
+
+    /// <summary>Kvota qərarı + sayğac üçün lazım olan kontekst (növ, yerli gün).</summary>
+    private readonly record struct QuotaDecision(
+        LeaveVerificationOutcome Outcome,
+        Domain.Leaves.BreakKind BreakKind,
+        DateOnly UsageDate);
 
     // ─────────────────────────── STEP 2 ─────────────────────────── //
 
@@ -650,6 +780,25 @@ public enum LeaveVerificationOutcome
     /// baş verməyib, cərimə yaradılmayıb.
     /// </summary>
     PermissionDenied = 6,
+
+    /// <summary>
+    /// Y-24 — həmin gün üçün fasilə həddi (<c>LUNCH_BREAK_DAILY_COUNT</c> /
+    /// <c>TEA_BREAK_DAILY_COUNT</c>) doldurulub. Heç bir sətir yaradılmayıb.
+    /// </summary>
+    BreakLimitReached = 7,
+
+    /// <summary>
+    /// Y-25 — aylıq icazə dəqiqələri həddi (<c>MONTHLY_LEAVE_MINUTES_LIMIT</c>) bu icazə ilə
+    /// aşılardı. Yoxlama TƏLƏB OLUNAN müddəti nəzərə alır, yəni hədd geriyə dönük deyil.
+    /// </summary>
+    MonthlyLimitReached = 8,
+
+    /// <summary>
+    /// Kvota faktları (sayğac / aylıq cəm / filial qurşağı) OXUNA BİLMƏDİ — icazə
+    /// açılmır (fail-closed). Sükutla buraxsaydıq, şəbəkə kəsintisi anında bütün
+    /// hədlər qüvvədən düşərdi.
+    /// </summary>
+    QuotaUnavailable = 9,
 }
 
 public sealed record LeaveOpenResult(

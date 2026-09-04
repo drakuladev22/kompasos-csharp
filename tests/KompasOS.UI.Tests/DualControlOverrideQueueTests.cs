@@ -178,7 +178,7 @@ public class DualControlOverrideQueueTests
                 Repo, clock, new NoopDispatcher(), new NoopAudit(),
                 new FineIssuanceUseCase(new StubFineRepo(), new NoopDispatcher(), clock, new NoopAudit(), new AllowAllPermissions()),
                 new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
-                new AllowAllPermissions());
+                new AllowAllPermissions(), TestLeaveQuotas.Unlimited);
 
             // ROLLAR REAL KATALOQA GÖRƏ SEÇİLİB (PermissionCatalog):
             //   • `can_verify_returns` — KAMERA-ONLY (yalnız CameraOperator),

@@ -57,7 +57,7 @@ public class AuditTenantScopeRegressionTests
         var uc = new LeaveVerificationUseCase(
             new EmptyLeaveRepo(), clock, new NoopDispatcher(), audit,
             MakeFineIssuance(clock, audit), new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
-            TestPermissions.AllowAll());
+            TestPermissions.AllowAll(), TestLeaveQuotas.Unlimited);
 
         await uc.OpenLeaveAsync(TenantA, Emp, Store, employeeIsInStore: true);
 
@@ -83,7 +83,7 @@ public class AuditTenantScopeRegressionTests
                 new EmptyLeaveRepo(), clock, new NoopDispatcher(), audit,
                 MakeFineIssuance(clock, audit),
                 new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
-                TestPermissions.AllowAll());
+                TestPermissions.AllowAll(), TestLeaveQuotas.Unlimited);
         }
 
         await Make().OpenLeaveAsync(TenantA, Emp, Store, employeeIsInStore: true);
@@ -113,7 +113,7 @@ public class AuditTenantScopeRegressionTests
         var uc = new LeaveVerificationUseCase(
             new EmptyLeaveRepo(), clock, new NoopDispatcher(), audit,
             MakeFineIssuance(clock, audit), new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
-            TestPermissions.AllowAll());
+            TestPermissions.AllowAll(), TestLeaveQuotas.Unlimited);
 
         var r = await uc.OpenLeaveAsync(TenantA, Emp, Store, employeeIsInStore: true);
 
@@ -136,7 +136,7 @@ public class AuditTenantScopeRegressionTests
         var uc = new LeaveVerificationUseCase(
             new EmptyLeaveRepo(), clock, new NoopDispatcher(), audit,
             MakeFineIssuance(clock, audit), new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
-            TestPermissions.AllowAll());
+            TestPermissions.AllowAll(), TestLeaveQuotas.Unlimited);
 
         var r = await uc.OpenLeaveAsync(TenantA, Emp, Store, employeeIsInStore: true);
 
@@ -154,7 +154,7 @@ public class AuditTenantScopeRegressionTests
         var uc = new LeaveVerificationUseCase(
             new EmptyLeaveRepo(), clock, new NoopDispatcher(), audit,
             MakeFineIssuance(clock, audit), new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
-            TestPermissions.AllowAll());
+            TestPermissions.AllowAll(), TestLeaveQuotas.Unlimited);
 
         var r = await uc.ClaimReturnAsync(TenantA, Emp);
 

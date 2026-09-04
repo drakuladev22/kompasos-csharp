@@ -118,7 +118,8 @@ public class LeaveVerificationStoreScopeTests
             new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
             // Bu sinif MAĞAZA sərhədini yoxlayır — səlahiyyət qapısı qəsdən açıqdır ki,
             // scope pozuntusunun icazə yoxlamasından ƏVVƏL atıldığı görünsün.
-            TestPermissions.AllowAll());
+            TestPermissions.AllowAll(),
+            TestLeaveQuotas.Unlimited);
     }
 
     private sealed class StubFineRepo : IFineRepository
