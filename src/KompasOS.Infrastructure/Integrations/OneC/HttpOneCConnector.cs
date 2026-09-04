@@ -69,42 +69,6 @@ public sealed class HttpOneCConnector : IOneCConnector, IDisposable
 
     public string TypeCode => "Http";
 
-    public async Task<OneCConnectionTest> TestConnectionAsync(
-        OneCServerConnection connection, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        var started = Stopwatch.GetTimestamp();
-
-        try
-        {
-            // BİR sətir istənir: test bağlantını yoxlayır, məlumat çəkmir.
-            var query = new Dictionary<string, string>
-            {
-                ["$top"] = "1",
-                ["$format"] = "json",
-                ["$select"] = connection.Mapping.SelectedFields(),
-            };
-            await RequestAsync(connection, connection.Mapping.EntityName, query, ct).ConfigureAwait(false);
-
-            return new OneCConnectionTest(true, "Bağlantı uğurludur.", null, ElapsedMs(started));
-        }
-        catch (ErpAuthenticationException ex)
-        {
-            return new OneCConnectionTest(false,
-                "İstifadəçi adı və ya şifrə səhvdir.", ex.Message, ElapsedMs(started));
-        }
-        catch (ErpConnectionException ex)
-        {
-            return new OneCConnectionTest(false, ex.MessageAz, ex.Message, ElapsedMs(started));
-        }
-        catch (ErpProtocolException ex)
-        {
-            return new OneCConnectionTest(false,
-                "Server cavab verdi, lakin sənəd/rekvizit adları uyğun gəlmir — sənəd " +
-                "xəritələməsini yoxlayın.", ex.Message, ElapsedMs(started));
-        }
-    }
-
     public async Task<IReadOnlyList<OneCSaleRecord>> FetchSalesAsync(
         OneCServerConnection connection, SyncCursor cursor, int pageSize, CancellationToken ct = default)
     {

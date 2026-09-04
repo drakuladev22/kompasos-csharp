@@ -359,10 +359,6 @@ public class OneCSalesSyncTests
         public int Calls { get; private set; }
         public string TypeCode => "Stub";
 
-        public Task<OneCConnectionTest> TestConnectionAsync(
-            OneCServerConnection connection, CancellationToken ct = default)
-            => Task.FromResult(new OneCConnectionTest(true, "ok", null, 1));
-
         public Task<IReadOnlyList<OneCSaleRecord>> FetchSalesAsync(
             OneCServerConnection connection, SyncCursor cursor, int pageSize, CancellationToken ct = default)
         {

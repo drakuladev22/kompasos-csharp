@@ -53,42 +53,6 @@ public sealed class FileExchangeConnector : IOneCConnector
     private static string PatternOf(OneCServerConnection c)
         => string.IsNullOrWhiteSpace(c.Infobase) ? "*.csv" : c.Infobase;
 
-    public Task<OneCConnectionTest> TestConnectionAsync(
-        OneCServerConnection connection, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        var started = Stopwatch.GetTimestamp();
-        var folder = FolderOf(connection);
-
-        try
-        {
-            if (!Directory.Exists(folder))
-                return Task.FromResult(new OneCConnectionTest(false,
-                    $"«{folder}» qovluğu tapılmadı.", null, ElapsedMs(started)));
-
-            var files = Directory.EnumerateFiles(folder, PatternOf(connection)).Take(1).ToList();
-            if (files.Count == 0)
-                // Qovluq var, fayl yoxdur — bu XƏTA DEYİL, lakin sükutla «uğurlu» demək də
-                // operatoru yanıldardı: şablon səhv ola bilər.
-                return Task.FromResult(new OneCConnectionTest(true,
-                    $"Qovluq oxunur, lakin «{PatternOf(connection)}» şablonuna uyğun fayl yoxdur.",
-                    null, ElapsedMs(started)));
-
-            return Task.FromResult(new OneCConnectionTest(true,
-                "Qovluq oxunur, fayllar tapıldı.", null, ElapsedMs(started)));
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            return Task.FromResult(new OneCConnectionTest(false,
-                $"«{folder}» qovluğunu oxumaq icazəsi yoxdur.", ex.Message, ElapsedMs(started)));
-        }
-        catch (IOException ex)
-        {
-            return Task.FromResult(new OneCConnectionTest(false,
-                $"«{folder}» qovluğu oxunmadı.", ex.Message, ElapsedMs(started)));
-        }
-    }
-
     public Task<IReadOnlyList<OneCSaleRecord>> FetchSalesAsync(
         OneCServerConnection connection, SyncCursor cursor, int pageSize, CancellationToken ct = default)
     {

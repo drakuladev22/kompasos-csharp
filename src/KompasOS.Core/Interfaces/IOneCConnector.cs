@@ -24,16 +24,12 @@ public interface IOneCConnector
     /// <summary>Bu konnektor tipinin qısa adı: <c>"Http"</c>, <c>"Com"</c>, <c>"File"</c>.</summary>
     string TypeCode { get; }
 
-    /// <summary>
-    /// Bağlantını yoxlayır və KONKRET texniki səbəb qaytarır.
-    /// <para>
-    /// Uğursuzluqda mesaj göstərici olmalıdır («Server cavab vermir», «İstifadəçi adı və ya
-    /// şifrə səhvdir», «Qovluq tapılmadı») — ümumi «xəta baş verdi» QADAĞANDIR: operator
-    /// nəyi düzəldəcəyini bilməlidir.
-    /// </para>
-    /// </summary>
-    Task<OneCConnectionTest> TestConnectionAsync(
-        OneCServerConnection connection, CancellationToken ct = default);
+    // QEYD: bəzi vaxt burada `TestConnectionAsync` da vardı — SİLİNDİ.
+    // Bağlantı testi ARTIQ <see cref="IErpConnectionTester"/>-in öhdəsindədir və o, hər
+    // üç tipi (Http/Com/File) əhatə edir, DI-yə qeyd olunub və Bağlantı Sihirbazı tarafından
+    // çağırılır. İkinci nüsxə bir müddət üst-üstə düşər, sonra biri dəyişəndə sükutla
+    // ayrılardı — sihirbaz «bağlantı var» deyər, sinxron isə düşərdi.
+    // Bu port yalnız SƏNƏD GƏTİRMƏK üçündür.
 
     /// <summary>
     /// Kursordan SONRAKI keçirilmiş satış sənədlərini gətirir (bir səhifə).
@@ -74,15 +70,6 @@ public sealed record OneCServerConnection(
            + $"Host = {Host}, Port = {Port}, Infobase = {Infobase}, Username = {Username}, "
            + "Password = *** }}";
 }
-
-/// <summary>
-/// Bağlantı testinin nəticəsi.
-/// </summary>
-/// <param name="Ok">Bağlantı quruldumu.</param>
-/// <param name="MessageAz">Operatora göstərilən səbəb — ümumi «xəta» DEYİL.</param>
-/// <param name="Detail">Texniki mətn — YALNIZ log üçün (host/istifadəçi adı sızdıra bilər).</param>
-/// <param name="ElapsedMs">Ölçülən müddət.</param>
-public sealed record OneCConnectionTest(bool Ok, string MessageAz, string? Detail, long ElapsedMs);
 
 /// <summary>
 /// FAZA 6 / Y-44 — satış sənədinin işçi/mağazaya bağlanması üçün axtarışlar.

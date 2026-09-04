@@ -317,6 +317,45 @@ CREATE POLICY tenant_isolation ON kompasos.public_holidays
     USING      (tenant_id = public.current_tenant_id() OR public.current_is_master())
     WITH CHECK (tenant_id = public.current_tenant_id() OR public.current_is_master());
 
+-- ── TƏQVİMİN DOLDURULMASI ───────────────────────────────────────────────────
+--
+-- ⚠️ CƏDVƏL BOŞ YARADILIR VƏ TƏTBİQDƏ ONU DOLDURAN EKRAN YOXDUR.
+--    Bu, bilinən məhdudiyyətdir: təqvim ildə bir dəfə dəyişən istinad
+--    məlumatıdır və onun üçün ayrıca idarəetmə ekranı YAZILMAYIB.
+--    Doldurma HƏLƏLİK buradan — SQL ilə — edilir.
+--
+-- Boş qaldıqda nə olur: illik məzuniyyət `WORKING_DAYS` sayımı yalnız
+--   şənbə/bazarı çıxarır (bayram günü balansdan silinir). Bu, işçinin
+--   əleyhinədir, lakin heç nəyi sındırmır.
+--
+-- ⚠️ TARİXLƏR HƏR İL DƏYİŞİR: Novruz və Qurban bayramının günləri fərmanla
+--    təyin olunur, həftəsonuna düşən bayram isə iş gününə KEÇİRİLİR
+--    (`is_observed = TRUE`). Aşağıdakı siyahı ŞABLONDUR — icra etməzdən əvvəl
+--    həmin ilin rəsmi fərmanı ilə tutuşdurun.
+--
+-- <TENANT-ID> yerinə öz kirayəçi ID-nizi yazın:
+--   SELECT DISTINCT tenant_id FROM kompasos.employees WHERE is_active;
+--
+-- INSERT INTO kompasos.public_holidays (tenant_id, holiday_date, title_az) VALUES
+--   ('<TENANT-ID>'::uuid, '2026-01-01', 'Yeni il'),
+--   ('<TENANT-ID>'::uuid, '2026-01-02', 'Yeni il'),
+--   ('<TENANT-ID>'::uuid, '2026-01-20', '20 Yanvar'),
+--   ('<TENANT-ID>'::uuid, '2026-03-08', 'Qadınlar günü'),
+--   ('<TENANT-ID>'::uuid, '2026-03-20', 'Novruz'),          -- ⚠️ il-il dəyişir
+--   ('<TENANT-ID>'::uuid, '2026-03-21', 'Novruz'),          -- ⚠️ il-il dəyişir
+--   ('<TENANT-ID>'::uuid, '2026-05-09', 'Qələbə günü'),
+--   ('<TENANT-ID>'::uuid, '2026-05-28', 'Müstəqillik günü'),
+--   ('<TENANT-ID>'::uuid, '2026-06-15', 'Milli Qurtuluş günü'),
+--   ('<TENANT-ID>'::uuid, '2026-06-26', 'Silahlı Qüvvələr günü'),
+--   ('<TENANT-ID>'::uuid, '2026-11-08', 'Zəfər günü'),
+--   ('<TENANT-ID>'::uuid, '2026-11-09', 'Dövlət Bayrağı günü'),
+--   ('<TENANT-ID>'::uuid, '2026-12-31', 'Həmrəylik günü')
+-- ON CONFLICT (tenant_id, holiday_date) DO NOTHING;
+--
+-- Yoxlama:
+--   SELECT holiday_date, title_az FROM kompasos.public_holidays
+--    WHERE tenant_id = '<TENANT-ID>'::uuid ORDER BY holiday_date;
+
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 6) SONRA: yoxlama (uğursuzluqda transaksiya geri qayıdır)

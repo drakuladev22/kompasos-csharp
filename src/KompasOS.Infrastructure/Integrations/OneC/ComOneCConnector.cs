@@ -50,32 +50,6 @@ public sealed class ComOneCConnector : IOneCConnector
 
     public string TypeCode => "Com";
 
-    public Task<OneCConnectionTest> TestConnectionAsync(
-        OneCServerConnection connection, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        var started = Stopwatch.GetTimestamp();
-
-        try
-        {
-            var (connector, session) = Connect(connection);
-            Release(session);
-            Release(connector);
-            return Task.FromResult(new OneCConnectionTest(
-                true, "COM bağlantısı quruldu.", null, ElapsedMs(started)));
-        }
-        catch (ErpConnectionException ex)
-        {
-            return Task.FromResult(new OneCConnectionTest(
-                false, ex.MessageAz, ex.Message, ElapsedMs(started)));
-        }
-        catch (ErpAuthenticationException ex)
-        {
-            return Task.FromResult(new OneCConnectionTest(
-                false, "İstifadəçi adı və ya şifrə səhvdir.", ex.Message, ElapsedMs(started)));
-        }
-    }
-
     public Task<IReadOnlyList<OneCSaleRecord>> FetchSalesAsync(
         OneCServerConnection connection, SyncCursor cursor, int pageSize, CancellationToken ct = default)
     {
