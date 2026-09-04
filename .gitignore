@@ -75,6 +75,23 @@ publish/
 # Yerli permission allowlist (maşına xas)
 .claude/settings.local.json
 
+# ============ Code-signing materialı — HEÇ VAXT repo-ya girmir ============
+# Bu fayllar özəl açar saxlayır. Sızsa, imzanı kim istəsə ata bilər və
+# sertifikat revoke edilməli olur (installer\SIGNING_GUIDE.md).
+*.pfx
+*.p12
+*.snk
+*.pvk
+*.spc
+*.key
+# İxrac olunmuş sertifikatlar (public hissə də olsa təsadüfən private ilə gəlir)
+*.cer
+*.crt
+# Azure Trusted Signing metadata (endpoint/account — sirr deyil, amma
+# maşına xasdır və sign-artifacts.ps1 onu runtime-da yaradır)
+signing-metadata.json
+**/signing-metadata.json
+
 # Yerli konfiqurasiya / sirlər
 *.env
 *.env.*
@@ -103,3 +120,15 @@ $RECYCLE.BIN/
 
 # Local build/publish artefaktları
 dist/
+
+# Vendor multi-tenant registry � sirrl?r (Root PIN-l?r)
+tenants.registry.txt
+**/tenants.registry.txt
+
+
+# Sessiya qaralamaları (fayl-yolu siyahıları — məzmun daşımır)
+mine.txt
+recent.txt
+
+# Visual Studio yerli extensibility parametrləri (maşına xas)
+extensibility.settings.VisualStudio.json

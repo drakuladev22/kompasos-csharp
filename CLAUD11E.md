@@ -1,0 +1,416 @@
+# KompasOS — C# / WPF Miqrasiya Bələdçisi (Claude Code Execution Rules)
+
+Bu fayl kodun necə yazıldığını izah edir — NƏ yazılacağını spesifikasiya deyir.
+Python versiyasının `mm.md`-si C# portuna uyğunlaşdırılıb. Ziddiyyət halında
+bu sənəd üstündür, `docs/SPEC_SUMMARY_CSHARP.md` və SPEC isə biznes-mənbələri.
+
+---
+
+## 0. Mənbələr
+
+- **SPEC (mənbə-həqiqət):** `docs/KOMPASOS_FULL_SPEC_EXTRACTED.md` — 8858 sətir.
+  Bütün biznes-qaydalar, DB sxemi, ekranlar, parametrlər burada.
+- **İşçi xülasə:** `docs/SPEC_SUMMARY_CSHARP.md` — SPEC-in dəqiq rəqəm/hex/qayda çıxarışları.
+- **Prompt-lər (icra qaydası):** `prompt/CSHARP_1_...md` → `CSHARP_8_...md`.
+- **Delivery:** `docs/DELIVERY_REPORT.md` — hansı tag-da nə var, qalan iş.
+
+## 1. Vəziyyət
+
+8 fazadan hər birinin qatları yazılıb + UI shell + V2 features. **Faza qapıları
+artıq YOXDUR** — hər dəyişiklik istənilən qatı toxuna bilər. Yalnız aşağıdakı
+keyfiyyət qapıları qalır (§2).
+
+| Faza | Status | Tag |
+|------|--------|-----|
+| CSHARP-1 | Layihə + dizayn + real Postgres | ✅ `csharp-baseline`, `csharp-1-complete` |
+| CSHARP-2 | RBAC + 64 permission + hardlock | ✅ `csharp-2-complete` |
+| CSHARP-3 | PIN/2FA/Session + ONNX Face | ✅ `csharp-3-onnx` (model faylları drop-in gözləyir) |
+| CSHARP-4 | Worker use-case + KioskMainView | ✅ `ui-shell` |
+| CSHARP-5 | Fine calc + Excel | ✅ `csharp-5-partial` |
+| CSHARP-6 | Root Control 23 param + WPF | ✅ `ui-shell` |
+| CSHARP-7 | 1C/Telegram/Webhook + Inno Setup | ✅ `csharp-7-partial` |
+| CSHARP-8 | Publish + V2 (analytics, fraud, canary, a11y) | ✅ `v1.0-csharp-partial`, `v2-features` |
+
+Repo: https://github.com/drakuladev22/kompasos-csharp
+
+---
+
+## 2. Keçilməli qapılar
+
+Hər dəyişiklikdən sonra HAMISI keçməlidir:
+
+```powershell
+$env:PATH = "$env:PATH;C:\Program Files\dotnet"
+dotnet build KompasOS.sln --no-restore    # 0 warning, 0 error
+dotnet test  KompasOS.sln --no-build --logger "console;verbosity=minimal"
+```
+
+Ölçüldü: build ~1s, test ~2s, hazırda **90 test yaşıl** (79 Core + 11 Infrastructure).
+
+**WDAC qeyd (bu maşın):** Windows Application Control kod dəyişikliyindən sonra
+fresh-build DLL-ləri `0x800711C7` ilə bloklaya bilər. Semptom: `dotnet test`
+"Could not load file or assembly ... Application Control policy has blocked" atır.
+Həll:
+
+```powershell
+Get-ChildItem . -Recurse -Include *.dll | Unblock-File
+dotnet test tests/KompasOS.Core.Tests --no-build          # ayrıca işlət
+dotnet test tests/KompasOS.Infrastructure.Tests --no-build
+```
+
+WDAC ping-pong davranışı ilə bir test qrupu ilkin build-da tanımaya bilər — 2-ci
+`--no-build` çağırışı adətən keçir. Sistem konfiqurasiyasıdır, kod dəyişikliyi ilə əlaqəsi yoxdur.
+
+**Publish yalnız single-file-dır** (WDAC bypass — bax §7):
+
+```powershell
+dotnet publish src/KompasOS.UI -c Release
+# → publish/KompasOS/KompasOS.UI.exe (~340 MB, hər şey bundle)
+```
+
+Runtime yoxlaması: `Start-Process publish/KompasOS/KompasOS.UI.exe` — 5 saniyə
+canlı qalmalı, log-da `Postgres HealthCheck OK` görünməli.
+
+---
+
+## 3. Arxitektura qaydaları
+
+### Qat sırası pozulmur
+
+```
+Core (Domain + UseCases + Interfaces)  ←  Infrastructure  ←  UI
+```
+
+- **`KompasOS.Core` heç vaxt** `Supabase`, `Npgsql`, `Isopoh.Cryptography.Argon2`,
+  `Otp.NET`, `Microsoft.ML.OnnxRuntime`, `OpenCvSharp` istinad etmir. Yalnız
+  BCL və `CommunityToolkit.Mvvm` (source generators, runtime asılılığı yoxdur).
+- **Portlar** `Core/Interfaces/` altında **interface** olaraq təyin olunur,
+  `Infrastructure/` altında implementasiya olunur.
+- Port yalnız domen tipləri qaytarırsa `Core/Interfaces/`-ə gedir; UseCase-lə
+  bağlı struktur qaytarırsa **use-case faylının yanında** təyin olunur (əks halda
+  Core → UseCase asılılığı yaranır).
+- `KompasOS.Infrastructure` yalnız `Core`-a bilir. UI-a istinad etmir.
+- `KompasOS.UI` həm `Core`, həm `Infrastructure`-a bilir.
+
+.NET-in project referens qraf-ı bu qatı SƏRT tətbiq edir — Python-dakı folder
+konvensiyasından fərqli olaraq compile-time yoxlanır.
+
+### Modullar bir-birinə birbaşa müraciət etmir (hadisə əsaslı)
+
+Aggregate-lər hadisələri DƏRHAL yaymır — `AggregateRoot.RecordEvent()` ilə
+toplayır, use-case save-dən SONRA `CollectEvents()` ilə götürür və dispatcher-ə
+verir. Rollback halında hadisə heç vaxt yayılmır (§4).
+
+Bax: `Core/Domain/AggregateRoot.cs`, `Core/Interfaces/IDomainEventDispatcher.cs`.
+
+### Çox-aqreqatlı əməliyyat = koordinasiya (Saga tərzi)
+
+Tək aqreqata toxunan əməliyyat sadə transaction-la kifayətlənir.
+`MorningCheckInUseCase` iki aqreqatı (employee.credentials + attendance_record)
++ face gate + audit dörd yolu koordinasiya edir; uğursuzluqda kompensasiya
+lazımdır. Hazırda bunu bircə tranzaksiya-atomu təmin etmir; **bu qalıq iş**
+CSHARP-8 QA-də qeyd olunub.
+
+---
+
+## 4. Kod yazma qaydaları
+
+### Placeholder QADAĞANDIR
+
+`// TODO`, `throw new NotImplementedException()` (interface imzasından başqa),
+`return null!;` ilə susdurma — YOXDUR. Hər fayl istehsalata hazır və tam
+yazılmış olmalıdır.
+
+**İSTİSNA:** ONNX modelləri (RetinaFace, ArcFace, MiniFASNet) hardware/lisenziya
+səbəbindən drop-in gözlənilir. `FaceEncoder.Encode()` və `CameraManager` real
+model faylları olmadıqda `IsReady=false` qaytarır, use-case-lər isə
+`FaceGateOutcome.NotApplicable`-a keçir. Bu bir TODO deyil — **möhtəşəm
+deqradasiya paternidir** (SPEC Faza 3 FAZA 5 tələbi) və `docs/Assets/models/README.md`-də
+konkret hansı fayl gözlədiyi yazılıb.
+
+### Şərhlər NİYƏ-ni izah edir, NƏ-ni yox
+
+Modul başlığında və qeyri-aşkar qərarların yanında **niyə belə seçildiyi və
+alternativin niyə rədd edildiyi** yazılır. Nümunə (`PermissionGuard.cs`):
+
+> **RootOnlyTarget yoxlaması niyə var:** hardlock aktoru filtrelemek yetmir —
+> Root öz-özünə ROOT_ONLY flag-ı CEO-ya "verə bilər" görünərdi. Hədəf yoxlaması
+> struktur zəmanətin İKİNCİ qatıdır (birinci — hardlock, ikinci — hədəf rolu).
+
+Yeni kod yazarkən mövcud fayllardakı şərh sıxlığını təkrarla.
+
+### Dil
+
+Bütün şərhlər, XML `<summary>`, istifadəçi mesajları və log açarları
+**Azərbaycan dilindədir**. Class/method/enum adları ingiliscədir.
+
+### Vaxt
+
+Bütün `DateTimeOffset` **UTC** olmalıdır. **Domain kodu `DateTime.Now` və
+`DateTimeOffset.Now` çağırmır** — `IServerClock` portu istifadə olunur ki,
+vaxt-həssas qaydalar (lockout, timeout, etiraz pəncərəsi) deterministik test
+oluna bilsin.
+
+**İSTİSNA:** UI ViewModel-də `DispatcherTimer` görüntü üçün `DateTime.Now`
+çağıra bilər (`MainWindow.xaml.cs` clock tick) — biznes qərar yolu deyil.
+
+**TIME-1 struktur zəmanəti:** DB tərəfində `enforce_server_created_at`
+BEFORE INSERT trigger-i `attendance_records`, `fines`, `audit_logs` və s. üzərində
+client-verilən `created_at`-i `now()` ilə əvəzləyir. Kod tərəfi eyni qaydanı
+`IServerClock` ilə tətbiq edir — **İKİ yer**, ikisi də zəruri.
+
+### SQL
+
+100% parameterized (`@name`). Npgsql-də `cmd.Parameters.AddWithValue(...)`.
+Dinamik `WHERE`/`SELECT` fraqmentləri yalnız **sabit sətir siyahısından** qurulur
+(`DiscoverColumnsAsync` → sütun adları) və şərhdə "sabit siyahıdan" qeyd olunur.
+
+---
+
+## 5. Təhlükəsizlik zəmanətləri (HARDCODED — dəyişdirilmir)
+
+Bunlar "modul" DEYİL, struktur zəmanətlərdir və `system_limits` Feature Toggle
+ilə söndürülə bilməz:
+
+- **Anti-fraud vəzifə ayrılığı** — `can_verify_returns`, `can_override_return_time`,
+  `can_issue_fines`, `can_publish_fines`, `can_resolve_sync_conflicts`,
+  `can_approve_dual_control_override` heç vaxt `StoreManager`/`Seller`-ə verilmir.
+  Kodda tətbiq: `PermissionCatalog.IsCameraOnly` + `PermissionGuard.CanGrant`
+  `"CameraOnly"` reason kodu.
+- **SEC-001** — kamera-tipli rol dual-control təsdiqini daşıya bilməz.
+- **Strict Hierarchy Guard** — `RoleGuard.CanActOn(actor, target) = actor < target`
+  STRICT (bərabər DEYİL).
+- **Self-Escalation Guard** — aktor öz ID-si ilə hədəf ID-si eyni olsa bloklanır.
+- **Dörd-pilləli hardlock** — `HardlockLevel` (`None/Delegable/RootCeo/RootOnly`);
+  Root-un özü belə ROOT_ONLY-ni CEO-ya verə bilmir.
+- **Vaxt-möhürü client-dən qəbul edilmir (TIME-1)** — həm `IServerClock`, həm DB trigger.
+
+Hər qayda **İKİ yerdədir**:
+- Kodda (`Core/Domain/Auth/`)
+- DB trigger-ində (`enforce_permission_hardlock`, `enforce_server_created_at`, s.)
+
+Birini dəyişəndə DİGƏRİ də dəyişməlidir.
+
+### Audit yazısı istisna udmur
+
+`IAuditLog.WriteAsync()` uğursuz olarsa bütün əməliyyat geri qaytarılır —
+məcburi olan bir şeyin sükutla buraxılması onu məcburi olmaqdan çıxarır.
+Loglama fallback-i **əlavə** ola bilər (Serilog-a), amma exception AŞAĞIYA
+buraxılmalıdır. Hazırkı `SupabaseAuditLog`-un davranışı bu qaydaya uyğundur
+(bax `Infrastructure/Database/SupabaseAuditLog.cs` başlığı).
+
+### Bunlardan KƏNARDA qalan hər şey soft-coded-dir
+
+Yeni sabit ədəd yazmazdan əvvəl özünüzə sual verin: bu, yuxarıdakı struktur
+zəmanətlərdən biridirmi? Deyilsə, yeri `system_limits`-dədir.
+
+| Nə | Hara yazılır | Kodda oxunur |
+|---|---|---|
+| Limit / taymaut | `RootControlCatalog` + DB `system_limits` | `IRootControlService.GetAsync(...)` |
+| Yeni icazə flag-i | `PermissionCatalog._all` + DB `permission_flags` | `PermissionServiceExtensions.HasPermissionAsync(user, Permission.X)` |
+
+Sinifdəki sabit YALNIZ **fallback** ola bilər (məs. `PinPolicy.Default`,
+`FaceControlPolicy.Default`) və şərhində bunun fallback olduğu, həqiqi mənbənin
+`system_limits` olduğu YAZILMALIDIR.
+
+### ÜÇÜNCÜ hal: «Root parametri DEYİL» — qəbul edilmiş qərar
+
+Bəzi sabitlər nə fallback, nə də struktur zəmanətdir: TƏRİFİN özüdür və Root-a
+verilsəydi mənasını itirərdi. Siyahı BAĞLIDIR:
+
+| Sabit | Yer | Niyə Root parametri deyil |
+|---|---|---|
+| `FormatVersion = 1` | `ConfigManager.cs` | Fayl formatının özü — Root-un ondan xəbəri yoxdur, versiya artımı kod dəyişikliyi ilə gəlir |
+| `Iterations = 200_000` (PBKDF2) | `ConfigManager.cs` | Kriptoqrafik zəmanət parametri; Root aşağı endirsəydi config sındırıla bilərdi |
+| `Salt = "kompasos-v1"` | `ConfigManager.cs` | Sabit salt (per-record salt Argon2-da) — Root parametri olsaydı köhnə config oxunmazdı |
+| `MinRejectReasonLength = 10` | `AttendanceApprovalUseCase.cs` | Human-erqonomikası: qısa səbəb sükutla təsdiq kimi işləmir. Root onu 0-a endirsəydi ştrix boş göndərilərdi |
+| `1e-9` (kosinus/pearson epsilon) | `FaceEncoder.cs`, `FraudDetectionUseCase.cs` | Sıfıra bölünmə mühafizəsi — Root parametri deyil, riyazi zərurət |
+| `channel bounded/unbounded seçimi` | `CameraManager.cs` | `SingleReader=true` + `Unbounded` — kamera thread modelinin özü, Root Toggle-la fərqli deyil |
+| `NpgsqlDbType.TimestampTz` | `SupabaseAuditLog.cs`, `SupabaseEmployeeCredentialsStore.cs` | SQL tipinin fiziki forması — Root parametri olsaydı sxema uyğunsuzluğu yaranardı |
+| `LIMIT 200` (employee list) | `SupabaseEmployeeDirectory.cs` | UI dropdown-un ekranı sığdırma həddi; biznes mənası yoxdur |
+
+Bu sabitlər üçün şərh şablonu FƏRQLİDİR: "fallback" yazılmır, **niyə Root parametri olmadığı** yazılır.
+
+---
+
+## 6. Naxışlar (mövcud kodu təkrarla)
+
+### Use case
+
+```csharp
+public sealed class XUseCase
+{
+    private readonly IXRepository _repo;
+    private readonly IAuditLog _audit;
+    private readonly IServerClock _clock;
+
+    public async Task<Result> DoSomethingAsync(Guid actorId, ..., CancellationToken ct = default)
+    {
+        // 1. səlahiyyət (açıq istisna atır, sükutla "heç nə etmə" DEYİL)
+        if (!await _permissions.HasPermissionAsync(actorId, Permission.X, ct))
+            throw new UnauthorizedAccessException("...");
+
+        // 2. domen qaydası entity-də
+        entity.Mutate(...);
+
+        // 3. yazma
+        await _repo.SaveAsync(entity, ct);
+
+        // 4. audit (istisna udulmur — geriyə buraxılır)
+        await _audit.WriteAsync("x.done", actorId, ct);
+
+        // 5. bildiriş (lazımsa)
+        // ...
+        return result;
+    }
+}
+```
+
+### AggregateRoot + hadisə
+
+`Core/Domain/AggregateRoot.cs` istifadə et:
+
+```csharp
+public sealed class SomeAggregate : AggregateRoot
+{
+    public void Change() {
+        // ...
+        RecordEvent(new SomethingChanged(Id));  // yayılmır, TOPLANIR
+    }
+}
+
+// Use case:
+var events = aggregate.CollectEvents();
+await _repo.SaveAsync(aggregate, ct);          // commit
+await _dispatcher.DispatchAllAsync(events, ct); // save UĞURLU sonra
+```
+
+Save uğursuz olsa hadisə heç vaxt yayılmır — çünki `DispatchAll` `Save`-dən
+SONRA çağırılır.
+
+### Repository (Infrastructure)
+
+- Sinif `IXStore` interface-ni implementasiya edir (Core-da təyin olunub).
+- Npgsql `NpgsqlDataSource` singleton-u lazy `SemaphoreSlim` gate-i ilə qurulur.
+- Parametrized SQL — hər dəyər `@name` ilə.
+- `information_schema` üzərindən schema-adaptive query-lər (nümunə: `SupabaseEmployeeDirectory.DiscoverColumnsAsync`).
+
+### View / ViewModel (WPF MVVM)
+
+- ViewModel `CommunityToolkit.Mvvm.ComponentModel.ObservableObject`-dan törənir.
+- `[ObservableProperty]` və `[RelayCommand]` attribute-ları.
+- View code-behind yalnız `InitializeComponent()` + `DataContext = vm` + `Loaded += ...`.
+- Biznes məntiqi View-də DEYİL, ViewModel-də.
+- View data-driven olur, XAML DataTemplate-lərlə (nümunə: RootControlCenterView-in `ParamRowTemplate`).
+
+### Ekran naviqasiyası
+
+`INavigationService.NavigateTo(route)` — routes App.xaml.cs-də qeydiyyat.
+Kod-da `nav.NavigateTo("kiosk")`, XAML-də `Command="{Binding ...NavigateCommand}" CommandParameter="kiosk"`.
+
+---
+
+## 7. Baza + Deployment
+
+### Baza
+
+Bu port DB-ni idarə ETMİR — Python versiyası saxlayır. Bizim rolumuz:
+
+- **Yalnız oxu:** `information_schema` və `pg_catalog` üzərindən sxema kəşfi
+- **Sxema-adaptive query-lər** — RLS və mövcud sütunlara uyğunlaşır
+- **CRUD:** `kompasos.employees`, `kompasos.attendance_records`, `kompasos.system_limits`,
+  `kompasos.audit_logs`, `kompasos.user_permission_overrides`, s.
+- **Miqrasiya YOX** — DB-nin özü Python quraşdırıcısı ilə idarə olunur
+
+### Deployment
+
+Publish yalnız **single-file**:
+
+```powershell
+dotnet publish src/KompasOS.UI -c Release
+```
+
+**Niyə single-file:** Windows Application Control (WDAC) publish qovluğundakı
+ayrı-ayrı DLL-ləri `0x800711C7` ilə bloklayır. Bundle bunu keçir (extract-to-temp
++ trust chain).
+
+**csproj default-ları** (fərqli lazım olarsa CLI-də override et):
+- `PublishSingleFile=true`
+- `SelfContained=true`
+- `RuntimeIdentifier=win-x64` (Release-də)
+- `IncludeNativeLibrariesForSelfExtract=true`
+
+**Setup.exe** üçün `installer/KompasOS.iss` Inno Setup skripti hazırdır —
+istifadəçi sertifikatı olduqda `SignTool` sətrini uncomment et.
+
+**Config yolları:**
+- Şifrəli config: `%PROGRAMDATA%\KompasOS\kompasos.config` (AES-256-GCM)
+- Loglar: `%PROGRAMDATA%\KompasOS\logs\kompasos-YYYY-MM-DD.log` (30 gün)
+- Bootstrap: `KompasOS.UI.exe --onboard-config` env var-la
+- Diaqnostik dump: `KompasOS.UI.exe --dump-schema` → `schema-snapshot.json`
+
+---
+
+## 8. Tez-tez lazım olan yerlər
+
+| Nə | Harada |
+|---|---|
+| İcazə flag kataloqu (64 flag) | `Core/Domain/Auth/PermissionCatalog.cs` |
+| Rol iyerarxiyası | `Core/Domain/Auth/SystemRole.cs`, `RoleGuard.cs` |
+| Hardlock qaydaları | `Core/Domain/Auth/PermissionGuard.cs`, `HardlockLevel.cs` |
+| ROOT parametrləri (23) | `Core/Domain/RootControl/RootControlParameter.cs` (kataloq) + DB `system_limits` |
+| Vaxt portu | `Core/UseCases/MorningCheckInUseCase.cs` (`IServerClock`), `Infrastructure/Database/SystemClock.cs` |
+| Audit portu (istisna udmur) | `Core/UseCases/PinAuthUseCase.cs` (`IAuditLog`), `Infrastructure/Database/SupabaseAuditLog.cs` |
+| PIN hash + lockout | `Core/UseCases/PinAuthUseCase.cs`, `Infrastructure/Security/Argon2PinHasher.cs` |
+| Face Control (ONNX) | `Infrastructure/FaceControl/` (`FaceEncoder`, `AntiSpoofingService`, `FaceEnrollmentService`, `FaceVerificationService`) |
+| Anti-fraud (dublik + collusion) | `Core/UseCases/FraudDetectionUseCase.cs` |
+| Canary rollout + rollback | `Core/UseCases/CanaryRolloutUseCase.cs` |
+| Kamera thread modeli (SPEC Faza 12.1) | `Infrastructure/FaceControl/CameraManager.cs` — dedicated Task + `Channel<T>` |
+| Config şifrələmə (AES-256-GCM) | `Infrastructure/Security/ConfigManager.cs` |
+| Route-əsaslı naviqasiya | `UI/Services/NavigationService.cs` — `nav.Register("route", typeof(TView))` |
+| Recovery (Ctrl+Shift+K) | `UI/Views/Recovery/RecoveryView.xaml`, `MainWindow.xaml.cs`-də KeyBinding |
+| Root Control 23 param UI | `UI/Views/RootControl/RootControlCenterView.xaml` — 4 tab, data-template ilə tip-uyğun redaktor |
+| Analytics (LiveChartsCore) | `UI/Views/Analytics/AnalyticsView.xaml` |
+| Dizayn tokenləri | `UI/Themes/KompasColors.xaml/.Light/.Dark`, `KompasTypography.xaml`, `KompasSpacing.xaml` |
+
+### Mühit dəyişənləri
+
+| Açar | Boş ola bilər? | Nəticə |
+|---|---|---|
+| `KOMPASOS_ONBOARD_PG_DSN` | ✅ (yalnız onboard rejimi) | Bootstrap zamanı config-ə yazılır |
+| `KOMPASOS_ONBOARD_SUPABASE_URL`, `_ANON` | ✅ | REST client üçün — hazırda istifadə olunmur |
+| `DOTNET_CLI_TELEMETRY_OPTOUT`, `DOTNET_NOLOGO` | ✅ | Build çıxışını təmizləyir |
+
+### Runtime asılılıqlar
+
+15+ NuGet paketi. Kritik olanlar:
+- **MaterialDesignThemes 5.1** — `MaterialDesign3.Defaults.xaml` (5.x-də yeni ad)
+- **Supabase 1.1** və **Npgsql 8.0.5** — REST + direct pooler (biz Npgsql-dan istifadə edirik)
+- **Microsoft.ML.OnnxRuntime 1.20.1** — Face Control
+- **LiveChartsCore.SkiaSharpView.WPF 2.0-rc5.4** — Analytics (NU1701 warning-i suppress edilib — WPF-də normal işləyir)
+
+## 9. Spesifikasiyadan qəsdli deviasiyalar (C# porta xas)
+
+Bunlar səhv deyil — sənədləşdirilmiş qərarlardır:
+
+| Deviasiya | Səbəb |
+|---|---|
+| dlib əvəzinə **ONNX/InsightFace** | LFW 99.86% (dlib 99.38%) + cross-platform + daha yaxşı C# ekosistem |
+| Supabase REST əvəzinə **Npgsql birbaşa** | `.env`-də `SUPABASE_URL`/`ANON_KEY` boşdur, `DATABASE_URL` var; Python versiyası da eyni yolla |
+| 232 ROOT parametri əvəzinə **23** | Prompt yeniləməsi — 200+ texniki parametr kodda sabit qalır (thread sayı, timeout batch) |
+| Single-file publish default | WDAC ayrı DLL-ləri bloklayır (0x800711C7) |
+| Face Control impl-i placeholder | Model faylları (~400 MB) sonrakı iterasiyada drop edilir; framework hazırdır |
+
+---
+
+## 10. Qalan iş
+
+Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
+
+1. **Real Face Control impl-i** — ONNX model faylları + preprocessing pipeline
+2. **CameraManager** — real `VideoCapture.Read` OpenCvSharp ilə
+3. **Sxema-adaptive digər sorğular** — bəzi query-lər hələ hardcoded sütun adlarına bağlıdır
+4. **PDF payslip (QuestPDF)** — struktur hazırdır, template lazımdır
+5. **Vendor DB (mərkəzi)** — canary rollout üçün ayrı Postgres/Supabase bağlantısı
+6. **Tenant multi-isolation** — hazırda tək tenant; çoxlu tenant üçün `tenant_id` parametrinin bütün query-lərə düşməsi lazımdır
+7. **Deep integration test-lər** — hazırkı 87 test unit-səviyyəlidir, real DB üzərində E2E lazımdır
