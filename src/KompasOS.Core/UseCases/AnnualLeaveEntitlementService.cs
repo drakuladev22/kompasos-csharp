@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Collections.Generic;
 using KompasOS.Core.Domain.AnnualLeave;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Policies;
@@ -33,13 +34,23 @@ public sealed class AnnualLeaveEntitlementService
     private readonly ISystemLimits _limits;
     private readonly IEmployeeRepository _employees;
     private readonly IAnnualLeaveRepository _repo;
+    private readonly IHolidayCalendar? _holidays;
 
+    /// <param name="holidays">
+    /// Rəsmi bayram təqvimi. <b>Opsionaldır və bu, bilərəkdən seçimdir</b> — digər
+    /// asılılıqlardan fərqli olaraq (bax <see cref="AnnualLeaveUseCase"/> ctor şərhi)
+    /// təqvimin YOXLUĞU hesablamanı SƏHV etmir, yalnız işçiyə bir az az əlverişli edir.
+    /// Məcburi etsəydik, təqvim portu olmayan hər quraşdırmada məzuniyyət təsdiqi TAM
+    /// dayanardı — qoruma öz istifadəçisini cəzalandırardı.
+    /// </param>
     public AnnualLeaveEntitlementService(
-        ISystemLimits limits, IEmployeeRepository employees, IAnnualLeaveRepository repo)
+        ISystemLimits limits, IEmployeeRepository employees, IAnnualLeaveRepository repo,
+        IHolidayCalendar? holidays = null)
     {
         _limits = limits ?? throw new ArgumentNullException(nameof(limits));
         _employees = employees ?? throw new ArgumentNullException(nameof(employees));
         _repo = repo ?? throw new ArgumentNullException(nameof(repo));
+        _holidays = holidays;
     }
 
     /// <summary>
@@ -137,7 +148,26 @@ public sealed class AnnualLeaveEntitlementService
 
         var raw = await _limits.GetStringAsync(scope, SystemLimitKey.AnnualLeaveDayCountMode, ct)
             .ConfigureAwait(false);
-        return AnnualLeavePolicy.CountLeaveDays(startDate, endDate, AnnualLeavePolicy.ParseDayCountMode(raw));
+        var mode = AnnualLeavePolicy.ParseDayCountMode(raw);
+
+        // Təqvim rejimində bayram sorğusu ARTIQDIR — hər gün onsuz da sayılır.
+        IReadOnlySet<DateOnly>? holidays = null;
+        if (mode == LeaveDayCountMode.WorkingDays && _holidays is not null)
+        {
+            try
+            {
+                holidays = await _holidays
+                    .HolidaysBetweenAsync(scope, startDate, endDate, ct).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Təqvim oxunmasa hesablama DAYANMIR: bayramsız say işçiyə bir az az
+                // əlverişlidir, lakin məzuniyyət təsdiqinin tam dayanmasından yaxşıdır.
+                holidays = null;
+            }
+        }
+
+        return AnnualLeavePolicy.CountLeaveDays(startDate, endDate, mode, holidays);
     }
 
     /// <summary>Doqquz Root parametrinin BİR yerdən oxunması.</summary>

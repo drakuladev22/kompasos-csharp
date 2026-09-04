@@ -77,6 +77,13 @@ public class LiveSchemaTableContractTests
                 + "SupabaseOfflineBufferDrain NotSupportedException atır — qalıq sayı sükutla 0 qaytarılmır. "
                 + "Y-49: DDL HAZIRDIR — installer/migrations/003-db-switch-and-reminders.sql. "
                 + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
+            ["kompasos.public_holidays"] =
+                "FAZA 6: rəsmi bayram təqvimi. DİGƏRLƏRİNDƏN FƏRQLİ OLARAQ SupabaseHolidayCalendar "
+                + "istisna ATMIR, boş dəst qaytarır — bayramsız gün sayımı YENƏ DÜZGÜNDÜR (sadəcə "
+                + "işçiyə bir az az əlverişlidir), istisna isə təqvimi doldurulmamış hər kirayəçidə "
+                + "məzuniyyət təsdiqini TAM dayandırardı. DDL HAZIRDIR — "
+                + "installer/migrations/003-db-switch-and-reminders.sql (HİSSƏ 5). "
+                + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
             ["kompasos.payment_reminders_log"] =
                 "T-07: yalnız v_license_payment_reminders VIEW-u var, o isə göndəriş faktını saxlaya bilmir. "
                 + "SupabaseSentReminderLog NotSupportedException atır — təkrar/itmiş xatırlatma riski gizlədilmir. "

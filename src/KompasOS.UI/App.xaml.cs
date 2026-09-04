@@ -259,6 +259,11 @@ public partial class App : Application
                 // yerdən çağırılmırdı, yəni şəbəkə kəsiləndə yazılan davamiyyət hadisələri
                 // şəbəkə qayıtdıqdan sonra da itmiş qalırdı.
                 services.AddHostedService<KompasOS.Infrastructure.Persistence.OfflineBufferDrainService>();
+                // Y-48: Postgres tərəfindəki `offline_buffer` cədvəlini boşaldan worker.
+                // Əvvəl `FlushAsync` yalnız `flush_requested_at` yazıb MÖVCUD OLMAYAN bir
+                // prosesə güvənirdi — DB keçidi «N yazı sinxronlaşdırıla bilmədi» ilə əbədi
+                // dayanırdı. Bu, LOKAL SQLite buferi deyil (yuxarıdakı sətir onudur).
+                services.AddHostedService<KompasOS.Infrastructure.Persistence.PostgresOfflineBufferWorker>();
                 // Kiosk terminal PIN authenticator — Python `PinHandshakeUseCase` portu.
                 // Argon2 verify + PinThrottle + MachineIdentity. KioskShellViewModel istifadə edir.
                 services.AddSingleton<IKioskPinAuthenticator, KompasOS.Infrastructure.Security.Argon2KioskPinAuthenticator>();
@@ -403,6 +408,11 @@ public partial class App : Application
                 // Y-28: hüquq hesablayıcısı — doqquz `ANNUAL_LEAVE_*` Root parametrini oxuyan
                 // YEGANƏ yer. `AnnualLeaveUseCase` onu MƏCBURİ aslılıq kimi alır, yoxsa təsdiq
                 // anında çıxılacaq gün sayı yenə çağırandan gələrdi.
+                // Rəsmi bayram təqvimi — WORKING_DAYS sayımı bayram gününü balansdan
+                // çıxarmasın deyə. Cədvəl yoxdursa boş dəst qaytarır (istisna ATMIR):
+                // bayramsız hesablama yenə düzgündür, sadəcə işçiyə az əlverişlidir.
+                services.AddSingleton<KompasOS.Core.Interfaces.IHolidayCalendar,
+                    KompasOS.Infrastructure.Database.SupabaseHolidayCalendar>();
                 services.AddSingleton<KompasOS.Core.Application.AnnualLeave.AnnualLeaveEntitlementService>();
                 services.AddSingleton<KompasOS.Core.Application.AnnualLeave.AnnualLeaveUseCase>();
 

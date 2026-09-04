@@ -334,3 +334,48 @@ COMMIT;
 -- Geri qaytardıqdan sonra dörd axın yenidən `NotSupportedException` atacaq —
 -- bu, QƏSDƏN belədir (sükutla yanlış davranışdansa açıq dayanma).
 -- ═══════════════════════════════════════════════════════════════════════════
+
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- HİSSƏ 5 — kompasos.public_holidays (FAZA 6, illik məzuniyyət gün sayımı)
+-- ═══════════════════════════════════════════════════════════════════════════
+--
+-- ⚠️ NİYƏ LAZIMDIR: `AnnualLeavePolicy.CountLeaveDays` WORKING_DAYS rejimində
+--    yalnız şənbə/bazarı çıxarırdı. Rəsmi bayram günü işçinin balansından
+--    SİLİNİRDİ — yəni qayda işçinin ƏLEYHİNƏ səhv edirdi.
+--
+-- ⚠️ NİYƏ KODA YAZILMADI: Azərbaycanda bayram tarixləri hər il fərmanla təyin
+--    olunur (Novruz/Qurban dəyişir, həftəsonuna düşən bayram iş gününə
+--    KEÇİRİLİR). Koda yazılmış siyahı hər yanvar köhnələrdi.
+--
+-- Cədvəl BOŞ qalsa nə olur: heç nə sınmır — hesablama bayramsız davam edir
+--   (mövcud davranışın eynisi). `IHolidayCalendar` qəsdən istisna ATMIR,
+--   çünki təqvimi doldurulmamış kirayəçidə məzuniyyət təsdiqi tam dayanardı.
+
+CREATE TABLE IF NOT EXISTS kompasos.public_holidays (
+    tenant_id    uuid        NOT NULL,
+    holiday_date date        NOT NULL,
+    title_az     text        NOT NULL,
+    -- Həftəsonuna düşdüyü üçün KEÇİRİLMİŞ iş günü: audit «niyə bu gün
+    -- bayramdır?» sualına cavab tapmalıdır.
+    is_observed  boolean     NOT NULL DEFAULT FALSE,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    created_by   uuid,
+
+    CONSTRAINT public_holidays_pkey PRIMARY KEY (tenant_id, holiday_date),
+    CONSTRAINT chk_public_holidays_title CHECK (char_length(TRIM(BOTH FROM title_az)) >= 2)
+);
+
+COMMENT ON TABLE kompasos.public_holidays IS
+    'Rəsmi bayram təqvimi (per-tenant). Boş qalsa illik məzuniyyət gün sayımı '
+    'bayramsız davam edir — bu, işçinin əleyhinədir, lakin heç nəyi sındırmır.';
+
+CREATE INDEX IF NOT EXISTS idx_public_holidays_range
+    ON kompasos.public_holidays (tenant_id, holiday_date);
+
+ALTER TABLE kompasos.public_holidays ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS public_holidays_tenant_isolation ON kompasos.public_holidays;
+CREATE POLICY public_holidays_tenant_isolation ON kompasos.public_holidays
+    USING (tenant_id = public.current_tenant_id() OR public.current_is_master())
+    WITH CHECK (tenant_id = public.current_tenant_id() OR public.current_is_master());

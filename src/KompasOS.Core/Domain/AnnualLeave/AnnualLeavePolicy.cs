@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace KompasOS.Core.Domain.AnnualLeave;
 
@@ -242,16 +243,23 @@ public static class AnnualLeavePolicy
     /// </para>
     ///
     /// <para>
-    /// <b>MƏLUM BOŞLUQ:</b> <see cref="LeaveDayCountMode.WorkingDays"/> yalniz şənbə/bazari
-    /// çixarir — RƏSMİ BAYRAMLARI yox, çünki sistemdə bayram təqvimi portu HƏLƏ YOXDUR.
-    /// Bu, işçinin ƏLEYHİNƏdir (bayram günü balansdan çixir), ona görə sükutla
-    /// örtülmür: bayram təqvimi əlavə ediləndə bu metod onu da qəbul etməlidir.
+    /// <b>Rəsmi bayramlar:</b> <paramref name="holidays"/> veriləndə <c>WORKING_DAYS</c>
+    /// rejimi onları da çıxarır. Verilmədikdə (təqvim doldurulmayıb) hesablama YENƏ
+    /// DÜZGÜNDÜR — sadəcə işçiyə bir az az əlverişlidir. Bu səbəbdən
+    /// <see cref="KompasOS.Core.Interfaces.IHolidayCalendar"/> boş dəst qaytarır, istisna
+    /// atmır: qoruma öz istifadəçisini cəzalandırmamalıdır (təqvimi doldurulmamış kirayəçidə
+    /// məzuniyyət təsdiqi TAM dayanardı).
     /// </para>
     /// </summary>
-    public static decimal CountLeaveDays(DateOnly startDate, DateOnly endDate, LeaveDayCountMode mode)
+    public static decimal CountLeaveDays(
+        DateOnly startDate, DateOnly endDate, LeaveDayCountMode mode,
+        IReadOnlySet<DateOnly>? holidays = null)
     {
         if (endDate < startDate) return 0m;
 
+        // Təqvim rejimində bayram da GÜNdür: «1–10 iyul» on təqvim günüdür, bayram olub-
+        // olmamasından asılı olmayaraq. Bayramı burada da çıxarsaydıq, iki rejim arasindaki
+        // fərq itərdi.
         if (mode == LeaveDayCountMode.CalendarDays)
             return endDate.DayNumber - startDate.DayNumber + 1;
 
@@ -259,6 +267,7 @@ public static class AnnualLeavePolicy
         for (var d = startDate; d <= endDate; d = d.AddDays(1))
         {
             if (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
+            if (holidays is not null && holidays.Contains(d)) continue;
             days++;
         }
         return days;

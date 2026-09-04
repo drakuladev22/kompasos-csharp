@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using KompasOS.Core.Domain.AnnualLeave;
 using Xunit;
 
@@ -205,6 +206,56 @@ public class AnnualLeavePolicyTests
         Assert.True(AnnualLeavePolicy.CarryoverStillUsable(new DateOnly(2026, 3, 31), deadline));
         Assert.False(AnnualLeavePolicy.CarryoverStillUsable(new DateOnly(2026, 4, 1), deadline));
     }
+
+    // ─────────────── rəsmi bayramlar ───────────────
+
+    /// <summary>
+    /// Rəsmi bayram günü İŞ GÜNÜ sayılmır — əvvəl sayılırdı və işçinin balansından
+    /// silinirdi, yəni qayda onun ƏLEYHİNƏ səhv edirdi.
+    /// </summary>
+    [Fact]
+    public void Public_holidays_are_not_counted_as_working_days()
+    {
+        // 1–10 iyul 2026: 8 iş günü. 2 iyul bayram olsa → 7.
+        var start = new DateOnly(2026, 7, 1);
+        var end = new DateOnly(2026, 7, 10);
+        var holidays = new HashSet<DateOnly> { new(2026, 7, 2) };
+
+        Assert.Equal(8m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays));
+        Assert.Equal(7m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays, holidays));
+    }
+
+    /// <summary>Həftəsonuna düşən bayram İKİ dəfə çıxılmır.</summary>
+    [Fact]
+    public void A_holiday_falling_on_a_weekend_is_not_subtracted_twice()
+    {
+        var start = new DateOnly(2026, 7, 1);
+        var end = new DateOnly(2026, 7, 10);
+        var holidays = new HashSet<DateOnly> { new(2026, 7, 4) };   // şənbə
+
+        Assert.Equal(8m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays, holidays));
+    }
+
+    /// <summary>
+    /// TƏQVİM rejimində bayram YENƏ sayılır — «1–10 iyul» on təqvim günüdür, bayram
+    /// olub-olmamasından asılı olmayaraq. Əks halda iki rejim arasındakı fərq itərdi.
+    /// </summary>
+    [Fact]
+    public void Calendar_mode_still_counts_holidays()
+    {
+        var holidays = new HashSet<DateOnly> { new(2026, 7, 2) };
+
+        Assert.Equal(10m, AnnualLeavePolicy.CountLeaveDays(
+            new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10),
+            LeaveDayCountMode.CalendarDays, holidays));
+    }
+
+    /// <summary>Təqvim verilmirsə davranış DƏYİŞMİR — geriyə uyğunluq.</summary>
+    [Fact]
+    public void Omitting_the_calendar_keeps_the_previous_behaviour()
+        => Assert.Equal(
+            AnnualLeavePolicy.CountLeaveDays(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10), LeaveDayCountMode.WorkingDays),
+            AnnualLeavePolicy.CountLeaveDays(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10), LeaveDayCountMode.WorkingDays, null));
 
     // ─────────────── balans ───────────────
 
