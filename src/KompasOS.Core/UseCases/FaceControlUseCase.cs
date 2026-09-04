@@ -115,6 +115,16 @@ public sealed class FaceControlUseCase
     /// qəsdən dəyişməz saxlanılır ki, enroll olunmamış işçilər üçün mövcud iş axını
     /// pozulmasın.
     /// </para>
+    /// <para>
+    /// <b>FAZA 6 / Y-10 — «enrollment yoxdur» halı artıq GÖRÜNMƏZ deyil.</b> Əvvəl bu
+    /// siyahı narahatlıq doğururdu, çünki qeydiyyatı aparacaq ekran ümumiyyətlə yox idi:
+    /// HEÇ KİM qeydiyyatlı olmurdu və qapı hər kəs üçün əbədi açıq qalırdı. İndi qeydiyyat
+    /// ekranı var, etalon vektor saxlanılır, möhləti keçmiş qeydiyyatsız işçilər isə
+    /// <see cref=Domain.Exceptions.OverdueFaceEnrollmentRule/> ilə menecerin
+    /// «İstisnalar» siyahısına düşür. Bloklama QƏSDƏN seçilmədi — qeydiyyat self-service
+    /// deyil, işçi onu özü apara bilmir və bloklama onu BAŞQASININ hərəkətsizliyinə görə
+    /// cəzalandırardı (praktiki nəticəsi: səhər növbəsi açıla bilməyən mağaza).
+    /// </para>
     /// </summary>
     public static bool AllowsOperation(FaceGateOutcome outcome) => outcome is
         FaceGateOutcome.Allowed or

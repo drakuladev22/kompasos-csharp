@@ -415,10 +415,28 @@ public sealed class SupabaseReadOnlyModeController : TenantScopedRepositoryBase,
 
 /// <summary>
 /// SPEC bölmə 2 — <c>kompasos.offline_buffer</c> real portu.
+///
 /// <para>
-/// <b>Bufer boşaltma sxematik:</b> `flush` operatoru burada zəncirvarı proses işlətmir — real
-/// boşaltma sync worker-in vəzifəsidir. Burada yalnız <c>sync_status='SYNCED'</c> etməmiş sətirlərin
-/// sayı oxunur; <c>FlushAsync</c> sync worker-i pinləmək üçün flag qoyur.
+/// <b>Bu sinif buferi ÖZÜ BOŞALTMIR</b> — real boşaltma Postgres tərəfindəki sync
+/// worker-in vəzifəsidir (Python <c>erp/sync_worker.py</c> qarşılığı hələ köçürülməyib).
+/// <see cref="FlushAsync"/> «boşalt» işarəsini qoyur və sonra qalığın SİFRf düşməsini
+/// MƏHDUD MÜDDƏT GÖZLƏYİR.
+/// </para>
+///
+/// <para>
+/// <b>FAZA 6 / Y-48 — İKİ QALIQ QARANLIQ NÖQTƏ BAĞLANDI:</b>
+/// <list type="number">
+///   <item><c>PendingCountAsync</c> bağlantı konfiqurasiya olunmayanda SÜKUTLA <c>0</c>
+///   qaytarırdı — yəni «bufer boşdur». <c>DbSwitchUseCase</c> bunu ön yoxlamada oxuyur,
+///   ona görə DSN səhvi keçidi «təmiz» göstərərdi. İndi qonşu <c>FlushAsync</c> kimi
+///   açıq istisna atılır.</item>
+///   <item><c>FlushAsync</c> işarəni qoyub qalığı DƏRHAL oxuyurdu. Worker ASİNXRONdur —
+///   yazıları boşaltmağa vaxtı olmadığı üçün say demək olar ki, HƏMİŞƏ > 0 qalırdı və
+///   keçid yalandan «sinxronlaşdırıla bilmədi» ilə düşürdü. İndi qalıq
+///   <see cref="DrainTimeout"/> ərzində gözlənilir.</item>
+/// </list>
+/// Worker olmayanda nəticə DƏYİŞMİR — keçid yenə dayanır (fail-closed, yazılar İTİRMİR),
+/// lakin xəta mətni səbəbi AÇIQ deyir: «boşaldan proses işləmir».
 /// </para>
 /// </summary>
 public sealed class SupabaseOfflineBufferDrain : TenantScopedRepositoryBase, IOfflineBufferDrain
@@ -441,7 +459,12 @@ public sealed class SupabaseOfflineBufferDrain : TenantScopedRepositoryBase, IOf
     {
         AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
-        if (src is null) return 0;
+        // Y-48: sükutlu `0` «abufer boşdur» kimi oxunur və `DbSwitchUseCase` ön yoxlamasını
+        // «təmiz» göstərərdi — halbuki heç bir şey ölçülməyib. Qonşu `FlushAsync` kimi
+        // fail-closed.
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — offline bufer qalığı ölçülə bilmədi.");
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(@"
@@ -478,9 +501,46 @@ public sealed class SupabaseOfflineBufferDrain : TenantScopedRepositoryBase, IOf
                AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
         mark.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
             tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
-        await mark.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        return await PendingCountAsync(tenantScope, ct).ConfigureAwait(false);
+        var marked = await mark.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        // Y-48: qalığın sifra düşməsini MƏHDUD MÜDDƏT gözləyirik. DƏRHAL oxumaq worker-ə
+        // işləməyə vaxt vermirdi — yəni keçid demək olar ki, HƏMİŞƏ yalandan düşürdü.
+        var deadline = DateTimeOffset.UtcNow + DrainTimeout;
+        var remaining = await PendingCountAsync(tenantScope, ct).ConfigureAwait(false);
+        if (remaining == 0) return 0;
+
+        _log.LogInformation(
+            "OFFLINE_BUFFER_FLUSH_REQUESTED marked={Marked} remaining={Remaining} timeout={Timeout} " +
+            "— sync worker-in boşaltması gözlənilir.",
+            marked, remaining, DrainTimeout);
+
+        while (remaining > 0 && DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(DrainPollInterval, ct).ConfigureAwait(false);
+            remaining = await PendingCountAsync(tenantScope, ct).ConfigureAwait(false);
+        }
+
+        if (remaining > 0)
+            // Sifir QAYTARILMIR — çağıran (`DbSwitchUseCase`) qalığı görüb keçidi dayandırır.
+            // Log səbəbi açıq deyir ki, operator «baza pisdir» əvəzinə DÜZGÜN yerə baxsın.
+            _log.LogCritical(
+                "OFFLINE_BUFFER_NOT_DRAINED remaining={Remaining} after={Timeout} — Postgres tərəfindəki " +
+                "sync worker buferə toxunmadı (Python `erp/sync_worker.py` qarşılığı hələ " +
+                "köçürülməyib). DB keçidi DAYANDIRILIR — yazılar buferə toxunulmamış qalır.",
+                remaining, DrainTimeout);
+
+        return remaining;
     }
+
+    /// <summary>
+    /// Buferin boşalmasını gözləmə həddi. Texniki fasilə (maintenance window) dağağamış
+    /// olmasın deyə qısadır: worker işləyirsə tipik bufer bir neçə saniyəyə boşalır,
+    /// işləmirsə uzun gözləmə heç nə dəyişməyəcək — yalnız fasiləni uzadacaq.
+    /// </summary>
+    internal static TimeSpan DrainTimeout { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Qalığın yenidən oxunma aralığı.</summary>
+    internal static TimeSpan DrainPollInterval { get; set; } = TimeSpan.FromSeconds(3);
 
     private async Task EnsureTableAsync(NpgsqlConnection conn, CancellationToken ct)
     {
