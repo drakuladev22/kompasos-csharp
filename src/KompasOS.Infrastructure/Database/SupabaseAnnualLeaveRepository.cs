@@ -320,6 +320,82 @@ public sealed class SupabaseAnnualLeaveRepository : TenantScopedRepositoryBase, 
             UsedDays: r.GetDecimal(5));
     }
 
+    /// <summary>
+    /// FAZA 6 — balans sətrini AÇIR. <c>ON CONFLICT DO NOTHING</c>:
+    /// <c>UNIQUE (tenant_id, employee_id, year)</c> üzrə təkrar içra heç nə dəyişmir.
+    /// <para>
+    /// <b><c>DO UPDATE</c> QƏSDƏN SEÇİLMƏDİ:</b> HR sətri əl ilə düzəldibsə (məs. müqavilə
+    /// ilə əlavə gün verib), avtomatik proses onun düzəlişini üstündən yazardı. Üstəlik
+    /// təkrar içra köçürməni İKİ DƏFƏ əlavə edərdi.
+    /// </para>
+    /// </summary>
+    public async Task<bool> ProvisionBalanceAsync(
+        Guid tenantId, Guid employeeId, int year,
+        decimal entitledDays, decimal carriedOverDays, CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — illik balans sətri açıla bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            INSERT INTO kompasos.annual_leave_balances
+                (tenant_id, employee_id, year, entitled_days, carried_over_days, used_days)
+            VALUES (@t, @e, @y, @entitled, @carried, 0)
+            ON CONFLICT (tenant_id, employee_id, year) DO NOTHING", session.Connection);
+
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@y", NpgsqlDbType.Smallint).Value = (short)year;
+        cmd.Parameters.Add("@entitled", NpgsqlDbType.Numeric).Value = entitledDays;
+        cmd.Parameters.Add("@carried", NpgsqlDbType.Numeric).Value = carriedOverDays;
+
+        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+    }
+
+    /// <summary>
+    /// Verilmiş il üçün balans sətri olmayan aktiv işçilər (süzgəc SQL-dədir).
+    /// </summary>
+    public async Task<IReadOnlyList<(Guid EmployeeId, DateOnly? HireDate)>> ListEmployeesMissingBalanceAsync(
+        Guid tenantId, int year, int limit = 500, CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — balanssiz işçilər oxuna bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT e.id, e.hire_date
+              FROM kompasos.employees e
+             WHERE e.is_active = TRUE
+               AND (@t::uuid IS NULL OR e.tenant_id = @t)
+               AND NOT EXISTS (
+                     SELECT 1 FROM kompasos.annual_leave_balances b
+                      WHERE b.employee_id = e.id
+                        AND b.year = @y
+                        AND (@t::uuid IS NULL OR b.tenant_id = @t))
+             ORDER BY e.hire_date NULLS LAST, e.id
+             LIMIT @lim", session.Connection);
+
+        AddTenant(cmd, scope);
+        cmd.Parameters.Add("@y", NpgsqlDbType.Smallint).Value = (short)year;
+        cmd.Parameters.Add("@lim", NpgsqlDbType.Integer).Value = Math.Clamp(limit, 1, 2000);
+
+        var rows = new List<(Guid, DateOnly?)>();
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+            rows.Add((r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1)));
+        return rows;
+    }
+
     private static void AddTenant(NpgsqlCommand cmd, TenantScope scope) =>
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
             scope.IsRoot ? (object)DBNull.Value : scope.TenantId;

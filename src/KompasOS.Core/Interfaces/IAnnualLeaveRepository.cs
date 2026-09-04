@@ -51,6 +51,40 @@ public interface IAnnualLeaveRepository
     /// Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.
     /// </remarks>
     /// <summary>
+    /// FAZA 6 — BALANS SƏTRİNİ AÇIR (il dönümü / yeni işçi provisioning-i).
+    ///
+    /// <para>
+    /// <b>İDEMPOTENT və ÜSTÜNDƏN YAZMIR</b> (<c>ON CONFLICT DO NOTHING</c>):
+    /// <list type="bullet">
+    ///   <item>təkrar içra köçürməni İKİ DƏFƏ əlavə etməməlidir;</item>
+    ///   <item>HR sətri əl ilə düzəldibsə, avtomatik proses onun düzəlişini SİLMƏMƏLİDİR.</item>
+    /// </list>
+    /// </para>
+    /// </summary>
+    /// <returns><c>true</c> — sətir YENİ yaradıldı; <c>false</c> — artıq vardı (toxunulmadı).</returns>
+    Task<bool> ProvisionBalanceAsync(
+        Guid tenantId, Guid employeeId, int year,
+        decimal entitledDays, decimal carriedOverDays, CancellationToken ct = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} `IAnnualLeaveRepository.ProvisionBalanceAsync` portunu implement etmir — " +
+            "illik balans sətri açıla bilmir. Sükutla «uğurlu» qaytarılmır: proses işi bitmiş sayar, " +
+            "işçi isə hər təsdiqdə «balans çatmır» görərdi.");
+
+    /// <summary>
+    /// Verilmiş il üçün balans sətri OLMAYAN aktiv işçilər.
+    /// <para>
+    /// Süzgəc SQL-dədir: bütün heyəti yaddaşa çəkib sonra süzmək min işçili şəbəkədə
+    /// hər gün mənasız yük olardı.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<(Guid EmployeeId, DateOnly? HireDate)>> ListEmployeesMissingBalanceAsync(
+        Guid tenantId, int year, int limit = 500, CancellationToken ct = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} `IAnnualLeaveRepository.ListEmployeesMissingBalanceAsync` portunu " +
+            "implement etmir — balans sətri olmayan işçilər tapıla bilmir. Boş siyahı QAYTARILMIR: " +
+            "o, «hamısının sətri var» kimi oxunardı.");
+
+    /// <summary>
     /// FAZA 6 / Y-28 — TƏSDİQ GÖZLƏYƏN sorğular (HR təsdiq ekranı).
     ///
     /// <para>

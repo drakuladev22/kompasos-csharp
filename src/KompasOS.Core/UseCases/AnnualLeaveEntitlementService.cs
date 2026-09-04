@@ -138,6 +138,57 @@ public sealed class AnnualLeaveEntitlementService
     }
 
     /// <summary>
+    /// FAZA 6 — BALANS SƏTRİNİ AÇIR: haqq + əvvəlki ildən köçürmə.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <see cref="ComputeCarryOverAsync"/> hesablayırdı, lakin nəticəni
+    /// HEÇ KİM yazmırdı — yəni il dönümündə istifadə edilməmiş günlər növbəti ilə
+    /// KEÇMİRDİ. Əslində daha pisi: yeni ildə balans sətri ümümiyyətlə yaranmırdı və
+    /// hər təsdiq «balans çatmır» ilə düşürdü.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Yalnız YOX olan sətri açır</b> — mövcud sətrin üstünə yazmır (repository
+    /// <c>ON CONFLICT DO NOTHING</c> ilə). Bu, həm təkrar içranı təhlükəsiz edir, həm də
+    /// HR-in əl ilə etdiyi düzəlişi qoruyur.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Yeni işçi üçün də işləyir:</b> il ortasında işə düşənin əvvəlki ildə sətri
+    /// olmur → köçürmə 0, haqq isə stajına görə hesablanır.
+    /// </para>
+    /// </summary>
+    /// <param name="asOf">
+    /// Haqqın hesablandığı an. Cari il üçün ilin SON günü verilməlidir: haqq bütöv ilə
+    /// aiddir, accrual isə ayrıca <see cref="ComputeAsync"/>-də dövr-dövr açılır.
+    /// </param>
+    public async Task<AnnualLeaveProvisionResult> ProvisionYearAsync(
+        TenantScope scope, Guid tenantId, Guid employeeId, int year, DateOnly? hireDate,
+        CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+
+        var settings = await LoadAsync(scope, ct).ConfigureAwait(false);
+        var asOf = new DateOnly(year, 12, 31);
+
+        var entitled = hireDate is null
+            ? AnnualLeavePolicy.EntitlementFor(settings.BaseDays, asOf, asOf, 0, 0m, 0m)
+            : AnnualLeavePolicy.EntitlementFor(
+                settings.BaseDays, hireDate.Value, asOf,
+                settings.SeniorityPeriodYears, settings.SeniorityBonusDays, settings.SeniorityBonusMaxDays);
+
+        // Köçürmə ƏVVƏLKİ ilin qalığındandır. Sətir yoxdursa 0 — yeni işçi halı.
+        var carried = await ComputeCarryOverAsync(scope, tenantId, employeeId, year - 1, ct)
+            .ConfigureAwait(false);
+
+        var created = await _repo
+            .ProvisionBalanceAsync(tenantId, employeeId, year, entitled, carried, ct)
+            .ConfigureAwait(false);
+
+        return new AnnualLeaveProvisionResult(employeeId, year, entitled, carried, created);
+    }
+
+    /// <summary>
     /// Sorğu aralığının balansdan ÇIXILACAQ gün sayı — <c>ANNUAL_LEAVE_DAY_COUNT_MODE</c>-a görə.
     /// <see cref="AnnualLeaveUseCase"/> təsdiq anında bunu istifadə edir.
     /// </summary>
@@ -212,6 +263,15 @@ internal sealed record AnnualLeaveSettings(
     AccrualPeriod AccrualPeriod,
     decimal AccrualRateDaysPerPeriod,
     LeaveDayCountMode DayCountMode);
+
+/// <summary>
+/// Bir işçi üçün balans provisioning-inin nəticəsi.
+/// </summary>
+/// <param name="Created">
+/// <c>true</c> — sətir YENİ açıldı; <c>false</c> — artıq vardı və TOXUNULMADI.
+/// </param>
+public sealed record AnnualLeaveProvisionResult(
+    Guid EmployeeId, int Year, decimal EntitledDays, decimal CarriedOverDays, bool Created);
 
 /// <summary>
 /// İşçinin bir il üçün hüquq mənzərəsi — GÖSTƏRMƏ və qərar üçün, aqreqat deyil.

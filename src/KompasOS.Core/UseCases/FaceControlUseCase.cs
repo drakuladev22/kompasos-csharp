@@ -120,7 +120,7 @@ public sealed class FaceControlUseCase
     /// siyahı narahatlıq doğururdu, çünki qeydiyyatı aparacaq ekran ümumiyyətlə yox idi:
     /// HEÇ KİM qeydiyyatlı olmurdu və qapı hər kəs üçün əbədi açıq qalırdı. İndi qeydiyyat
     /// ekranı var, etalon vektor saxlanılır, möhləti keçmiş qeydiyyatsız işçilər isə
-    /// <see cref=Domain.Exceptions.OverdueFaceEnrollmentRule/> ilə menecerin
+    /// <see cref="Domain.Exceptions.OverdueFaceEnrollmentRule"/> ilə menecerin
     /// «İstisnalar» siyahısına düşür. Bloklama QƏSDƏN seçilmədi — qeydiyyat self-service
     /// deyil, işçi onu özü apara bilmir və bloklama onu BAŞQASININ hərəkətsizliyinə görə
     /// cəzalandırardı (praktiki nəticəsi: səhər növbəsi açıla bilməyən mağaza).

@@ -264,6 +264,13 @@ public partial class App : Application
                 // prosesə güvənirdi — DB keçidi «N yazı sinxronlaşdırıla bilmədi» ilə əbədi
                 // dayanırdı. Bu, LOKAL SQLite buferi deyil (yuxarıdakı sətir onudur).
                 services.AddHostedService<KompasOS.Infrastructure.Persistence.PostgresOfflineBufferWorker>();
+                // Balans sətirlərini AÇAN proses: köçürmə hesablanırdı, lakin nəticəni
+                // heç kim yazmırdı — il dönümündə istifadə edilməmiş günlər keçmirdi və
+                // yeni ildə sətir ümumiyyətlə yaranmırdı.
+                services.AddHostedService<KompasOS.Infrastructure.Persistence.AnnualLeaveProvisioningWorker>();
+                // Aşkarlama qaydalarını İŞLƏDƏN proses: Y-34 reyestri və Y-10 qaydası
+                // yazılmışdı, lakin RunRulesAsync-i çağıran heç nə yox idi.
+                services.AddHostedService<KompasOS.Infrastructure.Exceptions.ExceptionDetectionWorker>();
                 // Kiosk terminal PIN authenticator — Python `PinHandshakeUseCase` portu.
                 // Argon2 verify + PinThrottle + MachineIdentity. KioskShellViewModel istifadə edir.
                 services.AddSingleton<IKioskPinAuthenticator, KompasOS.Infrastructure.Security.Argon2KioskPinAuthenticator>();

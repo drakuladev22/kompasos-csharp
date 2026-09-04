@@ -145,6 +145,58 @@ public class AnnualLeaveEntitlementServiceTests
         Assert.Equal(0m, await svc.ComputeCarryOverAsync(Scope, Tenant, Emp, 2026));
     }
 
+    // ─────────────── balans provisioning-i ───────────────
+
+    /// <summary>
+    /// Balans sətri AÇILIR: haqq + əvvəlki ildən köçürmə. Əvvəl köçürmə hesablanırdı,
+    /// lakin nəticəni HEÇ KİM yazmırdı — il dönümündə günlər keçmirdi.
+    /// </summary>
+    [Fact]
+    public async Task Provisioning_opens_the_row_with_entitlement_plus_carry_over()
+    {
+        var (svc, repo) = Make();
+        // 2025-in qalığı: 23 haqq − 18 istifadə = 5, tavan 5 → 5 köçür.
+        repo.Set(new AnnualLeaveBalance(Tenant, Emp, 2025, 23m, 0m, UsedDays: 18m));
+
+        var r = await svc.ProvisionYearAsync(Scope, Tenant, Emp, 2026, Hire);
+
+        Assert.True(r.Created);
+        Assert.Equal(23m, r.EntitledDays);
+        Assert.Equal(5m, r.CarriedOverDays);
+        Assert.Equal((Tenant, Emp, 2026, 23m, 5m), repo.LastProvisioned);
+    }
+
+    /// <summary>
+    /// Mövcud sətrin ÜSTÜNƏ yazılmır — təkrar icra köçürməni iki dəfə əlavə etməməli,
+    /// HR-in əl ilə düzəlişini silməməlidir.
+    /// </summary>
+    [Fact]
+    public async Task Provisioning_twice_does_not_double_the_carry_over()
+    {
+        var (svc, repo) = Make();
+        repo.Set(new AnnualLeaveBalance(Tenant, Emp, 2025, 23m, 0m, UsedDays: 18m));
+
+        var first = await svc.ProvisionYearAsync(Scope, Tenant, Emp, 2026, Hire);
+        repo.AlreadyExists = true;                     // birinci icra sətri açdı
+        var second = await svc.ProvisionYearAsync(Scope, Tenant, Emp, 2026, Hire);
+
+        Assert.True(first.Created);
+        Assert.False(second.Created);                  // toxunulmadı
+        Assert.Equal(1, repo.ProvisionAttempts - 1);   // ikinci cəhd DO NOTHING-ə düşdü
+    }
+
+    /// <summary>İl ortasında işə düşən üçün köçürmə 0 — əvvəlki ildə sətri yoxdur.</summary>
+    [Fact]
+    public async Task A_new_hire_gets_entitlement_without_carry_over()
+    {
+        var (svc, repo) = Make();   // 2025 üçün sətir QOYULMUR
+
+        var r = await svc.ProvisionYearAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 6, 1));
+
+        Assert.Equal(0m, r.CarriedOverDays);
+        Assert.Equal(21m, r.EntitledDays);   // staj yoxdur → yalnız baza
+    }
+
     // ─────────────── gün sayma rejimi ───────────────
 
     /// <summary>1–10 iyul 2026: 8 iş günü (4–5 və 11 həftəsonu), 10 təqvim günü.</summary>
@@ -223,6 +275,19 @@ public class AnnualLeaveEntitlementServiceTests
 
         public Task<AnnualLeaveBalance?> GetBalanceAsync(Guid t, Guid e, int year, CancellationToken ct = default)
             => Task.FromResult(_balances.TryGetValue(year, out var b) ? b : null);
+
+        public bool AlreadyExists { get; set; }
+        public int ProvisionAttempts { get; private set; }
+        public (Guid, Guid, int, decimal, decimal)? LastProvisioned { get; private set; }
+
+        public Task<bool> ProvisionBalanceAsync(
+            Guid t, Guid e, int year, decimal entitled, decimal carried, CancellationToken ct = default)
+        {
+            ProvisionAttempts++;
+            if (AlreadyExists) return Task.FromResult(false);   // ON CONFLICT DO NOTHING
+            LastProvisioned = (t, e, year, entitled, carried);
+            return Task.FromResult(true);
+        }
 
         public Task<AnnualLeaveRequest?> GetByIdAsync(Guid t, Guid id, CancellationToken ct = default)
             => Task.FromResult<AnnualLeaveRequest?>(null);
