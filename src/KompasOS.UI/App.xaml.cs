@@ -817,6 +817,8 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.SyncConflicts.SyncConflictsViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Fines.FineManagementViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Campaigns.CampaignPeriodsViewModel>();
+                // Y-62 — export manual düzəlişləri (ExportPreflightUseCase-in UI qarşılığı).
+                services.AddSingleton<KompasOS.UI.ViewModels.Exports.ExportCorrectionsViewModel>();
                 // ⚠ `TaskWorkflowUseCase` QEYDİYYATI ÇATIŞMIRDI — və bu, tapşırıq
                 // ekranlarından ƏVVƏLKİ boşluqdur: `EmployeeSelfServiceActions` (yuxarıda
                 // singleton) onu konstruktorda tələb edir, yəni işçinin kiosk self-service
@@ -846,6 +848,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.SyncConflicts.SyncConflictsView>();
                 services.AddSingleton<KompasOS.UI.Views.Fines.FineManagementView>();
                 services.AddSingleton<KompasOS.UI.Views.Campaigns.CampaignPeriodsView>();
+                services.AddSingleton<KompasOS.UI.Views.Exports.ExportCorrectionsView>();
 
                 // Wave 3 — 14 yeni UC + 6 yeni view
                 services.AddSingleton<KompasOS.Core.UseCases.LaborComplianceUseCase>();
@@ -979,7 +982,18 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.Interfaces.IVendorSubscriptionRepository, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemorySubscriptionRepository>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IVendorTelemetryRepository, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryTelemetryRepository>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IVendorLicenseClient, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryLicenseClient>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IMasterAuthGuard, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryMasterAuthGuard>();
+                // Y-63 — Master səlahiyyəti REAL vendor bazasından yoxlanılır.
+                // Əvvəl `InMemoryMasterAuthGuard` qeydiyyatdaydı: onun whitelist-i heç vaxt
+                // doldurulmurdu, yəni `IsMasterActorAsync` HƏMİŞƏ false qaytarırdı və panel
+                // heç bir halda açıla bilmirdi (fail-closed idi, amma həm də funksiyasız).
+                services.AddSingleton<KompasOS.Infrastructure.Vendor.VendorDataSource>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IMasterAuthGuard,
+                    KompasOS.Infrastructure.Vendor.CertificateMasterAuthGuard>();
+                // Sertifikatdan Master kimliyini oxuyan port + panelin giriş nöqtəsi.
+                services.AddSingleton<KompasOS.Core.Interfaces.IVendorClientCertificate,
+                    KompasOS.Infrastructure.Vendor.DpapiVendorClientCertificate>();
+                services.AddSingleton<KompasOS.UI.Services.IMasterPanelLauncher,
+                    KompasOS.UI.Services.MasterPanelLauncher>();
                 // Uzaq (vendor tərəfli) audit yolu — REAL, append-only `vendor.vendor_audit_logs`.
                 // Bu port qeydiyyatsız qaldığı üçün MasterLicensePanelUseCase həll olunmurdu və
                 // Master panelinin DÖRD ekranı (Tenant siyahısı, Telemetriya, Update broadcast,
@@ -1105,6 +1119,14 @@ public partial class App : Application
         }
 
         WireSessionTimeout(actor, nav, snackbar);
+
+        // Y-63 — vendor iş stansiyasında `--master` ilə Master License Panel açılır.
+        // Yoxlama proqram tam qalxandan SONRA gedir: sertifikat oxunuşu və vendor DB
+        // sorğusu şəbəkəyə çıxır və splash-ı bloklamamalıdır.
+        if (Array.IndexOf(e.Args, "--master") >= 0)
+        {
+            _ = OpenMasterPanelAsync(snackbar);
+        }
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             try
@@ -1221,6 +1243,44 @@ public partial class App : Application
     /// Hadisə fon taymerindən gəlir — UI toxunuşları <c>Dispatcher</c>-ə marshal olunur.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// Y-63 — Master License Panel-i açır. İKİ addımlı icazə
+    /// (<see cref="Services.IMasterPanelLauncher"/>) uğurlu olarsa pəncərə açılır; əks halda
+    /// SƏBƏB göstərilir və proqram adi rejimdə davam edir.
+    /// <para>
+    /// <b>Niyə proqram bağlanmır:</b> vendor mühəndisi eyni maşında həm müştəri tenant-ına,
+    /// həm də panelə baxa bilər. Rədd halında proqramı bağlamaq sadəcə diaqnostikanı
+    /// çətinləşdirərdi — səbəb ekranda görünmədən proses ölərdi.
+    /// </para>
+    /// </summary>
+    private async Task OpenMasterPanelAsync(MaterialDesignThemes.Wpf.SnackbarMessageQueue snackbar)
+    {
+        try
+        {
+            var launcher = _host!.Services.GetRequiredService<Services.IMasterPanelLauncher>();
+            var access = await launcher.AuthorizeAsync().ConfigureAwait(true);
+
+            if (!access.IsAuthorized)
+            {
+                _logger.LogWarning("MASTER_PANEL_NOT_OPENED outcome={Outcome} reason={Reason}",
+                    access.Outcome, access.ReasonAz);
+                snackbar.Enqueue($"Master panel açılmadı: {access.ReasonAz}");
+                return;
+            }
+
+            var window = _host.Services.GetRequiredService<Views.Master.MasterLicensePanelHostWindow>();
+            window.Show();
+            _logger.LogInformation("MASTER_PANEL_OPENED");
+        }
+        catch (Exception ex)
+        {
+            // `async void` DEYİL — `_ = OpenMasterPanelAsync(...)` ilə çağırılır və bütün
+            // istisnalar BURADA tutulur; sızsaydı `UnobservedTaskException` ilə proses ölərdi.
+            _logger.LogError(ex, "MASTER_PANEL_OPEN_FAILED");
+            snackbar.Enqueue("Master panel açılmadı — jurnala baxın.");
+        }
+    }
+
     private void WireSessionTimeout(
         ICurrentActorContext actor,
         INavigationService nav,

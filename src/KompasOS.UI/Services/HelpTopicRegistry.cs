@@ -240,6 +240,15 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "(system_limits: points_reset_period_months) — kampaniya bu dövrə üst-üstə düşməli " +
             "planlaşdırılır.");
 
+        Add("export-corrections", "Export düzəlişləri",
+            "**Kim üçün:** `can_manage_export_corrections` səlahiyyəti olanlar (defolt: Root, CEO, HR Admin).\n\n" +
+            "Aylıq tabeldəki bir səhvi düzəltmək üçün istifadə olunur. **Düzəliş davamiyyət " +
+            "qeydinə YAZILMIR** — o, kamera-təsdiqli faktdır və bir kliklə dəyişdirilsə həmin " +
+            "təsdiqin dəyəri sıfırlanardı. Düzəliş onun ÜSTÜNDƏ ayrıca sətirdir və yalnız " +
+            "export anında tətbiq olunur; siyahıda köhnə və yeni dəyər həmişə yan-yana görünür.\n\n" +
+            "**Səbəb məcburidir** (ən azı 10 simvol) — bu, bazadakı CHECK-in güzgüsüdür. " +
+            "Müəllif, vaxt və səbəb audit izinə düşür.");
+
         Add("tasks", "Tapşırıqlar",
             "**Kim üçün:** filial lövhəsini `can_view_employee_reports`, tapşırıq yaratmağı isə " +
             "`can_assign_tasks` səlahiyyəti olanlar görür. İkisi ayrıdır: lövhəni görən hər kəs " +

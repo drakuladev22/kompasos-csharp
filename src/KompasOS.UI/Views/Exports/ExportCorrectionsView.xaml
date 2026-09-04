@@ -1,0 +1,117 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Exports.ExportCorrectionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq + aralıq -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Export Düzəlişləri" Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap"
+                           Text="Düzəliş davamiyyət qeydinə YAZILMIR — o, kamera-təsdiqli faktdır. Düzəliş onun üstündə ayrıca sətirdir və yalnız export anında tətbiq olunur; hər iki rəqəm aşağıda görünür." />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <DatePicker SelectedDate="{Binding RangeStart}" Width="130"
+                            materialDesign:HintAssist.Hint="Başlanğıc" />
+                <DatePicker SelectedDate="{Binding RangeEnd}" Width="130" Margin="8,0,0,0"
+                            materialDesign:HintAssist.Hint="Son" />
+                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Margin="8,0,0,0"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="Yenilə" />
+                    </StackPanel>
+                </Button>
+                <shared:HelpButton TopicKey="export-corrections" Margin="6,0,0,0" />
+            </StackPanel>
+        </Grid>
+
+        <!--
+          Yeni düzəliş formu.
+          Y-58: qapı `Visibility`-dədir, `IsEnabled`-də YOX — boz forma da «belə bir əməliyyat
+          var və sənə qadağandır» faktını sızdırır (CLAUDE.md: «even in a disabled state»).
+          İcazəsiz baxıcı yalnız mövcud düzəlişlərin siyahısını görür.
+        -->
+        <materialDesign:Card Grid.Row="1"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             Visibility="{Binding CanManageCorrections, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="Yeni düzəliş" Style="{StaticResource Text.SectionTitle}"
+                           Foreground="{DynamicResource Text.Primary}" Margin="0,0,0,8" />
+                <WrapPanel>
+                    <TextBox Text="{Binding EmployeeIdText, UpdateSourceTrigger=PropertyChanged}"
+                             Width="290" Margin="0,0,12,12"
+                             materialDesign:HintAssist.Hint="İşçi ID (UUID)" />
+                    <DatePicker SelectedDate="{Binding TargetDate}" Width="140" Margin="0,0,12,12"
+                                materialDesign:HintAssist.Hint="Tarix" />
+                    <TextBox Text="{Binding FieldCode, UpdateSourceTrigger=PropertyChanged}"
+                             Width="180" Margin="0,0,12,12"
+                             materialDesign:HintAssist.Hint="Sahə kodu" />
+                    <TextBox Text="{Binding OldValue, UpdateSourceTrigger=PropertyChanged}"
+                             Width="140" Margin="0,0,12,12"
+                             materialDesign:HintAssist.Hint="Köhnə dəyər" />
+                    <TextBox Text="{Binding NewValue, UpdateSourceTrigger=PropertyChanged}"
+                             Width="140" Margin="0,0,12,12"
+                             materialDesign:HintAssist.Hint="Yeni dəyər" />
+                </WrapPanel>
+                <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}"
+                         AcceptsReturn="True" MinLines="2" TextWrapping="Wrap"
+                         materialDesign:HintAssist.Hint="Səbəb (məcburi, ən azı 10 simvol)" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                            Command="{Binding RecordCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Content="Düzəlişi yaz" />
+                </StackPanel>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- Siyahı -->
+        <DataGrid Grid.Row="2"
+                  Margin="{StaticResource Padding.Md}"
+                  ItemsSource="{Binding Corrections}"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  CanUserAddRows="False"
+                  HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Tarix" Binding="{Binding TargetDateText}" Width="110" />
+                <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeIdText}" Width="280" />
+                <DataGridTextColumn Header="Sahə" Binding="{Binding Field}" Width="160" />
+                <!-- Köhnə və yeni dəyər AYRI sütunlardadır: hər iki rəqəm həmişə görünməlidir. -->
+                <DataGridTextColumn Header="Köhnə" Binding="{Binding OldValueText}" Width="110" />
+                <DataGridTextColumn Header="Yeni" Binding="{Binding NewValueText}" Width="110" />
+                <DataGridTextColumn Header="Səbəb" Binding="{Binding Reason}" Width="*" />
+                <DataGridTextColumn Header="Yazılıb" Binding="{Binding CorrectedAtText}" Width="150" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <!-- Status -->
+        <TextBlock Grid.Row="3"
+                   Margin="{StaticResource Padding.Md}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   TextWrapping="Wrap"
+                   Text="{Binding StatusMessage}" />
+    </Grid>
+</UserControl>

@@ -117,6 +117,10 @@ public static class ProductionRoutePolicies
             RouteAccessPolicy.AnyOf(Permission.CanManageFineTypes, Permission.CanPublishFines)),
         new("campaigns", typeof(Views.Campaigns.CampaignPeriodsView),
             RouteAccessPolicy.AnyOf(Permission.CanManageCampaignPeriods)),
+        // Y-62 — export manual düzəlişləri. Marşrut qapısı menyu qapısı ilə EYNİ flag-dədir
+        // (`ShellViewModel.RefreshNavItems`); ayrılsa `MenuRouteParityTests` sınar.
+        new("export-corrections", typeof(Views.Exports.ExportCorrectionsView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageExportCorrections)),
 
         // ── Wave 3 ───────────────────────────────────────────────────────────
         new("staffing", typeof(Views.Staffing.StaffingPatternView),

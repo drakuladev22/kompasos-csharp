@@ -321,6 +321,10 @@ public partial class ShellViewModel : ObservableObject
             system.Add(new NavItem("sync-conflicts", "Sync Konfliktləri", "SourceMerge"));
         if (Has(Permission.CanManageCampaignPeriods))
             org.Add(new NavItem("campaigns", "Kampaniyalar", "MegaphoneOutline"));
+        // Y-62 — `can_manage_export_corrections` flag-i kataloqda vardı, UI qarşılığı YOX idi:
+        // HR aylıq tabeldəki səhvi düzəltmək üçün yeganə yol bazaya əl ilə müdaxilə olardı.
+        if (Has(Permission.CanManageExportCorrections))
+            org.Add(new NavItem("export-corrections", "Export Düzəlişləri", "FileDocumentEditOutline"));
 
         // İnteqrasiya / Konfiqurasiya
         if (Has(Permission.CanManageErpServers))
