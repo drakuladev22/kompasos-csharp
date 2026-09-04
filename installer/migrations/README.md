@@ -1,0 +1,65 @@
+# Miqrasiyalar
+
+DDL faylları. Hər biri Supabase Dashboard → **SQL Editor**-dan icra olunur.
+
+| Fayl | Nə gətirir | Canlı bazada |
+|---|---|---|
+| `001-late-arrival-fine.sql` | Gecikmə cəriməsi sütunları | ✅ tətbiq olunub |
+| `002-announcement-date-range.sql` | Elan tarix aralığı | ✅ tətbiq olunub |
+| `003-db-switch-and-reminders.sql` | 5 cədvəl: `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` | ⏳ **gözləyir** |
+
+---
+
+## 003 — tətbiqdən SONRAKI addımlar
+
+Cədvəli yaratmaq işin YARISIDIR. Qalan üç addım buraxılsa, test **yaşıl qalır**
+və artıq mövcud cədvəl əbədi «yoxdur» kimi sənədlənmiş qalır — növbəti oxucu
+kodun fail-closed dayandığına inanar.
+
+```powershell
+# 1) Miqrasiyanı icra et — Supabase Dashboard → SQL Editor
+#    Faylı olduğu kimi yapışdır (BEGIN…COMMIT daxildir).
+#    Gözlənilən çıxış: "Y-49 miqrasiyası TAMAMLANDI" + 5 cədvəl siyahısı.
+
+# 2) Sxem snapshot-unu yenilə
+.\KompasOS.exe --dump-schema
+#    Nəticə: C:\ProgramData\KompasOS\schema-snapshot.json
+#    Diaqnostika: C:\ProgramData\KompasOS\dump-schema.log
+
+# 3) Test müqaviləsini yenilə (live-schema-tables.txt)
+pwsh installer\refresh-schema-contract.ps1
+#    Skript həm faylı yazır, HƏM DƏ 4-cü addımda nəyin siliniləcəyini sadalayır.
+
+# 4) Skriptin sadaladığı sətirləri sil:
+#    tests\KompasOS.Infrastructure.Tests\LiveSchemaTableContractTests.cs
+#      → DocumentedMissingTables
+
+dotnet test tests\KompasOS.Infrastructure.Tests
+```
+
+### Nə üçün 4-cü addım məcburidir
+
+`DocumentedMissingTables` — «bu ad canlı sxemdə yoxdur və kod bunu bilir»
+siyahısıdır. Cədvəl yaradıldıqdan sonra sətir orada qalsa:
+
+- `Documented_Exceptions_Are_Really_Absent_From_The_Live_Schema` testi **qırmızı olur**
+  (bu, qəsdən belədir — unudulmanı tutur);
+- sətir silinməsə siyahı zamanla «hər şeyə icazə verən» filtrə çevrilir.
+
+### 003-ün tətbiqi nəyi dəyişir
+
+| Cədvəl | Nə açılır |
+|---|---|
+| `db_endpoints`, `read_only_flags`, `offline_buffer` | DB keçidi (Cloud ↔ Özəl Server) və read-only rejim artıq `NotSupportedException` atmır. Axın **operator tərəfindən başladılır**, avtomatik deyil. |
+| `payment_reminders_log` | Davranış dəyişmir: `PaymentRemindersUseCase.RunAsync`-in hazırda **çağıranı yoxdur** (planlayıcı yazılmayıb). Cədvəl gələcək planlayıcı üçün idempotentlik bazasıdır. |
+| `public_holidays` | Boş yaradılır → gün sayımı dəyişmir. Doldurulandan sonra illik məzuniyyət `WORKING_DAYS` rejimi bayram gününü balansdan çıxarmır. |
+
+`PostgresOfflineBufferWorker` (hər 2 dəqiqə) `offline_buffer`-i boşaltmağa
+başlayacaq. C# tətbiqi həmin cədvələ **yazmır** (lokal SQLite buferi ayrıdır),
+ona görə worker 0 sətir tapacaq — bu, gözlənilən haldır.
+
+### Geri qaytarma
+
+`003-…sql` faylının sonundakı ROLLBACK bloku. **Silməzdən əvvəl** məzmunu
+yoxlayın: `offline_buffer`-də sinxronlaşmamış sətir varsa, cədvəli silmək
+həmin yazıları itirir.
