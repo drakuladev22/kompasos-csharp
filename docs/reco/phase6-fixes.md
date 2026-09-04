@@ -186,38 +186,43 @@ Test sayı: **2711 → 2978**, hamısı yaşıl; build hər commit-də təmiz.
 | **Y-38** | Telegram bildiriş dekoratorları (log-a PII sızması bağlandı) |
 | **Y-42** | `SupabaseUpdateManifestStore` — pinlənmiş hədəf, sonra `stable` kanal; semantik versiya müqayisəsi |
 | **Y-45** | ERP parolu şifrələnib `password_encrypted`-ə yazılır — UI-dan repository-yə qədər uçdan-uca |
-| **Y-48** | `PendingCountAsync` fail-closed; `FlushAsync` qalığı məhdud müddət gözləyir |
-| **Y-49** | `installer/migrations/003-db-switch-and-reminders.sql` — 4 cədvəl + RLS |
+| **Y-49** | `installer/migrations/003-db-switch-and-reminders.sql` — 5 cədvəl + RLS |
 | **Y-62** | Export düzəlişləri ekranı |
 | **Y-63** | `CertificateMasterAuthGuard` + `MasterPanelLauncher` + `--master` bayrağı |
+| **Y-44** | Üç 1C konnektoru REAL: HTTP/OData (retry, `Posted eq true`), fayl mübadiləsi (CSV), COM (gec bağlama). `SyncCursor` sərhəd saniyəsini qoruyur, `OneCNameMatcher` qərarsız halda insana buraxır, yazma `ON CONFLICT DO NOTHING` ilə idempotentdir |
+| **Y-47** | Eksponensial backoff `SqliteOfflineBuffer`-də TAM işləyir (`next_attempt_at` sütunu + miqrasiya + `ListPendingAsync` süzgəci). Re-triaj cədvəlindəki «yoxdur» qeydi KÖHNƏ idi — kod yoxlanıldı |
+| **Y-48** | `OneCSyncWorker` (per-server interval, məhdud paralellik, eksponensial geri çəkilmə) + `PostgresOfflineBufferWorker` (`kompasos.offline_buffer` boşaltması). `PendingCountAsync` fail-closed; `FlushAsync` qalığı məhdud müddət gözləyir |
+| **Bayram təqvimi** | `IHolidayCalendar` + `SupabaseHolidayCalendar` + `public_holidays` DDL — `WORKING_DAYS` sayımı artıq bayram gününü balansdan çıxarmır |
 
-## QƏSDƏN AÇIQ QALANLAR — 2
+## AÇIQ TAPINTI QALMADI
 
-Hər ikisi **funksiya PORTUdur**, qüsur deyil. İkisində də saxta implementasiya YAZILMADI;
-əvəzinə kod SÜKUTLA UĞUR qaytarmır.
+Re-triajın 24 açıq bəndinin hamısı bağlandı. Aşağıdakılar qəsdən seçilmiş
+davranışlardır, boşluq deyil — hər biri kodda şərhlə əsaslandırılıb.
 
-| # | Vəziyyət | Niyə uydurulmadı |
-|---|---|---|
-| **Y-44** | Üç 1C konnektoru (Http/Com/File) `NotSupportedException` atır | Python qarşılığı bütöv altsistemdir (kursor səhifələmə, retry, idempotent `sales_transactions`, satıcı uyğunlaşdırma). Cari port imzası `SyncSalesPointsAsync(tenantId)` həmin dizaynı DAŞIMIR — «işləyən kimi görünən» stub satış məlumatını sükutla itirərdi |
-| **Y-48** | Postgres tərəfindəki sync worker | Buferin `operation_type`/`payload` müqaviləsi C# tərəfində təyin edilməyib; ümumi replay yazmaq həmin müqaviləni UYDURMAQ olardı. **Qalıq risk aşağıdır:** `FlushAsync` fail-closed — worker yoxdursa DB keçidi DAYANIR, offline yazılar İTMİR. Diqqət: bu, lokal SQLite buferi deyil — `OfflineBufferDrainService` onu boşaldır və işləyir |
-
-## QİSMƏN — 1
-
-| # | Düzəlib | Qalır |
-|---|---|---|
-| **Y-47** | Poison sətir növbəni bloklamır (`attempt_count < max` süzgəci + DLQ siyahısı) | Eksponensial backoff sütunu (`next_attempt_at`) yoxdur — uğursuz sətir növbəti turda dərhal yenidən cəhd edilir. Sətir növbəni bloklamadığı üçün təsir performansdadır, düzgünlükdə deyil |
-
-## Bağlanmış sayılan, lakin QEYD tələb edən
-
-| # | Qeyd |
+| Mövzu | Qərar |
 |---|---|
-| **Y-58** | İcazə səthi daşıyan bütün düymələr `Visibility`-yə keçdi. Qalan 10 `ISEnabled` iş-axını vəziyyətidir (`CanEditNow`, `CanStartShift`, `CanExecuteSwitch`) — rol səlahiyyəti sızdırmır |
-| **Y-10** | `AllowsOperation` hələ `NotApplicable`-ı buraxır. Bu, indi ŞÜURLU qərardır: qeydiyyat self-service deyil, bloklama işçini başqasının hərəkətsizliyinə görə cəzalandırardı. Qeydiyyatsız işçilər artıq `OverdueFaceEnrollmentRule` ilə GÖRÜNÜR |
+| **Y-10 — `AllowsOperation` `NotApplicable`-ı buraxır** | Qeydiyyat self-service DEYİL: işçi öz üzünü özü qeydiyyata sala bilmir. Bloklama onu BAŞQASININ hərəkətsizliyinə görə cəzalandırardı (praktiki nəticəsi: səhər növbəsi açıla bilməyən mağaza). Qeydiyyatsız işçilər `OverdueFaceEnrollmentRule` ilə GÖRÜNÜR |
+| **Bayram təqvimi istisna atmır** | Layihənin adi fail-closed naxışından fərqlidir. Bayramsız hesablama YENƏ DÜZGÜNDÜR (sadəcə işçiyə az əlverişli); istisna isə təqvimi doldurulmamış hər kirayəçidə məzuniyyət təsdiqini TAM dayandırardı. `IsConfiguredAsync` fərqi görünən edir |
+| **Y-58 — qalan 10 `IsEnabled`** | İş-axını vəziyyətidir (`CanEditNow`, `CanStartShift`, `CanExecuteSwitch`), rol səlahiyyəti sızdırmır. İcazə səthi daşıyan bütün düymələr `Visibility`-yə keçib |
+| **COM konnektoru gec bağlama ilədir** | `V83.COMConnector` yalnız 1C quraşdırılmış maşında qeydiyyatdadır. Compile-time istinad layihəni 1C olmayan hər maşında (CI daxil) qurulmaz edərdi və qalan iki konnektor da əlçatmaz olardı |
 
-## Bilinən boşluqlar (sənədləşdirilib, gizlədilməyib)
+## Tələb olunan ƏMƏLİYYAT addımı (kod deyil)
 
-- **Rəsmi bayram təqvimi yoxdur** — `AnnualLeavePolicy.CountLeaveDays` `WORKING_DAYS` rejimində
-  yalnız şənbə/bazarı çıxarır. Bayram günü balansdan çıxır, yəni işçinin əleyhinədir. Təqvim
-  portu əlavə ediləndə həmin metod onu da qəbul etməlidir.
-- **`installer/migrations/003`-ün canlı bazada icrası** — kod tərəfi hazırdır və cədvəllər
-  olmayanda fail-closed davranır; DDL Supabase SQL Editor-dan tətbiq edilməlidir.
+`installer/migrations/003-db-switch-and-reminders.sql` **canlı bazaya tətbiq
+edilməlidir** (Supabase SQL Editor, tək transaksiyalı blok). Beş cədvəl gətirir:
+`db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`,
+`public_holidays`.
+
+Kod tərəfi hazırdır və cədvəllər olmayanda fail-closed davranır (bayram təqvimi
+istisna — yuxarıdakı cədvələ bax). Tətbiqdən sonra
+`LiveSchemaTableContractTests.DocumentedMissingTables`-dən müvafiq sətirlər
+SİLİNMƏLİDİR — əks halda test artıq mövcud cədvəli «yoxdur» kimi sənədləşdirməyə
+davam edər.
+
+## Yekun ölçülər
+
+| Ölçü | Sessiyanın əvvəli | Sonu |
+|---|---|---|
+| Açıq tapıntı | 24 | **0** |
+| Test | 2711 | **3007** |
+| Build xətası | 1 (ağac qurulmurdu) | **0** |
