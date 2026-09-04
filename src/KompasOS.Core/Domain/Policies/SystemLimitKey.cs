@@ -253,6 +253,14 @@ public enum SystemLimitKey
     DashboardGridColumns,
     AdminPanelSessionIdleTimeoutMinutes,
     AdminPanelSessionAbsoluteTimeoutHours,
+
+    /// <summary>
+    /// Y-06 — kamera panelinin MÜTLƏQ tavanı (saat). Kamera panelində hərəkətsizlik
+    /// pəncərəsi QƏSDƏN yoxdur (SEC-011: operator ekrana baxır, klikləmir), ona görə
+    /// bu, həmin profil üçün YEGANƏ hədddir.
+    /// </summary>
+    CameraDashboardSessionAbsoluteTimeoutHours,
+
     KioskStorePinMaxFailedAttempts,
     KioskStorePinLockoutMinutes,
     FineAppealEscalationDays,
@@ -500,6 +508,7 @@ public static class SystemLimitKeys
         [SystemLimitKey.DashboardGridColumns] = "DASHBOARD_GRID_COLUMNS",
         [SystemLimitKey.AdminPanelSessionIdleTimeoutMinutes] = "ADMIN_PANEL_SESSION_IDLE_TIMEOUT_MINUTES",
         [SystemLimitKey.AdminPanelSessionAbsoluteTimeoutHours] = "ADMIN_PANEL_SESSION_ABSOLUTE_TIMEOUT_HOURS",
+        [SystemLimitKey.CameraDashboardSessionAbsoluteTimeoutHours] = "CAMERA_DASHBOARD_SESSION_ABSOLUTE_TIMEOUT_HOURS",
         [SystemLimitKey.KioskStorePinMaxFailedAttempts] = "KIOSK_STORE_PIN_MAX_FAILED_ATTEMPTS",
         [SystemLimitKey.KioskStorePinLockoutMinutes] = "KIOSK_STORE_PIN_LOCKOUT_MINUTES",
         [SystemLimitKey.FineAppealEscalationDays] = "FINE_APPEAL_ESCALATION_DAYS",

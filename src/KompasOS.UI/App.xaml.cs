@@ -236,10 +236,16 @@ public partial class App : Application
                 // Python `AdminLoginUseCase.login(username, password)` ekvivalenti —
                 // səhər gündəlik ilk giriş üçün account authentication.
                 services.AddSingleton<IPasswordAuthenticator, KompasOS.Infrastructure.Security.Argon2PasswordAuthenticator>();
-                // Python `SessionManagementUseCase` (SEC-011) — token SHA-256, idle/absolute
-                // timeout, issue/validate/touch/revoke. Hazırda RAM impl; Postgres impl
-                // (auth_sessions cədvəli) növbəti iterasiyada — interface eyni qalır.
-                services.AddSingleton<ISessionManager, KompasOS.Infrastructure.Security.InMemorySessionManager>();
+                // Y-06 — SEC-011 sessiya müddəti idarəsi. RAM impl (`InMemorySessionManager`)
+                // SİLİNDİ: o, proses yaddaşında saxlayırdı, yəni çoxterminallı
+                // mühitdə uzaqdan ləğv mümkün deyildi və müddətlər sabit kodlanmışdı.
+                // `PersistentSessionManager` vəziyyəti `kompasos.auth_sessions`-da saxlayır,
+                // müddətləri `system_limits`-dən oxuyur, vaxtı `IServerClock`-dan alır.
+                services.AddSingleton<IAuthSessionStore, KompasOS.Infrastructure.Database.SupabaseAuthSessionStore>();
+                services.AddSingleton<ISessionManager, KompasOS.Infrastructure.Security.PersistentSessionManager>();
+                // Sessiyanın ÖMRÜ (login-də başlat, aktivliyi ötür, müddət bitəndə xəbər ver).
+                services.AddSingleton<KompasOS.UI.Services.ISessionLifecycle,
+                    KompasOS.UI.Services.SessionLifecycleService>();
                 // SEC-01/SEC-05: kiosk terminal PIN throttle + MachineIdentityHash.
                 services.AddSingleton<IMachineIdentity, KompasOS.Infrastructure.Security.WindowsMachineIdentity>();
                 services.AddSingleton<IPinThrottle, KompasOS.Infrastructure.Security.InMemoryPinThrottle>();
@@ -1097,6 +1103,8 @@ public partial class App : Application
         {
             nav.NavigateTo("login");
         }
+
+        WireSessionTimeout(actor, nav, snackbar);
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             try
@@ -1196,6 +1204,60 @@ public partial class App : Application
         });
 
         base.OnStartup(e);
+    }
+
+    /// <summary>
+    /// Y-06 — SEC-011 sessiya müddətinin İKİ ucunu bağlayır:
+    /// <list type="number">
+    /// <item><b>Aktivlik:</b> hər klaviatura/siçan hadisəsi hərəkətsizlik sayğacını sıfırlayır.
+    ///       <c>InputManager.PreProcessInput</c> istifadə olunur, çünki o, BÜTÜN pəncərələr
+    ///       və bütün elementlər üzrə tək nöqtədir — hər ekranda əl ilə abunə yazsaydıq,
+    ///       yeni ekran əlavə edən hər kəs onu unudanda sessiya vaxtından əvvəl bağlanardı.</item>
+    /// <item><b>Bitmə:</b> müddət dolanda və ya sessiya uzaqdan ləğv olunanda istifadəçi
+    ///       çıxarılır, login ekranına qaytarılır və SƏBƏB göstərilir. Səbəbsiz «birdən login
+    ///       ekranı açıldı» hadisəsi istifadəçi üçün qüsur kimi görünərdi.</item>
+    /// </list>
+    /// <para>
+    /// Hadisə fon taymerindən gəlir — UI toxunuşları <c>Dispatcher</c>-ə marshal olunur.
+    /// </para>
+    /// </summary>
+    private void WireSessionTimeout(
+        ICurrentActorContext actor,
+        INavigationService nav,
+        MaterialDesignThemes.Wpf.SnackbarMessageQueue snackbar)
+    {
+        var lifecycle = _host!.Services.GetService<KompasOS.UI.Services.ISessionLifecycle>();
+        if (lifecycle is null)
+        {
+            _logger.LogWarning("ISessionLifecycle qeydiyyatdan keçməyib — sessiya müddəti tətbiq olunmur.");
+            return;
+        }
+
+        System.Windows.Input.InputManager.Current.PreProcessInput += (_, args) =>
+        {
+            // Yalnız HƏQİQİ istifadəçi hərəkəti sayılır. `InputManager` daxili
+            // (məs. fokus/keşlənmiş) hadisələri də ötürür; onları saysaydıq, boş dayanan
+            // ekran öz-özünə «aktiv» görünər və hərəkətsizlik heç vaxt işə düşməzdi.
+            if (args.StagingItem?.Input is System.Windows.Input.MouseButtonEventArgs
+                or System.Windows.Input.KeyEventArgs
+                or System.Windows.Input.TextCompositionEventArgs)
+            {
+                lifecycle.NotifyActivity();
+            }
+        };
+
+        lifecycle.SessionEnded += (_, ended) =>
+        {
+            var d = System.Windows.Application.Current?.Dispatcher;
+            if (d is null) return;
+            d.BeginInvoke(new Action(() =>
+            {
+                _logger.LogInformation("SESSION_TIMEOUT_SIGNOUT reason={Reason}", ended.Reason);
+                actor.SignOut();
+                nav.NavigateTo("login");
+                snackbar.Enqueue(ended.MessageAz);
+            }));
+        };
     }
 
     /// <summary>

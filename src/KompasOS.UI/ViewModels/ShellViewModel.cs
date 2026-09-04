@@ -18,6 +18,7 @@ public partial class ShellViewModel : ObservableObject
 {
     private readonly INavigationService _nav;
     private readonly ICurrentActorContext _actor;
+    private readonly ISessionLifecycle? _sessions;
 
     [ObservableProperty] private UserControl? _currentView;
     [ObservableProperty] private string? _currentRoute;
@@ -104,10 +105,20 @@ public partial class ShellViewModel : ObservableObject
 
     public SnackbarMessageQueue NotificationQueue { get; }
 
-    public ShellViewModel(INavigationService nav, ICurrentActorContext actor, SnackbarMessageQueue notificationQueue)
+    /// <param name="sessions">
+    /// Y-06 — çıxış sessiyanı SERVERDƏ də ləğv edir. Yalnız yerli təmizləmə etsəydik,
+    /// sətir `auth_sessions`-da açıq qalar və oğurlanmış token öz müddəti bitənədək
+    /// işləyərdi. Nullable — mövcud shell testləri sessiya qoşqusu qurmur.
+    /// </param>
+    public ShellViewModel(
+        INavigationService nav,
+        ICurrentActorContext actor,
+        SnackbarMessageQueue notificationQueue,
+        ISessionLifecycle? sessions = null)
     {
         _nav = nav;
         _actor = actor;
+        _sessions = sessions;
         NotificationQueue = notificationQueue;
         _nav.Navigated += (_, _) =>
         {
@@ -435,8 +446,31 @@ public partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void ToggleSidebar() => IsSidebarExpanded = !IsSidebarExpanded;
 
+    /// <summary>
+    /// Y-06 — çıxış İKİ addımdır: serverdə ləğv, sonra yerli təmizləmə.
+    /// <para>
+    /// Sıra vacibdir: əvvəl yerli təmizləsək, <c>IAmbientTenantContext</c> boşalar və
+    /// sessiya manageri sətri TAPA BİLMƏZ — yəni serverdəki sətir açıq qalardı.
+    /// </para>
+    /// <para>
+    /// Ləğv sınsa belə yerli çıxış BAŞ VERİR (<c>finally</c>): şəbəkə xətası istifadəçini
+    /// proqramın içində saxlamaq üçün səbəb deyil.
+    /// </para>
+    /// </summary>
     [RelayCommand]
-    private void SignOut() => _actor.SignOut();
+    private async Task SignOutAsync()
+    {
+        try
+        {
+            if (_sessions is not null)
+                await _sessions.EndAsync(SessionEndReason.UserSignOut).ConfigureAwait(true);
+        }
+        finally
+        {
+            _actor.SignOut();
+            _nav.NavigateTo("login");
+        }
+    }
 }
 
 /// <summary>

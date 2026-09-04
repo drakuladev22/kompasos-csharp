@@ -236,6 +236,8 @@ public static class DefaultLimits
         [SystemLimitKey.DashboardGridColumns] = "2",
         [SystemLimitKey.AdminPanelSessionIdleTimeoutMinutes] = "30",
         [SystemLimitKey.AdminPanelSessionAbsoluteTimeoutHours] = "8",
+        // Bir iş növbəsi — kamera operatoru növbə ərzində panelə baxır.
+        [SystemLimitKey.CameraDashboardSessionAbsoluteTimeoutHours] = "12",
         [SystemLimitKey.KioskStorePinMaxFailedAttempts] = "20",
         [SystemLimitKey.KioskStorePinLockoutMinutes] = "15",
         [SystemLimitKey.FineAppealEscalationDays] = "3",

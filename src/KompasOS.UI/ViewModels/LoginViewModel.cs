@@ -23,6 +23,7 @@ public partial class LoginViewModel : ObservableObject
     private readonly INavigationService _nav;
     private readonly ICurrentActorContext _actor;
     private readonly SnackbarMessageQueue? _snackbar;
+    private readonly ISessionLifecycle? _sessions;
     private readonly ILogger<LoginViewModel> _log;
     private readonly IPermissionService _permissions;
 
@@ -35,13 +36,20 @@ public partial class LoginViewModel : ObservableObject
     /// <summary>Bir dəfə uğursuz cəhddən sonra saya-görüş — istifadəçi izləyə bilər.</summary>
     [ObservableProperty] private int _failedAttempts;
 
+    /// <param name="sessions">
+    /// Y-06 — uğurlu login-dən sonra SEC-011 sessiyası burada başlayır. Nullable-dir ki,
+    /// mövcud testlər (login MƏNTİQİNİ yoxlayanlar) sessiya qoşqusu qurmadan işləsin;
+    /// produksiyada DI onu HƏMİŞƏ verir və `ProductionRepositoryRegistrationTests`
+    /// qeydiyyatın yerində qaldığını kilidləyir.
+    /// </param>
     public LoginViewModel(
         IPasswordAuthenticator auth,
         INavigationService nav,
         ICurrentActorContext actor,
         ILogger<LoginViewModel> log,
         IPermissionService permissions,
-        SnackbarMessageQueue? snackbar = null)
+        SnackbarMessageQueue? snackbar = null,
+        ISessionLifecycle? sessions = null)
     {
         _auth = auth;
         _nav = nav;
@@ -49,6 +57,7 @@ public partial class LoginViewModel : ObservableObject
         _log = log;
         _permissions = permissions;
         _snackbar = snackbar;
+        _sessions = sessions;
     }
 
     /// <summary>UI görünəndə çağırılır — mövcud state-i təmizlə.</summary>
@@ -262,6 +271,29 @@ public partial class LoginViewModel : ObservableObject
         // (Bu sıra səhvi məhz `LoginOverrideLoadingTests` tərəfindən tutuldu.)
         _actor.SetOverrides(overrides.Granted, overrides.Denied);
         _actor.SetAuthenticatedActor(empId, r.Role, tenantScope, storeScope);
+
+        // Y-06 — SEC-011 sessiyası. ⚠ SIRA: `SetAuthenticatedActor`-dan SONRA, çünki
+        // `PersistentSessionManager` sətri tapmaq üçün `IAmbientTenantContext`-dən aktiv
+        // kirayəçini oxuyur — o isə məhz aktor kontekstindən qidalanır.
+        //
+        // Sessiya yaradıla bilməsə login RƏDD EDİLMİR: istifadəçi doğru kimlik göstərib.
+        // Lakin hal SÜKUTLA keçmir — istifadəçi müddət nəzarətinin işləmədiyini görür,
+        // çünki əks halda «sessiyam bitmir» qüsuru heç vaxt üzə çıxmazdı.
+        if (_sessions is not null)
+        {
+            try
+            {
+                var profile = r.Role == SystemRole.CameraOperator
+                    ? SessionProfile.CameraDashboard
+                    : SessionProfile.AdminPanel;
+                await _sessions.StartAsync(tenantScope.TenantId, empId, profile).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "SESSION_START_FAILED employee={Emp} — müddət nəzarəti aktiv deyil.", empId);
+                _snackbar?.Enqueue("Diqqət: sessiya müddəti nəzarəti işə düşmədi (bax jurnal).");
+            }
+        }
 
         if (!overrides.IsEmpty)
             _log.LogInformation(
