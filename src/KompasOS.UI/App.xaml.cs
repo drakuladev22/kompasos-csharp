@@ -265,10 +265,16 @@ public partial class App : Application
                 // K-17: işçi ana ekranının YAZMA əməliyyatları (məzuniyyət sorğusu, açıq
                 // növbə götürmə/buraxma, tapşırıq sübutu). Loader oxuyur, bu yazır.
                 services.AddSingleton<KompasOS.UI.Services.Kiosk.IEmployeeSelfServiceActions, KompasOS.UI.Services.Kiosk.EmployeeSelfServiceActions>();
-                // Fail-open InMemory stub — UserManagementUseCase, PerformanceReviewsUseCase,
-                // DashboardLayoutUseCase, BulkOperationsUseCase DI qurulmasını təmin edir.
+                // Y-11 — REAL Postgres reyestri. Əvvəl burada `InMemoryEmployeeRepository`
+                // (fail-open stub) qeydiyyatdan keçirdi: `UserManagementUseCase`,
+                // `BulkOperationsUseCase`, `PerformanceReviewsUseCase` və
+                // `DashboardLayoutUseCase` produksiyada BOŞ `ConcurrentDictionary` üzərində
+                // işləyirdi — yeni işçi yaradılırdı, proses bağlananda itirdi; mövcud işçi
+                // isə heç vaxt tapılmırdı və axınlar sükutla «işçi yoxdur» qoluna düşürdü.
+                // İmplementasiya (`SupabaseEmployeeRepository`) tam yazılmışdı, sadəcə
+                // qoşulmamışdı.
                 services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeRepository,
-                    KompasOS.Infrastructure.Database.InMemoryEmployeeRepository>();
+                    KompasOS.Infrastructure.Database.SupabaseEmployeeRepository>();
                 // Vaxt ölçmə — Python attendance_events cədvəlinə yazan Postgres logger
                 // (fail-open: cədvəl yoxdursa app log-a düşür, tətbiq çökmür).
                 services.AddSingleton<KompasOS.Core.Interfaces.IAttendanceEventLogger,

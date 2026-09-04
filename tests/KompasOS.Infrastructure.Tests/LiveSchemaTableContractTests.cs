@@ -64,16 +64,24 @@ public class LiveSchemaTableContractTests
                 + "Hadisə offline buferdə SAXLANILIR və CRITICAL log-a düşür; drain onu 'sinxronlaşdı' işarələmir.",
             ["kompasos.db_endpoints"] =
                 "T-03: qarşılığı yoxdur (store_server_mapping mağaza→ERP xəritəsidir). "
-                + "SupabaseDbEndpointRepository NotSupportedException atır — DB keçidi başlaya bilmir.",
+                + "SupabaseDbEndpointRepository NotSupportedException atır — DB keçidi başlaya bilmir. "
+                + "Y-49: DDL HAZIRDIR — installer/migrations/003-db-switch-and-reminders.sql. "
+                + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
             ["kompasos.read_only_flags"] =
                 "T-04: qarşılığı yoxdur. SupabaseReadOnlyModeGate NotSupportedException atır — "
-                + "read-only rejim sükutla 'quruldu' göstərmir.",
+                + "read-only rejim sükutla 'quruldu' göstərmir. "
+                + "Y-49: DDL HAZIRDIR — installer/migrations/003-db-switch-and-reminders.sql. "
+                + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
             ["kompasos.offline_buffer"] =
                 "T-05: Postgres tərəfindəki bufer cədvəli yoxdur (lokal SQLite buferi AYRIDIR və işləyir). "
-                + "SupabaseOfflineBufferDrain NotSupportedException atır — qalıq sayı sükutla 0 qaytarılmır.",
+                + "SupabaseOfflineBufferDrain NotSupportedException atır — qalıq sayı sükutla 0 qaytarılmır. "
+                + "Y-49: DDL HAZIRDIR — installer/migrations/003-db-switch-and-reminders.sql. "
+                + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
             ["kompasos.payment_reminders_log"] =
                 "T-07: yalnız v_license_payment_reminders VIEW-u var, o isə göndəriş faktını saxlaya bilmir. "
-                + "SupabaseSentReminderLog NotSupportedException atır — təkrar/itmiş xatırlatma riski gizlədilmir.",
+                + "SupabaseSentReminderLog NotSupportedException atır — təkrar/itmiş xatırlatma riski gizlədilmir. "
+                + "Y-49: DDL HAZIRDIR — installer/migrations/003-db-switch-and-reminders.sql. "
+                + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
         };
 
     // ─────────────── testlər ───────────────

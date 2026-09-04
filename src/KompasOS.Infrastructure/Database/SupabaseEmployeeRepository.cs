@@ -18,7 +18,7 @@ namespace KompasOS.Infrastructure.Database;
 ///
 /// <para>
 /// <b>NİYƏ BU FAYL VAR.</b> Portun yeganə implementasiyası
-/// <see cref="InMemoryEmployeeRepository"/> idi: boş <c>ConcurrentDictionary</c>, DI-da
+/// <c>InMemoryEmployeeRepository</c> idi (Y-11-də SİLİNDİ): boş <c>ConcurrentDictionary</c>, DI-da
 /// singleton, heç vaxt doldurulmurdu. <c>GetByIdAsync</c> HƏMİŞƏ <c>null</c> qaytarırdı, yəni
 /// <see cref="KompasOS.Core.UseCases.UserManagementUseCase"/>-in HƏR yolu
 /// («İşçi tapılmadı») ilə dayanırdı: HR nə PIN, nə şifrə sıfırlaya, nə işçini deaktiv edə,

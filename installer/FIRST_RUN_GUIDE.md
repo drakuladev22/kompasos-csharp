@@ -410,6 +410,34 @@ olsa heç nə işarələnmir və cərimələr növbəti hesabatda yenə namizəd
 
 ---
 
+## 6.7 DB keçidi və ödəniş xatırlatmaları (yalnız BİR DƏFƏ, bütün şirkətlər üçün ortaq)
+
+Dörd funksiya sxem genişlənməsi tələb edir və onsuz **açıq xəta ilə dayanır** (sükutla
+yanlış davranmır):
+
+| Funksiya | Cədvəl | Miqrasiyasız nə olur |
+|---|---|---|
+| DB keçidi (Cloud ↔ Özəl Server) | `db_endpoints` | Keçid başlaya bilmir |
+| Texniki xidmət read-only rejimi | `read_only_flags` | Rejim qurula bilmir |
+| Keçid öncəsi bufer yoxlaması | `offline_buffer` | Qalıq sayı ölçülə bilmir |
+| Ödəniş xatırlatmaları | `payment_reminders_log` | İdempotentlik jurnalı yoxdur |
+
+```
+Supabase Dashboard → SQL Editor → installer/migrations/003-db-switch-and-reminders.sql
+```
+
+⚠️ **Ön şərt:** `public.current_tenant_id()` və `public.current_is_master()` funksiyaları
+mövcud olmalıdır (`docs/DATABASE_RLS_SETUP.md`). Miqrasiya onları yoxlayır və yoxdursa
+**dayanır** — RLS-siz yaradılmış cədvəl bütün şirkətlərə açıq qalardı.
+
+Fayl **idempotentdir** (təkrar icra oluna bilər) və tək transaksiyadadır. Sonda `NOTICE`
+sətirləri hansı cədvəlin yaradıldığını göstərir.
+
+⚠️ **Miqrasiyadan sonra proqramı YENİDƏN BAŞLADIN** — sxem yoxlaması proses ömrü boyu bir
+dəfə aparılıb yaddaşda saxlanılır.
+
+---
+
 ## 6.6 Gündəlik Tabel (Mağaza Menecerinin gündəlik işi)
 
 `Gündəlik Tabel` bölməsi — `can_fill_daily_attendance` səlahiyyəti tələb olunur.
