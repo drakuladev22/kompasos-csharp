@@ -52,9 +52,13 @@ public sealed class LogReminderSender : IReminderSender
 
     public Task SendAsync(ReminderMessage message, CancellationToken ct = default)
     {
+        // Y-38 — E-POÇT ÜNVANI ARTIQ LOG-A YAZILMIR. Log faylı diaqnostika üçün
+        // paylaşılır (dəstək bileti, arxiv), ünvan isə şəxsi məlumatdır: onu hər
+        // xatırlatmada jurnala çıxarmaq lazımsız yayılmadır. «Kimə göndərildi» sualı
+        // `payment_reminders_log` və audit izindən cavablanır.
         _log.LogInformation(
-            "reminder.sent tenant={TenantId} tenant_name={TenantName} email={ContactEmail} offset_days={OffsetDays} stage_key={StageKey} title={Title}",
-            message.TenantId, message.TenantName, message.ContactEmail,
+            "reminder.sent tenant={TenantId} tenant_name={TenantName} offset_days={OffsetDays} stage_key={StageKey} title={Title}",
+            message.TenantId, message.TenantName,
             message.OffsetDays, message.StageKey, message.TitleAz);
         return Task.CompletedTask;
     }

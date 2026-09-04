@@ -671,15 +671,36 @@ public partial class App : Application
                 // SWAP: əlavə iş saatları — əmək haqqı hesablamasının girişidir, itməməlidir.
                 services.AddSingleton<KompasOS.Core.UseCases.IOvertimeLogRepository, KompasOS.Infrastructure.Database.SupabaseOvertimeLogRepository>();
                 services.AddSingleton<KompasOS.Core.UseCases.IWorkedHoursProvider, KompasOS.Infrastructure.Database.SupabaseWorkedHoursProvider>();
-                services.AddSingleton<KompasOS.Core.UseCases.IOvertimeNotifier, KompasOS.Infrastructure.Notifications.LogOvertimeNotifier>();
+                // Y-38 — bildirişlər artıq GÖNDƏRİLİR. Log impl-i DEKORATORUN İÇİNDƏ qalır:
+                // «notifikasiya audit-siz qeyd edilməz» (SPEC bölmə 8) — Telegram söndürülmüş
+                // tenant-da hadisə yenə jurnalda görünür. Əvəzləsəydik, o, heç yerdə qalmazdı.
+                services.AddSingleton<KompasOS.Infrastructure.Notifications.LogOvertimeNotifier>();
+                services.AddSingleton<KompasOS.Core.UseCases.IOvertimeNotifier>(sp =>
+                    new KompasOS.Infrastructure.Notifications.TelegramOvertimeNotifier(
+                        sp.GetRequiredService<KompasOS.Infrastructure.Notifications.LogOvertimeNotifier>(),
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.ITelegramSupportBot>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Notifications.TelegramOvertimeNotifier>>()));
                 // SWAP: göndərilmiş xatırlatma jurnalı — RAM-da olması restart-dan sonra EYNİ
                 // xatırlatmanın təkrar göndərilməsi demək idi (idempotentlik pozulurdu).
                 services.AddSingleton<KompasOS.Core.UseCases.ISentReminderLog, KompasOS.Infrastructure.Database.SupabaseSentReminderLog>();
-                services.AddSingleton<KompasOS.Core.UseCases.IReminderSender, KompasOS.Infrastructure.Notifications.LogReminderSender>();
+                services.AddSingleton<KompasOS.Infrastructure.Notifications.LogReminderSender>();
+                services.AddSingleton<KompasOS.Core.UseCases.IReminderSender>(sp =>
+                    new KompasOS.Infrastructure.Notifications.TelegramReminderSender(
+                        sp.GetRequiredService<KompasOS.Infrastructure.Notifications.LogReminderSender>(),
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.ITelegramSupportBot>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Notifications.TelegramReminderSender>>()));
                 // SWAP: digest abunəlikləri + metrikləri — metriklər yalnız real DB-dən mənalıdır.
                 services.AddSingleton<KompasOS.Core.UseCases.IExecutiveDigestRepository, KompasOS.Infrastructure.Database.SupabaseExecutiveDigestRepository>();
                 services.AddSingleton<KompasOS.Core.UseCases.IDigestMetricProvider, KompasOS.Infrastructure.Database.SupabaseDigestMetricProvider>();
-                services.AddSingleton<KompasOS.Core.UseCases.IDigestNotifier, KompasOS.Infrastructure.Notifications.LogDigestNotifier>();
+                services.AddSingleton<KompasOS.Infrastructure.Notifications.LogDigestNotifier>();
+                services.AddSingleton<KompasOS.Core.UseCases.IDigestNotifier>(sp =>
+                    new KompasOS.Infrastructure.Notifications.TelegramDigestNotifier(
+                        sp.GetRequiredService<KompasOS.Infrastructure.Notifications.LogDigestNotifier>(),
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.ITelegramSupportBot>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Notifications.TelegramDigestNotifier>>()));
                 // SWAP: mağazalararası benchmark — RAM impl uydurma rəqəm qaytarırdı.
                 services.AddSingleton<KompasOS.Core.UseCases.IBenchmarkMetricProvider, KompasOS.Infrastructure.Database.SupabaseBenchmarkMetricProvider>();
                 services.AddSingleton<KompasOS.Core.UseCases.CatalogManagementUseCase>();
