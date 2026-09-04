@@ -4,9 +4,22 @@ DDL faylları. Hər biri Supabase Dashboard → **SQL Editor**-dan icra olunur.
 
 | Fayl | Nə gətirir | Canlı bazada |
 |---|---|---|
+| `000-rls-helpers.sql` | `current_tenant_id()` + `current_is_master()` — **bütün RLS-in təməli** | ⏳ **gözləyir** |
 | `001-late-arrival-fine.sql` | Gecikmə cəriməsi sütunları | ✅ tətbiq olunub |
 | `002-announcement-date-range.sql` | Elan tarix aralığı | ✅ tətbiq olunub |
-| `003-db-switch-and-reminders.sql` | 5 cədvəl: `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` | ⏳ **gözləyir** |
+| `003-db-switch-and-reminders.sql` | 5 cədvəl: `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` | ⏳ **gözləyir** (000-dən SONRA) |
+
+## ⚠️ 000 niyə sonradan yarandı
+
+`current_tenant_id()` / `current_is_master()` DDL-i `docs/DATABASE_RLS_SETUP.md`
+sənədinin İÇİNDƏ, nəsr arasında kod bloku kimi yazılmışdı — icra oluna bilən
+miqrasiya faylı kimi YOX. Ona görə bu qovluqda 001, 002, 003 vardı, təməl addım
+isə yox idi.
+
+Nəticə: `003` tətbiq ediləndə onun fail-closed ön şərti işə düşdü və **bütün
+transaksiya geri qayıtdı** — beş cədvəlin heç biri yaranmadı. Bu, faylın
+qəsdən belə yazılmasıdır: RLS-siz yaradılan tenant cədvəli bütün kirayəçilərə
+açıq qalardı.
 
 ---
 
@@ -17,7 +30,11 @@ və artıq mövcud cədvəl əbədi «yoxdur» kimi sənədlənmiş qalır — n
 kodun fail-closed dayandığına inanar.
 
 ```powershell
-# 1) Miqrasiyanı icra et — Supabase Dashboard → SQL Editor
+# 0) ƏVVƏLCƏ RLS köməkçiləri — 000-rls-helpers.sql
+#    Gözlənilən çıxış: "RLS köməkçiləri TAMAMLANDI".
+#    Bu addım buraxılsa 003 fail-closed dayanır (yuxarıdakı izaha bax).
+
+# 1) Sonra 003-db-switch-and-reminders.sql — Supabase SQL Editor
 #    Faylı olduğu kimi yapışdır (BEGIN…COMMIT daxildir).
 #    Gözlənilən çıxış: "Y-49 miqrasiyası TAMAMLANDI" + 5 cədvəl siyahısı.
 

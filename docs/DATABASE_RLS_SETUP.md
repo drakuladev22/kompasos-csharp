@@ -52,6 +52,16 @@ UI / login  ──▶  ICurrentActorContext.TenantId  ──▶  TenantScope.Cre
 
 ## 2. Helper funksiyalar (bir dəfə yaradılır)
 
+> **▶ İCRA OLUNA BİLƏN FAYL: `installer/migrations/000-rls-helpers.sql`**
+>
+> Aşağıdakı blok İZAHDIR. Canlı bazaya tətbiq üçün həmin miqrasiya faylını
+> işlədin — o, yoxlama blokunu da daşıyır (funksiyanın sadəcə mövcudluğunu
+> deyil, GUC-suz halda fail-closed dəyər qaytardığını da yoxlayır).
+>
+> Bu DDL uzun müddət YALNIZ burada, nəsr arasında yaşadı və `installer/migrations/`
+> qovluğuna düşmədi — nəticədə heç vaxt tətbiq olunmadı və ona söykənən
+> `003` miqrasiyası fail-closed dayandı.
+
 ```sql
 -- current_tenant_id(): app.tenant_id GUC-unu UUID-ə çevirir. Setting yoxdursa NULL qaytarır
 -- (fail-closed: NULL = current_tenant_id() müqayisəsi UNKNOWN → policy sətri gizlədir).
