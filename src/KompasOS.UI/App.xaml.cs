@@ -794,6 +794,20 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.ComOneCConnector>();
                 services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.FileExchangeConnector>();
                 services.AddSingleton<KompasOS.Infrastructure.Integrations.OneC.OneCConnectorSelector>();
+
+                // ── Y-44: 1C satış sinxronizasiyası (əvvəl ÜÇ konnektor da bir log yazıb
+                //    `Task.CompletedTask` qaytarırdı — «1C sinxron başladı» yazılır, HEÇ NƏ
+                //    baş vermirdi). İndi sənədlər gətirilir, uğunlaşdırılır və idempotent yazılır.
+                services.AddSingleton<KompasOS.Core.Interfaces.ISalesTransactionRepository,
+                    KompasOS.Infrastructure.Database.SupabaseSalesTransactionRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IOneCMatchDirectory,
+                    KompasOS.Infrastructure.Database.SupabaseOneCMatchDirectory>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IErpSyncCursorStore,
+                    KompasOS.Infrastructure.Database.SupabaseErpSyncCursorStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.OneCSalesSyncUseCase>();
+                // Y-48: sinxronizasiyanı DÖVRİ işlədən proses — əvvəl `SyncSalesPointsAsync`-i
+                // çağıran heç nə yox idi, yəni 1C konfiqurasiya edilsə belə satışlar gəlmirdi.
+                services.AddHostedService<KompasOS.Infrastructure.Integrations.OneC.OneCSyncWorker>();
                 services.AddSingleton<KompasOS.Core.Interfaces.ITelegramSupportBot>(sp =>
                     new KompasOS.Infrastructure.Integrations.TelegramSupportBot(
                         sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("telegram"),

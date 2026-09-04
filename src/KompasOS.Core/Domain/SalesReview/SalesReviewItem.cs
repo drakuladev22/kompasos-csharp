@@ -12,6 +12,16 @@ public enum MatchConfidence
     LowConfidenceMatch = 1,
     /// <summary>Manual olaraq işçiyə bağlanıb (reassign/confirm nəticəsi).</summary>
     ManualMatch = 2,
+
+    /// <summary>
+    /// FAZA 6 / Y-44 — 1C satıcı ID-si üzrə DƏQİQ uyğunluq (ad təxmini deyil).
+    /// <para>
+    /// DB enum-u (<c>kompasos.match_confidence</c>) bu dəyəri həmişə tanıyırdı
+    /// (<c>EXACT_MATCH</c>); C# tərəfi isə onu daşımırdı, çünki sinxronizasiya yazılmamışdı.
+    /// Nəticədə real sinxron gələndə oxucu naməlum dəyərlə qarşılaşardı.
+    /// </para>
+    /// </summary>
+    ExactMatch = 3,
 }
 
 /// <summary>

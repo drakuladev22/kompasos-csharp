@@ -43,6 +43,12 @@ public static class SystemLimitUsage
         SystemLimitKey.AdminPanelSessionAbsoluteTimeoutHours,
         SystemLimitKey.CameraDashboardSessionAbsoluteTimeoutHours,
         // Y-10 — FaceEnrollmentUseCase.GraceForAsync / BuildOverdueFactsAsync
+        // Y-44 — OneCSalesSyncUseCase (səhifələmə + ad uyğunlaşdırması) / OneCSyncWorker
+        SystemLimitKey.ErpSyncPageSize,
+        SystemLimitKey.ErpSyncMaxPagesPerRun,
+        SystemLimitKey.ErpSyncMaxParallelServers,
+        SystemLimitKey.ErpNameMatchThreshold,
+        SystemLimitKey.ErpMatchAmbiguityMargin,
         SystemLimitKey.FaceEnrollmentGraceDays,
         SystemLimitKey.AnnouncementVisibilityDays,
         SystemLimitKey.AnnualLeaveCountsAsWorkedDay,

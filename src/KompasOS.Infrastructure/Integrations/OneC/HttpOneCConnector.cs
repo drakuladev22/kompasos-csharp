@@ -1,174 +1,318 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web;
+using KompasOS.Core.Domain.Erp;
+using KompasOS.Core.Domain.Integrations;
 using KompasOS.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.Infrastructure.Integrations.OneC;
 
-// ═══════════════════════════════════════════════════════════════════════════
-// FAZA 6 / Y-44 — SÜKUTLU «UĞUR» YOLU BAĞLANDI
-// ───────────────────────────────────────────────────────────────────────────
-// NƏ SINMIŞDI: üç konnektorun `SyncSalesPointsAsync`-i bir INFO log yazıb
-// `Task.CompletedTask` qaytarırdı — yəni «1C sinxron başladı» yazılır, HEÇ NƏ
-// baş vermir və çağıran UĞUR alırdı. Hazırda çağıran yoxdur, lakin ilk çağıran
-// əlavə olunan gün sistem satışların gəldiyinə İNANARDI: xal hesablanmaz, satış
-// icmalı boş qalar və heç bir xəta görünməzdi.
-//
-// NİYƏ TAM İMPLEMENTASİYA BU DƏYİŞİKLİKDƏ DEYİL: Python etalonu
-// (`infrastructure/erp/one_c_connector.py` + `erp/sales.py`) tək metod deyil, AYRICA
-// ALT-SİSTEMDİR — `OneCServerConfig` (deşifrə olunmuş bağlantı), `fetch_sales`
-// (kursor + səhifələmə + 429/5xx retry), `SalesTransactionRepository` (idempotent
-// yazma), `PostgresMatchDirectory` (mağaza/satıcı uyğunlaşdırması, ad oxşarlığı) və
-// «Şübhəli Satışlar» növbəsi. Üstəlik cari port imzası (`SyncSalesPointsAsync(tenantId)`)
-// həmin dizayna UYĞUN DEYİL: Python modeli SERVER-başınadır və kursor daşıyır,
-// bu isə tenant-başınadır və vəziyyətsizdir. Uydurma implementasiya yazmaq səhv
-// data modelini kodda bərkidərdi.
-//
-// ONA GÖRƏ: metodlar UCADAN dayanır. Bu, funksiyanı «yox» etmir — o, onsuz da yox
-// idi; sadəcə yoxluğu GÖRÜNƏN edir. Eyni naxış layihədə mövcud olmayan cədvəllər
-// üçün də tətbiq olunub (`NotSupportedException` + səbəb).
-//
-// TAMAMLAMAQ ÜÇÜN LAZIM OLANLAR (migration-architect üçün):
-//   1. Portun `erp_servers` sətrinə (server_id + kursor) köçürülməsi;
-//   2. OData sənəd/sahə müqaviləsi (hansı sənəd, hansı sahələr);
-//   3. `sales_transactions` idempotent yazma + uyğunlaşdırma qaydaları.
-// ═══════════════════════════════════════════════════════════════════════════
-
-/// <summary>SPEC Faza 7 — 1C HTTP/OData connector. Y-44: sinxron hələ portlanmayıb.</summary>
-public sealed class HttpOneCConnector : IOneCConnector
-{
-    private readonly ILogger<HttpOneCConnector> _log;
-    public HttpOneCConnector(ILogger<HttpOneCConnector> log) => _log = log;
-    public string TypeCode => "Http";
-
-    public Task SyncSalesPointsAsync(Guid tenantId, CancellationToken cancellationToken = default)
-    {
-        _log.LogError("ONEC_SYNC_NOT_IMPLEMENTED type={Type} tenant={Tenant}", TypeCode, tenantId);
-        throw new NotSupportedException(OneCSyncNotPorted.Message("HTTP/OData"));
-    }
-}
-
-/// <summary>SPEC Faza 7 — 1C COM (yalnız Windows) connector. Y-44: sinxron hələ portlanmayıb.</summary>
-public sealed class ComOneCConnector : IOneCConnector
-{
-    private readonly ILogger<ComOneCConnector> _log;
-    public ComOneCConnector(ILogger<ComOneCConnector> log) => _log = log;
-    public string TypeCode => "Com";
-
-    public Task SyncSalesPointsAsync(Guid tenantId, CancellationToken cancellationToken = default)
-    {
-        _log.LogError("ONEC_SYNC_NOT_IMPLEMENTED type={Type} tenant={Tenant}", TypeCode, tenantId);
-        throw new NotSupportedException(OneCSyncNotPorted.Message("COM (V83.COMConnector)"));
-    }
-}
-
-/// <summary>SPEC Faza 7 — 1C fayl mübadiləsi. Y-44: sinxron hələ portlanmayıb.</summary>
-public sealed class FileExchangeConnector : IOneCConnector
-{
-    private readonly ILogger<FileExchangeConnector> _log;
-    public FileExchangeConnector(ILogger<FileExchangeConnector> log) => _log = log;
-    public string TypeCode => "File";
-
-    public Task SyncSalesPointsAsync(Guid tenantId, CancellationToken cancellationToken = default)
-    {
-        _log.LogError("ONEC_SYNC_NOT_IMPLEMENTED type={Type} tenant={Tenant}", TypeCode, tenantId);
-        throw new NotSupportedException(OneCSyncNotPorted.Message("Fayl mübadiləsi (CSV/XML)"));
-    }
-}
-
-/// <summary>Y-44 — üç konnektorun ORTAQ, aydın xəta mətni.</summary>
-internal static class OneCSyncNotPorted
-{
-    public static string Message(string channel) =>
-        $"1C satış sinxronizasiyası ({channel}) hələ C#-a köçürülməyib. "
-        + "Bağlantı TESTİ işləyir (ErpConnectionTester), lakin satış sənədlərinin "
-        + "gətirilməsi — kursor, səhifələmə, idempotent yazma və satıcı uyğunlaşdırması — "
-        + "ayrıca alt-sistemdir. Bu metod SÜKUTLA uğur qaytarmır ki, sistem satışların "
-        + "gəldiyinə yanlış inanmasın.";
-}
-
 /// <summary>
-/// ROOT parametrindən oxunan tipi əsas götürərək düzgün connector-u qaytarır.
+/// FAZA 6 / Y-44 — 1C:Enterprise 8.3 OData (HTTP) konnektoru.
 ///
 /// <para>
-/// <b>Açarın CANLI mənbəyi (Y-43 araşdırması):</b> <see cref="ConnectorTypeKey"/> —
-/// <c>one_c_connector_type</c> — <c>SystemLimitKey</c> enum-unda YOXDUR (o enum Python
-/// <c>policies.py</c>-dən köçürülüb), lakin <c>RootControlParameter.All</c> kataloqunda
-/// MÖVCUDDUR (Enum tipli, defolt <c>"None"</c>). Root Panel dəyəri məhz bu kiçik hərfli açarla
-/// <c>kompasos.system_limits</c>-ə yazır, yəni açarı BÖYÜK hərfə çevirmək sətri tapılmaz
-/// edərdi. Açar «ölü» deyil — sadəcə Root heç vaxt təyin etməyibsə sətir də olmur.
+/// <b>Nə sınmışdı:</b> bu sinif bir log yazıb <c>Task.CompletedTask</c> qaytarırdı — «1C
+/// sinxron başladı» yazılır, HEÇ NƏ baş vermirdi. İndi sənədlər ƏSLİNDƏ gətirilir.
 /// </para>
 ///
 /// <para>
-/// <b>Per-tenant oxu:</b> əvvəl <c>TenantScope.Root</c> ilə oxunurdu; <c>system_limits</c>-in
-/// PK-si <c>(tenant_id, limit_key)</c> olduğuna görə Root oxusu <c>LIMIT 1</c> ilə TƏSADÜFİ
-/// bir şirkətin dəyərini götürürdü. İndi aktiv sessiyanın tenant-i tələb olunur.
+/// <b>Niyə yalnız <c>Posted eq true</c>:</b> 1C-də sənəd yazıla bilər, amma «keçirilmiş»
+/// olmaya bilər — yəni uçota düşməyib, hələ layihədir. Keçirilməmiş sənədə görə işçiyə
+/// satış xalı vermək, sonra sənəd silinəndə xalı geri almaq lazım gələrdi; xal etirazı
+/// mexanizmi bunun üçün nəzərdə tutulmayıb. Filtr MƏNBƏDƏ tətbiq olunur.
 /// </para>
 ///
 /// <para>
-/// <b>Qeyd — bu seçici QLOBAL, çox-serverli dizayn isə SƏTİR-BAŞINA-dır:</b> real
-/// konfiqurasiya <c>kompasos.erp_servers.connector_type</c> sütunundadır (bax
-/// <c>ErpConnectionTester</c>, <c>ErpServer.ConnectorType</c>). Bu seçici köhnə «bir tenant =
-/// bir konnektor» modelini daşıyır və sinxronizasiya axını <c>erp_servers</c>-ə keçəndə
-/// silinməlidir.
+/// <b>Retry siyasəti:</b> 5xx və 429 üçün eksponensial gözləmə ilə təkrar; 401/403 üçün
+/// təkrar YOXDUR — credential dəyişmir və 1C ardıcıl uğursuz girişlərdə istifadəçini
+/// BLOKLAYA bilər, yəni təkrar cəhd vəziyyəti pisləşdirər.
 /// </para>
 /// </summary>
-public sealed class OneCConnectorSelector
+public sealed class HttpOneCConnector : IOneCConnector, IDisposable
 {
-    /// <summary>Root Panel kataloqundakı yazılışla EYNİ olmalıdır (bax sinif şərhi).</summary>
-    public const string ConnectorTypeKey = "one_c_connector_type";
+    /// <summary>1C OData-nın sabit yolu — konfiqurasiyadan asılı DEYİL.</summary>
+    public const string ODataPath = "odata/standard.odata";
 
-    private readonly IServiceProvider _sp;
-    private readonly IRootControlService _root;
-    private readonly IAmbientTenantContext _ambient;
-    private readonly ILogger<OneCConnectorSelector> _log;
-
-    public OneCConnectorSelector(
-        IServiceProvider sp,
-        IRootControlService root,
-        IAmbientTenantContext ambient,
-        ILogger<OneCConnectorSelector> log)
+    private static readonly HttpStatusCode[] RetryStatuses =
     {
-        _sp = sp;
-        _root = root;
-        _ambient = ambient;
-        _log = log;
+        HttpStatusCode.RequestTimeout,
+        HttpStatusCode.TooManyRequests,
+        HttpStatusCode.InternalServerError,
+        HttpStatusCode.BadGateway,
+        HttpStatusCode.ServiceUnavailable,
+        HttpStatusCode.GatewayTimeout,
+    };
+
+    private const int MaxRetries = 3;
+
+    private readonly HttpClient _http;
+    private readonly bool _ownsClient;
+    private readonly ILogger<HttpOneCConnector> _log;
+
+    public HttpOneCConnector(ILogger<HttpOneCConnector> log, HttpClient? http = null)
+    {
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+        _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        _ownsClient = http is null;
     }
 
-    public async Task<IOneCConnector?> SelectAsync(CancellationToken cancellationToken = default)
+    public string TypeCode => "Http";
+
+    public async Task<OneCConnectionTest> TestConnectionAsync(
+        OneCServerConnection connection, CancellationToken ct = default)
     {
-        var tenant = _ambient.Current;
-        if (tenant is null)
+        ArgumentNullException.ThrowIfNull(connection);
+        var started = Stopwatch.GetTimestamp();
+
+        try
         {
-            _log.LogWarning("ONEC_CONNECTOR_NO_TENANT — {Reason}", _ambient.UnavailableReasonAz);
+            // BİR sətir istənir: test bağlantını yoxlayır, məlumat çəkmir.
+            var query = new Dictionary<string, string>
+            {
+                ["$top"] = "1",
+                ["$format"] = "json",
+                ["$select"] = connection.Mapping.SelectedFields(),
+            };
+            await RequestAsync(connection, connection.Mapping.EntityName, query, ct).ConfigureAwait(false);
+
+            return new OneCConnectionTest(true, "Bağlantı uğurludur.", null, ElapsedMs(started));
+        }
+        catch (ErpAuthenticationException ex)
+        {
+            return new OneCConnectionTest(false,
+                "İstifadəçi adı və ya şifrə səhvdir.", ex.Message, ElapsedMs(started));
+        }
+        catch (ErpConnectionException ex)
+        {
+            return new OneCConnectionTest(false, ex.MessageAz, ex.Message, ElapsedMs(started));
+        }
+        catch (ErpProtocolException ex)
+        {
+            return new OneCConnectionTest(false,
+                "Server cavab verdi, lakin sənəd/rekvizit adları uyğun gəlmir — sənəd " +
+                "xəritələməsini yoxlayın.", ex.Message, ElapsedMs(started));
+        }
+    }
+
+    public async Task<IReadOnlyList<OneCSaleRecord>> FetchSalesAsync(
+        OneCServerConnection connection, SyncCursor cursor, int pageSize, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(cursor);
+
+        var mapping = connection.Mapping;
+        var filters = new List<string> { "Posted eq true" };
+
+        // `ge` (>=) — `gt` DEYİL: sərhəd saniyəsindəki sənədlər itməsin (bax `SyncCursor`).
+        // Təkrar gələn sənəd DB-dəki UNIQUE ilə onsuz da bloklanır.
+        if (cursor.LastDocumentAt is { } last)
+            filters.Add($"{mapping.DateField} ge datetime'{ODataDateTime(last)}'");
+
+        var query = new Dictionary<string, string>
+        {
+            ["$format"] = "json",
+            ["$top"] = pageSize.ToString(CultureInfo.InvariantCulture),
+            ["$orderby"] = $"{mapping.DateField} asc",
+            ["$select"] = mapping.SelectedFields(),
+            ["$filter"] = string.Join(" and ", filters),
+        };
+
+        using var payload = await RequestAsync(connection, mapping.EntityName, query, ct).ConfigureAwait(false);
+
+        if (!payload.RootElement.TryGetProperty("value", out var rows) ||
+            rows.ValueKind != JsonValueKind.Array)
+            throw new ErpProtocolException(
+                "1C cavabında `value` massivi yoxdur — sorğu OData sənədinə düşmədi.");
+
+        var records = new List<OneCSaleRecord>(rows.GetArrayLength());
+        foreach (var row in rows.EnumerateArray())
+        {
+            var record = ToRecord(row, mapping, connection);
+            if (record is not null) records.Add(record);
+        }
+        return records;
+    }
+
+    private OneCSaleRecord? ToRecord(
+        JsonElement row, OneCDocumentMapping mapping, OneCServerConnection connection)
+    {
+        var documentId = Text(row, mapping.DocumentIdField);
+        if (string.IsNullOrWhiteSpace(documentId))
+        {
+            // Sənəd ID-siz gəlirsə emal etmək TƏHLÜKƏLİDİR: təkrar qorunması
+            // (`UNIQUE (server_id, one_c_document_id)`) işləməzdi və eyni satış iki dəfə
+            // xal qazandırardı. Atlanır, lakin GÖRÜNƏN şəkildə.
+            _log.LogWarning(
+                "ERP_DOCUMENT_WITHOUT_ID server={Server} entity={Entity} — sənəd atlandı.",
+                connection.ServerName, mapping.EntityName);
             return null;
         }
 
-        var type = await _root.GetAsync(tenant.Scope, ConnectorTypeKey, cancellationToken).ConfigureAwait(false);
-        switch (type?.Trim().ToLowerInvariant())
-        {
-            case "http": return (IOneCConnector)_sp.GetService(typeof(HttpOneCConnector))!;
-            case "com": return (IOneCConnector)_sp.GetService(typeof(ComOneCConnector))!;
-            case "file": return (IOneCConnector)_sp.GetService(typeof(FileExchangeConnector))!;
-            case null:
-            case "":
-                // ƏVVƏLKİ QÜSUR: `_ => null` — «Root heç nə seçməyib» ilə «açar tapılmadı»
-                // eyni sükutlu nəticəni verirdi.
-                _log.LogWarning(
-                    "ONEC_CONNECTOR_NOT_CONFIGURED tenant={Tenant} key={Key} — Root paneldə " +
-                    "«1C connector tipi» seçilməyib, sinxronizasiya işə düşməyəcək.",
-                    tenant.TenantId, ConnectorTypeKey);
-                return null;
-            case "none":
-                _log.LogInformation(
-                    "ONEC_CONNECTOR_DISABLED tenant={Tenant} — tip «None» seçilib.", tenant.TenantId);
-                return null;
-            default:
-                _log.LogWarning(
-                    "ONEC_CONNECTOR_UNKNOWN_TYPE tenant={Tenant} value={Value} — gözlənilən: None/Http/Com/File.",
-                    tenant.TenantId, type);
-                return null;
-        }
+        return new OneCSaleRecord(
+            DocumentId: documentId!,
+            DocumentAt: OneCFieldReader.ToDateTime(Text(row, mapping.DateField), documentId!),
+            SellerCode: OneCFieldReader.OptionalText(Text(row, mapping.SellerField)),
+            SellerName: mapping.SellerNameField is null
+                ? null
+                : OneCFieldReader.OptionalText(Text(row, mapping.SellerNameField)),
+            StoreCode: OneCFieldReader.RequiredText(
+                Text(row, mapping.StoreField), mapping.StoreField, documentId!),
+            GrossAmount: OneCFieldReader.ToDecimal(Text(row, mapping.AmountField), documentId!));
     }
+
+    private static string? Text(JsonElement row, string property)
+    {
+        if (!row.TryGetProperty(property, out var value)) return null;
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            _ => value.GetRawText(),
+        };
+    }
+
+    private async Task<JsonDocument> RequestAsync(
+        OneCServerConnection connection, string entity, IReadOnlyDictionary<string, string> query,
+        CancellationToken ct)
+    {
+        var url = BuildUrl(connection, entity, query);
+        var lastError = string.Empty;
+
+        for (var attempt = 0; attempt < MaxRetries; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            HttpResponseMessage response;
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Basic",
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(
+                    $"{connection.Username}:{connection.Password}")));
+
+            try
+            {
+                response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            }
+            catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+            {
+                throw new ErpConnectionException(
+                    $"1C serveri vaxtında cavab vermədi ({connection.Host}).", ex);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new ErpConnectionException(
+                    $"1C serverinə qoşulmaq mümkün olmadı ({connection.Host}).", ex);
+            }
+
+            using (response)
+            {
+                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                    // Təkrar cəhd MƏNASIZDIR — credential dəyişmir. Üstəlik 1C ardıcıl
+                    // uğursuz girişlərdə istifadəçini bloklaya bilər.
+                    throw new ErpAuthenticationException(
+                        $"1C autentifikasiyası rədd edildi (HTTP {(int)response.StatusCode}).");
+
+                if (RetryStatuses.Contains(response.StatusCode) && attempt < MaxRetries - 1)
+                {
+                    lastError = $"HTTP {(int)response.StatusCode}";
+                    var delay = TimeSpan.FromSeconds(Math.Pow(2, attempt));
+                    _log.LogWarning(
+                        "ERP_REQUEST_RETRY server={Server} status={Status} attempt={Attempt} delay={Delay}",
+                        connection.ServerName, (int)response.StatusCode, attempt + 1, delay);
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                    throw new ErpConnectionException(
+                        $"1C sorğusu uğursuz oldu (HTTP {(int)response.StatusCode}).");
+
+                var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    return JsonDocument.Parse(body);
+                }
+                catch (JsonException ex)
+                {
+                    // 1C xəta səhifəsini HTML kimi qaytara bilər — «JSON deyil» mesajı
+                    // operatoru heç yerə aparmır, ona görə səbəb açıq yazılır.
+                    throw new ErpProtocolException(
+                        "1C cavabı JSON deyil — OData interfeysi aktivdirmi? " + ex.Message);
+                }
+            }
+        }
+
+        throw new ErpConnectionException(
+            $"1C serveri {MaxRetries} cəhddən sonra cavab vermədi ({lastError}).");
+    }
+
+    internal static string BuildUrl(
+        OneCServerConnection connection, string entity, IReadOnlyDictionary<string, string> query)
+    {
+        var scheme = connection.UseHttps ? "https" : "http";
+        var infobase = Uri.EscapeDataString(connection.Infobase);
+        var builder = new StringBuilder(
+            $"{scheme}://{connection.Host}:{connection.Port}/{infobase}/{ODataPath}");
+
+        if (!string.IsNullOrWhiteSpace(entity)) builder.Append('/').Append(entity);
+
+        if (query.Count > 0)
+        {
+            builder.Append('?');
+            builder.Append(string.Join('&', query.Select(kv =>
+                $"{HttpUtility.UrlEncode(kv.Key)}={HttpUtility.UrlEncode(kv.Value)}")));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// 1C OData v3 <c>datetime'…'</c> literalı — SAAT QURŞAĞI OLMADAN.
+    /// <para>
+    /// 1C sənəd tarixlərini server saatı ilə, qurşaq məlumatı olmadan saxlayır. UTC-yə
+    /// çevrilmiş dəyər göndərsək sərhəd sənədləri SÜRÜŞƏRDİ, ona görə kursor da server
+    /// saatı ilə saxlanılır və olduğu kimi qaytarılır.
+    /// </para>
+    /// </summary>
+    internal static string ODataDateTime(DateTimeOffset moment)
+        => moment.DateTime.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+
+    private static long ElapsedMs(long started)
+        => (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+    public void Dispose()
+    {
+        if (_ownsClient) _http.Dispose();
+    }
+}
+
+/// <summary>Şəbəkə/əlçatanlıq xətası — TƏKRAR cəhd mənalıdır.</summary>
+public sealed class ErpConnectionException : Exception
+{
+    public ErpConnectionException(string messageAz, Exception? inner = null)
+        : base(messageAz, inner) => MessageAz = messageAz;
+
+    /// <summary>Operatora göstərilən səbəb — ümumi «xəta baş verdi» DEYİL.</summary>
+    public string MessageAz { get; }
+}
+
+/// <summary>
+/// Autentifikasiya rədd edildi — təkrar cəhd MƏNASIZDIR və zərərlidir
+/// (1C ardıcıl uğursuz girişlərdə istifadəçini bloklaya bilər).
+/// </summary>
+public sealed class ErpAuthenticationException : Exception
+{
+    public ErpAuthenticationException(string message) : base(message) { }
 }

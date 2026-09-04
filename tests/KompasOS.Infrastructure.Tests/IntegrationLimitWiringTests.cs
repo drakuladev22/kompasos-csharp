@@ -127,47 +127,43 @@ public class IntegrationLimitWiringTests
 
     // ─────────────────────────── 1C konnektor seçicisi ───────────────────────────
 
-    [Fact]
-    public async Task The_connector_selector_reads_the_key_for_the_session_tenant()
-    {
-        var tenant = Guid.NewGuid();
-        var root = new FakeRootControl("Http");
-        var selector = new OneCConnectorSelector(
-            new StubServiceProvider(), root, new FakeAmbient(tenant), NullLogger<OneCConnectorSelector>.Instance);
-
-        var connector = await selector.SelectAsync();
-
-        Assert.IsType<HttpOneCConnector>(connector);
-        // Açarın yazılışı Root Panel kataloqundakı ilə EYNİ olmalıdır (kiçik hərf!) —
-        // böyük hərfə çevirmək sətri tapılmaz edərdi.
-        Assert.Equal("one_c_connector_type", root.LastKey);
-        // Per-tenant: Root scope başqa şirkətin dəyərini götürə bilərdi.
-        Assert.False(root.LastScope!.IsRoot);
-        Assert.Equal(tenant, root.LastScope.TenantId);
-    }
-
-    [Fact]
-    public async Task The_connector_selector_refuses_to_run_without_a_tenant()
+    /// <summary>
+    /// FAZA 6 / Y-44 — seçici artıq SERVER-başınadır.
+    /// <para>
+    /// Əvvəl tip Root parametrindən (<c>one_c_connector_type</c>) oxunurdu, yəni «bir
+    /// kirayəçi = bir konnektor» modeli idi. Real konfiqurasiya
+    /// <c>erp_servers.connector_type</c> sütunundadır: bir şirkətin bir serveri OData ilə,
+    /// digəri fayl mübadiləsi ilə işləyə bilər. Qlobal seçici ikinci serveri SƏHV
+    /// konnektora yönəldərdi və sinxron sükutla boş qayıdardı.
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData("Http", typeof(HttpOneCConnector))]
+    [InlineData("odata", typeof(HttpOneCConnector))]
+    [InlineData("File", typeof(FileExchangeConnector))]
+    public void The_connector_selector_uses_the_servers_own_type(string type, Type expected)
     {
         var selector = new OneCConnectorSelector(
-            new StubServiceProvider(), new FakeRootControl("Http"), new FakeAmbient(null),
-            NullLogger<OneCConnectorSelector>.Instance);
+            new StubServiceProvider(), NullLogger<OneCConnectorSelector>.Instance);
 
-        Assert.Null(await selector.SelectAsync());
+        Assert.IsType(expected, selector.For(type, "test-server"));
     }
 
+    /// <summary>
+    /// Naməlum/boş tip üçün <c>null</c> qaytarılır — səhv konnektorla çalışmaqdansa
+    /// heç çalışmamaq düzdür; səbəb loglanır.
+    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("None")]
     [InlineData("zibil")]
-    public async Task An_unset_or_unknown_connector_type_yields_no_connector(string? value)
+    public void An_unset_or_unknown_connector_type_yields_no_connector(string? value)
     {
         var selector = new OneCConnectorSelector(
-            new StubServiceProvider(), new FakeRootControl(value), new FakeAmbient(Guid.NewGuid()),
-            NullLogger<OneCConnectorSelector>.Instance);
+            new StubServiceProvider(), NullLogger<OneCConnectorSelector>.Instance);
 
-        Assert.Null(await selector.SelectAsync());
+        Assert.Null(selector.For(value, "test-server"));
     }
 
     // ─────────────────────────── köməkçilər ───────────────────────────
