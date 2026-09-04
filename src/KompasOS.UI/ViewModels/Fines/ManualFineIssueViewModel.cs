@@ -1,0 +1,261 @@
+using System;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Catalog;
+using KompasOS.Core.Domain.Fines;
+using KompasOS.Core.Domain.Storage;
+using KompasOS.Core.Domain.ValueObjects;
+using KompasOS.Core.Interfaces;
+using KompasOS.Core.UseCases;
+using KompasOS.UI.Services;
+using Microsoft.Extensions.Logging;
+
+namespace KompasOS.UI.ViewModels.Fines;
+
+/// <summary>
+/// FAZA 6 / Y-31 (UI yarısı) — Kamera Operatorunun MANUAL cərimə ekranı.
+///
+/// <para>
+/// <b>Nə sınmışdı:</b> <see cref="FineIssuanceUseCase.IssueManualAsync"/> tam yazılmışdı
+/// (idempotentlik, mağaza sərhədi, etibarlı vaxt, bu sessiyada əlavə edilmiş runtime icazə
+/// qapısı), lakin PRODUKSİYADA HEÇ BİR ÇAĞIRANI yox idi. Yəni operatorun gördüyü pozuntunu
+/// sistemə salmaq üçün yol MÖVCUD DEYİLDİ — cərimə yalnız avtomatik (gecikmə) yolla yaranırdı.
+/// </para>
+///
+/// <para>
+/// <b>FOTO SÜBUTU MƏCBURİDİR</b> və o, birbaşa Drive-a YÜKLƏNMİR: fayl lokal yükləmə
+/// növbəsinə (<see cref="IEvidenceUploadQueue"/>) qoyulur və növbənin qaytardığı açar
+/// cəriməyə <c>photo_evidence_url</c> kimi yazılır. Səbəb: kiosk şəbəkəsi qopuq ola bilər,
+/// operator isə pozuntunu HƏMİN AN qeyd etməlidir. Baytlar sonra arxa fonda gedir; «Drive-da
+/// varmı» sualına isə ayrıca port (<c>IFineEvidenceSyncReader</c>) cavab verir və cərimə
+/// sübutsuz DƏRC EDİLMİR (Y-30).
+/// </para>
+///
+/// <para>
+/// <b>Ekran «görmək = səlahiyyət» qaydasına tabedir:</b> marşrut
+/// <c>can_issue_fines</c> arxasındadır və use case həmin flag-i RUNTIME-də yenidən yoxlayır
+/// (fərdi DENY override-ı menyudan sonra da tətbiq olunsun).
+/// </para>
+/// </summary>
+public partial class ManualFineIssueViewModel : ObservableObject
+{
+    private readonly FineIssuanceUseCase _fines;
+    private readonly IEmployeeDirectory _employees;
+    private readonly CatalogManagementUseCase _catalog;
+    private readonly IDriveScopeFactory _driveScopes;
+    private readonly IServerClock _clock;
+    private readonly ICurrentActorContext _actor;
+    private readonly ILogger<ManualFineIssueViewModel> _log;
+
+    public ObservableCollection<EmployeeSummary> Employees { get; } = new();
+    public ObservableCollection<FineTypeCatalogItem> FineTypes { get; } = new();
+
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string? _statusMessage;
+
+    [ObservableProperty] private EmployeeSummary? _selectedEmployee;
+    [ObservableProperty] private FineTypeCatalogItem? _selectedFineType;
+    [ObservableProperty] private string _amountText = string.Empty;
+
+    /// <summary>Seçilmiş foto faylının yolu — yalnız göndərişə qədər yaddaşda.</summary>
+    [ObservableProperty] private string? _evidenceFilePath;
+
+    public string EvidenceFileName =>
+        string.IsNullOrEmpty(EvidenceFilePath) ? "Foto seçilməyib" : Path.GetFileName(EvidenceFilePath);
+
+    /// <summary>
+    /// Test seam — prodda fayl seçimi dialoqu açır. WPF dialoqu pəncərəsiz mühitdə
+    /// işləmir, ona görə YALNIZ dialoq nöqtəsi əvəzlənir (eyni naxış
+    /// <c>KioskViewModel.ShowReasonPrompt</c>-dadır).
+    /// </summary>
+    public Func<string?> PickEvidenceFile { get; set; } = DefaultPickEvidenceFile;
+
+    public ManualFineIssueViewModel(
+        FineIssuanceUseCase fines,
+        IEmployeeDirectory employees,
+        CatalogManagementUseCase catalog,
+        IDriveScopeFactory driveScopes,
+        IServerClock clock,
+        ICurrentActorContext actor,
+        ILogger<ManualFineIssueViewModel> log)
+    {
+        _fines = fines ?? throw new ArgumentNullException(nameof(fines));
+        _employees = employees ?? throw new ArgumentNullException(nameof(employees));
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        _driveScopes = driveScopes ?? throw new ArgumentNullException(nameof(driveScopes));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _actor = actor ?? throw new ArgumentNullException(nameof(actor));
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+    }
+
+    /// <summary>Cərimə yazmaq üçün hazırdırmı — XAML düyməni buna bağlayır.</summary>
+    public bool CanIssue =>
+        !IsBusy
+        && SelectedEmployee is not null
+        && SelectedFineType is not null
+        && !string.IsNullOrWhiteSpace(EvidenceFilePath)
+        && TryParseAmount(out _);
+
+    partial void OnSelectedEmployeeChanged(EmployeeSummary? value) => OnPropertyChanged(nameof(CanIssue));
+    partial void OnSelectedFineTypeChanged(FineTypeCatalogItem? value) => OnPropertyChanged(nameof(CanIssue));
+    partial void OnAmountTextChanged(string value) => OnPropertyChanged(nameof(CanIssue));
+    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanIssue));
+
+    partial void OnEvidenceFilePathChanged(string? value)
+    {
+        OnPropertyChanged(nameof(EvidenceFileName));
+        OnPropertyChanged(nameof(CanIssue));
+    }
+
+    public async Task LoadAsync()
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        StatusMessage = null;
+        try
+        {
+            var scope = _actor.ActingScope;
+            var storeId = SingleStoreOrNull();
+
+            // Kamera Operatoru STRUKTURAL olaraq TƏK mağazadadır — siyahı da həmin
+            // mağaza ilə məhdudlaşır. Bütün şəbəkənin işçilərini göstərmək operatorun
+            // görmədiyi adama cərimə yazmasına imkan verərdi.
+            var list = storeId is Guid sid
+                ? await _employees.ListActiveByStoreAsync(scope, sid).ConfigureAwait(true)
+                : Array.Empty<EmployeeSummary>();
+
+            Employees.Clear();
+            foreach (var e in list) Employees.Add(e);
+
+            var types = await _catalog.ListFineTypesForSelectionAsync(scope.TenantId).ConfigureAwait(true);
+            FineTypes.Clear();
+            foreach (var t in types) FineTypes.Add(t);
+
+            if (storeId is null)
+                StatusMessage = "Mağaza müəyyən edilmədi — cərimə yazmaq üçün kiosk mağazası lazımdır.";
+            else if (Employees.Count == 0)
+                StatusMessage = "Bu mağazada aktiv işçi tapılmadı.";
+        }
+        catch (Exception ex)
+        {
+            // Boş siyahı SÜKUTLA göstərilmir: «işçi yoxdur» ilə «oxuya bilmədik» fərqli
+            // hallardır və ikincisi görünməsə operator səbəbsiz gözləyərdi.
+            _log.LogError(ex, "MANUAL_FINE_LOAD_FAILED");
+            StatusMessage = $"Siyahılar yüklənmədi: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private void SelectEvidence()
+    {
+        var path = PickEvidenceFile();
+        if (!string.IsNullOrWhiteSpace(path)) EvidenceFilePath = path;
+    }
+
+    [RelayCommand]
+    private async Task IssueAsync()
+    {
+        if (!CanIssue) return;
+        if (SelectedEmployee is null || SelectedFineType is null) return;
+        if (!TryParseAmount(out var amount)) return;
+        if (SingleStoreOrNull() is not Guid storeId) return;
+
+        IsBusy = true;
+        StatusMessage = null;
+        try
+        {
+            var (now, _) = await _clock.NowAsync().ConfigureAwait(true);
+            var scope = _actor.ActingScope;
+
+            // 1) Foto ƏVVƏLCƏ növbəyə. Cərimə sətri sübut açarı OLMADAN yaradılmamalıdır —
+            //    əks halda sübutsuz pul kəsintisi yaranardı.
+            var bytes = await File.ReadAllBytesAsync(EvidenceFilePath!).ConfigureAwait(true);
+            var drive = _driveScopes.Create(scope, scope.TenantId);
+            var evidenceKey = await drive.Queue.EnqueueAsync(
+                scope.TenantId, UploadOwnerType.Fine, ownerId: Guid.NewGuid().ToString("N"),
+                storeId: storeId, fileName: Path.GetFileName(EvidenceFilePath!),
+                content: bytes, takenAtUtc: now, nowUtc: now).ConfigureAwait(true);
+
+            // 2) Cərimə. `idempotencyKey` FORMA AÇILIŞINDA deyil, burada yaradılır və hər
+            //    uğurlu göndərişdən sonra forma təmizlənir — ikiqat klik eyni açarla gəlir,
+            //    çünki `IsBusy` ikinci çağırışı bloklayır.
+            var fine = await _fines.IssueManualAsync(
+                _actor.CurrentStoreScope, scope.TenantId, SelectedEmployee.Id, storeId,
+                _actor.ActorId, SelectedFineType.Id, new Money(amount),
+                photoEvidenceUrl: evidenceKey,
+                idempotencyKey: Guid.NewGuid()).ConfigureAwait(true);
+
+            StatusMessage = $"Cərimə yazıldı (№ {fine.Id:N}). Foto yükləmə növbəsindədir.";
+            ResetForm();
+        }
+        catch (UnauthorizedFineIssuanceException ex)
+        {
+            // Y-31 runtime qapısı — səbəb istifadəçiyə OLDUĞU KİMİ göstərilir.
+            StatusMessage = ex.Message;
+        }
+        catch (EvidenceValidationException ex)
+        {
+            // Yararsız fayl növbəyə DÜŞMÜR — səbəb dərhal ekranda.
+            StatusMessage = $"Foto qəbul edilmədi: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "MANUAL_FINE_ISSUE_FAILED");
+            StatusMessage = $"Cərimə yazılmadı: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void ResetForm()
+    {
+        SelectedEmployee = null;
+        AmountText = string.Empty;
+        EvidenceFilePath = null;
+    }
+
+    /// <summary>
+    /// Operatorun mağazası. <see cref="StoreScope"/> TƏK mağaza daşımırsa <c>null</c> —
+    /// «hansı mağaza?» sualı təxminlə cavablanmamalıdır (cərimə mağazaya bağlanır).
+    /// </summary>
+    private Guid? SingleStoreOrNull()
+    {
+        var stores = _actor.CurrentStoreScope.StoreIds;
+        return stores is { Count: 1 } ? System.Linq.Enumerable.Single(stores) : null;
+    }
+
+    /// <summary>
+    /// Məbləğ. <b>Mənfi və sıfır QƏBUL EDİLMİR</b> — sıfır cərimə audit sətrini mənasız,
+    /// mənfi isə ödəniş edərdi.
+    /// </summary>
+    internal bool TryParseAmount(out decimal amount)
+    {
+        amount = 0m;
+        var raw = (AmountText ?? string.Empty).Trim().Replace(',', '.');
+        if (!decimal.TryParse(raw, System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture, out amount))
+            return false;
+        return amount > 0m;
+    }
+
+    private static string? DefaultPickEvidenceFile()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Foto sübutu seçin",
+            Filter = "Şəkil (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png",
+            CheckFileExists = true,
+        };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+}

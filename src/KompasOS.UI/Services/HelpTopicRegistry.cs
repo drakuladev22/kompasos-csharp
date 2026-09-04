@@ -240,6 +240,14 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "(system_limits: points_reset_period_months) — kampaniya bu dövrə üst-üstə düşməli " +
             "planlaşdırılır.");
 
+        Add("manual-fine", "Manual cərimə",
+            "**Kim üçün:** `can_issue_fines` səlahiyyəti olanlar — defolt olaraq YALNIZ Kamera Operatoru.\n\n" +
+            "**Foto sübutu məcburidir.** Şəkil dərhal Drive-a getmir: lokal yükləmə " +
+            "növbəsinə düşür və arxa fonda göndərilir — şəbəkə qopuq olsa da pozuntu " +
+            "HƏMİN AN qeyd olunur. Cərimə isə şəkil Drive-a çatmayana qədər DƏRC EDİLMİR " +
+            "(sübutsuz pul kəsintisi olmasin deyə).\n\n" +
+            "Məbləğ müsbət olmalidir: sifir cərimə audit sətrini mənasiz, mənfi isə ödəniş edərdi.");
+
         Add("export-corrections", "Export düzəlişləri",
             "**Kim üçün:** `can_manage_export_corrections` səlahiyyəti olanlar (defolt: Root, CEO, HR Admin).\n\n" +
             "Aylıq tabeldəki bir səhvi düzəltmək üçün istifadə olunur. **Düzəliş davamiyyət " +

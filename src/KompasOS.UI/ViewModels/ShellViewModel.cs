@@ -321,6 +321,9 @@ public partial class ShellViewModel : ObservableObject
             system.Add(new NavItem("sync-conflicts", "Sync Konfliktləri", "SourceMerge"));
         if (Has(Permission.CanManageCampaignPeriods))
             org.Add(new NavItem("campaigns", "Kampaniyalar", "MegaphoneOutline"));
+        // Y-31 — cərimə yazma səlahiyyəti olan (defolt: yalnız Kamera Operatoru) ekranı görür.
+        if (Has(Permission.CanIssueFines))
+            money.Add(new NavItem("manual-fine", "Manual Cərimə", "CameraOutline"));
         // Y-62 — `can_manage_export_corrections` flag-i kataloqda vardı, UI qarşılığı YOX idi:
         // HR aylıq tabeldəki səhvi düzəltmək üçün yeganə yol bazaya əl ilə müdaxilə olardı.
         if (Has(Permission.CanManageExportCorrections))

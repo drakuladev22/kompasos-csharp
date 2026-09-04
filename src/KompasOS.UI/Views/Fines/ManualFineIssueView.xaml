@@ -1,0 +1,86 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Fines.ManualFineIssueView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Manual Cərimə" Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap"
+                           Text="Foto sübutu MƏCBURİDİR. Şəkil dərhal Drive-a getmir — yükləmə növbəsinə düşür və arxa fonda göndərilir; şəbəkə qopuq olsa da cərimə həmin an qeyd olunur." />
+            </StackPanel>
+            <shared:HelpButton Grid.Column="1" TopicKey="manual-fine" VerticalAlignment="Top" />
+        </Grid>
+
+        <!-- Forma -->
+        <materialDesign:Card Grid.Row="1"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             VerticalAlignment="Top">
+            <StackPanel>
+                <ComboBox ItemsSource="{Binding Employees}"
+                          SelectedItem="{Binding SelectedEmployee}"
+                          DisplayMemberPath="FullName"
+                          Margin="0,0,0,16"
+                          materialDesign:HintAssist.Hint="İşçi" />
+
+                <ComboBox ItemsSource="{Binding FineTypes}"
+                          SelectedItem="{Binding SelectedFineType}"
+                          DisplayMemberPath="Name"
+                          Margin="0,0,0,16"
+                          materialDesign:HintAssist.Hint="Cərimə növü" />
+
+                <TextBox Text="{Binding AmountText, UpdateSourceTrigger=PropertyChanged}"
+                         Margin="0,0,0,16"
+                         materialDesign:HintAssist.Hint="Məbləğ (müsbət)" />
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Command="{Binding SelectEvidenceCommand}">
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="CameraOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock Text="Foto seç" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Text="{Binding EvidenceFileName}"
+                               VerticalAlignment="Center" Margin="12,0,0,0"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                </StackPanel>
+
+                <!--
+                  Y-58: düymə iş-axını vəziyyətinə görə sönür (`CanIssue`), icazəyə görə YOX.
+                  İcazə qapısı MARŞRUTdadır — səlahiyyəti olmayan bu ekranı ümumiyyətlə açmır.
+                -->
+                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                        HorizontalAlignment="Right"
+                        Command="{Binding IssueCommand}"
+                        IsEnabled="{Binding CanIssue}"
+                        Content="Cəriməni yaz" />
+            </StackPanel>
+        </materialDesign:Card>
+
+        <TextBlock Grid.Row="2"
+                   Margin="{StaticResource Padding.Md}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   TextWrapping="Wrap"
+                   Text="{Binding StatusMessage}" />
+    </Grid>
+</UserControl>
