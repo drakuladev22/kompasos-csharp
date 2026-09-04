@@ -52,7 +52,7 @@ siyahısıdır. Cədvəl yaradıldıqdan sonra sətir orada qalsa:
 |---|---|
 | `db_endpoints`, `read_only_flags`, `offline_buffer` | DB keçidi (Cloud ↔ Özəl Server) və read-only rejim artıq `NotSupportedException` atmır. Axın **operator tərəfindən başladılır**, avtomatik deyil. |
 | `payment_reminders_log` | Davranış dəyişmir: `PaymentRemindersUseCase.RunAsync`-in hazırda **çağıranı yoxdur** (planlayıcı yazılmayıb). Cədvəl gələcək planlayıcı üçün idempotentlik bazasıdır. |
-| `public_holidays` | Boş yaradılır → gün sayımı dəyişmir. Doldurulandan sonra illik məzuniyyət `WORKING_DAYS` rejimi bayram gününü balansdan çıxarmır. **Doldurma SQL ilədir** — idarəetmə ekranı yazılmayıb (003-ün sonundakı şablona bax). |
+| `public_holidays` | Boş yaradılır → gün sayımı dəyişmir. Doldurulandan sonra illik məzuniyyət `WORKING_DAYS` rejimi bayram gününü balansdan çıxarmır. Doldurma **«Bayram Təqvimi» ekranından** (`can_manage_leave_balances`) və ya 003-ün sonundakı SQL şablonu ilə edilir. |
 
 `PostgresOfflineBufferWorker` (hər 2 dəqiqə) `offline_buffer`-i boşaltmağa
 başlayacaq. C# tətbiqi həmin cədvələ **yazmır** (lokal SQLite buferi ayrıdır),

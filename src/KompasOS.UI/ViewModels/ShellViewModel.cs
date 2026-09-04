@@ -332,7 +332,11 @@ public partial class ShellViewModel : ObservableObject
         // hazır idi, UI qarşılığı YOX idi: işçinin illik məzuniyyət sorğusu bazaya düşüb
         // orada QALIRDI — HR-in onu görəcəyi yer yox idi.
         if (Has(Permission.CanManageLeaveBalances))
+        {
             org.Add(new NavItem("annual-leave-approvals", "İllik Məzuniyyət", "CalendarCheck"));
+            // Bayram təqvimi eyni qapıdadır: nəticəsi birbaşa balansdan çıxan gündür.
+            org.Add(new NavItem("holiday-calendar", "Bayram Təqvimi", "CalendarStar"));
+        }
         // Y-10 — üz nəzarəti faktiki olaraq mövcud deyildi: qeydiyyatı aparacaq ekran yox idi,
         // ona görə heç bir işçinin etalon vektoru olmurdu və üz qapısı hər kəs üçün əbədi
         // «tətbiq olunmur» qaytarırdı.

@@ -319,10 +319,10 @@ CREATE POLICY tenant_isolation ON kompasos.public_holidays
 
 -- ── TƏQVİMİN DOLDURULMASI ───────────────────────────────────────────────────
 --
--- ⚠️ CƏDVƏL BOŞ YARADILIR VƏ TƏTBİQDƏ ONU DOLDURAN EKRAN YOXDUR.
---    Bu, bilinən məhdudiyyətdir: təqvim ildə bir dəfə dəyişən istinad
---    məlumatıdır və onun üçün ayrıca idarəetmə ekranı YAZILMAYIB.
---    Doldurma HƏLƏLİK buradan — SQL ilə — edilir.
+-- CƏDVƏL BOŞ YARADILIR. Doldurmanın İKİ yolu var:
+--   1) Tətbiqdə «Bayram Təqvimi» ekranı (menyu → Təşkilat), səlahiyyət:
+--      `can_manage_leave_balances`. Adi yol budur — hər dəyişiklik audit izi buraxır.
+--   2) Aşağıdakı SQL şablonu — ilk quraşdırmada toplu doldurma üçün.
 --
 -- Boş qaldıqda nə olur: illik məzuniyyət `WORKING_DAYS` sayımı yalnız
 --   şənbə/bazarı çıxarır (bayram günü balansdan silinir). Bu, işçinin

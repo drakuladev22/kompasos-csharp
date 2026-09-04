@@ -418,8 +418,14 @@ public partial class App : Application
                 // Rəsmi bayram təqvimi — WORKING_DAYS sayımı bayram gününü balansdan
                 // çıxarmasın deyə. Cədvəl yoxdursa boş dəst qaytarır (istisna ATMIR):
                 // bayramsız hesablama yenə düzgündür, sadəcə işçiyə az əlverişlidir.
-                services.AddSingleton<KompasOS.Core.Interfaces.IHolidayCalendar,
-                    KompasOS.Infrastructure.Database.SupabaseHolidayCalendar>();
+                services.AddSingleton<KompasOS.Infrastructure.Database.SupabaseHolidayCalendar>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IHolidayCalendar>(
+                    sp => sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseHolidayCalendar>());
+                // Yazı portu OXU portundan AYRIDIR: hesablama qatının bayram yazmaq
+                // imkanı olmamalıdır (eyni sinif, iki dar müqavilə).
+                services.AddSingleton<KompasOS.Core.Interfaces.IHolidayCalendarWriter>(
+                    sp => sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseHolidayCalendar>());
+                services.AddSingleton<KompasOS.Core.UseCases.HolidayCalendarUseCase>();
                 services.AddSingleton<KompasOS.Core.Application.AnnualLeave.AnnualLeaveEntitlementService>();
                 services.AddSingleton<KompasOS.Core.Application.AnnualLeave.AnnualLeaveUseCase>();
 
@@ -909,6 +915,7 @@ public partial class App : Application
                 // Y-28: HR illik məzuniyyət təsdiq ekranı — `AnnualLeaveUseCase` tam yazılmışdı,
                 // amma heç bir ekran onu çağırmırdı: işçinin kioskdan göndərdiyi sorğu bazada qalırdı.
                 services.AddSingleton<KompasOS.UI.ViewModels.Leaves.AnnualLeaveApprovalsViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Leaves.HolidayCalendarViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.FaceControl.FaceEnrollmentViewModel>();
                 // Y-31 — manual cərimə ekranı (IssueManualAsync-in produksiya çağıranı).
                 services.AddSingleton<KompasOS.UI.ViewModels.Fines.ManualFineIssueViewModel>();
@@ -943,6 +950,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.Campaigns.CampaignPeriodsView>();
                 services.AddSingleton<KompasOS.UI.Views.Exports.ExportCorrectionsView>();
                 services.AddSingleton<KompasOS.UI.Views.Leaves.AnnualLeaveApprovalsView>();
+                services.AddSingleton<KompasOS.UI.Views.Leaves.HolidayCalendarView>();
                 services.AddSingleton<KompasOS.UI.Views.FaceControl.FaceEnrollmentView>();
                 services.AddSingleton<KompasOS.UI.Views.Fines.ManualFineIssueView>();
 

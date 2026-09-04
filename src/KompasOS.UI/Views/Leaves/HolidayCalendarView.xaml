@@ -1,0 +1,119 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Leaves.HolidayCalendarView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Rəsmi Bayram Təqvimi" Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <TextBlock Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap"
+                           Text="Bu təqvim illik məzuniyyətin «iş günü» sayımını təyin edir: buradakı gün işçinin balansından ÇIXMIR. Təqvim boş qalsa yalnız şənbə/bazar çıxılır — yəni bayram günü balansdan silinər." />
+                <!--
+                  Bu xəbərdarlıq QƏSDƏN böyük yazılıb: HR keçmiş tarixə bayram əlavə edəndə
+                  balansın avtomatik qaytarılacağını gözləyir. Qaytarılmır — təsdiq anındakı
+                  gün sayı sorğunun üzərində dondurulub.
+                -->
+                <TextBlock Margin="0,8,0,0"
+                           Foreground="{DynamicResource State.Warning}"
+                           TextWrapping="Wrap"
+                           Text="⚠ Keçmiş tarixə bayram əlavə etmək ARTIQ TƏSDİQLƏNMİŞ məzuniyyəti geri hesablamır — həmin sorğuların gün sayı təsdiq anında dondurulub. Düzəliş lazımdırsa balans sətri əl ilə düzəldilməlidir." />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <TextBox Text="{Binding Year, UpdateSourceTrigger=LostFocus}"
+                         Width="90"
+                         materialDesign:HintAssist.Hint="İl" />
+                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                        Margin="8,0,0,0"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="Yenilə" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Bayram siyahısı -->
+        <DataGrid Grid.Row="1"
+                  Margin="{StaticResource Padding.Md}"
+                  ItemsSource="{Binding Holidays}"
+                  SelectedItem="{Binding Selected}"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  SelectionMode="Single"
+                  CanUserAddRows="False"
+                  HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Tarix" Width="130"
+                                    Binding="{Binding Date, StringFormat={}{0:dd.MM.yyyy}}" />
+                <DataGridTextColumn Header="Ad" Binding="{Binding TitleAz}" Width="*" />
+                <!--
+                  «Keçirilmiş» sütunu audit sualına cavabdır: həftəsonuna düşən bayram iş
+                  gününə keçirilir və növbəti il kimsə həmin sətri «səhv» sanıb silməsin.
+                -->
+                <DataGridCheckBoxColumn Header="Keçirilmiş" Binding="{Binding IsObserved}" Width="110" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <!--
+          İdarəetmə paneli. Qapı `Visibility`-dədir, `IsEnabled`-də YOX — boz panel də
+          «belə bir əməliyyat var və sənə qadağandır» faktını sızdırır (CLAUDE.md).
+        -->
+        <materialDesign:Card Grid.Row="2"
+                             Margin="{StaticResource Padding.Md}"
+                             Padding="{StaticResource Padding.Md}"
+                             Visibility="{Binding CanManage, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="Bayram əlavə et" Style="{StaticResource Text.SectionTitle}"
+                           Foreground="{DynamicResource Text.Primary}" Margin="0,0,0,8" />
+                <WrapPanel>
+                    <DatePicker SelectedDate="{Binding NewDate}" Width="150" Margin="0,0,12,12"
+                                materialDesign:HintAssist.Hint="Tarix" />
+                    <TextBox Text="{Binding NewTitle, UpdateSourceTrigger=PropertyChanged}"
+                             Width="280" Margin="0,0,12,12"
+                             materialDesign:HintAssist.Hint="Bayramın adı" />
+                    <CheckBox IsChecked="{Binding NewIsObserved}"
+                              VerticalAlignment="Center" Margin="0,0,12,12"
+                              Content="Həftəsonundan keçirilib" />
+                </WrapPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Margin="0,0,8,0"
+                            Command="{Binding RemoveCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Content="Seçiləni sil" />
+                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                            Command="{Binding AddCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Content="Əlavə et" />
+                </StackPanel>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- Status -->
+        <TextBlock Grid.Row="3"
+                   Margin="{StaticResource Padding.Md}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   TextWrapping="Wrap"
+                   Text="{Binding StatusMessage}" />
+    </Grid>
+</UserControl>

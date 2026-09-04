@@ -129,6 +129,10 @@ public static class ProductionRoutePolicies
         // flag-dədir (`ShellViewModel.RefreshNavItems`); ayrılsa `MenuRouteParityTests` sınar.
         new("annual-leave-approvals", typeof(Views.Leaves.AnnualLeaveApprovalsView),
             RouteAccessPolicy.AnyOf(Permission.CanManageLeaveBalances)),
+        // Bayram təqvimi illik məzuniyyətin «iş günü» sayımını təyin edir — eyni
+        // səlahiyyət, çünki nəticəsi birbaşa balansdan çıxan gündür.
+        new("holiday-calendar", typeof(Views.Leaves.HolidayCalendarView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageLeaveBalances)),
         // Y-10 — üz qeydiyyatı. Bənd 1: qeydiyyat `can_manage_employees` tələb edir; use case
         // eyni flag-i RUNTIME-də yenidən yoxlayır və ÖZÜNƏ qeydiyyatı ayrıca bloklayır.
         new("face-enrollment", typeof(Views.FaceControl.FaceEnrollmentView),

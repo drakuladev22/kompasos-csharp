@@ -33,7 +33,8 @@ namespace KompasOS.Infrastructure.Database;
 /// </para>
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class SupabaseHolidayCalendar : TenantScopedRepositoryBase, IHolidayCalendar
+public sealed class SupabaseHolidayCalendar
+    : TenantScopedRepositoryBase, IHolidayCalendar, IHolidayCalendarWriter
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseHolidayCalendar> _log;
@@ -97,6 +98,123 @@ public sealed class SupabaseHolidayCalendar : TenantScopedRepositoryBase, IHolid
 
         return (bool)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
+
+    // ─────────────────────────── YAZI (idarəetmə ekranı) ─────────────────────────── //
+
+    /// <summary>
+    /// Bir ilin bayramları — idarəetmə siyahısı.
+    /// <para>
+    /// Cədvəl yoxdursa BOŞ siyahı: ekran «hələ bayram yoxdur» göstərir və istifadəçi
+    /// əlavə etməyə çalışanda AÇIQ səbəb alır (aşağıdakı <see cref="AddAsync"/>).
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<PublicHoliday>> ListYearAsync(
+        TenantScope scope, int year, CancellationToken ct = default)
+    {
+        AssertTenantScope(scope);
+
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+        if (src is null) return Array.Empty<PublicHoliday>();
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        if (!await TableExistsAsync(session.Connection, ct).ConfigureAwait(false))
+            return Array.Empty<PublicHoliday>();
+
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT holiday_date, title_az, is_observed
+              FROM kompasos.public_holidays
+             WHERE holiday_date >= @from AND holiday_date <= @to
+               AND (@t::uuid IS NULL OR tenant_id = @t)
+             ORDER BY holiday_date", session.Connection);
+        cmd.Parameters.Add("@from", NpgsqlDbType.Date).Value = new DateOnly(year, 1, 1);
+        cmd.Parameters.Add("@to", NpgsqlDbType.Date).Value = new DateOnly(year, 12, 31);
+        AddTenant(cmd, scope);
+
+        var rows = new List<PublicHoliday>();
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+            rows.Add(new PublicHoliday(r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetBoolean(2)));
+        return rows;
+    }
+
+    /// <summary>
+    /// Bayram əlavə edir. <c>ON CONFLICT DO NOTHING</c> — təkrar tarix istisna ATMIR,
+    /// <c>false</c> qaytarır (operator səhvidir, sistem nasazlığı deyil).
+    /// </summary>
+    public async Task<bool> AddAsync(
+        TenantScope scope, DateOnly date, string titleAz, bool isObserved, Guid createdBy,
+        CancellationToken ct = default)
+    {
+        AssertTenantScope(scope);
+
+        await using var session = await RequireWritableAsync(scope, "bayram əlavə edilməsi", ct)
+            .ConfigureAwait(false);
+
+        await using var cmd = new NpgsqlCommand(@"
+            INSERT INTO kompasos.public_holidays
+                (tenant_id, holiday_date, title_az, is_observed, created_by)
+            VALUES (@t, @d, @title, @observed, @by)
+            ON CONFLICT (tenant_id, holiday_date) DO NOTHING", session.Connection);
+
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = RequireTenant(scope);
+        cmd.Parameters.Add("@d", NpgsqlDbType.Date).Value = date;
+        cmd.Parameters.Add("@title", NpgsqlDbType.Text).Value = titleAz;
+        cmd.Parameters.Add("@observed", NpgsqlDbType.Boolean).Value = isObserved;
+        cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = createdBy;
+
+        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+    }
+
+    public async Task<bool> RemoveAsync(
+        TenantScope scope, DateOnly date, CancellationToken ct = default)
+    {
+        AssertTenantScope(scope);
+
+        await using var session = await RequireWritableAsync(scope, "bayram silinməsi", ct)
+            .ConfigureAwait(false);
+
+        await using var cmd = new NpgsqlCommand(@"
+            DELETE FROM kompasos.public_holidays
+             WHERE holiday_date = @d
+               AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@d", NpgsqlDbType.Date).Value = date;
+        AddTenant(cmd, scope);
+
+        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+    }
+
+    /// <summary>
+    /// Yazı üçün sessiya. OXUdan fərqli olaraq burada cədvəlin yoxluğu SÜKUTLA keçmir:
+    /// operator düyməni basıb və nəticə gözləyir — «əlavə edildi» deyib heç nə
+    /// saxlamamaq ən pis cavabdır.
+    /// </summary>
+    private async Task<TenantScopedNpgsqlSession> RequireWritableAsync(
+        TenantScope scope, string operation, CancellationToken ct)
+    {
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException(
+                $"Postgres bağlantısı konfiqurasiya olunmayıb — {operation} mümkün olmadı.");
+
+        var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        if (!await TableExistsAsync(session.Connection, ct).ConfigureAwait(false))
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            throw new NotSupportedException(
+                "kompasos.public_holidays cədvəli canlı sxemdə mövcud deyil — "
+                + "installer/migrations/003-db-switch-and-reminders.sql tətbiq edilməlidir. "
+                + "Cədvəlsiz bayram saxlanıla bilməz; sükutla «əlavə edildi» qaytarılmır.");
+        }
+        return session;
+    }
+
+    /// <summary>
+    /// Bayram KONKRET şirkətə aiddir — Root ilə yazsaydıq `tenant_id` seçilə bilməzdi.
+    /// </summary>
+    private static Guid RequireTenant(TenantScope scope)
+        => scope.IsRoot
+            ? throw new InvalidOperationException(
+                "Bayram Root scope ilə yazıla bilməz — konkret kirayəçi tələb olunur.")
+            : scope.TenantId;
 
     private async Task<bool> TableExistsAsync(NpgsqlConnection conn, CancellationToken ct)
     {
