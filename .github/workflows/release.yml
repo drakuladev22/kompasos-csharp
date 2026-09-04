@@ -1,0 +1,289 @@
+name: Release (sign + installer)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# KompasOS — production release pipeline
+#   build → test → publish → SIGN → installer → verify → artefakt → GitHub Release
+#
+# Bu workflow `ci.yml`-in production mərhələsini ƏVƏZ EDİR — `ci.yml` yalnız
+# dev + staging (imzasız artefakt) ilə məhdudlaşır ki, eyni tag üçün iki dəfə
+# `gh release create` çağırılmasın.
+#
+# ─── SECRETS (Settings → Secrets and variables → Actions) ────────────────────
+# Heç biri məcburi DEYİL — yoxdursa imzalama addımları ATLANIR, build sınmır
+# (fork/PR üçün vacibdir). İmzasız nəticə "UNSIGNED" adlanır və release
+# **draft** kimi yaradılır — müştəriyə heç vaxt avtomatik çıxmır.
+#
+#   Variant (a) — Azure Trusted Signing (tövsiyə edilən):
+#     AZURE_CLIENT_ID / AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID   (OIDC üçün)
+#     TRUSTED_SIGNING_ENDPOINT   məs. https://eus.codesigning.azure.net
+#     TRUSTED_SIGNING_ACCOUNT    Trusted Signing account adı
+#     TRUSTED_SIGNING_PROFILE    certificate profile adı
+#
+#   Variant (b) — ənənəvi .pfx:
+#     SIGN_CERT_PFX_BASE64       .pfx faylının base64-i
+#     SIGN_CERT_PFX_PASSWORD     .pfx parolu
+#
+# Ətraflı: installer\SIGNING_GUIDE.md,  docs\DEPLOYMENT.md
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'GitHub Release yaradılsın? (yalnız imzalı build üçün published olur)'
+        type: boolean
+        default: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: release (${{ github.ref_name }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write   # gh release create
+      id-token: write   # Azure Trusted Signing OIDC federated credential
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore KompasOS.sln
+
+      # ─── Kompilyasiya qapısı: Release + 0 warn/err ─────────────────────────
+      - name: Build (Release, /warnaserror)
+        run: dotnet build KompasOS.sln --no-restore -c Release /warnaserror
+
+      # ─── Testlər DEBUG konfiqurasiyasında ──────────────────────────────────
+      # NİYƏ Debug, Release deyil:
+      #   Layihənin əsas maintainer maşınında Windows-un **Smart App Control**-u
+      #   (WDAC / usermode code integrity, enforced) aktivdir. O rejimdə yeni
+      #   build edilmiş İMZASIZ `.dll`-lərin yüklənməsi bloklanır və
+      #   `dotnet test -c Release` "file contains a virus…" (0x800711C7) xətası
+      #   verir; `-c Debug` isə işləyir.
+      #   CI runner-ində belə məhdudiyyət YOXDUR, amma testləri qəsdən eyni
+      #   konfiqurasiyada işlədirik ki, "CI yaşıl / lokal qırmızı" fərqi
+      #   yaranmasın və hər test nəticəsi maintainer tərəfindən təkrarlana bilsin.
+      #   Kompilyasiya keyfiyyəti yuxarıdakı Release build qapısı ilə qorunur.
+      #   Ətraflı və düzəliş yolları: installer\SIGNING_GUIDE.md → "WDAC" bölməsi.
+      - name: Test (Debug — bax yuxarıdakı WDAC izahı)
+        env:
+          KOMPASOS_TEST_PG_DSN: ${{ secrets.KOMPASOS_TEST_PG_DSN }}
+        run: >
+          dotnet test KompasOS.sln
+          -c Debug
+          --logger "console;verbosity=minimal"
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-test-results
+          path: TestResults/
+          retention-days: 30
+
+      # ─── Publish ───────────────────────────────────────────────────────────
+      # PublishSingleFile=true — bizim DLL-lər tək .exe-yə bundle olunur
+      # (csproj default-u; Smart App Control ayrı-ayrı DLL-ləri daha aqressiv
+      # bloklayır, bundle isə tək imza səthi verir).
+      - name: Publish (Release, self-contained single-file)
+        shell: pwsh
+        run: |
+          dotnet publish src/KompasOS.UI -c Release -r win-x64 `
+            /p:PublishSingleFile=true `
+            /p:SelfContained=true `
+            /p:IncludeNativeLibrariesForSelfExtract=true `
+            -o dist/KompasOS
+          Get-ChildItem dist/KompasOS -File | Select-Object Name, Length | Format-Table -AutoSize
+
+      # ─── Hansı imzalama rejimi mövcuddur? ──────────────────────────────────
+      # Secret DƏYƏRLƏRİ heç vaxt log-a yazılmır — yalnız boş olub-olmadığı.
+      - name: Detect signing mode
+        id: mode
+        shell: pwsh
+        env:
+          TS_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          TS_ACCOUNT:  ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          TS_PROFILE:  ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+          AZ_CLIENT:   ${{ secrets.AZURE_CLIENT_ID }}
+          PFX_B64:     ${{ secrets.SIGN_CERT_PFX_BASE64 }}
+        run: |
+          $mode =
+            if ($env:TS_ENDPOINT -and $env:TS_ACCOUNT -and $env:TS_PROFILE -and $env:AZ_CLIENT) { 'azure' }
+            elseif ($env:PFX_B64) { 'pfx' }
+            else { 'none' }
+          "mode=$mode" | Out-File $env:GITHUB_OUTPUT -Append
+          "signed=$(if ($mode -eq 'none') { 'false' } else { 'true' })" | Out-File $env:GITHUB_OUTPUT -Append
+          Write-Host "İmzalama rejimi: $mode"
+          if ($mode -eq 'none') {
+            Write-Warning 'Sertifikat secret-ləri yoxdur — build IMZASIZ qalacaq və release DRAFT olacaq.'
+          }
+
+      # ─── (a) Azure Trusted Signing ─────────────────────────────────────────
+      # QEYD: `azure/trusted-signing-action` input adları buradakı kimi
+      # yazılıb, lakin offline yoxlanıla bilmədi — Azure abunəliyi qurulanda
+      # action-un README-si ilə TUTUŞDURULMALIDIR (versiya `v0`, input adları
+      # dəyişə bilər). Yanlış input adı workflow-u dərhal sındırır, səssizcə
+      # imzasız artefakt buraxmır — yəni risk "gözlə görünən" tipdir.
+      - name: Azure login (OIDC)
+        if: steps.mode.outputs.mode == 'azure'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign app binaries (Azure Trusted Signing)
+        if: steps.mode.outputs.mode == 'azure'
+        uses: azure/trusted-signing-action@v0
+        with:
+          endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist\KompasOS
+          files-folder-filter: exe,dll
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # ─── (b) .pfx ──────────────────────────────────────────────────────────
+      - name: Materialise .pfx from secret
+        if: steps.mode.outputs.mode == 'pfx'
+        id: pfx
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.SIGN_CERT_PFX_BASE64 }}
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'kompasos-codesign.pfx'
+          [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:PFX_B64))
+          "path=$path" | Out-File $env:GITHUB_OUTPUT -Append
+
+      - name: Sign app binaries (.pfx → installer/sign-artifacts.ps1)
+        if: steps.mode.outputs.mode == 'pfx'
+        shell: pwsh
+        env:
+          KOMPASOS_SIGN_PFX_PATH:     ${{ steps.pfx.outputs.path }}
+          KOMPASOS_SIGN_PFX_PASSWORD: ${{ secrets.SIGN_CERT_PFX_PASSWORD }}
+        run: ./installer/sign-artifacts.ps1 -Path dist/KompasOS -Force
+
+      # ─── Installer ─────────────────────────────────────────────────────────
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: pwsh
+        env:
+          KOMPASOS_SIGN_PFX_PATH:     ${{ steps.pfx.outputs.path }}
+          KOMPASOS_SIGN_PFX_PASSWORD: ${{ secrets.SIGN_CERT_PFX_PASSWORD }}
+        run: |
+          $iscc     = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          $isccArgs = @('installer\KompasOS.iss')
+
+          # Setup.exe + uninstaller-i də imzala. Azure rejimində Setup.exe
+          # aşağıdakı ayrıca addımda imzalanır (action yalnız qovluq üzərində
+          # işləyir), .pfx rejimində isə Inno birbaşa skriptimizi çağırır.
+          if ('${{ steps.mode.outputs.mode }}' -eq 'pfx') {
+            $cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' +
+                   "$env:GITHUB_WORKSPACE\installer\sign-artifacts.ps1" +
+                   '" -Quiet -Force -Path $f'
+            $isccArgs += '/DSignSetup'
+            $isccArgs += "/Skompasossign=$cmd"
+          }
+
+          & $iscc @isccArgs
+          if ($LASTEXITCODE -ne 0) { throw "ISCC uğursuz oldu (exit $LASTEXITCODE)" }
+          Get-ChildItem dist -Filter 'KompasOS-Setup-*.exe' | Format-Table Name, Length -AutoSize
+
+      - name: Sign installer (Azure Trusted Signing)
+        if: steps.mode.outputs.mode == 'azure'
+        uses: azure/trusted-signing-action@v0
+        with:
+          endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          files-folder-recurse: false
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # ─── Sertifikatı runner-dən sil (imzalama bitən kimi) ──────────────────
+      - name: Wipe .pfx from runner
+        if: always() && steps.pfx.outputs.path != ''
+        shell: pwsh
+        run: Remove-Item -LiteralPath '${{ steps.pfx.outputs.path }}' -Force -ErrorAction SilentlyContinue
+
+      # ─── Yoxlama ───────────────────────────────────────────────────────────
+      - name: Verify signatures
+        if: steps.mode.outputs.signed == 'true'
+        shell: pwsh
+        run: ./installer/sign-artifacts.ps1 -Path dist/KompasOS -IncludeInstaller -VerifyOnly
+
+      - name: Compute SHA-256 (auto-update klienti bunu yoxlayır)
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -Recurse -File -Include 'KompasOS.UI.exe', 'KompasOS-Setup-*.exe' | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            $hash | Out-File "$($_.FullName).sha256" -Encoding ascii -NoNewline
+            Write-Host "$($_.Name)  $hash"
+          }
+
+      # ─── Artefakt ──────────────────────────────────────────────────────────
+      - name: Upload artefakt
+        uses: actions/upload-artifact@v4
+        with:
+          name: KompasOS-${{ github.ref_name }}-${{ steps.mode.outputs.signed == 'true' && 'SIGNED' || 'UNSIGNED' }}
+          path: |
+            dist/KompasOS/KompasOS.UI.exe
+            dist/KompasOS/KompasOS.UI.exe.sha256
+            dist/KompasOS-Setup-*.exe
+            dist/KompasOS-Setup-*.exe.sha256
+          retention-days: 365
+          if-no-files-found: error
+
+      # ─── GitHub Release ────────────────────────────────────────────────────
+      # İMZASIZ build heç vaxt published olmur — həmişə draft (SPEC bölmə 1).
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag    = '${{ github.ref_name }}'
+          $signed = '${{ steps.mode.outputs.signed }}' -eq 'true'
+          $label  = if ($signed) { 'Authenticode imzalı' } else { '⚠ IMZASIZ — yalnız daxili test' }
+          $notes  = @"
+          KompasOS $tag — $label
+
+          Fayllar:
+          - ``KompasOS-Setup-$tag.exe`` — installer (uninstall dəstəklənir)
+          - ``KompasOS.UI.exe`` — self-contained single-file (.NET SDK tələb etmir)
+          - ``*.sha256`` — checksum; auto-update klienti bunu yoxlayır
+          "@
+          if (-not $signed) {
+            $notes += "`n`n**Bu build imzalanmayıb** — SmartScreen/Smart App Control blok edəcək. Müştəriyə paylanmamalıdır."
+          }
+          $files = @(Get-ChildItem dist -Recurse -File -Include 'KompasOS.UI.exe', 'KompasOS.UI.exe.sha256', 'KompasOS-Setup-*.exe', 'KompasOS-Setup-*.exe.sha256' | ForEach-Object { $_.FullName })
+          $cmd = @('release', 'create', $tag) + $files + @('--title', "KompasOS $tag", '--notes', $notes)
+          if (-not $signed) { $cmd += '--draft' }
+          & gh @cmd

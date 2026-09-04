@@ -1,34 +1,33 @@
 name: CI / CD
 
 # SPEC bölmə 1 — üç mərhələli pipeline:
-#   dev        → hər push/PR: build + test + dependency vuln scan
-#   staging    → merge to `staging` və ya manual dispatch: single-file publish artefakt
-#   production → tag `v*` push: staging + optional Authenticode + GitHub Release
+#   dev        → hər push/PR: build + test + dependency vuln scan          (BU FAYL)
+#   staging    → merge to `staging` və ya manual dispatch: unsigned artefakt (BU FAYL)
+#   production → tag `v*` push: sign + installer + GitHub Release
+#                → `.github/workflows/release.yml` (AYRI FAYL)
 #
-# WPF üçün windows-latest məcburi. Bütün credential-lar GitHub Secrets-də:
-#   SIGN_CERT_THUMBPRINT   — Authenticode sertifikatının SHA1 thumbprint-i (opsional)
-#   SIGN_CERT_PFX_BASE64   — .pfx faylının base64-i (opsional; runner-a decode olunur)
-#   SIGN_CERT_PFX_PASSWORD — .pfx parolu (opsional)
+# Production mərhələsi qəsdən bu fayldan ÇIXARILIB: installer build + code
+# signing ayrı workflow-dadır və eyni tag üçün iki `gh release create` çağırışı
+# olmasın deyə burada tag trigger-i də yoxdur.
+#
+# WPF üçün windows-latest məcburi. Credential-lar yalnız GitHub Secrets-də:
 #   KOMPASOS_TEST_PG_DSN   — inteqrasiya testləri üçün Postgres DSN (opsional)
-#
-# Signing addımları CONDITIONAL — sertifikat yoxdursa workflow uğursuz olmur,
-# `unsigned` etiketli artefakt istehsal olunur. CLAUDE.md §5: heç bir secret
-# koda commit-lənmir.
+# İmzalama secret-ləri: bax `release.yml` başlığı və installer\SIGNING_GUIDE.md.
+# CLAUDE.md §5: heç bir secret koda commit-lənmir.
 
 on:
   push:
     branches: [main, staging]
-    tags: ['v*']
   pull_request:
     branches: [main, staging]
   workflow_dispatch:
     inputs:
       stage:
-        description: 'Hansı mərhələni işə salaq'
+        description: 'Hansı mərhələni işə salaq (production üçün release.yml)'
         required: true
         default: 'staging'
         type: choice
-        options: [dev, staging, production]
+        options: [dev, staging]
 
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -104,7 +103,6 @@ jobs:
     if: >
       github.event_name == 'workflow_dispatch' && github.event.inputs.stage != 'dev'
       || github.ref == 'refs/heads/staging'
-      || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     timeout-minutes: 30
     outputs:
@@ -125,8 +123,8 @@ jobs:
           dotnet publish src/KompasOS.UI -c Release --runtime win-x64 `
             /p:PublishSingleFile=true `
             /p:SelfContained=true `
-            /p:IncludeNativeLibrariesForSelfExtract=true
-          # csproj-də publish qovluğu `publish/KompasOS`-a yönləndirilib.
+            /p:IncludeNativeLibrariesForSelfExtract=true `
+            -o publish/KompasOS
           $dir = Resolve-Path 'publish/KompasOS'
           Write-Host "publish-dir=$dir"
           "dir=$dir" | Out-File $env:GITHUB_OUTPUT -Append
@@ -140,7 +138,8 @@ jobs:
           Write-Host "SHA-256: $hash"
 
       - name: Upload UNSIGNED artefakt
-        # Adında UNSIGNED — release-ə çıxarılmır. Production job re-publish + sign edir.
+        # Adında UNSIGNED — müştəriyə paylanmır. release.yml tag üzərində
+        # yenidən publish + imzalayır və installer qurur.
         uses: actions/upload-artifact@v4
         with:
           name: KompasOS-UNSIGNED-${{ github.sha }}
@@ -150,105 +149,6 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-  # ─────────────────────────────────────────────────────────────
-  # PRODUCTION — signed release (yalnız tag)
-  # ─────────────────────────────────────────────────────────────
-  production:
-    name: production (sign + release)
-    needs: staging
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: windows-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write   # gh release create üçün
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-
-      - name: Publish single-file
-        shell: pwsh
-        run: |
-          dotnet publish src/KompasOS.UI -c Release --runtime win-x64 `
-            /p:PublishSingleFile=true `
-            /p:SelfContained=true `
-            /p:IncludeNativeLibrariesForSelfExtract=true
-
-      - name: Import signing certificate
-        id: import-cert
-        if: env.SIGN_CERT_PFX_BASE64 != ''
-        env:
-          SIGN_CERT_PFX_BASE64: ${{ secrets.SIGN_CERT_PFX_BASE64 }}
-          SIGN_CERT_PFX_PASSWORD: ${{ secrets.SIGN_CERT_PFX_PASSWORD }}
-        shell: pwsh
-        run: |
-          $pfxBytes = [Convert]::FromBase64String($env:SIGN_CERT_PFX_BASE64)
-          $pfxPath = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
-          [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
-          "pfx-path=$pfxPath" | Out-File $env:GITHUB_OUTPUT -Append
-
-      - name: Authenticode sign (SPEC bölmə 1 tələbi)
-        id: sign
-        if: steps.import-cert.outputs.pfx-path != ''
-        shell: pwsh
-        env:
-          PFX: ${{ steps.import-cert.outputs.pfx-path }}
-          PFX_PWD: ${{ secrets.SIGN_CERT_PFX_PASSWORD }}
-        run: |
-          $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Directory `
-                 | Sort-Object Name -Descending | Select-Object -First 1
-          $signtool = Join-Path $sdk.FullName 'x64\signtool.exe'
-          & $signtool sign `
-            /f $env:PFX `
-            /p $env:PFX_PWD `
-            /tr http://timestamp.digicert.com `
-            /td sha256 `
-            /fd sha256 `
-            /d "KompasOS" `
-            'publish/KompasOS/KompasOS.UI.exe'
-          & $signtool verify /pa /v 'publish/KompasOS/KompasOS.UI.exe'
-          "signed=true" | Out-File $env:GITHUB_OUTPUT -Append
-
-      - name: Warn if unsigned build reaching production
-        if: steps.sign.outputs.signed != 'true'
-        shell: pwsh
-        run: |
-          Write-Warning "SIGN_CERT_PFX_BASE64 secret yoxdur — build IMZALANMAYIB."
-          Write-Warning "SPEC bölmə 1: production release imzalanmalıdır. Manual override ilə davam olunur."
-
-      - name: Recompute SHA-256 (imzadan sonra dəyişir)
-        shell: pwsh
-        run: |
-          $exe = 'publish/KompasOS/KompasOS.UI.exe'
-          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          $hash | Out-File 'publish/KompasOS/KompasOS.UI.exe.sha256' -Encoding ascii -NoNewline
-          Write-Host "Final SHA-256: $hash"
-
-      - name: Upload production artefakt
-        uses: actions/upload-artifact@v4
-        with:
-          name: KompasOS-${{ github.ref_name }}${{ steps.sign.outputs.signed == 'true' && '-SIGNED' || '-UNSIGNED' }}
-          path: |
-            publish/KompasOS/KompasOS.UI.exe
-            publish/KompasOS/KompasOS.UI.exe.sha256
-          retention-days: 365
-          if-no-files-found: error
-
-      - name: Create GitHub Release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $tag = '${{ github.ref_name }}'
-          $signed = '${{ steps.sign.outputs.signed }}'
-          $suffix = if ($signed -eq 'true') { 'Authenticode signed' } else { 'UNSIGNED (test only)' }
-          gh release create $tag `
-            'publish/KompasOS/KompasOS.UI.exe' `
-            'publish/KompasOS/KompasOS.UI.exe.sha256' `
-            --title "KompasOS $tag" `
-            --notes "KompasOS $tag — $suffix. SHA-256 checksum yanaşdakı .sha256 faylındadır." `
-            --draft=$(if ($signed -eq 'true') { 'false' } else { 'true' })
+  # PRODUCTION mərhələsi → .github/workflows/release.yml
+  # (build + test + publish + Authenticode sign + Inno Setup installer + Release).
+  # Burada saxlansaydı eyni tag üçün iki dəfə gh release create çağırılardı.
