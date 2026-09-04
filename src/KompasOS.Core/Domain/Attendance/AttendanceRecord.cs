@@ -211,6 +211,66 @@ public sealed class AttendanceRecord : AggregateRoot
         return true;
     }
 
+    // ------------------------------ BƏRPA ----------------------------------- //
+
+    /// <summary>
+    /// FAZA 6 / Y-27 — DB sətrindən aqreqatın BƏRPASI (Python <c>_row_to_entity</c> qarşılığı).
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca fabrik, konstruktor deyil:</b> adi konstruktor YENİ qeyd yaradır və
+    /// vəziyyət keçidlərinin invariantlarını (məs. «təsdiq üçün status
+    /// PENDING_VERIFICATION olmalıdır») zorlayır. Bərpa isə ARTIQ baş vermiş keçidlərin
+    /// nəticəsini oxuyur — həmin yoxlamaları təkrar tətbiq etsək, bazadakı düzgün sətir
+    /// yüklənə bilməzdi. Eyni naxış <see cref="KompasOS.Core.Domain.Fines.Fine.Reconstitute"/>-dədir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Hadisə YAYILMIR:</b> bərpa domen hadisəsi deyil. Yükləmə zamanı hadisə toplansaydı,
+    /// hər oxu Telegram bildirişi/cərimə axını tətikləyərdi.
+    /// </para>
+    /// </summary>
+    public static AttendanceRecord Reconstitute(
+        Guid id,
+        Guid tenantId,
+        Guid employeeId,
+        Guid storeId,
+        DateOnly workDate,
+        AttendanceStatus status,
+        DateTimeOffset? requestedAt,
+        DateTimeOffset? verifiedAt,
+        Guid? verifiedBy,
+        RejectionDetails? rejection,
+        bool isLate,
+        int lateMinutes,
+        int toleranceMinutes,
+        bool isUnauthorizedAbsence,
+        bool ntpVerified,
+        DateTimeOffset? escalatedAt,
+        int rejectionCount = 0)
+    {
+        var record = new AttendanceRecord(id, tenantId, employeeId, storeId, workDate, status)
+        {
+            RequestedAt = requestedAt,
+            VerifiedAt = verifiedAt,
+            VerifiedBy = verifiedBy,
+            Rejection = rejection,
+            IsUnauthorizedAbsence = isUnauthorizedAbsence,
+            NtpVerified = ntpVerified,
+            EscalatedAt = escalatedAt,
+            RejectionCount = rejectionCount,
+        };
+
+        // Gecikmə YALNIZ qiymətləndirilmişsə bərpa olunur. `is_late=false, late_minutes=0`
+        // həm «gecikmə yoxdur», həm «hələ qiymətləndirilməyib» ola bilər — ikisini ayırd
+        // etmək üçün əlavə sütun lazımdır; onsuz `None` (gecikmə yoxdur) daha təhlükəsiz
+        // oxunuşdur, çünki uydurma gecikmə tabelə yanlış qeyd salardı.
+        record.Lateness = isLate || lateMinutes > 0
+            ? new LatenessAssessment(isLate, lateMinutes, toleranceMinutes, ScheduledStart: null)
+            : null;
+
+        return record;
+    }
+
     // ------------------------------ köməkçi --------------------------------- //
 
     /// <summary>STEP 1 ([İcazə İstəyirəm]) aktivdirmi — yalnız 🟢-dan (bölmə 4).</summary>

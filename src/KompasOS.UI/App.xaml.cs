@@ -281,6 +281,12 @@ public partial class App : Application
                 // qoşulmamışdı.
                 services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeRepository,
                     KompasOS.Infrastructure.Database.SupabaseEmployeeRepository>();
+                // Y-27 — davamiyyət qeydlərinin REAL portu. Əvvəl `IAttendanceRepository`-nin
+                // heç bir implementasiyası yox idi: `AssessLateness`, `MarkUnauthorizedAbsence`
+                // və `EscalateTimeout` — üçü də tam yazılmış domen məntiqi — produksiyada
+                // HEÇ VAXT icra olunmurdu.
+                services.AddSingleton<KompasOS.Core.Interfaces.IAttendanceRepository,
+                    KompasOS.Infrastructure.Database.SupabaseAttendanceRepository>();
                 // Vaxt ölçmə — Python attendance_events cədvəlinə yazan Postgres logger
                 // (fail-open: cədvəl yoxdursa app log-a düşür, tətbiq çökmür).
                 services.AddSingleton<KompasOS.Core.Interfaces.IAttendanceEventLogger,
