@@ -156,8 +156,9 @@ həll edilib.
 
 # YEKUN VƏZİYYƏT — 2026-09-04 (sessiyanın sonu)
 
-Yuxarıdakı «QİSMƏN — 6» və «HƏLƏ REAL — 18» cədvəlləri re-triaj ANINA aiddir. Aşağıdakı
-cədvəl həmin 24 bəndin bu sessiyada nə olduğunu göstərir.
+Re-triaj səhər 6 «QİSMƏN» + 18 «HƏLƏ REAL» tapıntı ilə bitmişdi. Həmin 24 bəndin sonrakı
+taleyi aşağıdadır — köhnə (artıq keçərsiz) siyahılar silindi ki, iki cədvəl bir-birinə zidd
+oxunmasın; tam mətnləri -dədir.
 
 | Kateqoriya | Re-triaj (04.09 səhər) | Sessiyanın sonu |
 |---|---|---|
