@@ -28,6 +28,9 @@ public partial class App : Application
     private ILogger<App>? _logger;
     private string? _captureMode;
 
+    /// <summary>Y-16 — UI donmasını AYRI axından ölçən nəzarətçi (bax <c>WireSessionTimeout</c> yaxınlığı).</summary>
+    private KompasOS.UI.Services.MainThreadWatchdog? _uiWatchdog;
+
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host hələ qurulmayıb.");
 
     protected override void OnStartup(StartupEventArgs e)
@@ -919,7 +922,12 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.IDashboardLayoutLimits, KompasOS.Infrastructure.Database.SystemLimitsDashboardLayoutLimits>();
 
                 // Wave 4 — auto-update mexanizmi
-                services.AddSingleton<KompasOS.Core.Interfaces.IUpdateManifestStore, KompasOS.Infrastructure.Updates.InMemoryUpdateManifestStore>();
+                // Y-42 — REAL manifest mənbəyi. Əvvəl `InMemoryUpdateManifestStore`
+                // qeydiyyatdaydı və o, HƏMİŞƏ null qaytarırdı: avtomatik yeniləmə tam
+                // yazılmış olsa da (imza, SHA-256, endirmə, quraşdırma) heç vaxt bir
+                // yenilik görmürdü. `app_versions` cədvəli canlı sxemdə vardı və boş qalırdı.
+                services.AddSingleton<KompasOS.Core.Interfaces.IUpdateManifestStore,
+                    KompasOS.Infrastructure.Database.SupabaseUpdateManifestStore>();
                 // Yeniləmə servisi ADLANDIRILMIŞ «update» klientini alır: adsız klientin
                 // 30 saniyəlik həddi 80 MB installer üçün yararsızdır. Servis yükləməni
                 // `ResponseHeadersRead` ilə axın kimi oxuyur və öz taymautunu tətbiq edir.
@@ -1132,6 +1140,24 @@ public partial class App : Application
 
         WireSessionTimeout(actor, nav, snackbar);
 
+        // Y-16 — UI donmasının aşkarlanması. Nəzarətçi AYRI axındadır: `PerformanceMonitor`
+        // `CompositionTarget.Rendering`-ə abunə olduğu üçün UI donanda o da susurdu, yəni
+        // ölçmək istədiyimiz hadisə anında alət işləmirdi.
+        _uiWatchdog = new KompasOS.UI.Services.MainThreadWatchdog(
+            postToUiThread: work => Dispatcher.InvokeAsync(work, System.Windows.Threading.DispatcherPriority.Background),
+            log: _host!.Services.GetRequiredService<ILogger<KompasOS.UI.Services.MainThreadWatchdog>>());
+        _uiWatchdog.FreezeStateChanged += (_, args) =>
+        {
+            // Hadisə fon axınından gəlir — UI toxunuşu marshal olunur. Donma DAVAM edərkən
+            // snackbar onsuz da görünməyəcək; mesaj bərpadan sonra çatır və istifadəçi nə
+            // baş verdiyini bilir (əks halda o, sadəcə «proqram bir az dondu» deyərdi).
+            var d = System.Windows.Application.Current?.Dispatcher;
+            if (d is null || !args.Recovered) return;
+            d.BeginInvoke(new Action(() =>
+                snackbar.Enqueue($"Proqram {args.Duration.TotalSeconds:F0} saniyə cavab vermədi — hadisə jurnala yazıldı.")));
+        };
+        _uiWatchdog.Start();
+
         // Y-63 — vendor iş stansiyasında `--master` ilə Master License Panel açılır.
         // Yoxlama proqram tam qalxandan SONRA gedir: sertifikat oxunuşu və vendor DB
         // sorğusu şəbəkəyə çıxır və splash-ı bloklamamalıdır.
@@ -1342,6 +1368,11 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _logger?.LogInformation("KompasOS UI dayandırılır.");
+
+        // Y-16 — nəzarətçi host-dan ƏVVƏL dayandırılır: bağlanma zamanı UI növbəsi
+        // onsuz da yavaşlayır və nəzarətçi yalançı «donma» yazardı.
+        _uiWatchdog?.Dispose();
+        _uiWatchdog = null;
 
         // BUG FIX: əvvəl yalnız `_host?.Dispose()` çağırılırdı. `IHost.Dispose()` hosted
         // servislərin `StopAsync`-ini İCRA ETMİR — yəni `EvidenceUploadDrainService` və

@@ -40,6 +40,14 @@ public class ProductionRepositoryRegistrationTests
     private static readonly string[] ForbiddenRegistrations =
     {
         "InMemoryEmployeeRepository",
+        // Y-42 — HƏMİŞƏ `null` qaytarırdı: avtomatik yeniləmə heç vaxt bir yenilik görmürdü.
+        // Sinif hələ mövcuddur (pentest testlərində qoşqu kimi işlənir), lakin PRODUKSİYA
+        // qrafına qayıtmamalıdır.
+        "InMemoryUpdateManifestStore",
+        // Y-06 — proses yaddaşındakı sessiya: çoxterminallı mühitdə uzaqdan ləğv mümkün deyil.
+        "InMemorySessionManager",
+        // Y-63 — boş whitelist: `IsMasterActorAsync` həmişə false, panel heç vaxt açılmır.
+        "InMemoryMasterAuthGuard",
     };
 
     private static string AppSourcePath()
