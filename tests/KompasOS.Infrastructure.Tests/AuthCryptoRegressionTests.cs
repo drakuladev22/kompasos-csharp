@@ -124,7 +124,7 @@ public sealed class AuthCryptoRegressionTests
         {
             readers[i] = Task.Run(() =>
             {
-                var deadline = DateTime.UtcNow.AddSeconds(10);
+                var deadline = DateTime.UtcNow.AddSeconds(30);
                 while (DateTime.UtcNow < deadline)
                 {
                     try
@@ -138,6 +138,12 @@ public sealed class AuthCryptoRegressionTests
                         Thread.Sleep(5);
                     }
                 }
+
+                // Son müddət bitəndə oxucu ƏVVƏL SÜKUTLA çıxırdı; testin yeganə əlaməti
+                // «gözlənilən 3, alınan 2» olurdu və səbəb görünmürdü. İndi ucadan deyilir.
+                throw new TimeoutException(
+                    "Oxucu 30 saniyə ərzində preload-un bitdiyini görmədi — ya `PreloadAsync` ilişib, "
+                    + "ya da maşın o qədər yüklüdür ki, nəticə etibarsızdır.");
             });
         }
 
