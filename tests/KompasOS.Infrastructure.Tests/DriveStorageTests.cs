@@ -49,7 +49,9 @@ public sealed class DriveStorageTests : IDisposable
             storeId, "Yataş Babək", new DateTimeOffset(2026, 3, 14, 10, 0, 0, TimeSpan.Zero));
 
         Assert.Equal("KompasOS/Yataş Babək/2026-03", api.PathOf(folder));
-        Assert.NotNull(connectionId);
+        // `Assert.NotNull(Guid)` heç nə yoxlamırdı (dəyər tipi heç vaxt null olmur) — xUnit2002.
+        // Əsl niyyət: resolver REAL bağlantı id-si ilə qurulub.
+        Assert.NotEqual(Guid.Empty, connectionId);
     }
 
     [Fact]

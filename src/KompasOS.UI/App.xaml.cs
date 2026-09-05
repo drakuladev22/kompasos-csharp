@@ -13,6 +13,7 @@ using KompasOS.UI.Views;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Serilog;
 using Serilog.Extensions.Logging;
 
@@ -25,7 +26,16 @@ namespace KompasOS.UI;
 public partial class App : Application
 {
     private IHost? _host;
-    private ILogger<App>? _logger;
+
+    /// <summary>
+    /// Serilog qurulana qədər <see cref="NullLogger{T}"/>-dir, sonra `OnStartup` real
+    /// logger-i qoyur. NİYƏ nullable DEYİL: sahə `ILogger&lt;App&gt;?` olanda lambda və
+    /// `await`-dən sonrakı çağırışlarda null-analiz sıfırlanır və CS8604 verirdi — CI
+    /// `/warnaserror` qapısını məhz bu 5 sətir bağlayırdı. Null-obyekt naxışı ilə həm
+    /// xəbərdarlıq yox olur, həm də startup-dan ƏVVƏLKİ log çağırışı NRE atmır (əvvəllər
+    /// atırdı). Eyni naxış <c>NpgsqlDataSourceProvider</c>-də də var.
+    /// </summary>
+    private ILogger<App> _logger = NullLogger<App>.Instance;
     private string? _captureMode;
 
     /// <summary>Y-16 — UI donmasını AYRI axından ölçən nəzarətçi (bax <c>WireSessionTimeout</c> yaxınlığı).</summary>

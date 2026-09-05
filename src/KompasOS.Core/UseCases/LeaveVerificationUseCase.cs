@@ -666,7 +666,7 @@ public sealed class LeaveVerificationUseCase
             await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
             return new LeaveVerifyResult(LeaveVerificationOutcome.Ok, null);
         }
-        catch (InvalidOperationException ex)
+        catch (InvalidOperationException)
         {
             // Domen qaydası pozuntusu (gözləyən override, keçmiş/gələcək vaxt, qısa səbəb) —
             // UI-a xam istisna çıxmasın deyə nəticəyə map olunur.
@@ -757,7 +757,7 @@ public sealed class LeaveVerificationUseCase
             await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
             return new LeaveVerifyResult(LeaveVerificationOutcome.Ok, null);
         }
-        catch (InvalidOperationException ex)
+        catch (InvalidOperationException)
         {
             await _audit.WriteAsync($"leave.override.{op}.invalid_state", approverId, scope, ct).ConfigureAwait(false);
             return new LeaveVerifyResult(LeaveVerificationOutcome.InvalidState, null);

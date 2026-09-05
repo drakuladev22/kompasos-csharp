@@ -34,10 +34,11 @@ namespace KompasOS.Infrastructure.Persistence;
 /// </para>
 ///
 /// <para>
-/// <b>Cədvəl yoxdursa servis SÜKUTLA dayanır və bu qəsdəndir:</b> <c>offline_buffer</c>
+/// <b>Cədvəl yoxdursa servis dayanır — bir dəfə bildirib:</b> <c>offline_buffer</c>
 /// hələ canlı sxemə tətbiq edilməyib (<c>installer/migrations/003</c>). Servisin hər 2
-/// dəqiqədə xəta atması logu doldurar və REAL problemləri gizlədərdi. Cədvəlin yoxluğu
-/// DB keçidi yolunda onsuz da ucadan bildirilir (<c>EnsureTableAsync</c>).
+/// dəqiqədə xəta atması logu doldurar və REAL problemləri gizlədərdi, ona görə
+/// <c>PG_OFFLINE_BUFFER_TABLE_MISSING</c> proses ömründə YALNIZ BİR DƏFƏ yazılır. Cədvəlin
+/// yoxluğu DB keçidi yolunda ayrıca, ucadan da bildirilir (<c>EnsureTableAsync</c>).
 /// </para>
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -107,7 +108,23 @@ public sealed class PostgresOfflineBufferWorker : BackgroundService
         if (src is null) return 0;
 
         await using var session = await src.OpenScopedAsync(TenantScope.Root, ct).ConfigureAwait(false);
-        if (!await TableExistsAsync(session.Connection, ct).ConfigureAwait(false)) return 0;
+        if (!await TableExistsAsync(session.Connection, ct).ConfigureAwait(false))
+        {
+            // BİR DƏFƏ. `_tableMissingLogged` sahəsi məhz bunun üçün qoyulmuşdu, lakin heç
+            // vaxt oxunmurdu (CS0169) — yəni servis TAM sükutla dayanırdı və 003 miqrasiyasının
+            // tətbiq edilmədiyi jurnalda heç bir izi qalmırdı. Hər turda loglamaq isə 2 dəqiqədən
+            // bir jurnalı doldurardı; ona görə yalnız ilk tur bildirir.
+            if (!_tableMissingLogged)
+            {
+                _tableMissingLogged = true;
+                _log.LogInformation(
+                    "PG_OFFLINE_BUFFER_TABLE_MISSING — `kompasos.offline_buffer` canlı sxemdə yoxdur, "
+                    + "boşaltma dayandırıldı. Səbəb adətən tətbiq olunmamış miqrasiyadır: "
+                    + "installer/migrations/003-db-switch-and-reminders.sql. Bu mesaj proses ömründə BİR DƏFƏ yazılır.");
+            }
+
+            return 0;
+        }
 
         var pending = await LoadPendingAsync(session.Connection, ct).ConfigureAwait(false);
         if (pending.Count == 0) return 0;

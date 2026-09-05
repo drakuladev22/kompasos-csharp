@@ -53,7 +53,16 @@ public class AuditCriticalWriteConflictExceptionTests
             () => SupabaseLeaveRequestRepository.AssertWriteApplied(0, VerifiedLeave()));
 
         Assert.IsNotType<InvalidOperationException>(ex);
-        Assert.False(ex is InvalidOperationException);
+
+        // `ex is InvalidOperationException` kompilyator tərəfindən HƏMİŞƏ false sübut olunur
+        // (CS0184) — yəni sətir icra zamanı heç nəyi qorumurdu, üstəlik CI-nin `/warnaserror`
+        // qapısını sındırırdı. Eyni invariantı tip iyerarxiyası üzərindən yoxlamaq həm
+        // xəbərdarlıqsızdır, həm də GÜCLÜDÜR: sinif sonradan `InvalidOperationException`-dan
+        // törəsə, bu assert dərhal qırmızı olur.
+        Assert.False(
+            typeof(InvalidOperationException).IsAssignableFrom(typeof(AuditCriticalWriteConflictException)),
+            "AuditCriticalWriteConflictException `InvalidOperationException`-dan törəməməlidir — "
+            + "əks halda use case-lərdəki mövcud catch blokları audit konfliktini udardı.");
     }
 
     // ─────────────────── fines ─────────────────── //

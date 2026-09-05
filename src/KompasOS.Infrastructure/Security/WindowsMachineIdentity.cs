@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using KompasOS.Core.Interfaces;
@@ -10,7 +11,13 @@ namespace KompasOS.Infrastructure.Security;
 /// SEC-05: `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`-i oxuyub SHA-256 hash-lə
 /// qaytaran Windows impl. Fallback: reyestr oxunmazsa NewGuid-a keçir (dev/test) —
 /// production kioskda MachineGuid həmişə əlçatandır.
+/// <para>
+/// Atribut: sinif reyestrə birbaşa toxunur, layihə isə <c>net8.0</c> (platformasız) hədəfləyir —
+/// annotasiya olmadan CA1416 verirdi. Adı da onsuz da Windows-a bağlıdır; başqa platformada
+/// <see cref="IMachineIdentity"/>-nin AYRI implementasiyası qeydiyyatdan keçməlidir.
+/// </para>
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class WindowsMachineIdentity : IMachineIdentity
 {
     public string MachineHash { get; }

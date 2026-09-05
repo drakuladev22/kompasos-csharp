@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -42,7 +43,13 @@ namespace KompasOS.Infrastructure.Security;
 /// davranışın (və ya <c>null</c> qaytarmağın) nəticəsi «config yoxdur» → onboarding ekranı
 /// olardı — yəni işlək quraşdırma sükutla «itmiş» kimi görünərdi.
 /// </para>
+/// <para>
+/// <b>Platforma:</b> açar mənbəyi <see cref="ConfigMasterKey"/>-dir və o, Windows DPAPI-yə
+/// bağlıdır. Sinif buna görə <c>windows</c> kimi işarələnib — layihə <c>net8.0</c>
+/// (platformasız) hədəflədiyi üçün annotasiya olmadan hər çağırış CA1416 verirdi.
+/// </para>
 /// </remarks>
+[SupportedOSPlatform("windows")]
 public sealed class ConfigManager : IConfigManager
 {
     /// <summary>Köhnə, machine-key əsaslı format — YALNIZ oxunur, artıq yazılmır.</summary>

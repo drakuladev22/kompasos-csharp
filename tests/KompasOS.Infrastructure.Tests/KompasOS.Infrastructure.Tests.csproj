@@ -7,6 +7,22 @@
 
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+
+    <!--
+      CA1416 (platform uyğunluğu) YALNIZ BU TEST LAYİHƏSİNDƏ söndürülüb.
+
+      NİYƏ: `KompasOS.Infrastructure`-un DPAPI/reyestr/COM-a toxunan siniflərinin ÇOXU sinif
+      səviyyəsində `[SupportedOSPlatform("windows")]`-dir. Test layihəsi isə `net8.0`
+      (platformasız) qalmalıdır, çünki `Integration tests (Postgres RLS)` iş axını onu
+      ubuntu-latest-də qurub qaçırır. Nəticədə həmin siniflərin XALİS SQL/serializasiya
+      üzvlərinə (`UpsertSql`, `SelectColumns`, `Serialize`) hər toxunuş 90+ CA1416 verirdi və
+      CI-nin `/warnaserror` qapısını sındırırdı.
+
+      NƏ İTİRİLMİR: qayda `src/**` layihələrində TAM aktivdir — məhsul kodunda Windows-a
+      bağlı çağırış hələ də xəta ilə dayanır. Testlərdə isə əsl qapı runtime-dır: Windows API
+      həqiqətən çağırılsaydı, Linux qaçışı elə həmin testdə qırmızı olardı.
+    -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

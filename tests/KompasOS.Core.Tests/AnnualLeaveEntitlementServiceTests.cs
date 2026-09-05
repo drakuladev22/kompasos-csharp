@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +8,11 @@ using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Interfaces;
 using Xunit;
+
+// `TenantScope.ForTests` qəsdən [Obsolete]-dir ki, məhsul kodunda istifadə edilməsin —
+// testdə isə məhz o nəzərdə tutulub. Bütün digər test faylları eyni pragma ilə susdurur;
+// bu fayl unudulmuşdu və CI-nin `/warnaserror` qapısını CS0618 ilə sındırırdı.
+#pragma warning disable CS0618
 
 namespace KompasOS.Core.Tests;
 
@@ -301,3 +306,5 @@ public class AnnualLeaveEntitlementServiceTests
             => Task.CompletedTask;
     }
 }
+
+#pragma warning restore CS0618
