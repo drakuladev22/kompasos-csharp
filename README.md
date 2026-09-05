@@ -1,0 +1,555 @@
+# KompasOS
+
+Pərakəndə satış şəbəkəsi üçün masaüstü idarəetmə sistemi — icazə/fasilə uçotu,
+cərimələr və etirazlar, növbə dəyişiklikləri, çoxserverli 1C ERP inteqrasiyası,
+tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
+
+**Texnologiya:** C# / .NET 8 · WPF · PostgreSQL (Supabase) · Npgsql · Argon2id · SQLite (offline bufer)
+
+> Python (PySide6) versiyasından köçürülüb. Köçürmənin əsas səbəbi Python
+> versiyasındakı həll olunmamış davamlılıq problemləri (çökmə, donma) idi —
+> ona görə **konkurrentlik/async koduna toxunan hər dəyişiklik həmin xəta
+> sinfinin təkrarlanmamasını sübut etməlidir**.
+
+---
+
+## Mündəricat
+
+| Bölmə | |
+|---|---|
+| [1. Tez başlanğıc](#1-tez-başlanğıc) | 6 addımda işlək sistem |
+| [2. Ön şərtlər](#2-ön-şərtlər) | Maşın, şəbəkə, baza |
+| [3. Quraşdırma](#3-quraşdırma) | Setup.exe və fayl yerləri |
+| [4. Verilənlər bazası](#4-verilənlər-bazası--miqrasiyalar) | Miqrasiya sırası |
+| [5. Konfiqurasiya](#5-konfiqurasiya--kompasosconfig) | `--onboard-config`, pepper |
+| [6. İlk hesab](#6-i̇lk-hesab--first-run-wizard) | Wizard, 4 addım |
+| [7. Root və vendor](#7-root-və-vendor-hesabları) | Root yaratmaq, Master panel |
+| [8. Skriptlər və əmrlər](#8-skriptlər-və-əmrlər--tam-i̇stinad) | **Hamısı bir yerdə** |
+| [9. Diaqnostika](#9-diaqnostika) | Problem → səbəb → həll |
+| [10. Tam reset](#10-tam-reset) | Sıfırdan başlamaq |
+| [11. Developer](#11-developer--build-test-paketləmə) | Build, test, paketləmə |
+| [12. Layihə strukturu](#12-layihə-strukturu) | Qatlar və qaydalar |
+| [13. Sənədlər](#13-sənədlər) | Daha dərin oxu |
+
+---
+
+## 1. Tez başlanğıc
+
+```
+┌─ 1. Quraşdır ────────── KompasOS-Setup-1.0.0.exe   (admin hüququ ilə)
+│
+├─ 2. Baza sxemi ──────── Supabase SQL Editor → migrations 000 → 001 → 002 → 003
+│                          SIRA MƏCBURİDİR (§4)
+│
+├─ 3. Config ──────────── --onboard-config           (DSN + TenantId; pepper burada yaranır)
+│
+├─ 4. İlk hesab ───────── Proqramı aç → First-Run Wizard → CEO + mağaza
+│                          VƏ YA provision-tenant.ps1 (vendor üçün)
+│
+├─ 5. Root (opsional) ─── --seed-root                (PIN + PAROL)
+│
+└─ 6. Giriş ───────────── Login: username + parol
+```
+
+### Beş kritik şey
+
+Biri əskikdirsə **proqram açılır, amma heç kim daxil ola bilmir** — və səbəbi
+dərhal görünmür:
+
+1. Miqrasiyalar tətbiq olunub (`000` mütləq birinci)
+2. `kompasos.config` → **PostgresDsn**
+3. `kompasos.config` → **TenantId** — bunsuz hər giriş fail-closed rədd edilir
+4. `kompasos.config` → **HashPepper** — bunsuz PIN girişi və Kiosk işləmir
+5. Aktiv **ROOT və ya CEO** hesabı (`position_id` düzgün bağlanmış)
+
+---
+
+## 2. Ön şərtlər
+
+| Şərt | Detal |
+|---|---|
+| **OS** | Windows 10/11 x64. ARM64-də x64 emulyasiyası ilə işləyir |
+| **Admin hüququ** | Quraşdırıcı `PrivilegesRequired=admin` tələb edir |
+| **.NET runtime** | **LAZIM DEYİL** — paket self-contained, single-file |
+| **Disk** | ~400 MB |
+| **Baza** | PostgreSQL / Supabase; `kompasos` + `vendor` sxemləri |
+| **Şəbəkə** | Postgres pooler portu (5432/6543) + NTP üçün UDP 123 |
+
+**Offline iş:** bağlantı kəsiləndə yazılar lokal SQLite buferinə düşür və
+bağlantı qayıdanda boşalır. Lakin **ilk quraşdırma onlayn olmalıdır**.
+
+---
+
+## 3. Quraşdırma
+
+```powershell
+# Quraşdırıcını admin hüququ ilə işə salın
+.\KompasOS-Setup-1.0.0.exe
+```
+
+### Nə yaradılır
+
+```
+C:\Program Files\KompasOS\KompasOS.UI.exe        proqram
+C:\ProgramData\KompasOS\                         yazılabilən data qovluğu
+C:\ProgramData\KompasOS\logs\                    jurnallar
+```
+
+### Fayl yerləri — cəld arayış
+
+```
+%ProgramData%\KompasOS\kompasos.config            şifrəli konfiqurasiya (AES-256-GCM)
+%ProgramData%\KompasOS\kompasos.config.key        DPAPI açar zərfi
+%ProgramData%\KompasOS\offline.db                 lokal SQLite bufer
+%ProgramData%\KompasOS\vendor-client.pfx          vendor sertifikatı (yalnız vendor PC)
+%ProgramData%\KompasOS\schema-snapshot.json       --dump-schema nəticəsi
+%ProgramData%\KompasOS\logs\kompasos-<tarix>.log  əsas jurnal
+%ProgramData%\KompasOS\logs\startup-crash.log     açılış çökməsi
+%USERPROFILE%\Documents\KompasOS\tenants.registry.txt   vendor tenant reyestri
+```
+
+> ⚠️ Config açarı **bu maşına** bağlıdır (DPAPI). `kompasos.config` faylını
+> başqa kompüterə köçürmək işləmir — hər maşında `--onboard-config` yenidən
+> işlədilir.
+
+---
+
+## 4. Verilənlər bazası — miqrasiyalar
+
+Hamısı **Supabase Dashboard → SQL Editor**-dan icra olunur. **Sıra məcburidir:**
+
+| № | Fayl | Nə gətirir |
+|---|---|---|
+| 0 | `installer/migrations/000-rls-helpers.sql` | `current_tenant_id()`, `current_is_master()` — **bütün RLS-in təməli** |
+| 1 | `installer/migrations/001-late-arrival-fine.sql` | İşə gecikmə cəriməsi |
+| 2 | `installer/migrations/002-announcement-date-range.sql` | Elan tarix aralığı |
+| 3 | `installer/migrations/003-db-switch-and-reminders.sql` | `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` |
+
+Köməkçi: `003-diagnose.sql` — 003-ün tətbiq olunub-olunmadığını yoxlayır (DDL yazmır).
+
+### Bilməli olduğunuz üç tələ
+
+**`001` iki hissədir və hissələr AYRI-AYRI icra olunur.** PostgreSQL yeni enum
+dəyərini onu əlavə edən transaksiyada işlətməyə imkan vermir.
+⚠️ **Hissə 1 geri qaytarılmır** — `ALTER TYPE … ADD VALUE` geri alına bilmir.
+
+**`003` fail-closed işləyir.** `000` tətbiq olunmayıbsa bütün transaksiya geri
+qayıdır və 5 cədvəlin **heç biri** yaranmır. Bu, qəsdəndir: RLS-siz yaradılan
+tenant cədvəli bütün şirkətlərə açıq qalardı.
+
+**Hər miqrasiyadan sonra proqramı yenidən başladın.** Sxem yoxlaması proses
+ömrü boyu bir dəfə aparılıb yaddaşda saxlanılır — SQL-i proqram açıq ikən icra
+etsəniz funksiya yenidən başladana qədər aktivləşmir.
+
+### Miqrasiyadan sonra (developer)
+
+```powershell
+& "C:\Program Files\KompasOS\KompasOS.UI.exe" --dump-schema   # snapshot yenilə
+pwsh installer\refresh-schema-contract.ps1                    # test müqaviləsini yenilə
+```
+
+Sonra skriptin sadaladığı sətirləri `LiveSchemaTableContractTests.cs` →
+`DocumentedMissingTables` siyahısından **əl ilə silin**. Unudulsa test yaşıl
+qalır və artıq mövcud cədvəl əbədi «yoxdur» kimi sənədlənmiş olur.
+
+---
+
+## 5. Konfiqurasiya — `kompasos.config`
+
+Bu fayl olmadan proqram heç nə edə bilmir. Yazılması üçün yeganə yol
+`--onboard-config` rejimidir.
+
+```powershell
+# MƏCBURİ
+$env:KOMPASOS_ONBOARD_PG_DSN    = "postgresql://postgres:PAROL@db.xxxx.supabase.co:5432/postgres"
+$env:KOMPASOS_ONBOARD_TENANT_ID = "550e8400-e29b-41d4-a716-446655440000"
+
+# OPSİONAL (Supabase REST lazımdırsa)
+$env:KOMPASOS_ONBOARD_SUPABASE_URL  = "https://xxxx.supabase.co"
+$env:KOMPASOS_ONBOARD_SUPABASE_ANON = "eyJhbGciOi..."   # anon key (service_role DEYİL)
+$env:KOMPASOS_ONBOARD_DEVICE_UUID   = ""                # boş → avtomatik yaradılır
+
+& "C:\Program Files\KompasOS\KompasOS.UI.exe" --onboard-config
+
+Remove-Item Env:KOMPASOS_ONBOARD_*
+```
+
+Nəticə jurnalı: `%ProgramData%\KompasOS\onboard.log`
+
+**Rejim nə edir:**
+- Mövcud config varsa oxuyur və **verilməyən sahələri saxlayır** — yəni yalnız
+  `TenantId` dəyişmək üçün də çağırıla bilər.
+- Nə yeni açar, nə yararlı köhnə config varsa açıq xəta ilə dayanır.
+
+### HashPepper — burada yaranır
+
+PIN/parol Argon2id hash-larının «pepper»i (SEC-005) məhz bu rejimdə törədilir:
+
+- Pepper **yoxdursa** → 32 baytlıq CSPRNG dəyər yaradılır.
+- Pepper **varsa** → toxunulmur (sükutlu rotasiya bütün hash-ları öldürərdi).
+- Config **əvvəlcədən mövcud idisə** → `HashPepperPrevious=""` yazılır ki,
+  pepper-siz dövrdə yaradılmış hash-lar işləməyə davam etsin.
+
+Pepper yoxdursa jurnalda:
+```
+[FTL] KOMPASOS_HASH_PEPPER boşdur — production-da qəbul edilmir (SEC-005)
+```
+və **PIN girişi + Kiosk işləmir** (parol girişi işləyir).
+
+### TenantId olmadan giriş mümkün deyil
+
+Config yazılır, amma `Argon2PasswordAuthenticator` cross-tenant giriş riskinə
+görə **hər girişi fail-closed rədd edir**; proqram da Login əvəzinə Setup
+Wizard-a yönləndirir.
+
+---
+
+## 6. İlk hesab — First-Run Wizard
+
+### Wizard nə vaxt açılır
+
+Açılışda qərar **sıra ilə** verilir — ilk uyğun gələn qazanır:
+
+| # | Vəziyyət | Nəticə |
+|---|---|---|
+| 1 | Config yoxdur / `PostgresDsn` boşdur | `ConfigMissing` — <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> ilə Bərpa |
+| 2 | Config-də **`TenantId` yoxdur** | **`SetupWizard`** |
+| 3 | Cədvəl yoxdur (`42P01`) | `SchemaMissing` — miqrasiyalar tətbiq olunmayıb |
+| 4 | DB bağlantı xətası (`08xxx`) | `ConfigMissing` — Bərpa ekranı |
+| 5 | **Aktiv ROOT/CEO sayı = 0** | **`SetupWizard`** |
+| 6 | Əks halda | `Login` |
+
+> Şərt «`employees` cədvəli boşdur» **deyil** — sayğac `positions`-a JOIN edib
+> yalnız aktiv ROOT/CEO sayır.
+
+### 4 addım
+
+| Addım | Nə edir | Qeyd |
+|---|---|---|
+| **1/4 Mağazalar** | Ən azı 1 mağaza | Kod + ad + brend məcburi |
+| **2/4 Executive** | **CEO** hesabı | ⚠️ **Root DEYİL** — SEC-024; `store_id` qəsdən NULL (CEO bütün şəbəkəyə baxır) |
+| **3/4 Dəvətlər** | HR_Admin və s. | Opsional; `MustChangePassword = true` ilə doğulur |
+| **4/4 Tamamlama** | Bir atomic tranzaksiya | Uğursuz olsa tam rollback |
+
+**«Provision Tenant» seçimi:** tam yeni deploy-da **açıq**; tenant artıq varsa
+(reset etmisiniz, ya mövcud tenant-a CEO əlavə edirsiniz) **söndürün** — yoxsa
+unikal açar konflikti olur.
+
+Tamamlama zamanı yoxlanılır: mağaza var? · admin sayı 0-dır? · saat etibarlıdır?
+(NTP sürüşməsi 60 s-i keçirsə bloklanır) · CEO vəzifəsi mövcuddur?
+
+---
+
+## 7. Root və vendor hesabları
+
+### Rol iyerarxiyası — dəyişməz
+
+```
+Root   = 0   ← təchizatçı (biz). TƏK BAŞINA bu pillədə
+CEO    = 1   ← müştəri sahibi. Root-dan DƏRHAL aşağı, AYRI pillə
+Admin  = 2
+HR_Admin / Mağaza Meneceri / Kamera Nəzarətçisi = 3   ← ÜÇÜ DƏ eyni pillədə
+Satıcı və digər personal = 4
+```
+
+Kiçik rəqəm = yüksək səlahiyyət. **Strict Hierarchy Guard:** aktor yalnız
+ciddi şəkildə aşağı pilləyə toxuna bilər — bərabər pilləyə yox.
+
+### Root sizə lazımdırmı?
+
+Əksər hallarda **xeyr** — CEO kifayətdir. Yalnız 8 flag Root-a xasdır:
+`can_manage_break_glass`, `can_manage_license`, `can_manage_permissions`,
+`can_manage_plugins`, `can_manage_system_limits`, `can_manage_telegram_config`,
+`can_manage_webhooks`, `can_switch_db`.
+
+> Naməlum/tanınmayan icazə avtomatik `RootOnly` sayılır (fail-closed).
+
+### Root yaratmaq
+
+```powershell
+$env:KOMPASOS_SEED_ROOT_PIN       = "9876"            # DƏQİQ 4 rəqəm
+$env:KOMPASOS_SEED_ROOT_FULLNAME  = "Developer Root"
+$env:KOMPASOS_SEED_ROOT_TENANT_ID = "<tenant-uuid>"
+$env:KOMPASOS_SEED_ROOT_PASSWORD  = "<güclü-parol>"   # ≥8 — LOGIN ÜÇÜN LAZIMDIR
+$env:KOMPASOS_SEED_ROOT_USERNAME  = "root"            # opsional
+
+& "C:\Program Files\KompasOS\KompasOS.UI.exe" --seed-root
+Remove-Item Env:KOMPASOS_SEED_*
+```
+
+UPSERT-dir → **eyni əmr həm yaradır, həm bərpa edir**. Parol verilməsə mövcud
+parol qorunur. `positions`-da `code='ROOT'` yoxdursa **fail-closed dayanır**
+(rolsuz işçi sistemdə «Satıcı» kimi görünərdi).
+
+### ⚠️ Login yalnız username + parol qəbul edir
+
+PIN **admin girişi vasitəsi deyil** — o, yalnız gün ərzində fasilə/qayıdış
+modalında (`BreakPinDialog`) və Kiosk rejimində işlədilir. Parolsuz Root heç
+bir ekrandan daxil ola bilmir.
+
+```
+Root girişi:  Username: root  +  Parol: <KOMPASOS_SEED_ROOT_PASSWORD>
+```
+
+PIN siyasəti: uzunluq **4–8 rəqəm**, **5 uğursuz cəhd → 15 dəqiqə kilid**.
+Zəif PIN qara siyahısı **yoxdur** — `1234`, `0000` qəbul edilir; seçim
+operatorun məsuliyyətidir.
+
+### Vendor Master Panel — `--master`
+
+```powershell
+& "C:\Program Files\KompasOS\KompasOS.UI.exe" --master
+```
+
+Lisenziya, kill-switch, abunələr, telemetriya, yayım.
+
+**Menyuda bənd yoxdur — qəsdən.** Müştəri kassa PC-sində «Master Panel» adlı
+bənd görünməməlidir, nə aktiv, nə sönük: görünən bənd özü informasiyadır.
+
+**İki addımlı icazə:**
+1. `%ProgramData%\KompasOS\vendor-client.pfx` sertifikatı kimliyi **iddia edir**
+   (aktor ID-si CN sahəsindən oxunur).
+2. Vendor bazası həmin iddianı **təsdiqləyir** (aktor qeydiyyatdadır, ləğv
+   edilməyib).
+
+Yalnız birincisi olsaydı, sertifikat faylını ələ keçirən hər kəs Master olardı.
+
+### Root Control Center — şirkət seçicisi
+
+`system_limits` cədvəlinin açarı `(tenant_id, limit_key)`-dir, yəni **hər
+şirkətin öz parametrləri var**. Vendor Root hesabı konkret şirkətə bağlı deyil,
+ona görə bu ekranda şirkət aktordan yox, **sizin açıq seçiminizdən** gəlir.
+Seçim edilməyibsə «Yadda saxla» bağlıdır.
+
+---
+
+## 8. Skriptlər və əmrlər — tam istinad
+
+> **Ortaq qayda:** sirlər (parol, PIN, DSN) heç vaxt əmr sətrinə yazılmır —
+> proses siyahısında görünərdi. Hamısı mühit dəyişəni ilə ötürülür və işdən
+> sonra silinir: `Remove-Item Env:KOMPASOS_*`
+
+### 8.1 PowerShell skriptləri
+
+| Skript | Nə edir | Nə vaxt |
+|---|---|---|
+| `installer/provision-tenant.ps1` | Tenant + mağaza + CEO (+ Root) — **bir atomic tranzaksiyada** | Vendor bir PC-dən çoxlu müştəri idarə edəndə |
+| `installer/sign-artifacts.ps1` | Authenticode imzalama (Azure Trusted Signing və ya `.pfx`/HSM) | Müştəriyə paket verməzdən **əvvəl** |
+| `installer/refresh-schema-contract.ps1` | `live-schema-tables.txt`-i snapshot-dan qurur | Miqrasiyadan **sonra**. DDL icra etmir |
+
+#### `provision-tenant.ps1`
+
+```powershell
+cd installer
+
+# İnteraktiv — hər şeyi növbə ilə soruşur (parollar gizli)
+.\provision-tenant.ps1
+
+# Avtomatlaşdırma üçün
+.\provision-tenant.ps1 `
+    -CompanyName  "ACME Retail LLC" `
+    -ContactEmail "info@acme.az" `          # MƏCBURİ (lisenziya sətri NOT NULL)
+    -StoreCode "ACM-01" -StoreName "Bakı filialı" -StoreBrand "ACME" `
+    -CeoFullName "Elçin Əliyev" -CeoUsername "acme.ceo" -CeoPassword "..." `
+    -RootPin "9876" -RootFullName "ACME Root" -RootPassword "R00t!Pass"
+```
+
+**Ön şərt:** KompasOS quraşdırılıb **və** `kompasos.config` hazırdır.
+**Nəticə:** `provision-tenant.log` + `.result` (TENANT_ID / STORE_ID / CEO_ID /
+ROOT_ID / LICENSE_KEY / STATUS) + `tenants.registry.txt`.
+
+⚠️ Reyestr faylı **git-ə commit olunmamalıdır**.
+
+#### `sign-artifacts.ps1`
+
+```powershell
+.\sign-artifacts.ps1                      # publish çıxışını imzala
+.\sign-artifacts.ps1 -IncludeInstaller    # publish + Setup.exe
+.\sign-artifacts.ps1 -VerifyOnly          # yalnız yoxla
+```
+
+⚠️ **Sıra vacibdir:** əvvəlcə `dist\KompasOS` içindəki binarlar imzalanır,
+**sonra** ISCC çağırılır — Setup.exe-ni imzalamaq içindəki faylları imzalamır.
+Sertifikat yoxdursa skript aydın mesajla dayanır; self-signed imza yaratmır
+(o, SmartScreen-i keçmir, yalnız yanıldır).
+
+### 8.2 CLI rejimləri
+
+Hamısı `KompasOS.UI.exe` ilə çağırılır, nəticə `%ProgramData%\KompasOS\`-dadır.
+
+| Əmr | Nə edir | Jurnal |
+|---|---|---|
+| `--onboard-config` | Config yazır/yeniləyir; **HashPepper yaradır** | `onboard.log` |
+| `--seed-root` | Root yaradır / PIN-parol yeniləyir (UPSERT) | `seed-root.log` |
+| `--seed-password` | İstənilən istifadəçinin parolunu sıfırlayır | `seed-password.log` |
+| `--provision-tenant` | Tam tenant provisioning | `provision-tenant.log` |
+| `--dump-employees` | İşçilər + rollar + TenantId/HashPepper vəziyyəti | `employees-dump.log` |
+| `--dump-schema` | DB metadata → `schema-snapshot.json` | `dump-schema.log` |
+| `--master` | Vendor Master Panel | əsas jurnal |
+
+#### Unudulmuş parolu sıfırlamaq
+
+```powershell
+& "C:\Program Files\KompasOS\KompasOS.UI.exe" --dump-employees   # username-i tap
+
+$env:KOMPASOS_SEED_PASSWORD_USERNAME  = "<username>"
+$env:KOMPASOS_SEED_PASSWORD           = "<yeni-parol>"    # ən azı 4 simvol
+$env:KOMPASOS_SEED_PASSWORD_TENANT_ID = "<tenant-uuid>"   # opsional filtr
+& "C:\Program Files\KompasOS\KompasOS.UI.exe" --seed-password
+Remove-Item Env:KOMPASOS_SEED_*
+```
+
+Yalnız `is_active = TRUE` işçini yeniləyir; `must_change_password` FALSE olur.
+Sətir tapılmasa jurnalda açıq yazılır — sükutla «uğur» demir.
+
+#### `--provision-tenant` env dəyişənləri (skriptsiz çağırış)
+
+| Dəyişən | Məcburi? |
+|---|---|
+| `KOMPASOS_PROVISION_COMPANY_NAME` | ✅ |
+| `KOMPASOS_PROVISION_CONTACT_EMAIL` | ✅ |
+| `KOMPASOS_PROVISION_STORE_CODE` / `_STORE_NAME` / `_STORE_BRAND` | ✅ |
+| `KOMPASOS_PROVISION_STORE_ADDRESS` | — |
+| `KOMPASOS_PROVISION_CEO_FULLNAME` | ✅ |
+| `KOMPASOS_PROVISION_CEO_USERNAME` | ✅ (`^[a-z0-9][a-z0-9._-]{2,31}$`) |
+| `KOMPASOS_PROVISION_CEO_PASSWORD` | ✅ (≥8) |
+| `KOMPASOS_PROVISION_CEO_EMAIL` | — |
+| `KOMPASOS_PROVISION_LICENSE_KEY` | — (boş → yeni açar) |
+| `KOMPASOS_PROVISION_ROOT_PIN` | — (4 rəqəm; verilirsə Root da yaranır) |
+| `KOMPASOS_PROVISION_ROOT_FULLNAME` | Root varsa ✅ |
+| `KOMPASOS_PROVISION_ROOT_PASSWORD` | — (≥8; **verilməsə Root Login-ə girə bilmir**) |
+
+### 8.3 Developer mühit dəyişənləri — production-da işlətməyin
+
+| Dəyişən | Nə edir | Risk |
+|---|---|---|
+| `KOMPASOS_DEV_MASTER_KEY` | Config açarını MachineGuid əvəzinə env-dən götürür | Bütün maşınlarda eyni açar → oğurlanmış config hər yerdə açılır |
+| `KOMPASOS_DEV_PEPPER_OK=1` | Boş pepper ilə işə salmağa icazə verir | 4 rəqəmli PIN-lərin offline brute-force-u saniyələr çəkir |
+
+Hər ikisi **aşkar seçimdir**, sükutlu fallback deyil — qoyulmasa proqram
+fail-closed dayanır.
+
+---
+
+## 9. Diaqnostika
+
+| Simptom | Səbəb | Həll |
+|---|---|---|
+| `KOMPASOS_HASH_PEPPER boşdur` | Pepper yaradılmayıb | `--onboard-config` |
+| `STARTUP_NO_TENANT` | Config-də TenantId yoxdur | `KOMPASOS_ONBOARD_TENANT_ID` ilə `--onboard-config` |
+| `42P01` / `SchemaMissing` | Miqrasiyalar tətbiq olunmayıb | §4 sıra ilə |
+| Login açılır, düzgün parol qəbul olunmur | TenantId yoxdur, ya config-in tenant-i işçinin tenant-i ilə uyğun deyil | `--dump-employees` ikisini də göstərir |
+| Root yaradıldı, girə bilmir | Parol təyin olunmayıb (PIN Login üçün deyil) | `--seed-root` parolla, ya `--seed-password` |
+| `--dump-employees`-də rol `?`/`SELLER` | `position_id` bağlanmayıb | `--seed-root`-u eyni username ilə təkrar |
+| Master panel açılmır | `vendor-client.pfx` yoxdur, ya aktor Master deyil | Jurnalda `MASTER_PANEL_NOT_OPENED` səbəbi |
+
+### Sağlam açılış jurnalı belə görünür
+
+```
+[INF] KompasOS UI başladıldı. Config: C:\ProgramData\KompasOS\kompasos.config
+[INF] UI_WATCHDOG_STARTED probe="00:00:02" threshold="00:00:05"
+[INF] DB_POOL_OPENED — mərkəzi Postgres hovuzu quruldu: ...
+[INF] Postgres HealthCheck OK (SELECT 1 → 1)
+[INF] Supabase HealthCheck: healthy=true
+[INF] Admin (ROOT/CEO) sayı: 3 (tenant=...)
+[INF] Startup route resolved: "Login"
+```
+
+---
+
+## 10. Tam reset
+
+```powershell
+# 1. User data-nı sil — Supabase SQL Editor → installer\reset-user-data.sql
+#    (sxem, permission-lar və positions saxlanılır)
+
+# 2. Config-i VƏ DPAPI açarını sil — İKİSİNİ BİRLİKDƏ
+#    Yalnız .key silinsə köhnə config bir daha açılmır
+Remove-Item "$env:ProgramData\KompasOS\kompasos.config"     -Force -ErrorAction SilentlyContinue
+Remove-Item "$env:ProgramData\KompasOS\kompasos.config.key" -Force -ErrorAction SilentlyContinue
+
+# 3. Offline bufer (OPSİONAL — sinxronlaşmamış yazı varsa İTİR)
+Remove-Item "$env:ProgramData\KompasOS\offline.db" -Force -ErrorAction SilentlyContinue
+
+# 4. Config-i yenidən yaz (§5) — pepper də burada yaranır
+& "C:\Program Files\KompasOS\KompasOS.UI.exe" --onboard-config
+
+# 5. Aç → wizard-dan başlayacaq
+& "C:\Program Files\KompasOS\KompasOS.UI.exe"
+```
+
+---
+
+## 11. Developer — build, test, paketləmə
+
+```powershell
+# Testlər
+dotnet test KompasOS.sln -c Debug
+
+# Publish (self-contained, single-file)
+dotnet publish src\KompasOS.UI -c Release -r win-x64 --self-contained -o dist\KompasOS
+
+# İmzala (sertifikat varsa) — installer-dən ƏVVƏL
+.\installer\sign-artifacts.ps1 -Path dist\KompasOS
+
+# Quraşdırıcı
+& "C:\Program Files\Inno Setup 7\ISCC.exe" installer\KompasOS.iss
+# → dist\KompasOS-Setup-1.0.0.exe
+```
+
+**Cari vəziyyət:** 3040 test keçir, 0 uğursuz · Release build 0 xəta.
+
+`Release` konfiqurasiyasında `.pdb` yaradılmır (`Directory.Build.props`) —
+debug simvolları müştəri paketinə düşmür.
+
+---
+
+## 12. Layihə strukturu
+
+```
+src/
+  KompasOS.Core/            domen + application (biznes qaydaları, use case-lər)
+  KompasOS.Infrastructure/  repozitoriyalar, Supabase/Postgres, 1C, təhlükəsizlik
+  KompasOS.UI/              WPF — ekranlar, ViewModel-lər, naviqasiya
+tests/
+  KompasOS.Core.Tests/            1750 test
+  KompasOS.Infrastructure.Tests/   859 test
+  KompasOS.UI.Tests/               431 test
+installer/                  quraşdırıcı, miqrasiyalar, provisioning skriptləri
+docs/                       spesifikasiya, RLS quraşdırması, təhlükəsizlik modeli
+```
+
+### Pozulmaz qaydalar
+
+- **Qat sırası:** `domain ← application ← infrastructure`; `presentation` hamısına baxır.
+  Domen heç vaxt Npgsql/Supabase/WPF idxal etmir.
+- **Sirlər** mənbə koduna, XAML-a və commit olunan config-ə **heç vaxt** düşmür.
+- **Audit-kritik data** (`leave_requests`, `fines`, `audit_logs`) last-write-wins
+  ilə həll edilmir — konflikt gizlədilmir, üzə çıxarılır.
+- **«Görmək = səlahiyyət»** — icazəsi olmayan bölmə render **olunmur**, sönük halda belə.
+- **Cərimə düsturu:** `max(0, delay) * 2 + requested`, **VERIFIED** vaxta görə —
+  operatorun klik anına görə yox.
+- **Anti-fraud:** `can_verify_returns`, `can_override_return_time`, `can_issue_fines`
+  Mağaza Menecerinə və Satıcıya **heç vaxt** verilmir — Root-un özü belə verə bilməz.
+  Gedişi qeyd edən şəxs onu təsdiqləyən şəxs ola bilməz.
+- **Vaxt:** kritik möhürlər DB trigger-i ilə server vaxtına məcbur edilir; NTP
+  sürüşməsi 60 s-i keçirsə vaxt-kritik əməliyyatlar bloklanır.
+- Hər manual override, DB keçidi və etiraz qərarı **dəyişməz audit jurnalına** yazılır.
+
+---
+
+## 13. Sənədlər
+
+| Fayl | Nə haqqındadır |
+|---|---|
+| [`installer/FIRST_RUN_GUIDE.md`](installer/FIRST_RUN_GUIDE.md) | Ekran-ekran wizard təlimatı + skriptlərin genişləndirilmiş istinadı + cərimə sisteminin qurulması |
+| [`KOMPASOS-ISE-SALMA-TELIMATI.txt`](KOMPASOS-ISE-SALMA-TELIMATI.txt) | İzahlı arxa plan — «niyə belədir»: qərar ağacları, hardlock cədvəlləri, offline bufer, lisenziya məntiqi |
+| [`docs/DATABASE_RLS_SETUP.md`](docs/DATABASE_RLS_SETUP.md) | RLS quraşdırması |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Yayım |
+| [`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md) | Buraxılış prosesi |
+| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Təhlükə modeli |
+| [`SECURITY.md`](SECURITY.md) | Təhlükəsizlik siyasəti |
+| [`CLAUDE.md`](CLAUDE.md) | Köçürmə agentləri və qaydalar |
+
+> Bu README ilə digər sənədlər arasında ziddiyyət görsəniz — **kod haqlıdır**.
+> Sənədlərdəki hər əmr və mühit dəyişəni kod bazasına qarşı yoxlanılıb.
