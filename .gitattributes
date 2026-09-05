@@ -67,6 +67,5 @@ prompt/            export-ignore
 design_reference/  export-ignore
 scripts/           export-ignore
 CLAUDE.md          export-ignore
-CLAUD11E.md        export-ignore
 skills-lock.json   export-ignore
 requirements*.txt  export-ignore
