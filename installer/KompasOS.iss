@@ -65,8 +65,12 @@ OutputDir=..\dist
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesAllowed=x64
-ArchitecturesInstallIn64BitMode=x64
+; "x64" identifikatoru Inno Setup 6.3+/7-də köhnəlmişdir və kompilyator onu
+; "x64os"-a çevirir — bu isə ARM64 Windows-da quraşdırmanı BLOKLAYIR.
+; "x64compatible" həm doğma x64-ü, həm də ARM64-ün x64 emulyasiyasını qəbul edir;
+; paket self-contained win-x64 olduğu üçün emulyasiya altında işləyir.
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}
