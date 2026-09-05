@@ -135,19 +135,29 @@ public class TelegramSupportBotSourceTests
     [Fact]
     public async Task The_request_timeout_comes_from_system_limits()
     {
-        // Handler qəsdən ləng cavab verir; limit isə 50 ms-dir.
-        var handler = new RecordingHandler(delay: TimeSpan.FromSeconds(5));
+        // Handler qəsdən UZUN cavab verir; limit isə 50 ms-dir.
+        //
+        // NİYƏ ARTIQ ƏSAS SÜBUT VAXT DEYİL: əvvəl test yalnız «keçən müddət < 3 s» ölçürdü.
+        // İki nüvəli CI agentində thread-pool sıxıldıqda `CancelAfter` taymerinin callback-i
+        // və `await`-dən sonrakı continuation saniyələrlə gecikə bilir — nəticədə test
+        // MƏHSUL KODU DÜZGÜN İŞLƏDİYİ HALDA qırmızı olurdu (CI-də 24 s). İndi sübut
+        // səbəb-nəticədir: sorğu HƏQİQƏTƏN ləğv olunub. Vaxt yoxlaması yalnız «handler-in
+        // öz gecikməsi bitdi» halını istisna edir və geniş ehtiyatla saxlanılıb.
+        var handler = new RecordingHandler(delay: TimeSpan.FromSeconds(30));
         var bot = NewBot(handler, new FakeAmbient(Guid.NewGuid()),
             new FakeCredentials(new TelegramSendCredentials(Token, "-100123", IsActive: true)),
             limits: new FakeLimits(0.05m));
 
         var started = DateTimeOffset.UtcNow;
         var id = await bot.SendAsync("mətn", "Mağaza", "İşçi", "Vəzifə", DateTimeOffset.UtcNow);
+        var elapsed = DateTimeOffset.UtcNow - started;
 
         Assert.Null(id);
-        // Defolt 100 saniyəlik `HttpClient.Timeout` işləsəydi bu, saniyələrlə çəkərdi.
-        Assert.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(3),
-            "Taymaut `system_limits`-dən tətbiq olunmadı.");
+        Assert.True(handler.Cancelled,
+            "Sorğu ləğv edilmədi — taymaut `system_limits`-dən tətbiq olunmadı.");
+        Assert.True(elapsed < TimeSpan.FromSeconds(15),
+            $"Göndərmə {elapsed.TotalSeconds:F1} s çəkdi — handler-in 30 s gecikməsi gözlənilib, "
+            + "yəni 50 ms-lik limit tətbiq olunmayıb.");
     }
 
     [Fact]
@@ -181,10 +191,25 @@ public class TelegramSupportBotSourceTests
             _delay = delay ?? TimeSpan.Zero;
         }
 
+        /// <summary>Sorğu ləğv edildimi — taymaut testinin ƏSAS sübutu (vaxt ölçüsü deyil).</summary>
+        public bool Cancelled { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Requests.Add(request);
-            if (_delay > TimeSpan.Zero) await Task.Delay(_delay, ct).ConfigureAwait(false);
+            if (_delay > TimeSpan.Zero)
+            {
+                try
+                {
+                    await Task.Delay(_delay, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    Cancelled = true;
+                    throw;
+                }
+            }
+
             return new HttpResponseMessage(_status) { Content = new StringContent("{\"ok\":true}") };
         }
     }

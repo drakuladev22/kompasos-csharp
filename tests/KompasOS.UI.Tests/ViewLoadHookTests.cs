@@ -32,7 +32,12 @@ namespace KompasOS.UI.Tests;
 /// </summary>
 public class ViewLoadHookTests
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
+    // Bu, «gözlənilən icra müddəti» DEYİL — İLİŞMƏ həddidir. Sağlam halda testlər
+    // millisaniyələrdə bitir. 5 saniyə iki nüvəli CI agentində kifayət etmirdi: xUnit
+    // paralel kolleksiyaları eyni sync-context növbəsini paylaşır və uzun qonşu test
+    // continuation-ları gecikdirir. Böyük hədd yalnız HƏQİQİ ilişmənin bildirilməsini
+    // gecikdirir, saxta qırmızı isə yaratmır.
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// ŞİRKƏT KEÇİDİ: view ağacdan çıxarılıb yenidən qoşulanda yükləmə TƏKRAR işləməlidir.
@@ -97,10 +102,18 @@ public class ViewLoadHookTests
         // Üç attach → ən çoxu iki yükləmə icra oluna bilər (birincisi + sonuncusu);
         // ortadakı köhnəlmiş sayılır. Nə olursa olsun, PARALEL işləməməlidirlər.
         gate.Release(3);
-        var completed = await Task.WhenAny(coordinator.Current, Task.Delay(Patience));
-        Assert.Same(coordinator.Current, completed);
+
+        // `Current` DƏYİŞƏN xassədir: `WhenAny`-dən sonra yenidən oxumaq iki fərqli tapşırığı
+        // müqayisə etmək riski yaradırdı. Bir dəfə tutulur — həm doğru, həm oxunaqlı.
+        var chain = coordinator.Current;
+        var completed = await Task.WhenAny(chain, Task.Delay(Patience));
+        Assert.True(ReferenceEquals(chain, completed),
+            $"Yükləmə zənciri {Patience.TotalSeconds} saniyəyə bitmədi — ilişib qalıb.");
+        await chain;   // istisna varsa BURADA üzə çıxsın
 
         Assert.Equal(1, peak);
+        // Ortadakı attach BURAXILIR, sonuncu isə mütləq işləyir: 3 attach → 2 yükləmə.
+        Assert.Equal(2, coordinator.CompletedLoadCount);
     }
 
     /// <summary>

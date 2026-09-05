@@ -5,13 +5,22 @@ name: Integration tests (Postgres RLS)
 # `tests/KompasOS.Infrastructure.Tests/_RlsTestFixture.cs`), ona görə CI-də DSN-i təmin
 # edirik və bütün RLS + repository suit-i işə düşür.
 #
-# NIYƏ Testcontainers əvəzinə `services: postgres:` seçdik:
+# NIYƏ Testcontainers əvəzinə xam `docker run` seçdik:
 # 1. GitHub-hosted windows-latest runner-lərdə Docker daemon default deploy olunmur;
-#    Docker Desktop installation əlavə minutes tələb edir.
-# 2. `services:` bloku native GitHub feature-udur, ubuntu-latest-də sıfır konfiqurasiya
-#    ilə işləyir. Bizim test kodu OS-neutral-dır (Npgsql konnektor + xam SQL).
-# 3. DSN Postgres-standart format-dadır — CI-də `postgres://...` verib .NET tərəfdə
-#    `DsnConverter.ToNpgsql` onu Npgsql format-una çevirir.
+#    Docker Desktop installation əlavə minutes tələb edir. Ona görə ubuntu-latest.
+# 2. DSN Postgres-standart format-dadır — CI-də `postgres://...` verib .NET tərəfdə
+#    `DsnConverter.ToNpgsql` onu Npgsql format-una çevirir (URI qolunu da işlədir).
+#
+# NİYƏ `services:` bloku DEYİL (2026-09-05):
+#   `DsnConverter` TLS-i MƏCBURİ edir (PENTEST FIX H-1 — operator `SslMode=Disable` yazsa
+#   belə `Require`-a yüksəldilir; bax `PentestRegressionTests.DsnConverter_*`). `services:`
+#   ilə qalxan `postgres:16` isə SSL-siz açılır, ona görə HƏR test
+#     "SSL connection requested. No SSL enabled connection from this host is configured."
+#   ilə sınırdı. Həll TLS-i söndürmək DEYİL (bu, təhlükəsizlik zəmanətini zəiflədərdi) —
+#   konteynerə öz-imzalı sertifikat verib `ssl=on` ilə qaldırmaqdır. Nəticədə inteqrasiya
+#   testləri məhz PRODUCTION bağlantı yolunu (TLS tələb olunan) yoxlayır.
+#   Sertifikat yoxlanışı lazım deyil: Npgsql 8-də `SslMode.Require` = «şifrələnsin»,
+#   sertifikat zənciri yalnız `VerifyCA`/`VerifyFull`-da yoxlanılır.
 
 on:
   pull_request:
@@ -36,24 +45,8 @@ env:
 jobs:
   postgres-integration:
     name: RLS + repository integration
-    runs-on: ubuntu-latest   # services: sadəcə Linux runner-də — bax notes yuxarı
+    runs-on: ubuntu-latest   # Docker daemon yalnız Linux runner-də hazırdır
     timeout-minutes: 20
-
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: kompasos_test
-          POSTGRES_PASSWORD: kompasos_test_pw
-          POSTGRES_DB: kompasos_test
-        ports:
-          - 5432:5432
-        # Health check — konnektor test-lərini işə salmadan əvvəl DB hazır olsun.
-        options: >-
-          --health-cmd "pg_isready -U kompasos_test -d kompasos_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
 
     steps:
       - name: Checkout
@@ -64,16 +57,48 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Wait for Postgres (belt-and-suspenders)
+      # Öz-imzalı sertifikat: `DsnConverter` TLS-siz bağlantını qəbul etmir (bax başlıq).
+      # Açar faylı postgres istifadəçisinə (konteynerdə uid 999) məxsus və 0600 olmalıdır,
+      # əks halda server "private key file has group or world access" ilə qalxmır.
+      - name: Postgres üçün TLS sertifikatı yarat
         run: |
-          for i in {1..30}; do
-            if pg_isready -h localhost -p 5432 -U kompasos_test; then
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pgcerts"
+          openssl req -new -x509 -days 1 -nodes -text \
+            -out "$RUNNER_TEMP/pgcerts/server.crt" \
+            -keyout "$RUNNER_TEMP/pgcerts/server.key" \
+            -subj "/CN=localhost"
+          chmod 600 "$RUNNER_TEMP/pgcerts/server.key"
+          sudo chown 999:999 "$RUNNER_TEMP/pgcerts/server.key" "$RUNNER_TEMP/pgcerts/server.crt"
+
+      - name: Postgres-i TLS ilə qaldır
+        run: |
+          set -euo pipefail
+          docker run -d --name kompasos-pg \
+            -e POSTGRES_USER=kompasos_test \
+            -e POSTGRES_PASSWORD=kompasos_test_pw \
+            -e POSTGRES_DB=kompasos_test \
+            -p 5432:5432 \
+            -v "$RUNNER_TEMP/pgcerts:/certs:ro" \
+            postgres:16 \
+            -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key
+
+      - name: Postgres hazır olana qədər gözlə
+        run: |
+          set -uo pipefail
+          for i in $(seq 1 30); do
+            if docker exec kompasos-pg pg_isready -U kompasos_test -d kompasos_test >/dev/null 2>&1; then
               echo "Postgres ready"
+              # TLS-in HƏQİQƏTƏN açıq olduğunu təsdiqlə — əks halda testlər anlaşılmaz
+              # "No SSL enabled connection" ilə sınardı və səbəb gizli qalardı.
+              docker exec kompasos-pg psql -U kompasos_test -d kompasos_test -tAc "SHOW ssl;" | grep -qx "on"
+              echo "TLS: on"
               exit 0
             fi
             sleep 2
           done
           echo "Postgres did not become ready in time" >&2
+          docker logs kompasos-pg >&2 || true
           exit 1
 
       # DİQQƏT: BÜTÜN həll faylını restore ETMƏ. `KompasOS.UI` və `KompasOS.UI.Tests`
@@ -115,3 +140,11 @@ jobs:
           path: TestResults/
           retention-days: 30
           if-no-files-found: warn
+
+      # Runner onsuz da atılır, amma testlər sınanda konteyner jurnalı ƏSAS diaqnozdur
+      # (məs. "private key file has group or world access" → sertifikat sahibliyi).
+      - name: Postgres jurnalı və təmizlik
+        if: always()
+        run: |
+          docker logs kompasos-pg 2>&1 | tail -50 || true
+          docker rm -f kompasos-pg >/dev/null 2>&1 || true

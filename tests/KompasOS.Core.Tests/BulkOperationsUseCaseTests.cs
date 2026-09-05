@@ -183,6 +183,58 @@ public class BulkOperationsUseCaseTests
 
     // ─────────────────────────── köməkçilər ─────────────────────────── //
 
+    // ─────────────── SEC-008 tenant izolyasiyası ───────────────
+    // Bu iki test əvvəl `TenantIsolationRegressionTests`-də BOŞ GÖVDƏLİ «Skip» marker idi
+    // («Batch B refactor: BulkOperationsUseCase TenantScope alanda aktivləşir»). Refaktor
+    // FAKTİKİ olaraq edilib — UC `tenantId` alır və hər reyestr çağırışına ötürür — sadəcə
+    // testlər yazılmamışdı, yəni zəmanət SÜBUTSUZ qalmışdı.
+
+    [Fact]
+    public async Task Cross_Tenant_Actor_Rejected_Before_Any_Mutation()
+    {
+        var repo = new Repo();
+        var otherTenant = new Guid("22222222-2222-2222-2222-222222222222");
+        // Aktor B şirkətindədir; sorğu isə A şirkətinin adından gəlir.
+        var foreignActor = repo.Add(SystemRole.HrAdmin, otherTenant);
+        var victim = repo.Add(SystemRole.Seller);   // A şirkətinin işçisi
+        var originalStore = victim.StoreId;
+
+        var compensation = new CompensationStore();
+        var uc = MakeUc(repo, compensation);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => uc.ExecuteAsync(
+            Tenant, foreignActor.Id, new[]
+            {
+                new BulkOperationItem(victim.Id, BulkOperationType.Transfer, NewStoreId: Guid.NewGuid()),
+            }));
+
+        // Sətir toxunulmamış qalmalıdır — aktor tapılmadıqda döngəyə ümumiyyətlə girilmir.
+        Assert.Equal(originalStore, victim.StoreId);
+        Assert.Empty(compensation.Updates);
+    }
+
+    [Fact]
+    public async Task Cross_Tenant_Target_Is_Failure_Row_Not_Mutation()
+    {
+        var repo = new Repo();
+        var otherTenant = new Guid("22222222-2222-2222-2222-222222222222");
+        var hrAdmin = repo.Add(SystemRole.HrAdmin);                 // A şirkəti
+        var foreignTarget = repo.Add(SystemRole.Seller, otherTenant); // B şirkəti
+        var originalStore = foreignTarget.StoreId;
+
+        var uc = MakeUc(repo);
+
+        var result = await uc.ExecuteAsync(Tenant, hrAdmin.Id, new[]
+        {
+            new BulkOperationItem(foreignTarget.Id, BulkOperationType.Transfer, NewStoreId: Guid.NewGuid()),
+        });
+
+        Assert.Equal(0, result.SuccessCount);
+        Assert.Equal(1, result.FailureCount);
+        Assert.Contains("tapılmadı", result.Failures.Single().Reason);
+        Assert.Equal(originalStore, foreignTarget.StoreId);
+    }
+
     private static BulkOperationsUseCase MakeUc(
         Repo repo, CompensationStore? compensation = null,
         TimeTrustLevel trust = TimeTrustLevel.ServerVerified, CapturingAudit? audit = null)
@@ -192,31 +244,44 @@ public class BulkOperationsUseCaseTests
             new StaticClock(T0, trust), new NoopDispatcher(), audit ?? new CapturingAudit());
     }
 
+    /// <summary>
+    /// TENANT-AWARE saxta reyestr. Açar <c>(tenantId, employeeId)</c>-dir — məhz real
+    /// <c>SupabaseEmployeeRepository</c>-dəki <c>WHERE tenant_id = @t AND id = @id</c> kimi.
+    /// <para>
+    /// Əvvəl açar yalnız <c>employeeId</c> idi, yəni saxta reyestr tenant parametrini SÜKUTLA
+    /// atırdı — bu quruluşda cross-tenant test yazmaq mümkün deyildi (istənilən tenant ilə
+    /// hər işçi tapılırdı). Bu, tenant izolyasiyası testlərinin illər boyu «Skip» qalmasının
+    /// texniki səbəbi idi.
+    /// </para>
+    /// </summary>
     private sealed class Repo : IEmployeeRepository
     {
-        private readonly ConcurrentDictionary<Guid, Employee> _byId = new();
+        private readonly ConcurrentDictionary<(Guid Tenant, Guid Id), Employee> _byId = new();
 
-        public Employee Add(SystemRole role)
+        public Employee Add(SystemRole role, Guid? tenantId = null)
         {
             var employee = new Employee(
-                Guid.NewGuid(), Tenant, Position.CreateSystemRole(role),
+                Guid.NewGuid(), tenantId ?? Tenant, Position.CreateSystemRole(role),
                 new EmployeeName("Test", role.ToString()), storeId: Guid.NewGuid(), hasPin: true);
-            _byId[employee.Id] = employee;
+            _byId[(employee.TenantId, employee.Id)] = employee;
             return employee;
         }
 
         public Task<Employee?> GetByIdAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default) =>
-            Task.FromResult(_byId.TryGetValue(employeeId, out var e) ? e : null);
+            Task.FromResult(_byId.TryGetValue((tenantId, employeeId), out var e) ? e : null);
 
         public Task<Employee?> GetByUsernameAsync(Guid tenantId, string username, CancellationToken ct = default) =>
-            Task.FromResult<Employee?>(_byId.Values.FirstOrDefault(e => e.Username == username));
+            Task.FromResult<Employee?>(_byId
+                .Where(kv => kv.Key.Tenant == tenantId)
+                .Select(kv => kv.Value)
+                .FirstOrDefault(e => e.Username == username));
 
         public Task<IReadOnlyList<Employee>> FindPinCandidatesAsync(Guid tenantId, Guid storeId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Employee>>(Array.Empty<Employee>());
 
         public Task SaveAsync(Employee employee, CancellationToken ct = default)
         {
-            _byId[employee.Id] = employee;
+            _byId[(employee.TenantId, employee.Id)] = employee;
             return Task.CompletedTask;
         }
 

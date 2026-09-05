@@ -155,6 +155,17 @@ public class KioskShellCrashGuardTests
             f.Start();
             f.EnterPin();
             f.RequestBreak();
+
+            // SABİT müddət gözləmək OLMAZ: `RequestBreak` cəmi 1 saniyə pump edir və
+            // sərhədli təkrar döngəsi (20-yə qədər dialoq) iki nüvəli CI agentində bundan
+            // uzun çəkir. Nəticədə test yerli maşında yaşıl, CI-də qırmızı idi. İndi
+            // ŞƏRTƏ görə gözlənilir — sürətli maşında dərhal qayıdır, yavaşında gözləyir.
+            Assert.True(
+                f.Context.PumpUntil(
+                    () => (f.CurrentHome?.FinesStatus ?? string.Empty)
+                        .Contains("Qayıdış təsdiqlənmədi", StringComparison.Ordinal),
+                    Patience),
+                "Sərhədli təkrar bitmədi — status mesajı görünmədi.");
         });
 
         Assert.Empty(f.Context.Unhandled);
