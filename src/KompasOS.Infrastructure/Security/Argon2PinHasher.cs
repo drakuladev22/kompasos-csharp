@@ -135,8 +135,13 @@ public sealed class Argon2PinHasher : IPinHasher
         // Yəni cavab müddəti PIN-in düzgünlüyünü açıq şəkildə sızdırırdı. İndi previous
         // pepper konfiqurasiya olunubsa HƏR İKİ yolda EYNİ sayda Argon2 hesablanır
         // (short-circuit olmayan `|` operatoru qəsdən seçilib).
+        //
+        // SEC-005 MİQRASİYASI: `is null` — `IsNullOrEmpty` YOX. `""` «əvvəlki pepper boş idi»
+        // deməkdir (pepper-siz dövrdə `--seed-root`/`--provision-tenant` ilə yazılmış PIN
+        // hash-ları) və HƏQİQİ fallback tələb edir; `null` isə «əvvəlki pepper yoxdur».
+        // Bax: HashPepperFactory.Decide.
         var okCurrent = SafeVerify(hash, pin + p.Current);
-        if (string.IsNullOrEmpty(p.Previous)) return okCurrent;
+        if (p.Previous is null) return okCurrent;
         var okPrevious = SafeVerify(hash, pin + p.Previous);
         return okCurrent | okPrevious;
     }
@@ -152,7 +157,10 @@ public sealed class Argon2PinHasher : IPinHasher
         var p = RequireLoaded();
         var stub = DummyHash.Value;
         var burn = SafeVerify(stub, pin + p.Current);
-        if (!string.IsNullOrEmpty(p.Previous))
+        // Şərt `Verify` ilə HƏRFƏN eyni olmalıdır (`is null`, `IsNullOrEmpty` yox) — əks halda
+        // `Previous == ""` halında real yol 2, dummy yol 1 Argon2 hesablayır və hesabın
+        // mövcudluğu yenidən vaxta görə sızır (auth bug #2-nin təkrarı).
+        if (p.Previous is not null)
             burn |= SafeVerify(stub, pin + p.Previous);
         GC.KeepAlive(burn);
     }

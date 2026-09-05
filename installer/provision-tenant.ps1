@@ -38,6 +38,8 @@ param(
     [string]$LicenseKey = "",  # Boş → exe yeni açar yaradır və nəticə faylında qaytarır
     [string]$RootPin,          # Boş → Root yaradılmır
     [string]$RootFullName,
+    [string]$RootPassword,     # Root-un LOGIN parolu (≥8). Boş → Root Login-ə girə bilmir,
+                               # çünki Login ekranı yalnız username+parol qəbul edir.
     [string]$ExePath = "C:\Program Files\KompasOS\KompasOS.UI.exe",
     [string]$RegistryPath = "$env:USERPROFILE\Documents\KompasOS\tenants.registry.txt"
 )
@@ -95,6 +97,13 @@ if (-not $RootPin) {
 if ($RootPin -and -not $RootFullName) {
     $RootFullName = Read-Required "Root tam adı                     "
 }
+# Root PIN-i TƏK BAŞINA Login üçün kifayət ETMİR: Login ekranı username+parol istəyir,
+# PIN isə yalnız fasilə modalı və Kiosk üçündür. Parolsuz Root yaradılsa, provisioning
+# «uğurlu» bitir, sonra isə həmin hesabla heç bir ekrandan daxil olmaq mümkün olmur.
+if ($RootPin -and -not $RootPassword) {
+    Write-Host "  Root PIN-i yalnız fasilə/Kiosk üçündür — Login parol tələb edir." -ForegroundColor Yellow
+    $RootPassword = Read-Password "Root LOGIN parolu (≥8; boş = Login yox)"
+}
 
 # ─── Xülasə + təsdiq ─────────────────────────────────────────────────────────
 Write-Host ""
@@ -126,6 +135,7 @@ $env:KOMPASOS_PROVISION_CONTACT_EMAIL = $ContactEmail
 if ($LicenseKey)   { $env:KOMPASOS_PROVISION_LICENSE_KEY   = $LicenseKey }
 if ($RootPin)      { $env:KOMPASOS_PROVISION_ROOT_PIN      = $RootPin }
 if ($RootFullName) { $env:KOMPASOS_PROVISION_ROOT_FULLNAME = $RootFullName }
+if ($RootPassword) { $env:KOMPASOS_PROVISION_ROOT_PASSWORD = $RootPassword }
 
 Write-Host ""
 Write-Host "Provisioning başladı… (birinci dəfə açılış ~5-10 saniyə çəkə bilər)" -ForegroundColor Gray
@@ -202,7 +212,13 @@ Write-Host "  Giriş:"
 Write-Host "    Username: $CeoUsername"
 Write-Host "    Password: <sizin təyin etdiyiniz>"
 if ($RootPin) {
-    Write-Host "    Root PIN: $RootPin  (Login-də username boş, birbaşa PIN)" -ForegroundColor Yellow
+    Write-Host "    Root username: root"
+    if ($RootPassword) {
+        Write-Host "    Root parolu:   <sizin təyin etdiyiniz>  ← Login bununla olur"
+    } else {
+        Write-Host "    ⚠ Root parolsuzdur — Login ekranından GİRƏ BİLMİR." -ForegroundColor Red
+    }
+    Write-Host "    Root PIN:      $RootPin  (yalnız fasilə modalı və Kiosk üçün)" -ForegroundColor Yellow
 }
 Write-Host ""
 

@@ -179,12 +179,29 @@ public sealed class AuthCryptoRegressionTests
     [Fact]
     public async Task PinHasher_VerifyDummy_DoesRealArgon2Work()
     {
+        // DİVAR SAATI YOX, SAYĞAC. Əvvəl bu test `dummy >= real * 0.5` yoxlayırdı və iki
+        // qüsuru var idi:
+        //   1) `real` ölçüsünün İÇİNDƏ `hasher.Hash(...)` da çağırılırdı — yəni 2 Argon2
+        //      hesablaması 1 Argon2 ilə müqayisə olunurdu; nisbət onsuz da ~0.49 çıxırdı,
+        //      yəni hədd ilə yan-yana. Test "keçirdi" çünki maşın boş idi, invariantı
+        //      düzgün ifadə etdiyi üçün yox.
+        //   2) Paralel test icrasında CPU yükü artanda nisbət aşağı düşüb testi təsadüfən
+        //      sındırırdı (Argon2-ağır yeni test sinfi əlavə olunanda məhz bu baş verdi).
+        // Həqiqi invariant: dummy yol real yol qədər Argon2 hesablaması aparır. Sayğac bunu
+        // ölçmədən, determinist yoxlayır — bax `Argon2PinHasher.Argon2Invocations` şərhi.
         var hasher = await LoadedHasherAsync("pepper-CURRENT", null);
-        var real = Measure(() => hasher.Verify("1234", hasher.Hash("1234")));
-        var dummy = Measure(() => hasher.VerifyDummy("1234"));
+        var hash = hasher.Hash("1234");
 
-        // Dummy yol real yoldan kəskin ucuz olmamalıdır (>= yarısı) — əks halda enumeration.
-        Assert.True(dummy >= real * 0.5, $"VerifyDummy çox ucuzdur: dummy={dummy}ms, real={real}ms");
+        var beforeReal = hasher.Argon2Invocations;
+        hasher.Verify("1234", hash);
+        var realCost = hasher.Argon2Invocations - beforeReal;
+
+        var beforeDummy = hasher.Argon2Invocations;
+        hasher.VerifyDummy("1234");
+        var dummyCost = hasher.Argon2Invocations - beforeDummy;
+
+        Assert.True(realCost > 0, "Verify heç bir Argon2 hesablaması aparmadı.");
+        Assert.Equal(realCost, dummyCost);
     }
 
     // ── #6: dummy hash REAL Argon2 hash-dır (parse olunur, throw etmir) ──────

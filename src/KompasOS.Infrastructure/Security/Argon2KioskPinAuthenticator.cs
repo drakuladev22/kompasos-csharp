@@ -65,6 +65,13 @@ public sealed class Argon2KioskPinAuthenticator : IKioskPinAuthenticator
         if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn))
             return new(KioskAuthOutcome.InternalError, DiagnosticMessage: "Config yoxdur.");
         var pepper = cfg.HashPepper ?? string.Empty;
+        // SEC-005 MİQRASİYASI: bu yolda əvvəllər HEÇ BİR əvvəlki-pepper geriyə uyğunluğu yox idi.
+        // PIN hash-larını `Argon2PinHasher`-dan KƏNAR yazan yollar var (`--seed-root`,
+        // `--provision-tenant` — hər ikisi `cfg.HashPepper ?? ""` işlədir), ona görə pepper-siz
+        // dövrdə yaradılmış Root PIN-ləri məhz burada yoxlanılır. Fallback olmasaydı, config-ə
+        // ilk dəfə pepper təyin edilən anda həmin PIN-lər səssizcə işləməz olardı.
+        // `null` = əvvəlki yoxdur, `""` = əvvəlki boş idi (bax HashPepperFactory.Decide).
+        var pepperPrevious = cfg.HashPepperPrevious;
 
         try
         {
@@ -127,7 +134,15 @@ public sealed class Argon2KioskPinAuthenticator : IKioskPinAuthenticator
             foreach (var c in candidates)
             {
                 bool ok;
-                try { ok = Isopoh.Cryptography.Argon2.Argon2.Verify(c.PinHash, pin + pepper); }
+                try
+                {
+                    ok = Isopoh.Cryptography.Argon2.Argon2.Verify(c.PinHash, pin + pepper);
+                    // Short-circuit YOX: `pepperPrevious` konfiqurasiya olunubsa hər namizəd
+                    // üçün EYNİ sayda Argon2 hesablanır, uyğunluqdan asılı olmayaraq. Əks halda
+                    // döngənin müddəti uyğunluğun döngənin harasında baş verdiyini sızdırardı.
+                    if (pepperPrevious is not null)
+                        ok |= Isopoh.Cryptography.Argon2.Argon2.Verify(c.PinHash, pin + pepperPrevious);
+                }
                 catch { ok = false; }
                 if (ok) matches.Add(c);
             }

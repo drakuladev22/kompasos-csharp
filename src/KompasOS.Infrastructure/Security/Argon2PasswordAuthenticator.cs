@@ -179,9 +179,17 @@ public sealed class Argon2PasswordAuthenticator : IPasswordAuthenticator
             // yolunda yox. İndi zəncir var və timing bərabərliyi qorunur: previous pepper
             // konfiqurasiya olunubsa hər iki yolda EYNİ sayda Argon2 hesablanır
             // (short-circuit olmayan `|` qəsdən).
+            //
+            // SEC-005 MİQRASİYASI: yoxlama `IsNullOrEmpty` deyil, `is null`-dır. Bu iki hal
+            // FƏRQLİDİR və onları qarışdırmaq mövcud quraşdırmaları kilidləyirdi:
+            //   • `null` → əvvəlki pepper YOXDUR (təmiz quraşdırma) → əlavə hesablama lazım deyil.
+            //   • `""`   → əvvəlki pepper BOŞ İDİ → mövcud hash-lar `parol + ""` şəklindədir.
+            // `HashPepperFactory` pepper-siz config-ə ilk dəfə pepper təyin edəndə məhz `""`
+            // yazır; `IsNullOrEmpty` onu «əvvəlki yoxdur» kimi oxuyub bütün köhnə parolları
+            // (ROOT/CEO daxil) rədd edərdi.
             var okCurrent = SafeVerify(hashToVerify, password + pepper);
             bool passwordOk;
-            if (string.IsNullOrEmpty(pepperPrevious))
+            if (pepperPrevious is null)
             {
                 passwordOk = okCurrent;
             }

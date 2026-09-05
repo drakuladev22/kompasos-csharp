@@ -171,6 +171,10 @@ public partial class App : Application
         //   KOMPASOS_PROVISION_LICENSE_KEY         — mövcud lisenziya açarı (opsional; yoxdursa yaradılır)
         //   KOMPASOS_PROVISION_ROOT_PIN            — 4-rəqəm; verilirsə Root də yaradılır (opsional)
         //   KOMPASOS_PROVISION_ROOT_FULLNAME       — Root «Ad Soyad» (Root varsa məcburi)
+        //   KOMPASOS_PROVISION_ROOT_PASSWORD       — Root Login paroluidir (opsional, ≥8 simvol).
+        //                                            VERİLMƏSƏ Root Login ekranından daxil ola
+        //                                            BİLMİR — Login yalnız username+parol qəbul
+        //                                            edir, PIN isə fasilə modalı/Kiosk üçündür.
         // `provision-tenant.result` faylına yazır:
         //   TENANT_ID / STORE_ID / CEO_ID / ROOT_ID / LICENSE_KEY / STATUS=OK|FAILED
         if (Array.IndexOf(e.Args, "--provision-tenant") >= 0)
@@ -1520,6 +1524,14 @@ public partial class App : Application
             lines.Add($"SUPABASE_ANON qeyd olunub: {!string.IsNullOrWhiteSpace(supaAnon)}");
 
             var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+
+            // `Exists` MÜTLƏQ `SaveAsync`-dan əvvəl oxunur. Bu bayraq pepper qərarına girir:
+            // fayl artıq var idisə, DB-də pepper-siz dövrdən qalma hash-lar ola bilər və
+            // onlar üçün geriyə uyğunluq saxlanmalıdır. `existing is not null` bu suala
+            // düzgün cavab vermir — zədəli/köhnə formatlı fayl da `null` qaytarır, halbuki
+            // həmin quraşdırmanın DB-sində hesablar mövcuddur.
+            var configAlreadyExisted = mgr.Exists;
+
             // Mövcud config varsa TenantId/HashPepper kimi əlavə sahələri qoruyaq —
             // yalnız DSN + Supabase açarları yenilənsin. Bu, tenant re-onboarding-in
             // istənilməyən yerlərdə tenant kilidini itirməsinin qarşısını alır.
@@ -1554,6 +1566,26 @@ public partial class App : Application
                 lines.Add("Yeni açar verilmədi — mövcud config-in DSN/Supabase dəyərləri SAXLANILIR, " +
                           "yalnız verilmiş sahələr (məs. TenantId) yenilənir.");
 
+            // SEC-005: pepper-i BU quraşdırma törədir. Əvvəllər `HashPepper` yalnız mövcud
+            // config-dən köçürülürdü, lakin onu YARADAN heç bir kod yox idi — nəticədə təmiz
+            // maşında sahə həmişə boş qalırdı və `Argon2PinHasher.PreloadAsync` açılışda
+            // fail edirdi (PIN girişi və Kiosk rejimi tamamilə işləmirdi).
+            var pepperDecision = Infrastructure.Security.HashPepperFactory.Decide(
+                existing?.HashPepper, existing?.HashPepperPrevious, configAlreadyExisted);
+
+            // Yalnız FAKT loglanır, DƏYƏR yox (kompasos-security §2 — sirrlər loglara yazılmır).
+            if (pepperDecision.Generated)
+            {
+                lines.Add($"HashPepper YARADILDI ({Infrastructure.Security.HashPepperFactory.PepperByteLength} bayt, CSPRNG). Dəyər loglanmır.");
+                if (pepperDecision.Previous is not null)
+                    lines.Add("  Bu config əvvəlcədən mövcud idi → HashPepperPrevious=\"\" yazıldı ki, " +
+                              "pepper-siz dövrdə yaradılmış mövcud parol/PIN hash-ları işləməyə davam etsin.");
+            }
+            else
+            {
+                lines.Add("HashPepper artıq mövcuddur — TOXUNULMADI (sükutlu rotasiya bütün hash-ları etibarsız edərdi).");
+            }
+
             var config = new Core.Interfaces.KompasConfig(
                 PostgresDsn: string.IsNullOrWhiteSpace(pgDsn) ? existing?.PostgresDsn : pgDsn,
                 TenantSupabaseUrl: string.IsNullOrWhiteSpace(supaUrl) ? existing?.TenantSupabaseUrl : supaUrl,
@@ -1561,8 +1593,8 @@ public partial class App : Application
                 VendorSupabaseUrl: existing?.VendorSupabaseUrl,
                 VendorSupabaseAnonKey: existing?.VendorSupabaseAnonKey,
                 DeviceUuid: !string.IsNullOrWhiteSpace(deviceUuid) ? deviceUuid : (existing?.DeviceUuid ?? System.Guid.NewGuid().ToString()),
-                HashPepper: existing?.HashPepper,
-                HashPepperPrevious: existing?.HashPepperPrevious,
+                HashPepper: pepperDecision.Pepper,
+                HashPepperPrevious: pepperDecision.Previous,
                 TenantId: tenantId ?? existing?.TenantId);
             mgr.SaveAsync(config).GetAwaiter().GetResult();
             lines.Add($"Config yazıldı: {configPath} (TenantId={(config.TenantId?.ToString() ?? "yox")})");
@@ -1966,9 +1998,34 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// `--seed-root` rejimi: env-dən PIN + FullName + TenantId oxuyub Root işçini INSERT edir.
-    /// Argon2id hash pepper-i mövcud konfiqurasiyadan götürür (Argon2PinHasher ilə eyni yol).
-    /// PIN CLI arqumenti kimi ötürülmür — proses siyahısına düşməsin.
+    /// `--seed-root` rejimi: env-dən oxuyub Root işçisini yaradır, mövcuddursa yeniləyir.
+    /// PIN/parol CLI arqumenti kimi ötürülmür — proses siyahısına düşməsin.
+    ///
+    /// <para>
+    /// <b>SXEM ETALONU İNDİ PAYLAŞILIR (qüsur düzəlişi).</b> Əvvəl bu rejim `employees`
+    /// sütunlarını `information_schema`-dan kəşf edib rolu
+    /// `role`/`role_code`/`system_role`/`position` sütunlarına yazmağa çalışırdı —
+    /// CANLI SXEMDƏ BELƏ SÜTUN YOXDUR: rol `position_id` → `kompasos.positions.code`
+    /// üzərindən gedir. Sütun tapılmayanda kod onu SÜKUTLA atlayırdı, yəni işçi ROLSUZ
+    /// yaranırdı və nəticə iki yerdə görünürdü: açılışdakı ROOT/CEO sayğacı onu saymırdı
+    /// (Setup Wizard bitməmiş sayılırdı), Kiosk rol həlli isə `COALESCE(..., 'SELLER')`
+    /// ilə onu SATICI göstərirdi. İndi `--provision-tenant` ilə EYNİ SQL sabitləri və EYNİ
+    /// <see cref="InsertEmployeeAsync"/> köməkçisi işlədilir — iki yol ayrıla bilmir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>PAROL DA YAZILA BİLİR (qüsur düzəlişi).</b> Login ekranı YALNIZ username+parol
+    /// qəbul edir (`LoginView.xaml`; PIN yalnız `BreakPinDialog` və Kiosk üçündür).
+    /// Əvvəl yalnız `pin_hash` yazıldığı üçün yaradılan Root HEÇ BİR ekrandan daxil ola
+    /// bilmirdi. `KOMPASOS_SEED_ROOT_PASSWORD` verilirsə `password_hash` da yazılır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Env dəyişənləri:</b> `KOMPASOS_SEED_ROOT_PIN` (4 rəqəm, məcburi),
+    /// `KOMPASOS_SEED_ROOT_FULLNAME` (məcburi), `KOMPASOS_SEED_ROOT_TENANT_ID` (məcburi),
+    /// `KOMPASOS_SEED_ROOT_USERNAME` (opsional, defolt `root`),
+    /// `KOMPASOS_SEED_ROOT_PASSWORD` (opsional — Login girişi üçün).
+    /// </para>
     /// </summary>
     private static async System.Threading.Tasks.Task RunSeedRootMode(string configPath)
     {
@@ -1979,105 +2036,104 @@ public partial class App : Application
             var pin = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_PIN");
             var fullName = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_FULLNAME");
             var tenantIdStr = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_TENANT_ID");
+            var password = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_PASSWORD");
+
+            // BUG FIX: əvvəl bu dəyişən YALNIZ mövcudluq yoxlamasında işlədilirdi, INSERT isə
+            // username-i "root" kimi HARDCODE edirdi — yoxlama bir adı axtarır, yazı başqasını
+            // yazırdı. Fərqli ad verən operator gözlədiyindən başqa sətir alırdı.
+            var username = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_USERNAME");
+            if (string.IsNullOrWhiteSpace(username)) username = "root";
+            username = username.Trim();
 
             if (string.IsNullOrWhiteSpace(pin) || pin.Length != 4 || !pin.All(char.IsDigit))
             { diag.Add("XETA: KOMPASOS_SEED_ROOT_PIN 4 rəqəm olmalıdır."); return; }
             if (string.IsNullOrWhiteSpace(fullName))
             { diag.Add("XETA: KOMPASOS_SEED_ROOT_FULLNAME lazımdır."); return; }
+            if (string.IsNullOrWhiteSpace(tenantIdStr) || !Guid.TryParse(tenantIdStr, out var tenantId))
+            { diag.Add("XETA: KOMPASOS_SEED_ROOT_TENANT_ID düzgün UUID olmalıdır."); return; }
+            if (password is not null && password.Length < 8)
+            { diag.Add("XETA: KOMPASOS_SEED_ROOT_PASSWORD ən azı 8 simvol olmalıdır."); return; }
 
             var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
             var cfg = await mgr.LoadAsync().ConfigureAwait(false);
             if (cfg is null || string.IsNullOrWhiteSpace(cfg.PostgresDsn)) { diag.Add("XETA: config yoxdur."); return; }
 
             var pepper = cfg.HashPepper ?? string.Empty;
-            var pinHash = Isopoh.Cryptography.Argon2.Argon2.Hash(
-                pin + pepper, timeCost: 3, memoryCost: 65536, parallelism: 1,
+            if (pepper.Length == 0)
+                diag.Add("XƏBƏRDARLIQ: HashPepper boşdur — əvvəlcə `--onboard-config` işlədin. " +
+                         "Əks halda PIN yoxlaması açılışda fail edir (SEC-005) və bu PIN işə yaramır.");
+
+            string Hash(string secret) => Isopoh.Cryptography.Argon2.Argon2.Hash(
+                secret + pepper, timeCost: 3, memoryCost: 65536, parallelism: 1,
                 type: Isopoh.Cryptography.Argon2.Argon2Type.HybridAddressing);
+
+            var pinHash = Hash(pin!);
+            var passwordHash = password is null ? null : Hash(password);
             diag.Add($"pin_hash yaradıldı (Argon2id, pepper_len={pepper.Length}).");
+            if (passwordHash is null)
+                diag.Add("QEYD: parol verilmədi → bu Root LOGIN EKRANINDAN daxil OLA BİLMƏYƏCƏK " +
+                         "(Login yalnız username+parol qəbul edir; PIN fasilə/Kiosk üçündür). " +
+                         "Login lazımdırsa KOMPASOS_SEED_ROOT_PASSWORD verin.");
 
             var connStr = Infrastructure.Database.DsnConverter.ToNpgsql(cfg.PostgresDsn!);
             await using var conn = new Npgsql.NpgsqlConnection(connStr);
             await conn.OpenAsync().ConfigureAwait(false);
+            await using var tx = await conn.BeginTransactionAsync().ConfigureAwait(false);
 
-            // Sütunları kəşf et — insert yalnız mövcud sütunları hədəflə
-            var cols = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            await using (var c = new Npgsql.NpgsqlCommand(
-                "SELECT column_name FROM information_schema.columns WHERE table_schema='kompasos' AND table_name='employees'", conn))
-            await using (var r = await c.ExecuteReaderAsync().ConfigureAwait(false))
-                while (await r.ReadAsync().ConfigureAwait(false)) cols.Add(r.GetString(0));
-
-            var username = Environment.GetEnvironmentVariable("KOMPASOS_SEED_ROOT_USERNAME") ?? "root";
-
-            // UPSERT: eyni username + tenant mövcuddursa yalnız pin_hash + failed_attempts sıfırla.
-            if (cols.Contains("username"))
+            // Rol `positions.code = 'ROOT'`-dan gəlir. Tapılmasa DAYANIRIQ — rolsuz işçi
+            // yaratmaq məhz düzəldilən qüsurun özüdür (sükutla SATICI kimi görünürdü).
+            Guid rootPositionId;
+            await using (var pCmd = new Npgsql.NpgsqlCommand(
+                Infrastructure.Database.TenantProvisioningSql.SelectPositionIdByCodeSql, conn, tx))
             {
-                await using var chk = new Npgsql.NpgsqlCommand(
-                    "SELECT id FROM kompasos.employees WHERE username = @u"
-                    + (cols.Contains("tenant_id") ? " AND tenant_id = @t" : ""), conn);
+                pCmd.Parameters.Add("@code", NpgsqlTypes.NpgsqlDbType.Text).Value = "ROOT";
+                pCmd.Parameters.Add("@tenant_id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantId;
+                if (await pCmd.ExecuteScalarAsync().ConfigureAwait(false) is not Guid pid)
+                {
+                    diag.Add("XETA: `kompasos.positions`-də code='ROOT' sətri tapılmadı — positions " +
+                             "seed-i tətbiq olunmayıb. ROLSUZ işçi YARADILMIR (fail-closed).");
+                    return;
+                }
+                rootPositionId = pid;
+            }
+            diag.Add($"ROOT position_id = {rootPositionId}");
+
+            // UPSERT. `position_id` DƏ yenilənir — köhnə, qüsurlu rejimlə ROLSUZ yaradılmış
+            // mövcud sətirlər bu çağırışla özbaşına düzəlsin deyə.
+            await using (var chk = new Npgsql.NpgsqlCommand(
+                "SELECT id FROM kompasos.employees WHERE LOWER(username) = LOWER(@u) AND tenant_id = @t", conn, tx))
+            {
                 chk.Parameters.Add("@u", NpgsqlTypes.NpgsqlDbType.Text).Value = username;
-                if (cols.Contains("tenant_id")) chk.Parameters.Add("@t", NpgsqlTypes.NpgsqlDbType.Uuid).Value = Guid.Parse(tenantIdStr!);
-                var existing = await chk.ExecuteScalarAsync().ConfigureAwait(false);
-                if (existing is Guid existingId)
+                chk.Parameters.Add("@t", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantId;
+                if (await chk.ExecuteScalarAsync().ConfigureAwait(false) is Guid existingId)
                 {
                     await using var upd = new Npgsql.NpgsqlCommand(
-                        "UPDATE kompasos.employees SET pin_hash=@h"
-                        + (cols.Contains("pin_failed_attempts") ? ", pin_failed_attempts=0" : "")
-                        + (cols.Contains("pin_locked_until") ? ", pin_locked_until=NULL" : "")
-                        + (cols.Contains("is_active") ? ", is_active=TRUE" : "")
-                        + (cols.Contains("updated_at") ? ", updated_at=NOW()" : "")
-                        + " WHERE id=@id", conn);
+                        "UPDATE kompasos.employees SET " +
+                        " pin_hash = @h, position_id = @pos, " +
+                        // COALESCE: parol verilməyibsə MÖVCUD parol qorunur — `NULL` yazsaydıq
+                        // sadəcə PIN yeniləmək işləyən Login-i sükutla söndürərdi.
+                        " password_hash = COALESCE(@pw, password_hash), " +
+                        " pin_failed_attempts = 0, pin_locked_until = NULL, " +
+                        " is_active = TRUE, updated_at = NOW() " +
+                        "WHERE id = @id", conn, tx);
                     upd.Parameters.Add("@h", NpgsqlTypes.NpgsqlDbType.Text).Value = pinHash;
+                    upd.Parameters.Add("@pos", NpgsqlTypes.NpgsqlDbType.Uuid).Value = rootPositionId;
+                    upd.Parameters.Add("@pw", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)passwordHash ?? DBNull.Value;
                     upd.Parameters.Add("@id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = existingId;
                     var uprows = await upd.ExecuteNonQueryAsync().ConfigureAwait(false);
-                    diag.Add($"UPDATE: mövcud '{username}' (id={existingId}) PIN yeniləndi ({uprows} sətir).");
+                    await tx.CommitAsync().ConfigureAwait(false);
+                    diag.Add($"UPDATE: mövcud '{username}' (id={existingId}) yeniləndi ({uprows} sətir) — " +
+                             $"PIN + position_id{(passwordHash is null ? "" : " + parol")}.");
                     return;
                 }
             }
 
-            var newId = Guid.NewGuid();
-            var insertCols = new System.Collections.Generic.List<string>();
-            var insertVals = new System.Collections.Generic.List<string>();
-            var cmd = new Npgsql.NpgsqlCommand();
-
-            void AddColIf(string col, string paramName, NpgsqlTypes.NpgsqlDbType type, object value)
-            {
-                if (!cols.Contains(col)) return;
-                insertCols.Add(col);
-                insertVals.Add(paramName);
-                cmd.Parameters.Add(paramName, type).Value = value;
-            }
-
-            AddColIf("id", "@id", NpgsqlTypes.NpgsqlDbType.Uuid, newId);
-            if (cols.Contains("tenant_id"))
-            {
-                if (string.IsNullOrWhiteSpace(tenantIdStr) || !Guid.TryParse(tenantIdStr, out var tid))
-                { diag.Add("XETA: sxemada tenant_id var — KOMPASOS_SEED_ROOT_TENANT_ID Guid ver."); return; }
-                AddColIf("tenant_id", "@tenantId", NpgsqlTypes.NpgsqlDbType.Uuid, tid);
-            }
-            // Ad
-            var nameCol = cols.Contains("full_name") ? "full_name"
-                : cols.Contains("display_name") ? "display_name"
-                : cols.Contains("name") ? "name" : null;
-            if (nameCol is not null) AddColIf(nameCol, "@name", NpgsqlTypes.NpgsqlDbType.Text, fullName);
-            if (cols.Contains("username")) AddColIf("username", "@username", NpgsqlTypes.NpgsqlDbType.Text, "root");
-            // Rol
-            var roleCol = cols.Contains("role") ? "role"
-                : cols.Contains("role_code") ? "role_code"
-                : cols.Contains("system_role") ? "system_role" : null;
-            if (roleCol is not null) AddColIf(roleCol, "@role", NpgsqlTypes.NpgsqlDbType.Text, "ROOT");
-            if (cols.Contains("position")) AddColIf("position", "@pos", NpgsqlTypes.NpgsqlDbType.Text, "Root Administrator");
-            if (cols.Contains("is_active")) AddColIf("is_active", "@active", NpgsqlTypes.NpgsqlDbType.Boolean, true);
-            AddColIf("pin_hash", "@pinHash", NpgsqlTypes.NpgsqlDbType.Text, pinHash);
-            if (cols.Contains("failed_pin_attempts")) AddColIf("failed_pin_attempts", "@attempts", NpgsqlTypes.NpgsqlDbType.Integer, 0);
-            if (cols.Contains("created_at")) AddColIf("created_at", "@created", NpgsqlTypes.NpgsqlDbType.TimestampTz, DateTimeOffset.UtcNow);
-            if (cols.Contains("updated_at")) AddColIf("updated_at", "@updated", NpgsqlTypes.NpgsqlDbType.TimestampTz, DateTimeOffset.UtcNow);
-
-            cmd.Connection = conn;
-            cmd.CommandText = $"INSERT INTO kompasos.employees ({string.Join(", ", insertCols)}) VALUES ({string.Join(", ", insertVals)})";
-            diag.Add($"SQL: INSERT INTO kompasos.employees ({string.Join(", ", insertCols)}) VALUES (…{insertVals.Count} parametr)");
-
-            var rows = await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
-            diag.Add($"UĞUR: {rows} sətir əlavə olundu, id={newId}, role=ROOT, name={fullName}.");
+            var (firstName, lastName) = Infrastructure.Database.TenantProvisioningSql.SplitFullName(fullName);
+            // `store_id` NULL — Root bütün şəbəkəyə baxır (CEO ilə eyni qərar).
+            var newId = await InsertEmployeeAsync(conn, tx, tenantId, rootPositionId, storeId: null,
+                firstName, lastName, username, passwordHash, pinHash, notificationEmail: null, "ROOT", diag);
+            await tx.CommitAsync().ConfigureAwait(false);
+            diag.Add($"UĞUR: Root yaradıldı — id={newId}, username='{username}', ad='{fullName}'.");
         }
         catch (Exception ex) { diag.Add($"XETA: {ex.GetType().Name}: {ex.Message}"); }
         finally { try { File.WriteAllLines(diagPath, diag); } catch { } }
@@ -2176,6 +2232,7 @@ public partial class App : Application
             var licenseKeyEnv = Env("KOMPASOS_PROVISION_LICENSE_KEY");
             var rootPin = Env("KOMPASOS_PROVISION_ROOT_PIN");
             var rootFullName = Env("KOMPASOS_PROVISION_ROOT_FULLNAME");
+            var rootPassword = Env("KOMPASOS_PROVISION_ROOT_PASSWORD");
 
             void Fail(string msg) { diag.Add("XETA: " + msg); Console.Error.WriteLine("ERROR: " + msg); }
             if (string.IsNullOrWhiteSpace(company)) { Fail("KOMPASOS_PROVISION_COMPANY_NAME lazımdır."); return; }
@@ -2207,6 +2264,7 @@ public partial class App : Application
             {
                 if (rootPin!.Length != 4 || !rootPin.All(char.IsDigit)) { Fail("KOMPASOS_PROVISION_ROOT_PIN 4 rəqəm olmalıdır."); return; }
                 if (string.IsNullOrWhiteSpace(rootFullName)) { Fail("KOMPASOS_PROVISION_ROOT_FULLNAME lazımdır (Root PIN verilibsə)."); return; }
+                if (!string.IsNullOrEmpty(rootPassword) && rootPassword.Length < 8) { Fail("KOMPASOS_PROVISION_ROOT_PASSWORD ən azı 8 simvol olmalıdır."); return; }
             }
 
             // Lisenziya açarı: operator əvvəlcədən verə bilər (mövcud müqavilə açarı);
@@ -2230,7 +2288,22 @@ public partial class App : Application
                     rootPin + pepper, timeCost: 3, memoryCost: 65536, parallelism: 1,
                     type: Isopoh.Cryptography.Argon2.Argon2Type.HybridAddressing)
                 : null;
-            diag.Add($"hash-lər hazırlandı (Argon2id, pepper_len={pepper.Length}, makeRoot={makeRoot}).");
+
+            // BUG FIX: Root əvvəl YALNIZ `pin_hash` ilə yaradılırdı. DB `chk_employee_auth`
+            // şərtini ödəyirdi, LAKİN Login ekranı yalnız username+PAROL qəbul edir
+            // (`LoginView.xaml`; PIN `BreakPinDialog` və Kiosk üçündür) — yəni provisioning
+            // uğurla bitirdi, sonra Root heç bir ekrandan daxil ola bilmirdi.
+            string? rootPwHash = makeRoot && !string.IsNullOrEmpty(rootPassword)
+                ? Isopoh.Cryptography.Argon2.Argon2.Hash(
+                    rootPassword + pepper, timeCost: 3, memoryCost: 65536, parallelism: 1,
+                    type: Isopoh.Cryptography.Argon2.Argon2Type.HybridAddressing)
+                : null;
+            if (makeRoot && rootPwHash is null)
+                diag.Add("QEYD: KOMPASOS_PROVISION_ROOT_PASSWORD verilmədi → Root Login ekranından " +
+                         "daxil OLA BİLMƏYƏCƏK (yalnız PIN yolları: fasilə modalı, Kiosk).");
+
+            diag.Add($"hash-lər hazırlandı (Argon2id, pepper_len={pepper.Length}, makeRoot={makeRoot}, " +
+                     $"rootParol={(rootPwHash is null ? "yox" : "var")}).");
 
             var connStr = Infrastructure.Database.DsnConverter.ToNpgsql(cfg.PostgresDsn!);
             await using var conn = new Npgsql.NpgsqlConnection(connStr);
@@ -2350,7 +2423,7 @@ public partial class App : Application
             {
                 var (rootFirst, rootLast) = Infrastructure.Database.TenantProvisioningSql.SplitFullName(rootFullName);
                 rootId = await InsertEmployeeAsync(conn, tx, tenantId.Value, rootPositionId!.Value, null,
-                    rootFirst, rootLast, "root", null, rootPinHash, null, "ROOT", diag);
+                    rootFirst, rootLast, "root", rootPwHash, rootPinHash, null, "ROOT", diag);
             }
 
             await tx.CommitAsync().ConfigureAwait(false);
