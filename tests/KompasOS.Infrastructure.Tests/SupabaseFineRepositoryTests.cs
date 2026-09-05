@@ -1,4 +1,4 @@
-#pragma warning disable CS0618
+﻿#pragma warning disable CS0618
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,6 +29,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// kimi görünür (əməli olaraq skip), baseline yaşıl say azalmır.
 /// </para>
 /// </summary>
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public sealed class SupabaseFineRepositoryTests
 {
     private static readonly string? Dsn = Environment.GetEnvironmentVariable("KOMPASOS_TEST_PG_DSN");

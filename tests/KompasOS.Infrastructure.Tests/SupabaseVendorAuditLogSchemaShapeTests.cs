@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Application.Vendor;
@@ -17,6 +17,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// dərhal qırmızıya salır.
 /// </para>
 /// </summary>
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public class SupabaseVendorAuditLogSchemaShapeTests
 {
     private static readonly string? Dsn = Environment.GetEnvironmentVariable("KOMPASOS_TEST_PG_DSN");

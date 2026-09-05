@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Infrastructure.Database;
@@ -23,6 +23,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// edir, nəticədə "Passed" görünür və baseline yaşıl sayı azalmır.
 /// </para>
 /// </summary>
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public sealed class TenantScopedNpgsqlSessionTests
 {
     private static readonly string? Dsn = Environment.GetEnvironmentVariable("KOMPASOS_TEST_PG_DSN");

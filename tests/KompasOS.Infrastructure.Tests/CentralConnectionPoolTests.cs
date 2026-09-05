@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -27,6 +27,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// mərkəzi <c>connection.py</c> hovuzu vardı.
 /// </para>
 /// </summary>
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public sealed class CentralConnectionPoolTests
 {
     private const string DsnA = "Host=alpha.example.invalid;Port=5432;Database=kompas_a;Username=u;Password=p";

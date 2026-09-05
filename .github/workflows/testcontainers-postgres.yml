@@ -76,8 +76,14 @@ jobs:
           echo "Postgres did not become ready in time" >&2
           exit 1
 
-      - name: Restore
-        run: dotnet restore KompasOS.sln
+      # DİQQƏT: BÜTÜN həll faylını restore ETMƏ. `KompasOS.UI` və `KompasOS.UI.Tests`
+      # `net8.0-windows` hədəfləyir; Linux-da restore `NETSDK1100: To build a project
+      # targeting Windows on this operating system, set the EnableWindowsTargeting…` ilə
+      # dayanırdı və bu iş axını HEÇ VAXT bir dənə də test qaçırmamışdı. Yalnız lazım olan
+      # layihəni restore edirik — o, ancaq Core + Infrastructure-a (hər ikisi net8.0) istinad edir.
+      - name: Restore (yalnız Infrastructure test layihəsi)
+        run: >-
+          dotnet restore tests/KompasOS.Infrastructure.Tests/KompasOS.Infrastructure.Tests.csproj
 
       - name: Build Infrastructure tests only
         run: >-
@@ -89,9 +95,14 @@ jobs:
           # Test-lər bu env-var yoxdursa erkən `return` edir (self-skip pattern).
           # Format Postgres-standart URI — DsnConverter.ToNpgsql onu adapt edir.
           KOMPASOS_TEST_PG_DSN: postgres://kompasos_test:kompasos_test_pw@localhost:5432/kompasos_test
+        # `Requires=Postgres` süzgəci: paketin qalan hissəsi DPAPI/reyestr/COM-a toxunur və
+        # Linux-da runtime-da sınardı. Trait-i daşıyan siniflər DSN olmayanda onsuz da erkən
+        # `return` edir, yəni eyni fayllar Windows CI-də (ci.yml) də tam qaçır — burada isə
+        # DSN verildiyi üçün REAL Postgres yolu icra olunur.
         run: >-
           dotnet test tests/KompasOS.Infrastructure.Tests/KompasOS.Infrastructure.Tests.csproj
           --no-build --configuration Release
+          --filter "Requires=Postgres"
           --logger "console;verbosity=detailed"
           --logger "trx;LogFileName=integration-results.trx"
           --results-directory TestResults

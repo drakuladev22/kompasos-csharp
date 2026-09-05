@@ -193,7 +193,12 @@ bypass PR-da yenidən red flag doğurur.
 - `.github/workflows/security.yml` — həftəlik vuln scan
 - `.github/workflows/vuln-scan.yml` — daily + PR-də `dotnet list package --vulnerable`
 - `.github/workflows/testcontainers-postgres.yml` — RLS integration test-lərini CI-də aktivləşdirir
-- `.github/workflows/codeql.yml` — CodeQL C# SAST
+- `.github/workflows/codeql.yml` — CodeQL C# SAST. **Hazırda yalnız `workflow_dispatch`**:
+  private repo-da code scanning GitHub Advanced Security tələb edir, o olmadan analiz addımı
+  `Code scanning is not enabled for this repository` ilə dayanır. Repo public olanda və ya
+  GHAS alınanda `on:` blokundakı `push`/`pull_request`/`schedule` tətikləri geri qoyulur
+  (təfərrüat faylın öz başlığında). Asılılıq skanı bundan asılı deyil — `ci.yml`,
+  `vuln-scan.yml`, `security.yml` işləməyə davam edir.
 - `.github/dependabot.yml` — NuGet + GH Actions weekly updates
 - `.github/CODEOWNERS` — security-sensitive path-lar üçün review qaydası
 - `.githooks/pre-commit`, `.githooks/install.ps1` — commit-time secret / format scan

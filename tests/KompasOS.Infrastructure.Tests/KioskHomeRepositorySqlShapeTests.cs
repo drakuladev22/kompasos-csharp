@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,6 +24,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// (bax <c>KompasOS.Core.Tests.KioskHomePortContractTests</c>).
 /// </para>
 /// </summary>
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public class KioskHomeRepositorySqlShapeTests
 {
     private static readonly string? Dsn = Environment.GetEnvironmentVariable("KOMPASOS_TEST_PG_DSN");

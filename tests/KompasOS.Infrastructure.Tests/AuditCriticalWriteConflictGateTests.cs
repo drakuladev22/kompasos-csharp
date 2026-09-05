@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,6 +25,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// <see cref="AuditCriticalWriteConflictExceptionTests"/>-dədir.
 /// </para>
 /// </summary>
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public class AuditCriticalWriteConflictGateTests
 {
     // ─────────────────── leave_requests ─────────────────── //

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
@@ -25,6 +25,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// SupabaseFineRepositoryTests-də olan naxışla eynidir (xunit 2.5.3 dinamik Skip-ə imkan vermir).
 /// </para>
 /// </summary>
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public sealed class SupabaseAuditLogTenantIdTests
 {
     private static readonly string? Dsn = Environment.GetEnvironmentVariable("KOMPASOS_TEST_PG_DSN");

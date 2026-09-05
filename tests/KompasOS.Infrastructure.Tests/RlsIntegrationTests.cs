@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Infrastructure.Database;
@@ -27,6 +27,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// </para>
 /// </summary>
 [Collection("RlsIntegration")]
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public sealed class RlsIntegrationTests
 {
     private static bool NoDsn => string.IsNullOrWhiteSpace(RlsTestFixture.Dsn);

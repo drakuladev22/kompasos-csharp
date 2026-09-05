@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
@@ -24,6 +24,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// fail-closed davranış — DB-siz yoxlanılır.
 /// </para>
 /// </summary>
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public class PermissionRevokeRegressionTests
 {
     /// <summary>Revoke MÜTLƏQ deny sətri yaratmalıdır — sadəcə mövcud sətri yeniləmək azdır.</summary>

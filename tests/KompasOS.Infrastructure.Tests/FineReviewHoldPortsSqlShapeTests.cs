@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data;
 using System.IO;
@@ -29,6 +29,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// nəşr olunur — ona görə forma və fail-closed semantikası sətir səviyyəsində kilidlənir.
 /// </para>
 /// </summary>
+// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
+// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+[Trait("Requires", "Postgres")]
 public class FineReviewHoldPortsSqlShapeTests
 {
     // ═════════════ T3 — sübutun HƏQİQƏTƏN Drive-da olması ═════════════ //

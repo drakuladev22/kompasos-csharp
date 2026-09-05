@@ -55,9 +55,13 @@ git push origin release/v1.x.x
 
 ## 3. CI green wait
 
-Release branch push-ları `dev` + `vuln-scan` + `testcontainers-postgres` + `codeql`
-workflow-larını işə salır. Hamısı yaşıl olana qədər **davam etmə**. Fail olubsa fix
-release branch üzərində edilir, rebase / squash olur.
+Release branch push-ları `dev` + `vuln-scan` + `testcontainers-postgres` workflow-larını
+işə salır. Hamısı yaşıl olana qədər **davam etmə**. Fail olubsa fix release branch
+üzərində edilir, rebase / squash olur.
+
+`codeql` bu siyahıda DEYİL: private repo-da code scanning GitHub Advanced Security tələb
+etdiyi üçün iş axını `workflow_dispatch`-a keçirilib (bax `docs/DEPLOYMENT.md`). Şərt
+ödənəndə tətiklər geri qoyulur və bu sətrə yenidən əlavə edilir.
 
 Green olduqda:
 

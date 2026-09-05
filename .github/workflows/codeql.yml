@@ -1,18 +1,31 @@
 name: CodeQL
 
 # GitHub-hosted static analysis for C# — SAST layer on top of dependabot + vuln-scan.
-# Weekly full scan + PR-də src/** touch olunduqda incremental scan.
+#
+# ┌─ NİYƏ AVTOMATİK TETİKLƏYİCİ YOXDUR (2026-09-05) ────────────────────────────────────┐
+# │ İş axını hər push-da 15 dəqiqə qurub `Perform CodeQL analysis` addımında dayanırdı: │
+# │                                                                                     │
+# │   "Code scanning is not enabled for this repository."                               │
+# │                                                                                     │
+# │ Səbəb kodda DEYİL: bu repo PRIVATE-dır, private repo-da code scanning GitHub        │
+# │ Advanced Security tələb edir (ödənişli, committer başına). Yoxlanıldı:              │
+# │   gh api repos/<owner>/<repo>/code-scanning/default-setup  → HTTP 403               │
+# │                                                                                     │
+# │ Nəticə: nə qədər ki şərt ödənməyib, bu iş axını YALNIZ uğursuz ola bilər — hər      │
+# │ push-da main-i qırmızı boyayır və REAL qırmızını (build/test) gizlədir. Ona görə    │
+# │ avtomatik tətik söndürüldü, iş axınının ÖZÜ olduğu kimi qaldı.                      │
+# │                                                                                     │
+# │ NECƏ GERİ QAYTARILIR (kod dəyişikliyi lazım deyil, sadəcə şərti ödə):               │
+# │   • repo-nu public et, VƏ YA GitHub Advanced Security al;                           │
+# │   • Settings → Code security → Code scanning bölməsini aç;                          │
+# │   • aşağıdakı `on:` blokunda `push`/`pull_request`/`schedule` sətirlərini geri qoy.  │
+# │                                                                                     │
+# │ ARADAKI TƏHLÜKƏSİZLİK ÖRTÜYÜ İTMİR: asılılıq zəiflikləri `ci.yml` (hər push),       │
+# │ `vuln-scan.yml` (gündəlik + PR) və `security.yml` (həftəlik) ilə skan olunur.        │
+# └─────────────────────────────────────────────────────────────────────────────────────┘
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main, staging]
-    paths:
-      - 'src/**'
-      - '.github/workflows/codeql.yml'
-  schedule:
-    - cron: '30 3 * * 1'   # bazar ertəsi 03:30 UTC
+  workflow_dispatch:
 
 permissions:
   actions: read
