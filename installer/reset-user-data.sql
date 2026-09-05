@@ -26,11 +26,34 @@ BEGIN;
 SET LOCAL row_security = off;
 
 -- 1) Vendor tərəfli operator hesabları ("root/developer qarışıq")
-TRUNCATE TABLE
-    vendor.master_actors,
-    vendor.master_auth_events,
-    vendor.break_glass_events
-RESTART IDENTITY CASCADE;
+--
+--    NİYƏ `to_regclass` YOXLAMASI: `vendor` sxemi hər quraşdırmada olmaya bilər
+--    (yalnız vendor iş stansiyasında qurulur). Sabit `TRUNCATE` siyahısı belə
+--    bazada 42P01 verib BÜTÜN transaksiyanı geri qaytarırdı — yəni hesabların
+--    heç biri silinmirdi. Yoxlama sükutlu ATLAMA deyil: tapılmayan cədvəl
+--    aşağıda NOTICE ilə AÇIQ bildirilir.
+DO $$
+DECLARE
+    t text;
+    v_skipped text[] := '{}';
+BEGIN
+    FOREACH t IN ARRAY ARRAY[
+        'vendor.master_actors',
+        'vendor.master_auth_events',
+        'vendor.break_glass_events'
+    ] LOOP
+        IF to_regclass(t) IS NULL THEN
+            v_skipped := v_skipped || t;
+        ELSE
+            EXECUTE format('TRUNCATE TABLE %s RESTART IDENTITY CASCADE', t);
+        END IF;
+    END LOOP;
+
+    IF array_length(v_skipped, 1) IS NOT NULL THEN
+        RAISE NOTICE 'QEYD: bu vendor cədvəlləri bu bazada YOXDUR, ötürüldü: %',
+            array_to_string(v_skipped, ', ');
+    END IF;
+END $$;
 
 -- 2) Tenant tərəfli işçi hesabları
 --    CASCADE avtomat: user_permission_overrides, sessions, dashboard_layouts,
@@ -48,8 +71,12 @@ DECLARE
     v_stores bigint;
     v_perms bigint;
 BEGIN
+    -- BUG FIX: burada `kompasos.tenants` yazılmışdı — CANLI SXEMDƏ BELƏ CƏDVƏL YOXDUR
+    -- (tenant lövbəri `kompasos.license_tenants`-dır; bax `SupabaseRootControlTenantDirectory`
+    -- şərhindəki eyni `42P01` hadisəsi). Yoxlama bloku transaksiyanın İÇİNDƏ olduğu üçün
+    -- istisna BÜTÜN reset-i geri qaytarırdı: skript "işləmirdi" və heç bir hesab silinmirdi.
     SELECT COUNT(*) INTO v_emp    FROM kompasos.employees;
-    SELECT COUNT(*) INTO v_ten    FROM kompasos.tenants;
+    SELECT COUNT(*) INTO v_ten    FROM kompasos.license_tenants;
     SELECT COUNT(*) INTO v_stores FROM kompasos.stores;
     SELECT COUNT(*) INTO v_perms  FROM kompasos.permission_flags;
 
@@ -60,7 +87,7 @@ BEGIN
     RAISE NOTICE '─────────────────────────────────────────────';
     RAISE NOTICE 'Reset nəticəsi:';
     RAISE NOTICE '  employees:        %  (SIFIR olmalı)   ✓', v_emp;
-    RAISE NOTICE '  tenants:          %  (qorunur)', v_ten;
+    RAISE NOTICE '  license_tenants:  %  (qorunur)', v_ten;
     RAISE NOTICE '  stores:           %  (qorunur)', v_stores;
     RAISE NOTICE '  permission_flags: %  (qorunur)', v_perms;
     RAISE NOTICE '─────────────────────────────────────────────';
