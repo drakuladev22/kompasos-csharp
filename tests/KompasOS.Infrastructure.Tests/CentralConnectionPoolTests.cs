@@ -28,7 +28,9 @@ namespace KompasOS.Infrastructure.Tests;
 /// </para>
 /// </summary>
 // CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
-// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
+// Şərt: sinif BOŞ Postgres-də işləməlidir — lazım olan cədvəlləri ÖZÜ qurur və
+// `kompasos.*` production sxemasına dəymir. Sxemə ehtiyacı olanlar
+// `Requires=KompasosSchema` daşıyır və bu job-da süzülür.
 [Trait("Requires", "Postgres")]
 public sealed class CentralConnectionPoolTests
 {

@@ -24,9 +24,11 @@ namespace KompasOS.Infrastructure.Tests;
 /// (bax <c>KompasOS.Core.Tests.KioskHomePortContractTests</c>).
 /// </para>
 /// </summary>
-// CI: `Integration tests (Postgres RLS)` iş axını Linux-da MƏHZ bu trait-i süzür.
-// Səbəb: paketin qalan hissəsi (DPAPI, reyestr, COM) yalnız Windows-da qaça bilir.
-[Trait("Requires", "Postgres")]
+// Bu sinif BOŞ Postgres-də işləyə BİLMİR: sorğular `kompasos.*` production sxemasına
+// dəyir (42P01). Ona görə `Postgres` deyil, `KompasosSchema` trait-i — CI-nin konteyner
+// job-u onu SÜZÜR, çünki konteyner boş qalxır. Real dev DSN veriləndə (ci.yml,
+// KOMPASOS_TEST_PG_DSN sirri) həmin testlər Windows job-unda qaçır.
+[Trait("Requires", "KompasosSchema")]
 public class KioskHomeRepositorySqlShapeTests
 {
     private static readonly string? Dsn = Environment.GetEnvironmentVariable("KOMPASOS_TEST_PG_DSN");

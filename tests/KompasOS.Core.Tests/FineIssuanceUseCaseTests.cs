@@ -1,4 +1,4 @@
-#pragma warning disable CS0618
+﻿#pragma warning disable CS0618
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain;
 using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Fines;
 using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
@@ -122,7 +123,75 @@ public class FineIssuanceUseCaseTests
         Assert.Equal(fixedNow, fine.IssuedAt);
     }
 
+    // ─────────────────── SEC-008 tenant izolyasiyası ─────────────────── //
+    // Əvvəl `TenantIsolationRegressionTests`-də BOŞ GÖVDƏLİ «Skip» marker idi
+    // («Batch B refactor: FineIssuanceUseCase TenantScope alanda aktivləşir»). Refaktor
+    // FAKTİKİ olaraq edilib — `IssueManualAsync` `TenantScope.Create(tenantId)` qurur və
+    // icazəni MƏHZ o scope ilə soruşur — sadəcə testi yazılmamışdı.
+
+    [Fact]
+    public async Task IssueManual_Asks_Permission_In_The_Callers_Tenant_Scope_Not_Root()
+    {
+        var otherTenant = new Guid("99999999-9999-9999-9999-999999999999");
+        // Operator YALNIZ öz şirkətində `can_issue_fines` daşıyır.
+        var permissions = new TenantScopedPermissions(allowedTenant: Tenant);
+        var repo = new InMemoryFineRepo();
+        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit(), permissions);
+
+        var fine = await uc.IssueManualAsync(
+            StoreScope.ForTests(TenantScope.Create(Tenant), Store),
+            Tenant, Emp, Store, Op, FineType, new Money(50m),
+            photoEvidenceUrl: "https://evidence.local/a.jpg", idempotencyKey: IdemA);
+        Assert.NotNull(fine);
+
+        // EYNİ operator, BAŞQA şirkət — fail-closed rədd, cərimə yazılmır.
+        await Assert.ThrowsAsync<UnauthorizedFineIssuanceException>(() => uc.IssueManualAsync(
+            StoreScope.ForTests(TenantScope.Create(otherTenant), Store),
+            otherTenant, Emp, Store, Op, FineType, new Money(50m),
+            photoEvidenceUrl: "https://evidence.local/b.jpg", idempotencyKey: IdemB));
+
+        Assert.Single(repo.Saved);
+
+        // Zəmanətin ÖZÜ: icazə heç vaxt Root scope ilə soruşulmur (Root cross-tenant görür),
+        // və soruşulan tenant həmişə çağıranın tenant-idir.
+        Assert.All(permissions.AskedScopes, s => Assert.False(s.IsRoot));
+        Assert.Equal(new[] { Tenant, otherTenant }, permissions.AskedScopes.ConvertAll(s => s.TenantId));
+    }
+
     // ─────────────────────────── köməkçilər ─────────────────────────── //
+
+    /// <summary>
+    /// Yalnız BİR şirkətdə `can_issue_fines` verən icazə portu; soruşulan scope-ları yazır.
+    /// Real <c>SupabasePermissionService</c> icazəni <c>tenant_id</c> ilə süzür — bu qoşqu
+    /// həmin davranışı təqlid edir.
+    /// </summary>
+    private sealed class TenantScopedPermissions : IPermissionService
+    {
+        private readonly Guid _allowedTenant;
+        public List<TenantScope> AskedScopes { get; } = new();
+
+        public TenantScopedPermissions(Guid allowedTenant) => _allowedTenant = allowedTenant;
+
+        public Task<bool> HasPermissionAsync(Guid userId, string permissionKey, CancellationToken ct = default) =>
+            throw new InvalidOperationException(
+                "Tenant-siz overload çağırıldı — cərimə yolu tenant-scope-lu overload-dan keçməlidir.");
+
+        public Task<bool> HasPermissionAsync(
+            TenantScope tenantScope, Guid userId, string permissionKey, CancellationToken ct = default)
+        {
+            AskedScopes.Add(tenantScope);
+            return Task.FromResult(!tenantScope.IsRoot && tenantScope.TenantId == _allowedTenant);
+        }
+
+        public Task<bool> CanGrantAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.FromResult(true);
+
+        public Task GrantPermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
+
+        public Task RevokePermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
+    }
 
     private sealed class InMemoryFineRepo : IFineRepository
     {

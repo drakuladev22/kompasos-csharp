@@ -582,6 +582,20 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
     /// halında <c>@tenantId</c> NULL göndərilir və planlaşdırıcı ikinci qolu buraxır — developer
     /// support-desk cross-tenant ticket oxuya bilər (bu, bilərəkdən seçilmiş sentineldir).
     /// </summary>
+    /// <summary>
+    /// Ticket başlığının oxu SQL-i. DB-siz yoxlana bilsin deyə sabit kimi ayrılıb — cross-tenant
+    /// oxunun bağlı qaldığını sübut edən test əvvəl YOX idi (Batch B «Skip» markeri), çünki
+    /// sətiriçi SQL-i yalnız canlı bazada görmək mümkün idi.
+    /// </summary>
+    internal const string SelectThreadHeadSql =
+        @"SELECT tenant_id, opened_by, subject, channel, is_urgent, status, created_at
+              FROM kompasos.support_tickets
+              WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)";
+
+    /// <summary>Root → NULL (vendor support-desk cross-tenant görür), adi scope → öz şirkəti.</summary>
+    internal static object ThreadTenantParamValue(TenantScope scope) =>
+        scope.IsRoot ? DBNull.Value : scope.TenantId;
+
     public async Task<SupportThread?> GetThreadAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default)
     {
         if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
@@ -599,14 +613,10 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         Guid? openedBy = null;
         bool urgent = false;
 
-        await using (var head = new NpgsqlCommand(
-            @"SELECT tenant_id, opened_by, subject, channel, is_urgent, status, created_at
-              FROM kompasos.support_tickets
-              WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)", conn))
+        await using (var head = new NpgsqlCommand(SelectThreadHeadSql, conn))
         {
             head.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = ticketId;
-            head.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
-                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+            head.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = ThreadTenantParamValue(tenantScope);
             await using var r = await head.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
             tenantId = r.GetGuid(0);

@@ -62,6 +62,43 @@ public class PerformanceReviewsUseCaseTests
                 new Dictionary<string, int> { ["QUALITY"] = 3 }, notes: null));
     }
 
+    // ─────────────────── SEC-008 tenant izolyasiyası ───────────────────
+    // Əvvəl `TenantIsolationRegressionTests`-də BOŞ GÖVDƏLİ «Skip» marker idi
+    // («Batch B refactor: PerformanceReviewsUseCase TenantScope alanda aktivləşir»).
+    // Refaktor edilib — UC `tenantId`-ni hər reyestr çağırışına ötürür — testi yox idi.
+
+    [Fact]
+    public async Task Cross_Tenant_Subject_Cannot_Be_Reviewed()
+    {
+        var (uc, employees, reviews, _, notifier) = MakeUc();
+        var otherTenant = new Guid("44444444-4444-4444-4444-444444444444");
+        var actor = employees.Add(SystemRole.HrAdmin);                  // A şirkəti
+        var foreignSubject = employees.Add(SystemRole.Seller, otherTenant); // B şirkəti
+
+        // Hierarxiya baxımından HrAdmin → Seller icazəlidir; rədd YALNIZ tenant sərhədinə görədir.
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            uc.SubmitReviewAsync(Tenant, actor.Id, foreignSubject.Id, "2026-Q1",
+                new Dictionary<string, int> { ["QUALITY"] = 4 }, notes: null));
+
+        Assert.Empty(reviews.Saved);
+        Assert.Equal(0, notifier.Count);
+    }
+
+    [Fact]
+    public async Task Cross_Tenant_Actor_Cannot_Review_In_Another_Company()
+    {
+        var (uc, employees, reviews, _, _) = MakeUc();
+        var otherTenant = new Guid("44444444-4444-4444-4444-444444444444");
+        var foreignActor = employees.Add(SystemRole.HrAdmin, otherTenant);
+        var subject = employees.Add(SystemRole.Seller);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            uc.SubmitReviewAsync(Tenant, foreignActor.Id, subject.Id, "2026-Q1",
+                new Dictionary<string, int> { ["QUALITY"] = 4 }, notes: null));
+
+        Assert.Empty(reviews.Saved);
+    }
+
     [Fact]
     public async Task Unknown_Kpi_Silently_Dropped()
     {
@@ -147,24 +184,29 @@ public class PerformanceReviewsUseCaseTests
         return (uc, employees, reviews, audit, notifier);
     }
 
+    /// <summary>
+    /// TENANT-AWARE saxta reyestr — açar <c>(tenantId, employeeId)</c>, real
+    /// <c>SupabaseEmployeeRepository</c>-dəki <c>WHERE tenant_id = @t AND id = @id</c> kimi.
+    /// Əvvəl açar yalnız <c>employeeId</c> idi və tenant parametri sükutla atılırdı.
+    /// </summary>
     private sealed class EmployeeRepo : IEmployeeRepository
     {
-        private readonly ConcurrentDictionary<Guid, Employee> _byId = new();
-        public Employee Add(SystemRole role)
+        private readonly ConcurrentDictionary<(Guid Tenant, Guid Id), Employee> _byId = new();
+        public Employee Add(SystemRole role, Guid? tenantId = null)
         {
-            var e = new Employee(Guid.NewGuid(), Tenant, Position.CreateSystemRole(role),
+            var e = new Employee(Guid.NewGuid(), tenantId ?? Tenant, Position.CreateSystemRole(role),
                 new EmployeeName("T", role.ToString()), storeId: Guid.NewGuid(), hasPin: true);
-            _byId[e.Id] = e;
+            _byId[(e.TenantId, e.Id)] = e;
             return e;
         }
         public Task<Employee?> GetByIdAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default)
-            => Task.FromResult(_byId.TryGetValue(employeeId, out var e) ? e : null);
+            => Task.FromResult(_byId.TryGetValue((tenantId, employeeId), out var e) ? e : null);
         public Task<Employee?> GetByUsernameAsync(Guid tenantId, string username, CancellationToken ct = default)
             => Task.FromResult<Employee?>(null);
         public Task<IReadOnlyList<Employee>> FindPinCandidatesAsync(Guid tenantId, Guid storeId, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<Employee>>(Array.Empty<Employee>());
         public Task SaveAsync(Employee employee, CancellationToken ct = default)
-        { _byId[employee.Id] = employee; return Task.CompletedTask; }
+        { _byId[(employee.TenantId, employee.Id)] = employee; return Task.CompletedTask; }
         public Task UpdateCredentialsAsync(Guid employeeId, string? passwordHash, string? pinHash, int pepperVersion, CancellationToken ct = default)
             => Task.CompletedTask;
         public Task<(string? PasswordHash, int PepperVersion)> GetPasswordHashAsync(Guid employeeId, CancellationToken ct = default)

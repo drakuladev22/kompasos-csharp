@@ -7,8 +7,13 @@ namespace KompasOS.Core.Tests;
 // Batch A tenant foundation regression suite (Wave 6).
 // Bu fayl TenantScopeTests ve TenantMismatchExceptionTests unit testlerini TAMAMLAYIR:
 // cross-cutting SEC-008 struktur zemanetlerinin sukutla zeifledilmesine qarshi
-// regresiya alarmi qurur. Skip-marker testler Batch B/C refactor gap-larini
-// senedleshdirir - Batch B bashlayanda Skip null olur ve avtomatik aktivleshir.
+// regresiya alarmi qurur.
+//
+// 2026-09-05 — BURADA ARTIQ «Skip» MARKER YOXDUR. Fayl doqquz boş gövdəli skip-marker
+// daşıyırdı; onların mətni «filan refaktor ediləndə aktivləşir» deyirdi, halbuki
+// refaktorlar ÇOXDAN edilmişdi. Nəticə ən pis haldı: paket yaşıl idi, markerlər isə
+// oxuyanı «bu zəmanət hələ yoxdur» deyə yanıldırdı — əslində zəmanət VAR idi, sadəcə
+// SÜBUTU yox idi. Hər biri real testlə əvəzləndi; ünvanlar aşağıdakı bölmələrdə.
 
 #pragma warning disable CS0618
 
@@ -130,19 +135,27 @@ public class TenantIsolationRegressionTests
         TenantScope.Root.Assert(Guid.NewGuid(), "master.audit");
     }
 
-    // ---- 4. Batch B skip-markerler - UC-lerin refactor gap-i ----
-
-    [Fact(Skip = "Batch B refactor: BulkOperationsUseCase TenantScope alanda aktivleshir")]
-    [Trait("Batch", "B")]
-    public void BulkOperations_TenantMismatch_Throws() { }
-
-    [Fact(Skip = "Batch B refactor: FineIssuanceUseCase TenantScope alanda aktivleshir")]
-    [Trait("Batch", "B")]
-    public void FineIssuance_AcrossTenantBoundary_Throws() { }
-
-    [Fact(Skip = "Batch B refactor: PerformanceReviewsUseCase TenantScope alanda aktivleshir")]
-    [Trait("Batch", "B")]
-    public void PerformanceReviews_CrossTenant_Throws() { }
+    // ---- 4. Batch B — REFAKTOR BİTİB, SÜBUT ARTIQ VAR ----
+    //
+    // Burada üç boş gövdəli `[Fact(Skip = "Batch B refactor: … TenantScope alanda aktivləşir")]`
+    // dayanırdı. 2026-09-05-də yoxlandı: refaktor ÇOXDAN edilib — hər üç use case `tenantId`
+    // alır və `TenantScope.Create(tenantId)` qurur. Yəni marker səhv məlumat verirdi: kod
+    // hazır, testlər isə heç vaxt yazılmamışdı, ona görə zəmanət SÜBUTSUZ qalırdı.
+    //
+    // Markerlərin texniki səbəbi də tapıldı: saxta `IEmployeeRepository`-lər `tenantId`
+    // parametrini SÜKUTLA atırdı (açar yalnız `employeeId` idi), yəni cross-tenant testi
+    // yazmaq mümkün deyildi. Saxta reyestrlər indi `(tenantId, employeeId)` ilə açarlanır —
+    // real `SupabaseEmployeeRepository`-dəki `WHERE tenant_id = @t AND id = @id` kimi.
+    //
+    // Sübutun YENİ ünvanları:
+    //   BulkOperationsUseCase        → BulkOperationsUseCaseTests
+    //                                  .Cross_Tenant_Actor_Rejected_Before_Any_Mutation
+    //                                  .Cross_Tenant_Target_Is_Failure_Row_Not_Mutation
+    //   FineIssuanceUseCase          → FineIssuanceUseCaseTests
+    //                                  .IssueManual_Asks_Permission_In_The_Callers_Tenant_Scope_Not_Root
+    //   PerformanceReviewsUseCase    → PerformanceReviewsUseCaseTests
+    //                                  .Cross_Tenant_Subject_Cannot_Be_Reviewed
+    //                                  .Cross_Tenant_Actor_Cannot_Review_In_Another_Company
 
     // Wave 7: SupabaseAuditLog INSERT-i indi `tenant_id` sütununu doldurur. Bu test IAuditLog
     // portu üzərindən quru mock ilə sübut edir ki: (a) tenant-scope-lu overload çağırıldıqda
@@ -190,33 +203,29 @@ public class TenantIsolationRegressionTests
         }
     }
 
-    [Fact(Skip = "Batch B refactor: SupabaseRootControlService WHERE tenant_id filter alanda")]
-    [Trait("Batch", "B")]
-    public void RootControlService_GetAsync_Filters_By_Tenant() { }
+    // İnfrastruktur qatının iki zəmanəti (SQL süzgəci) — `Core.Tests`-dən görünmür, çünki
+    // sinif `KompasOS.Infrastructure`-dədir. Sorğular indi ayrıca üzvdür və DB-siz yoxlanır:
+    //   SupabaseRootControlService.GetAsync           → Infrastructure.Tests
+    //   SupabaseSupportTicketRepository.GetThreadAsync    /TenantGuardSqlShapeTests
 
-    [Fact(Skip = "Batch B refactor: SupabaseWave3Repositories.GetThreadAsync fail-closed AssertTenantMatch olanda")]
-    [Trait("Batch", "B")]
-    public void SupportChat_GetThread_Cross_Tenant_Throws() { }
-
-    // ---- 5. Batch C skip-markerler - RLS + set_config ----
-
-    [Fact(Skip = "Batch C: real Postgres Testcontainers + TenantScopedNpgsqlSession wrapper lazim")]
-    [Trait("Batch", "C")]
-    public void NpgsqlSession_OpenAsync_Sets_App_TenantId_Config() { }
-
-    [Fact(Skip = "Batch C: Testcontainers + real RLS policy teleb edir")]
-    [Trait("Batch", "C")]
-    public void Rls_Policy_Blocks_Cross_Tenant_Select() { }
-
-    [Fact(Skip = "Batch C: onboard ucun ayrica service_role DSN olanda")]
-    [Trait("Batch", "C")]
-    public void Onboard_Flow_Uses_ServiceRole_Dsn_No_TenantConfig() { }
-
-    // ---- 6. Bootstrap dev-fallback regres marker (Batch D) ----
-
-    [Fact(Skip = "UI reference yoxdur (Core.Tests); Testcontainers wave-inde UI-seviyyeli assertion")]
-    [Trait("Batch", "D")]
-    public void CurrentActorContext_Bootstrap_Uses_Obsolete_ForTests_Marker() { }
+    // ---- 5. Batch C — REAL Postgres tələb edən zəmanətlər ----
+    //
+    // Bu üç marker «Testcontainers lazımdır» deyirdi. İnfrastruktur artıq mövcuddur:
+    // `Integration tests (Postgres RLS)` iş axını TLS-li `postgres:16` qaldırır və
+    // `Requires=Postgres` trait-li testləri qaçırır.
+    //
+    //   set_config('app.tenant_id')  → Infrastructure.Tests/TenantScopedNpgsqlSessionTests
+    //                                  .Session_SetsTenantConfig_OnOpen
+    //                                  .Session_RootScope_SetsIsMasterTrue
+    //   RLS policy (cross-tenant)    → Infrastructure.Tests/RlsIntegrationTests
+    //                                  (SELECT/INSERT/UPDATE/DELETE + scope-suz bağlantı)
+    //
+    // `Onboard_Flow_Uses_ServiceRole_Dsn_No_TenantConfig` markeri isə SİLİNDİ, çünki
+    // təsvir etdiyi davranış artıq belədir və onu unit test tuta bilməz: tenant
+    // provisioning `--provision-tenant` rejimindədir (`App.xaml.cs`), XAM `NpgsqlConnection`
+    // açır — `OpenScopedAsync` YOX, deməli heç bir `app.tenant_id` GUC-u qoyulmur. Belə
+    // olmalıdır: yeni tenant hələ mövcud deyil, tenant scope-u altında INSERT-i RLS bloklayardı.
+    // Skript qarşılığı: `installer/provision-tenant.ps1`.
 }
 
 #pragma warning restore CS0618

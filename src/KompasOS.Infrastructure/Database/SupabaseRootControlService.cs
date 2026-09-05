@@ -69,8 +69,34 @@ public sealed class SupabaseRootControlService : IRootControlService
     }
 
     /// <summary>Kəşf edilmiş sütun adları (bir dəfə, sonra keşdən).</summary>
-    private sealed record SchemaShape(string KeyColumn, string ValueColumn, bool HasTenant, bool HasValueType,
-                                      bool HasChangedBy, bool HasChangedAt);
+    internal sealed record SchemaShape(string KeyColumn, string ValueColumn, bool HasTenant, bool HasValueType,
+                                       bool HasChangedBy, bool HasChangedAt);
+
+    /// <summary>
+    /// Oxu sorğusundakı tenant qapısı. Root scope-da <c>@tenantId</c> NULL göndərilir və
+    /// planlaşdırıcı ikinci qolu buraxır (vendor cross-tenant oxuya bilir); adi scope-da
+    /// sətir MƏCBURİ olaraq öz şirkətinə süzülür.
+    /// </summary>
+    internal const string TenantGuard = " AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)";
+
+    /// <summary>
+    /// Oxu SQL-i — DB-siz yoxlana bilsin deyə AYRICA metoddur.
+    /// <para>
+    /// Niyə ayrıldı: tenant süzgəcinin sorğuda QALDIĞINI sübut edən test yox idi (Batch B
+    /// «Skip» markeri). Sətiriçi qurulan SQL-i yoxlamağın yeganə yolu canlı baza idi; indi
+    /// forma testi hər push-da qaçır.
+    /// </para>
+    /// </summary>
+    internal static string BuildSelectSql(SchemaShape shape) =>
+        $"SELECT {shape.ValueColumn} FROM kompasos.system_limits " +
+        $"WHERE {shape.KeyColumn} = @k{(shape.HasTenant ? TenantGuard : string.Empty)} LIMIT 1";
+
+    /// <summary>
+    /// <c>@tenantId</c> parametrinin dəyəri: Root → <see cref="DBNull"/> (qapı açılır),
+    /// adi scope → şirkətin ID-si. Bu seçim təhlükəsizlik qərarıdır, ona görə ayrıca test olunur.
+    /// </summary>
+    internal static object TenantParamValue(TenantScope scope) =>
+        scope.IsRoot ? DBNull.Value : scope.TenantId;
 
     private SchemaShape? _shape;
 
@@ -102,21 +128,14 @@ public sealed class SupabaseRootControlService : IRootControlService
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var shape = await DiscoverShapeAsync(conn, cancellationToken).ConfigureAwait(false);
 
-        var whereTenant = shape.HasTenant
-            ? " AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)"
-            : string.Empty;
-
         // Root scope + çox tenant → eyni açar üçün bir neçə sətir gələ bilər.
         // `LIMIT 1` olmasaydı `ExecuteScalar` yenə birinci sətri götürərdi, lakin
         // HANSI tenant-in olduğu təsadüfi olardı; sıralama ən azı determinist edir.
-        await using var cmd = new NpgsqlCommand(
-            $"SELECT {shape.ValueColumn} FROM kompasos.system_limits " +
-            $"WHERE {shape.KeyColumn} = @k{whereTenant} LIMIT 1", conn);
+        await using var cmd = new NpgsqlCommand(BuildSelectSql(shape), conn);
         cmd.Parameters.AddWithValue("@k", key);
         if (shape.HasTenant)
         {
-            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
-                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = TenantParamValue(tenantScope);
         }
         var r = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         return r?.ToString();
