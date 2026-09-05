@@ -46,10 +46,45 @@ public static class RlsTestFixture
     /// </summary>
     public static async Task ApplySchemaAsync(NpgsqlDataSource source)
     {
+        await EnsureRoleIsSubjectToRlsAsync(source).ConfigureAwait(false);
+
         var sql = LoadSetupSql();
         await using var conn = await source.OpenConnectionAsync().ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(sql, conn);
         await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// FAIL-LOUD: bağlantı rolu RLS-i KEÇİRSƏ testlər dayanır.
+    /// <para>
+    /// <b>Niyə lazım oldu:</b> superuser (və <c>BYPASSRLS</c> rolu) policy-ni tamamilə keçir —
+    /// <c>ALTER TABLE … FORCE ROW LEVEL SECURITY</c> belə ona təsir etmir (FORCE yalnız cədvəl
+    /// SAHİBİNİ policy-yə tabe edir). Postgres konteynerinin <c>POSTGRES_USER</c> hesabı isə
+    /// superuser-dir. Belə rol altında «cross-tenant oxu bağlıdır» testləri MƏNASIZDIR: ya
+    /// sınır, ya da — assertion zəif olsa — YAŞIL YALAN verir.
+    /// </para>
+    /// <para>
+    /// Bu yoxlama sükutlu keçidə imkan vermir: səbəb dərhal, açıq mətnlə deyilir.
+    /// </para>
+    /// </summary>
+    public static async Task EnsureRoleIsSubjectToRlsAsync(NpgsqlDataSource source)
+    {
+        await using var conn = await source.OpenConnectionAsync().ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT current_user, rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user", conn);
+        await using var r = await cmd.ExecuteReaderAsync().ConfigureAwait(false);
+
+        if (!await r.ReadAsync().ConfigureAwait(false))
+            throw new InvalidOperationException(
+                "RLS testləri: cari rol `pg_roles`-də tapılmadı — bağlantı gözlənilməz vəziyyətdədir.");
+
+        var role = r.GetString(0);
+        if (r.GetBoolean(1))
+            throw new InvalidOperationException(
+                $"RLS testləri `{role}` rolu altında işlədilə BİLMƏZ: bu rol superuser və ya "
+                + "BYPASSRLS daşıyır, yəni policy-ni tamamilə keçir və nəticələr heç nə sübut etmir. "
+                + "KOMPASOS_TEST_PG_DSN-i imtiyazsız rola yönəldin (CI-də `rls_app` — bax "
+                + ".github/workflows/testcontainers-postgres.yml).");
     }
 
     private static string LoadSetupSql()

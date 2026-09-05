@@ -101,6 +101,25 @@ jobs:
           docker logs kompasos-pg >&2 || true
           exit 1
 
+      # RLS testləri SUPERUSER altında MƏNASIZDIR: superuser (və `BYPASSRLS` rolu) policy-ni
+      # tamamilə keçir — `ALTER TABLE … FORCE ROW LEVEL SECURITY` belə ona təsir etmir. FORCE
+      # yalnız cədvəl SAHİBİNİ policy-yə tabe edir, superuser bypass-ı isə ondan güclüdür.
+      # `POSTGRES_USER` ilə yaranan hesab superuser-dir, ona görə testlər «hər şey görünür»
+      # deyib sınırdı (və ya daha pisi — assertion zəif olsaydı, YAŞIL yalan verərdi).
+      # Ona görə testlər AYRICA, imtiyazsız rol altından qaçır. Rol `rls_test` sxemini ÖZÜ
+      # yaradır (sahibi olur) — FORCE RLS sahibə də tətbiq olunduğu üçün bu, düzgün ssenaridir.
+      - name: RLS üçün imtiyazsız rol yarat
+        run: |
+          set -euo pipefail
+          docker exec kompasos-pg psql -U kompasos_test -d kompasos_test -v ON_ERROR_STOP=1 -c "
+            CREATE ROLE rls_app LOGIN PASSWORD 'rls_app_pw'
+              NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+            GRANT CREATE, CONNECT ON DATABASE kompasos_test TO rls_app;
+          "
+          # Fail-loud yoxlama: rol həqiqətən RLS-ə tabedirmi?
+          docker exec kompasos-pg psql -U kompasos_test -d kompasos_test -tAc \
+            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname='rls_app'" | grep -qx "f"
+
       # DİQQƏT: BÜTÜN həll faylını restore ETMƏ. `KompasOS.UI` və `KompasOS.UI.Tests`
       # `net8.0-windows` hədəfləyir; Linux-da restore `NETSDK1100: To build a project
       # targeting Windows on this operating system, set the EnableWindowsTargeting…` ilə
@@ -119,7 +138,8 @@ jobs:
         env:
           # Test-lər bu env-var yoxdursa erkən `return` edir (self-skip pattern).
           # Format Postgres-standart URI — DsnConverter.ToNpgsql onu adapt edir.
-          KOMPASOS_TEST_PG_DSN: postgres://kompasos_test:kompasos_test_pw@localhost:5432/kompasos_test
+          # İSTİFADƏÇİ `rls_app`-dır, `kompasos_test` DEYİL — bax yuxarıdakı rol addımı.
+          KOMPASOS_TEST_PG_DSN: postgres://rls_app:rls_app_pw@localhost:5432/kompasos_test
         # `Requires=Postgres` süzgəci: paketin qalan hissəsi DPAPI/reyestr/COM-a toxunur və
         # Linux-da runtime-da sınardı. Trait-i daşıyan siniflər DSN olmayanda onsuz da erkən
         # `return` edir, yəni eyni fayllar Windows CI-də (ci.yml) də tam qaçır — burada isə
