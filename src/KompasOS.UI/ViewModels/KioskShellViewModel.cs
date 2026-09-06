@@ -209,9 +209,28 @@ public partial class KioskShellViewModel : ObservableObject
                     AttendanceEventType.SessionStart, DateTimeOffset.UtcNow,
                     DeviceUuid: deviceUuid));
 
+                // ─────────────────────────────────────────────────────────────────────
+                // SƏHƏR CHECK-IN (STEP A/B) — `attendance_records` sətrinin AÇILDIĞI yer.
+                //
+                // NİYƏ MƏHZ BURADA: `MorningCheckInUseCase` PIN tələb edir (STEP B: PIN +
+                // Face gate), PIN isə YALNIZ bu anda əlimizdədir. «İşə başladım» düyməsinə
+                // bağlasaydıq işçidən 5 saniyə ərzində PIN-i İKİNCİ dəfə istəməli olardıq.
+                //
+                // NƏ SINMIŞDI: use-case yazılmışdı, DI-da qeydiyyatdaydı, lakin PRODUKSİYADA
+                // ÇAĞIRANI YOX İDİ. Yəni `attendance_records` C# tərəfdən heç vaxt dolmurdu:
+                // gecikmə hesablanmırdı, işə gecikmə cəriməsi (`FineSource.AutoLateArrival`,
+                // `001-late-arrival-fine.sql`) ölü kod idi, operatorun təsdiq növbəsi isə
+                // həmişə boş görünürdü. Kiosk yalnız `attendance_events` yazırdı — o isə
+                // hadisə lentidir, təsdiq axını deyil.
+                //
+                // GİRİŞİ BLOKLAMIR: PIN doğrudur, işçi içəri buraxılır. Nasazlıq ana ekranda
+                // görünür — audit yazısı ilə eyni prinsip (yuxarıdakı şərhə bax).
+                var checkInFailure = await TryStartMorningCheckInAsync(session, pin).ConfigureAwait(true);
+
                 ShowHome();
-                if (logFailure is not null && _homeVm is not null)
-                    _homeVm.FinesStatus = "Giriş qeydə alınmadı: " + logFailure;
+                var homeNotice = logFailure ?? checkInFailure;
+                if (homeNotice is not null && _homeVm is not null)
+                    _homeVm.FinesStatus = "Giriş qeydə alınmadı: " + homeNotice;
                 break;
 
             case KioskAuthOutcome.InvalidPin:
@@ -286,6 +305,74 @@ public partial class KioskShellViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "KIOSK_ATTENDANCE_LOG_FAILED {Type} emp={Emp}", evt.Type, evt.EmployeeId);
+            return ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// STEP A/B — günün <c>attendance_records</c> sətrini açır (operator təsdiqini gözləyən).
+    ///
+    /// <para>
+    /// <b>Use-case DI-dan LAZY götürülür</b> (konstruktor parametri kimi deyil): bu sinfin
+    /// konstruktoru test qoşmaları tərəfindən birbaşa çağırılır və yeni məcburi asılılıq
+    /// onların hamısını sındırardı. Sinif onsuz da <c>_sp</c> ilə səthlərini bu cür qurur.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Mağazasız işçi üçün ATLANIR:</b> <c>attendance_records.store_id</c> NOT NULL-dur və
+    /// <c>StoreScope</c> konkret mağaza tələb edir. Belə hal kiosk üçün konfiqurasiya
+    /// səhvidir — sükutla uydurma mağaza seçmək sətri YANLIŞ filiala yazardı.
+    /// </para>
+    /// </summary>
+    private async Task<string?> TryStartMorningCheckInAsync(ActiveSession session, string pin)
+    {
+        var useCase = _sp.GetService(typeof(KompasOS.Core.UseCases.MorningCheckInUseCase))
+            as KompasOS.Core.UseCases.MorningCheckInUseCase;
+        if (useCase is null)
+        {
+            _log.LogWarning("MorningCheckInUseCase qeydiyyatdan keçməyib — check-in atlandı.");
+            return null;
+        }
+
+        if (session.StoreId is not Guid storeId)
+        {
+            _log.LogWarning(
+                "KIOSK_CHECKIN_NO_STORE emp={Emp} — işçi mağazaya bağlı deyil, check-in atlandı.",
+                session.EmployeeId);
+            return "işçi mağazaya bağlı deyil (kompasos.employees.store_id boşdur)";
+        }
+
+        try
+        {
+            var tenantScope = KompasOS.Core.Domain.Auth.TenantScope.Create(session.TenantId);
+            var storeScope = KompasOS.Core.Domain.Auth.StoreScope.SingleStore(tenantScope, storeId);
+
+            var result = await useCase.StartAsync(storeScope, session.EmployeeId, storeId, pin)
+                .ConfigureAwait(true);
+
+            _log.LogInformation(
+                "KIOSK_CHECKIN {Outcome} emp={Emp} attendance={Id}",
+                result.Outcome, session.EmployeeId, result.AttendanceId);
+
+            return result.Outcome switch
+            {
+                // Normal yol: operator təsdiqini gözləyir — bu, UĞURDUR, xəbərdarlıq deyil.
+                KompasOS.Core.UseCases.CheckInOutcome.PendingOperatorApproval => null,
+                KompasOS.Core.UseCases.CheckInOutcome.Verified => null,
+                KompasOS.Core.UseCases.CheckInOutcome.UntrustedClock =>
+                    "server vaxtı doğrulanmayıb (NTP) — gəliş qeydi açılmadı",
+                KompasOS.Core.UseCases.CheckInOutcome.FaceRejected =>
+                    "üz yoxlanışı keçmədi — operatorla əlaqə saxlayın",
+                // PIN artıq kiosk girişində doğrulanıb; bura düşmək credential store ilə
+                // authenticator arasında uyğunsuzluq deməkdir və gizlədilməməlidir.
+                KompasOS.Core.UseCases.CheckInOutcome.InvalidPin => "PIN uyğunsuzluğu (daxili)",
+                KompasOS.Core.UseCases.CheckInOutcome.PinLocked => "hesab müvəqqəti kilidlidir",
+                _ => null,
+            };
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "KIOSK_CHECKIN_FAILED emp={Emp}", session.EmployeeId);
             return ex.Message;
         }
     }

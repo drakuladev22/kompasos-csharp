@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
@@ -270,9 +271,46 @@ public sealed record AttendanceVerifyResult(
         new(false, null, null, null, false, 0);
 }
 
+/// <summary>
+/// Kamera Operatorunun təsdiq növbəsindəki bir sətir.
+/// <para>
+/// <b>Niyə ayrıca oxu tipi:</b> növbə ekranı YALNIZ göstərmək üçün lazım olanı alır —
+/// aqreqatın özünü (<c>AttendanceRecord</c>) çıxarsaydıq UI qatı domen mutasiya metodlarına
+/// (<c>Verify</c>, <c>Reject</c>) birbaşa çata bilərdi və qərar use-case-i yan keçərdi.
+/// </para>
+/// </summary>
+/// <param name="RequestedAtUtc">İşçinin kioskda «gəldim» dediyi an — operator gecikməni bununla görür.</param>
+public sealed record PendingCheckIn(
+    Guid AttendanceId,
+    Guid TenantId,
+    Guid EmployeeId,
+    Guid StoreId,
+    string EmployeeName,
+    string? PositionName,
+    DateTimeOffset RequestedAtUtc);
+
 public interface IAttendanceStore
 {
     Task<Guid> CreatePendingAsync(Guid employeeId, DateTimeOffset serverTime, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Operator təsdiqini gözləyən BUGÜNKÜ sətirlər (ən köhnə əvvəl — gözləmə müddəti
+    /// prioritetdir).
+    ///
+    /// <para>
+    /// <b>Default: DƏSTƏKLƏNMİR.</b> Port-un mövcud test qoşmaları bu üzvü yazmağa məcbur
+    /// deyil; sükutla BOŞ siyahı qaytarmaq isə ən pis variant olardı — operator «növbə
+    /// boşdur» görüb işçiləri gözlətdiyini bilməzdi.
+    /// </para>
+    /// </summary>
+    /// <param name="storeId">
+    /// <c>null</c> → tenant-in bütün mağazaları (CEO/HR görünüşü). Kamera Operatoru üçün
+    /// çağıran öz mağazasını ötürür — scope assertion-ı use-case qatındadır.
+    /// </param>
+    Task<IReadOnlyList<PendingCheckIn>> ListPendingAsync(
+        Guid tenantId, Guid? storeId, int limit, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException(
+            "Bu davamiyyət adapteri gözləyən təsdiq siyahısını dəstəkləmir.");
 
     /// <summary>
     /// STEP C təsdiqi. Sətri <c>PENDING_VERIFICATION → VERIFIED</c> keçirir və gecikmə

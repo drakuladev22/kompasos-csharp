@@ -440,6 +440,12 @@ public partial class App : Application
                 // yaradıla bilmirdi (bax ViewModel başlığı).
                 services.AddTransient<KompasOS.UI.ViewModels.Camera.LeaveVerificationQueueViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Camera.LeaveVerificationQueueView>();
+                // STEP C — səhər check-in təsdiq növbəsi. Əvvəl bu ekran ÜMUMİYYƏTLƏ yox idi:
+                // `MorningCheckInUseCase`/`AttendanceApprovalUseCase` DI-da qeydiyyatlı olsa da
+                // heç bir View onları resolve etmirdi, yəni `attendance_records` heç vaxt
+                // dolmur, gecikmə cəriməsi isə ölü kod olaraq qalırdı.
+                services.AddTransient<KompasOS.UI.ViewModels.Attendance.AttendanceApprovalQueueViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Attendance.AttendanceApprovalQueueView>();
 
                 // Gündəlik tabel — Mağaza Menecerinin ƏSAS gündəlik işi.
                 // Aqreqat (`DailyAttendanceSheet`) və portları mövcud idi, lakin ARADA heç nə

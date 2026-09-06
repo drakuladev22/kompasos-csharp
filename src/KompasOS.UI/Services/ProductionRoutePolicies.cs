@@ -185,6 +185,13 @@ public static class ProductionRoutePolicies
         new("leave-verification", typeof(Views.Camera.LeaveVerificationQueueView),
             RouteAccessPolicy.AnyOf(Permission.CanVerifyReturns, Permission.CanApproveDualControlOverride)),
 
+        // STEP C — səhər check-in təsdiq növbəsi (Kamera Operatoru).
+        // Eyni icazə `leave-verification` ilədir: hər ikisi operatorun TƏSDİQ işidir və
+        // `AttendanceApprovalUseCase` daxildə məhz `CanVerifyReturns` tələb edir — burada
+        // başqa flag yazsaydıq menyu açılar, əməliyyat isə istisna ilə dayanardı.
+        new("attendance-approval", typeof(Views.Attendance.AttendanceApprovalQueueView),
+            RouteAccessPolicy.AnyOf(Permission.CanVerifyReturns)),
+
         // Gündəlik tabel — Mağaza Menecerinin əsas gündəlik işi.
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),

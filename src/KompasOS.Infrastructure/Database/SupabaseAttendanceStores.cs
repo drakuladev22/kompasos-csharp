@@ -83,23 +83,53 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
                 "(attendance AUDİT-KRİTİKdir, sükutla atlanmır).");
 
         await using var session = await src.OpenScopedAsync(TenantScope.Root, cancellationToken).ConfigureAwait(false);
+        // ⚠️ ON CONFLICT-in `WHERE` şərti MƏCBURİDİR.
+        //
+        // Əvvəl `DO UPDATE` şərtsiz idi: günün sətri hansı vəziyyətdə olursa-olsun
+        // `PENDING_VERIFICATION`-a QAYTARILIRDI. Bu qüsur indiyə qədər görünməmişdi, çünki
+        // metodun istehsalatda çağıranı YOX idi. Kiosk girişinə bağlandığı andan isə real
+        // olurdu: işçi nahardan sonra terminala təkrar daxil olanda operatorun ARTIQ
+        // təsdiqlədiyi (və cəriməsi hesablanmış) sətir yenidən «gözləyir»ə düşərdi —
+        // operator eyni günü iki dəfə təsdiqləyər, `is_late`/`late_minutes` isə ikinci
+        // girişin saatına görə YENİDƏN hesablanardı.
+        //
+        // İndi yalnız hələ QƏRAR ALMAMIŞ (`NOT_STARTED`/`PENDING_VERIFICATION`) və ya rədd
+        // edilmiş sətir yenilənir. `VERIFIED` sətir TOXUNULMUR — gün ərzində təkrar giriş
+        // davamiyyət qərarını dəyişmir.
+        //
+        // `WHERE` uyğun gəlməyəndə `RETURNING` BOŞ qalır, ona görə aşağıdakı `SELECT`
+        // fallback-i mövcud sətrin id-sini qaytarır: metodun müqaviləsi «günün sətrinin
+        // id-si» verməkdir, «yeni sətir yaratmaq» yox.
         await using var cmd = new NpgsqlCommand(@"
-            INSERT INTO kompasos.attendance_records
-                (id, tenant_id, employee_id, store_id, work_date,
-                 check_in_status, requested_at, updated_at)
-            SELECT gen_random_uuid(), e.tenant_id, e.id, e.store_id,
-                   (@at AT TIME ZONE s.timezone)::date,
-                   'PENDING_VERIFICATION'::kompasos.check_in_status, @at, now()
-              FROM kompasos.employees e
+            WITH upserted AS (
+                INSERT INTO kompasos.attendance_records
+                    (id, tenant_id, employee_id, store_id, work_date,
+                     check_in_status, requested_at, updated_at)
+                SELECT gen_random_uuid(), e.tenant_id, e.id, e.store_id,
+                       (@at AT TIME ZONE s.timezone)::date,
+                       'PENDING_VERIFICATION'::kompasos.check_in_status, @at, now()
+                  FROM kompasos.employees e
+                  JOIN kompasos.stores    s ON s.id = e.store_id
+                 WHERE e.id = @e
+                ON CONFLICT (employee_id, work_date) DO UPDATE SET
+                    check_in_status = 'PENDING_VERIFICATION'::kompasos.check_in_status,
+                    requested_at    = EXCLUDED.requested_at,
+                    reject_reason   = NULL,
+                    rejected_at     = NULL,
+                    updated_at      = now()
+                WHERE kompasos.attendance_records.check_in_status
+                      <> 'VERIFIED'::kompasos.check_in_status
+                RETURNING id
+            )
+            SELECT id FROM upserted
+            UNION ALL
+            SELECT a.id
+              FROM kompasos.attendance_records a
+              JOIN kompasos.employees e ON e.id = a.employee_id
               JOIN kompasos.stores    s ON s.id = e.store_id
-             WHERE e.id = @e
-            ON CONFLICT (employee_id, work_date) DO UPDATE SET
-                check_in_status = 'PENDING_VERIFICATION'::kompasos.check_in_status,
-                requested_at    = EXCLUDED.requested_at,
-                reject_reason   = NULL,
-                rejected_at     = NULL,
-                updated_at      = now()
-            RETURNING id", session.Connection);
+             WHERE a.employee_id = @e
+               AND a.work_date   = (@at AT TIME ZONE s.timezone)::date
+            LIMIT 1", session.Connection);
         cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;
         cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = serverTime;
 
@@ -109,6 +139,61 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
                 $"İşçi {employeeId} tapılmadı və ya mağazaya bağlı deyil — davamiyyət sətri açıla bilmədi.");
 
         return recordId;
+    }
+
+    /// <summary>
+    /// <inheritdoc cref="IAttendanceStore.ListPendingAsync"/>
+    /// <para>
+    /// Sıralama <c>requested_at ASC</c>-dir: ən çox gözləyən işçi başda olur. Yenidən
+    /// sıralama (məs. gecikməyə görə) operator üçün ƏDALƏTSİZ olardı — kim tez gəlibsə
+    /// növbəsi də tez çatmalıdır.
+    /// </para>
+    /// <para>
+    /// <c>LIMIT</c> həmişə tətbiq olunur: limitsiz sorğu böyük şəbəkədə operator ekranını
+    /// dondurardı və növbənin ilk 50 sətrindən sonrası onsuz da bir ekrana sığmır.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<PendingCheckIn>> ListPendingAsync(
+        Guid tenantId, Guid? storeId, int limit, CancellationToken cancellationToken = default)
+    {
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) return Array.Empty<PendingCheckIn>();
+
+        var scope = TenantScope.FromTenantId(tenantId);
+        await using var session = await src.OpenScopedAsync(scope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT a.id, a.tenant_id, a.employee_id, a.store_id,
+                   COALESCE(
+                       NULLIF(TRIM(COALESCE(e.first_name, '') || ' ' || COALESCE(e.last_name, '')), ''),
+                       e.username, e.id::text) AS full_name,
+                   p.name_az,
+                   a.requested_at
+              FROM kompasos.attendance_records a
+              JOIN kompasos.employees e ON e.id = a.employee_id
+              LEFT JOIN kompasos.positions p ON p.id = e.position_id
+             WHERE a.tenant_id = @t
+               AND a.check_in_status = 'PENDING_VERIFICATION'::kompasos.check_in_status
+               AND (@s::uuid IS NULL OR a.store_id = @s)
+             ORDER BY a.requested_at ASC
+             LIMIT @lim", session.Connection);
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@s", NpgsqlDbType.Uuid).Value = storeId is Guid sid ? sid : (object)DBNull.Value;
+        cmd.Parameters.Add("@lim", NpgsqlDbType.Integer).Value = limit <= 0 ? 50 : Math.Min(limit, 500);
+
+        var list = new List<PendingCheckIn>();
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            list.Add(new PendingCheckIn(
+                AttendanceId: r.GetGuid(0),
+                TenantId: r.GetGuid(1),
+                EmployeeId: r.GetGuid(2),
+                StoreId: r.GetGuid(3),
+                EmployeeName: r.IsDBNull(4) ? "—" : r.GetString(4),
+                PositionName: r.IsDBNull(5) ? null : r.GetString(5),
+                RequestedAtUtc: r.GetFieldValue<DateTimeOffset>(6).ToUniversalTime()));
+        }
+        return list;
     }
 
     /// <summary>
@@ -132,20 +217,77 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
                 "Postgres bağlantısı konfiqurasiya olunmayıb — davamiyyət təsdiqi yazıla bilmədi.");
 
         await using var session = await src.OpenScopedAsync(TenantScope.Root, cancellationToken).ConfigureAwait(false);
+        // ─────────────────────────────────────────────────────────────────────────
+        // GECİKMƏ BURADA HESABLANIR VƏ YAZILIR.
+        //
+        // ƏVVƏL: `SET` yalnız statusu dəyişirdi, `RETURNING` isə `COALESCE(is_late,false)`
+        // OXUYURDU. Həmin sütunları YAZAN heç nə yox idi — nə bu adapter (`CreatePendingAsync`
+        // INSERT siyahısında da yoxdurlar), nə DB trigger-i (sütun sadəcə `DEFAULT FALSE`).
+        // Nəticə: `RETURNING` HƏMİŞƏ `false, 0` qaytarırdı və
+        // `AttendanceApprovalUseCase.IssueLateArrivalFineAsync` ilk sətrindən
+        // (`if (!verified.IsLate || verified.LateMinutes <= 0) return null;`) çıxırdı.
+        // Yəni işə gecikmə cəriməsi — Root parametrləri, `LatenessFinePolicy`,
+        // `FineSource.AutoLateArrival` və `001-late-arrival-fine.sql` miqrasiyası daxil
+        // olmaqla BÜTÜN zəncir — heç vaxt işə düşə bilmirdi.
+        //
+        // PLANLANMIŞ BAŞLANĞIC: `shift_assignments` (işçi + gün) → `work_modes.start_time`.
+        // Mağazanın `timezone`-u ilə birləşdirilir, çünki `start_time` saat qurşağı
+        // daşımayan `time`-dır: UTC kimi oxusaydıq gecikmə saat qurşağı qədər sürüşərdi.
+        //
+        // TOLERANTLIQ Root parametridir (`LATE_TOLERANCE_MINUTES`, defolt 15) və EYNİ
+        // sorğuda oxunur — çağıran qat onu ayrıca oxusaydı, oxu ilə UPDATE arasında Root
+        // dəyəri dəyişə bilərdi və cərimə iki fərqli qaydaya görə hesablanardı.
+        //
+        // NÖVBƏ TƏYİN EDİLMƏYİBSƏ gecikmə YOXDUR (`is_late=false`): planlanmış başlanğıc
+        // olmadan «gecikmə» ölçüsüz anlayışdır və şübhə işçinin xeyrinə həll olunur
+        // (`AttendanceRecord.AssessLateness` də `scheduledStart is null` üçün eyni qərarı verir).
+        // ─────────────────────────────────────────────────────────────────────────
         await using var cmd = new NpgsqlCommand(@"
+            WITH tolerance AS (
+                SELECT COALESCE(MAX(NULLIF(sl.limit_value, '')::int), 15) AS minutes
+                  FROM kompasos.attendance_records a
+                  LEFT JOIN kompasos.system_limits sl
+                         ON sl.tenant_id = a.tenant_id
+                        AND sl.limit_key = 'LATE_TOLERANCE_MINUTES'
+                 WHERE a.id = @id
+            ),
+            planned AS (
+                SELECT a.id,
+                       ((a.work_date + wm.start_time) AT TIME ZONE s.timezone) AS scheduled_start
+                  FROM kompasos.attendance_records a
+                  JOIN kompasos.stores s ON s.id = a.store_id
+                  LEFT JOIN kompasos.shift_assignments sa
+                         ON sa.employee_id = a.employee_id
+                        AND sa.shift_date  = a.work_date
+                        AND sa.is_off_day  = FALSE
+                  LEFT JOIN kompasos.work_modes wm ON wm.id = sa.work_mode_id
+                 WHERE a.id = @id
+            )
             UPDATE kompasos.attendance_records
                SET check_in_status = 'VERIFIED'::kompasos.check_in_status,
                    verified_at     = now(),
                    verified_by     = @op,
-                   updated_at      = now()
-             WHERE id = @id
-               AND check_in_status = 'PENDING_VERIFICATION'::kompasos.check_in_status
+                   updated_at      = now(),
+                   late_minutes    = GREATEST(0, FLOOR(
+                                         EXTRACT(EPOCH FROM (now() - p.scheduled_start)) / 60.0
+                                     )::int - t.minutes),
+                   is_late         = (GREATEST(0, FLOOR(
+                                         EXTRACT(EPOCH FROM (now() - p.scheduled_start)) / 60.0
+                                     )::int - t.minutes) > 0)
+              FROM planned p, tolerance t
+             WHERE kompasos.attendance_records.id = @id
+               AND p.id = @id
+               AND kompasos.attendance_records.check_in_status
+                   = 'PENDING_VERIFICATION'::kompasos.check_in_status
             -- Açıq cast: sütunun DB tipi (smallint/integer/bool) nə olursa olsun oxuma
-            -- tərəfdə tip uyğunsuzluğu ilə çökməsin. NULL → false/0, çünki gecikmə
-            -- MƏLUM DEYİLSƏ cərimə yaranmamalıdır (işçinin xeyrinə fail-safe).
-            RETURNING tenant_id, employee_id, store_id,
-                      COALESCE(is_late, false)::boolean,
-                      COALESCE(late_minutes, 0)::int",
+            -- tərəfdə tip uyğunsuzluğu ilə çökməsin. NULL → false/0 (növbə təyin
+            -- edilməyibsə `scheduled_start` NULL-dır, arifmetika da NULL verir) — yəni
+            -- gecikmə MƏLUM DEYİLSƏ cərimə yaranmır (işçinin xeyrinə fail-safe).
+            RETURNING kompasos.attendance_records.tenant_id,
+                      kompasos.attendance_records.employee_id,
+                      kompasos.attendance_records.store_id,
+                      COALESCE(kompasos.attendance_records.is_late, false)::boolean,
+                      COALESCE(kompasos.attendance_records.late_minutes, 0)::int",
             session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = attendanceId;
         cmd.Parameters.Add("@op", NpgsqlDbType.Uuid).Value = verifiedByOperatorId;
