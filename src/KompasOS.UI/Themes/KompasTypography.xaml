@@ -82,6 +82,26 @@
         <Setter Property="Opacity" Value="0.85" />
     </Style>
 
+    <!--
+      Kart İÇİNDƏKİ bölmə başlığı (məs. «Bayram əlavə et», «Qərar», «Yeni düzəliş»).
+
+      NİYƏ AYRICA STİL: dörd ekran (`HolidayCalendarView`, `AnnualLeaveApprovalsView`,
+      `ExportCorrectionsView`, `FaceEnrollmentView`) məhz bu açara istinad edirdi, açar isə
+      HEÇ YERDƏ təyin olunmamışdı. XAML-də təyin olunmamış `StaticResource` build-də
+      GÖRÜNMÜR — `InitializeComponent()` anında `ResourceReferenceKeyNotFoundException`
+      atılır və `DispatcherUnhandledException` handler-i `Handled=false` qoyduğu üçün
+      PROSES ÖLÜR. Yəni həmin dörd menyu sətrinə klik proqramı bağlayırdı.
+
+      Ölçü `Text.CardTitle` ilə eynidir (hər ikisi kart daxilində başlıqdır), lakin ayrıca
+      açar saxlanılır: istifadə yeri fərqlidir (kartın öz başlığı deyil, kart İÇİNDƏKİ
+      alt-bölmə) və gələcəkdə ayrıca tənzimlənə bilsin.
+    -->
+    <Style x:Key="Text.SectionTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Size.CardTitle}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
     <Style x:Key="Text.SectionLabel" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
         <Setter Property="FontSize" Value="{StaticResource Font.Size.SectionLabel}" />

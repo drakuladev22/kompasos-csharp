@@ -176,7 +176,13 @@
                         <TextBlock Text="KİLL-SWITCH ƏMR VER" FontWeight="Bold" />
                     </StackPanel>
                     <Button.Visibility>
-                        <Binding Path="StepIndex" Converter="{StaticResource EqualsIntConverter}" ConverterParameter="4" />
+                        <!-- `EqualsIntConverter` adlı resurs HEÇ VAXT təyin olunmamışdı —
+                             pəncərə açılan kimi `ResourceReferenceKeyNotFoundException` atılır
+                             və proses ölürdü. Yəni ödəməyən tenant-ı uzaqdan söndürmək üçün
+                             yeganə alət (kill-switch) heç vaxt işə düşməyib.
+                             `IntCompareToVisibility` App.xaml-da qeydiyyatdadır və
+                             "eq:4" formatını qəbul edir (Controls/Converters.cs:70-88). -->
+                        <Binding Path="StepIndex" Converter="{StaticResource IntCompareToVisibility}" ConverterParameter="eq:4" />
                     </Button.Visibility>
                 </Button>
                 <Button DockPanel.Dock="Right" Margin="0,0,8,0"
