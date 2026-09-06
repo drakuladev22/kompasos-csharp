@@ -753,7 +753,20 @@ public partial class App : Application
                 // boşaltma və `db_migration_events` audit izi HAMISI real DB-də olmalıdır; RAM impl
                 // keçidin pre-flight yoxlamalarını mənasız edirdi (bax CLAUDE.md DB switcher tələbi).
                 services.AddSingleton<KompasOS.Core.Interfaces.IDbEndpointRepository, KompasOS.Infrastructure.Database.SupabaseDbEndpointRepository>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IDatabaseMigrator, KompasOS.Infrastructure.Database.InMemoryDatabaseMigrator>();
+                // DÜRÜST UĞURSUZLUQ > SAXTA ROLLBACK. Əvvəl burada `InMemoryDatabaseMigrator`
+                // qeydiyyatdaydı və o, seed-i endpoint METADATA-sından qurur
+                // (`$"{Kind}:{Id:N}:{DisplayName}"`), `CopyAsync`/`SwitchActiveAsync` isə
+                // no-op-dur. `DbSwitchUseCase` preflight-i MƏNBƏ, postflight-i HƏDƏF üzərində
+                // hesablayıb bərabərlik tələb etdiyi, `MigrationPlan.Create` isə eyni ID-ni
+                // qadağan etdiyi üçün iki seed HƏMİŞƏ fərqli çıxırdı → hər keçid
+                // «barmaq izləri fərqlənir — məlumat tam köçürülməyib» ilə rollback olurdu.
+                // Yəni satış xüsusiyyəti kimi göstərilən «Cloud ↔ Özəl Server keçidi»
+                // HƏR DƏFƏ uğursuz idi, özü də səbəbi yanlış göstərməklə.
+                //
+                // `NpgsqlDatabaseMigrator` real checksum hesablayır və köçürməni
+                // dəstəkləmədiyini AÇIQ `NotSupportedException` ilə bildirir — operator
+                // «keçid mümkün deyil» görür, «məlumat itdi» yox.
+                services.AddSingleton<KompasOS.Core.Interfaces.IDatabaseMigrator, KompasOS.Infrastructure.Database.NpgsqlDatabaseMigrator>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IReadOnlyModeController, KompasOS.Infrastructure.Database.SupabaseReadOnlyModeController>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IOfflineBufferDrain, KompasOS.Infrastructure.Database.SupabaseOfflineBufferDrain>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IMigrationEventLog, KompasOS.Infrastructure.Database.SupabaseMigrationEventLog>();

@@ -126,7 +126,16 @@ public partial class BackupAccessViewModel : ObservableObject
             IsBusy = true;
             var actor = SynthActor();
             var rec = await _backups.CreateNowAsync(ScopeTenantId, actor);
-            StatusMessage = $"Manual nüsxə yaradıldı: {rec.StorageRef}.";
+            // DÜRÜSTLÜK: bu port FİZİKİ nüsxə yaratmır — `SupabaseBackupRepository`
+            // yalnız `backup_records` sətri yazır (`storage_ref = "pending://…"`,
+            // `checksum = "sha256:pending"`), dump-ı isə ayrıca gecə xidməti götürür.
+            // Əvvəlki mətn «Manual nüsxə yaradıldı» idi — müştəri aylarla «hər gecə
+            // nüsxəm var» inamı ilə işləyə bilərdi, halbuki fiziki dump olmaya bilər.
+            // Data itkisi anında bunu öyrənmək ən bahalı andır.
+            StatusMessage =
+                $"Nüsxə TƏLƏBİ qeydə alındı ({rec.StorageRef}). " +
+                "Fiziki nüsxəni ehtiyat xidməti götürür — bu ekran yalnız izi göstərir. " +
+                "Nüsxənin həqiqətən alındığını serverdə təsdiqləyin.";
             await LoadAsync();
         }
         catch (Exception ex) { Warn(ex, "Nüsxə yaratma uğursuz oldu"); }
@@ -153,7 +162,15 @@ public partial class BackupAccessViewModel : ObservableObject
             IsBusy = true;
             var actor = SynthActor();
             await _backups.RestoreAsync(ScopeTenantId, actor, row.Point.Record, TargetDsn, typed);
-            StatusMessage = $"Bərpa tamamlandı: {row.LabelAz} → {TargetDsn}.";
+            // DÜRÜSTLÜK: `RestoreAsync` yalnız `backup_records`-un `restored_at`/`restored_by`
+            // sütunlarını yeniləyir — `pg_restore` icraçısı bu portda YOXDUR (repozitoriyanın
+            // öz şərhi: «Real pg_restore icraçısı burada DEYİL»). Əvvəlki mətn «Bərpa
+            // tamamlandı» idi: CEO düyməni basır, ekran uğur yazır, bir sətir data belə
+            // qayıtmır. Belə mesaj sadəcə səhv deyil — data itkisi anında YANLIŞ inam yaradır.
+            StatusMessage =
+                $"Bərpa QƏRARI audit izinə yazıldı: {row.LabelAz} → {TargetDsn}. " +
+                "DİQQƏT: fiziki bərpa BU EKRANDAN icra OLUNMUR — onu ehtiyat xidməti " +
+                "(pg_restore) həyata keçirir. Bərpanın başladığını server tərəfdə təsdiqləyin.";
             await LoadAsync();
         }
         catch (Exception ex) { Warn(ex, "Bərpa uğursuz oldu"); }
