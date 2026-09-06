@@ -61,7 +61,7 @@ public sealed class SupabaseBackupCatalog : TenantScopedRepositoryBase, IBackupC
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<BackupRecord>> ListAvailableAsync(
         Guid tenantId, int limit, CancellationToken ct = default) =>
-        ListAvailableAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), limit, ct);
+        ListAvailableAsync(TenantScope.FromTenantId(tenantId), limit, ct);
 
     public async Task<IReadOnlyList<BackupRecord>> ListAvailableAsync(
         TenantScope tenantScope, int limit, CancellationToken ct = default)
@@ -178,7 +178,7 @@ public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBack
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<BackupRecord> CreateAsync(Guid tenantId, BackupType backupType, CancellationToken ct = default) =>
-        CreateAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), backupType, ct);
+        CreateAsync(TenantScope.FromTenantId(tenantId), backupType, ct);
 
     /// <summary>
     /// Manual backup: metadata sətri yazır. Fiziki nüsxə hazırda burada icra OLUNMUR —
@@ -235,7 +235,7 @@ public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBack
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope record.TenantId ilə uyğunlaşdırılır")]
     public Task RestoreAsync(BackupRecord record, string targetDsn, string confirmation, Guid actorId, CancellationToken ct = default) =>
         RestoreAsync(
-            record?.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(record!.TenantId),
+            TenantScope.FromTenantId(record!.TenantId),
             record, targetDsn, confirmation, actorId, ct);
 
     /// <summary>

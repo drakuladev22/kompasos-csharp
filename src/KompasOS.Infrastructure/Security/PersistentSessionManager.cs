@@ -259,7 +259,7 @@ public sealed class PersistentSessionManager : ISessionManager
         Guid tenantId, SessionProfile profile, CancellationToken ct)
     {
         // Kirayəçi kontekstsiz (Guid.Empty) oxu Root scope-a düşür — vendor defoltu.
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
 
         try
         {

@@ -167,7 +167,7 @@ public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICat
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<WorkMode>> ListWorkModesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListWorkModesAsync(scope, includeInactive, ct);
     }
 
@@ -195,7 +195,7 @@ public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICat
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveWorkModeAsync(WorkMode entry, CancellationToken ct = default) =>
         SaveWorkModeAsync(
-            entry.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(entry.TenantId),
+            TenantScope.FromTenantId(entry.TenantId),
             entry, ct);
 
     public async Task SaveWorkModeAsync(TenantScope tenantScope, WorkMode entry, CancellationToken ct = default)
@@ -281,7 +281,7 @@ public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICat
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListFineTypesAsync(scope, includeInactive, ct);
     }
 
@@ -308,7 +308,7 @@ public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICat
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveFineTypeAsync(FineTypeCatalogItem entry, CancellationToken ct = default) =>
         SaveFineTypeAsync(
-            entry.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(entry.TenantId),
+            TenantScope.FromTenantId(entry.TenantId),
             entry, ct);
 
     public async Task SaveFineTypeAsync(TenantScope tenantScope, FineTypeCatalogItem entry, CancellationToken ct = default)
@@ -375,7 +375,7 @@ public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICat
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<LeaveTypeCatalogItem>> ListLeaveTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListLeaveTypesAsync(scope, includeInactive, ct);
     }
 
@@ -402,7 +402,7 @@ public sealed class SupabaseCatalogRepository : TenantScopedRepositoryBase, ICat
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveLeaveTypeAsync(LeaveTypeCatalogItem entry, CancellationToken ct = default) =>
         SaveLeaveTypeAsync(
-            entry.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(entry.TenantId),
+            TenantScope.FromTenantId(entry.TenantId),
             entry, ct);
 
     public async Task SaveLeaveTypeAsync(TenantScope tenantScope, LeaveTypeCatalogItem entry, CancellationToken ct = default)
@@ -490,7 +490,7 @@ public sealed class SupabaseCampaignPeriodRepository : TenantScopedRepositoryBas
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<CampaignPeriod>> ListAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListAsync(scope, includeInactive, ct);
     }
 
@@ -518,7 +518,7 @@ public sealed class SupabaseCampaignPeriodRepository : TenantScopedRepositoryBas
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveAsync(CampaignPeriod period, CancellationToken ct = default) =>
         SaveAsync(
-            period.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(period.TenantId),
+            TenantScope.FromTenantId(period.TenantId),
             period, ct);
 
     public async Task SaveAsync(TenantScope tenantScope, CampaignPeriod period, CancellationToken ct = default)
@@ -591,7 +591,7 @@ public sealed class SupabasePosThresholdRepository : TenantScopedRepositoryBase,
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<PosPermissionThreshold?> GetForEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return GetForEmployeeAsync(scope, employeeId, ct);
     }
 
@@ -629,7 +629,7 @@ public sealed class SupabasePosThresholdRepository : TenantScopedRepositoryBase,
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveAsync(PosPermissionThreshold threshold, CancellationToken ct = default) =>
         SaveAsync(
-            threshold.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(threshold.TenantId),
+            TenantScope.FromTenantId(threshold.TenantId),
             threshold, ct);
 
     public async Task SaveAsync(TenantScope tenantScope, PosPermissionThreshold threshold, CancellationToken ct = default)
@@ -857,7 +857,7 @@ public sealed class SupabaseSalesReviewQueueRepository : TenantScopedRepositoryB
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<SalesReviewItem>> ListQueueAsync(Guid tenantId, Guid? serverId, int limit, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListQueueAsync(scope, serverId, limit, ct);
     }
 
@@ -888,7 +888,7 @@ public sealed class SupabaseSalesReviewQueueRepository : TenantScopedRepositoryB
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<int> QueueSizeAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return QueueSizeAsync(scope, ct);
     }
 
@@ -1051,7 +1051,7 @@ public sealed class SupabaseSyncConflictRepository : TenantScopedRepositoryBase,
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<SyncConflict>> ListOpenAsync(Guid tenantId, int limit, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListOpenAsync(scope, limit, ct);
     }
 
@@ -1081,7 +1081,7 @@ public sealed class SupabaseSyncConflictRepository : TenantScopedRepositoryBase,
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<int> OpenCountAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return OpenCountAsync(scope, ct);
     }
 
@@ -1235,7 +1235,7 @@ public sealed class SupabaseFineBatchQueries : TenantScopedRepositoryBase, IFine
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<int> UndecidedAppealCountAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return UndecidedAppealCountAsync(scope, ct);
     }
 
@@ -1303,7 +1303,7 @@ public sealed class SupabaseOvertimeLogRepository : TenantScopedRepositoryBase, 
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveAsync(OvertimeRecord record, CancellationToken ct = default) =>
         SaveAsync(
-            record.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(record.TenantId),
+            TenantScope.FromTenantId(record.TenantId),
             record, ct);
 
     public async Task SaveAsync(TenantScope tenantScope, OvertimeRecord record, CancellationToken ct = default)
@@ -1338,7 +1338,7 @@ public sealed class SupabaseOvertimeLogRepository : TenantScopedRepositoryBase, 
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<OvertimeRecord>> ListForPeriodAsync(Guid tenantId, DateOnly start, DateOnly end, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListForPeriodAsync(scope, start, end, ct);
     }
 
@@ -1368,7 +1368,7 @@ public sealed class SupabaseOvertimeLogRepository : TenantScopedRepositoryBase, 
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<OvertimeRecord>> ListForEmployeePeriodAsync(Guid tenantId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListForEmployeePeriodAsync(scope, employeeId, start, end, ct);
     }
 
@@ -1621,7 +1621,7 @@ public sealed class SupabaseExecutiveDigestRepository : TenantScopedRepositoryBa
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<ExecutiveDigestConfig>> ListForTenantAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListForTenantAsync(scope, includeInactive, ct);
     }
 
@@ -1649,7 +1649,7 @@ public sealed class SupabaseExecutiveDigestRepository : TenantScopedRepositoryBa
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<ExecutiveDigestConfig> SaveAsync(ExecutiveDigestConfig entry, CancellationToken ct = default) =>
         SaveAsync(
-            entry.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(entry.TenantId),
+            TenantScope.FromTenantId(entry.TenantId),
             entry, ct);
 
     public async Task<ExecutiveDigestConfig> SaveAsync(TenantScope tenantScope, ExecutiveDigestConfig entry, CancellationToken ct = default)
@@ -1698,7 +1698,7 @@ public sealed class SupabaseExecutiveDigestRepository : TenantScopedRepositoryBa
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task DeactivateAsync(Guid tenantId, Guid configId, Guid changedBy, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return DeactivateAsync(scope, configId, changedBy, ct);
     }
 
@@ -1729,7 +1729,7 @@ public sealed class SupabaseExecutiveDigestRepository : TenantScopedRepositoryBa
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task MarkSentAsync(Guid tenantId, Guid configId, DateTimeOffset sentAt, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return MarkSentAsync(scope, configId, sentAt, ct);
     }
 
@@ -1831,7 +1831,7 @@ public sealed class SupabaseDigestMetricProvider : TenantScopedRepositoryBase, I
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<string> MetricValueAsync(Guid tenantId, DigestMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return MetricValueAsync(scope, metric, start, end, ct);
     }
 
@@ -1913,7 +1913,7 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
     [Obsolete("Wave 10 B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyDictionary<Guid, string>> ActiveStoresAsync(Guid tenantId, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ActiveStoresAsync(scope, ct);
     }
 
@@ -1948,7 +1948,7 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
     public Task<IReadOnlyDictionary<Guid, double>> MetricValuesAsync(
         Guid tenantId, BenchmarkMetric metric, DateOnly start, DateOnly end, CancellationToken ct = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return MetricValuesAsync(scope, metric, start, end, ct);
     }
 

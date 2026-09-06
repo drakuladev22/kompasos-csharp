@@ -32,11 +32,22 @@ namespace KompasOS.Infrastructure.Database;
 
 internal static class Wave3ScopeHelper
 {
-    // Wave 8 Batch B: Guid tenantId port imzasından TenantScope-a keçid. Empty gələrsə Root
-    // sentinel-i qaytarır — köhnə davranışı (tenant_id NULL filter) qorumaq üçün, çünki bu
-    // Wave 3 SystemLimits adapter-ləri global Root parametrləri oxuyurdu.
+    // Wave 8 Batch B: `Guid tenantId` port imzasından `TenantScope`-a keçid körpüsü.
+    //
+    // ƏVVƏL: `tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId)`.
+    // O naxış İKİ SƏHV daşıyırdı:
+    //   1. Root SENTINEL-ini (FFFFFFFF-…) tanımırdı — `Create`-ə düşüb istisna atırdı.
+    //      Root sessiyada bu körpüdən keçən hər sorğu məhz burada dayanırdı.
+    //   2. `Guid.Empty`-ni Root sayırdı, yəni «kontekst təyin olunmayıb» sükutla
+    //      «cross-tenant» oxunurdu — `TenantScope`-un qarşısını almaq üçün yaradıldığı
+    //      semantik toqquşma (SEC-008).
+    //
+    // Empty→Root güzəşti vaxtilə «Wave 3 SystemLimits adapterləri qlobal Root
+    // parametrləri oxuyur» arqumenti ilə saxlanmışdı. O arqument ARTIQ KEÇƏRLİ DEYİL:
+    // `SupabaseSystemLimits`-in köhnə overload-ları birbaşa `TenantScope.Root` ötürür
+    // (bax həmin faylın 59-73-cü sətirləri) — bu körpüdən Guid.Empty ilə keçmir.
     public static TenantScope ToScope(Guid tenantId)
-        => tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        => TenantScope.FromTenantId(tenantId);
 }
 
 // ─────────────────────────── SCHEDULED JOBS ─────────────────────────── //

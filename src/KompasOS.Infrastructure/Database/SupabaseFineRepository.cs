@@ -373,7 +373,7 @@ public sealed class SupabaseFineRepository : TenantScopedRepositoryBase, IFineRe
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<Fine?> FindByIdempotencyKeyAsync(Guid tenantId, Guid idempotencyKey, CancellationToken cancellationToken = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return FindByIdempotencyKeyAsync(scope, idempotencyKey, cancellationToken);
     }
 
@@ -404,7 +404,7 @@ public sealed class SupabaseFineRepository : TenantScopedRepositoryBase, IFineRe
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<Fine>> ListPendingReviewAsync(Guid tenantId, Guid storeId, CancellationToken cancellationToken = default)
     {
-        var scope = tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId);
+        var scope = TenantScope.FromTenantId(tenantId);
         return ListPendingReviewAsync(scope, storeId, cancellationToken);
     }
 
@@ -481,7 +481,7 @@ public sealed class SupabaseFineRepository : TenantScopedRepositoryBase, IFineRe
         // Backwards-compat: köhnə çağırış yeri hələ scope ötürmür — aqreqatın öz TenantId-si
         // ilə scope qururuq. Bu, Root-a düşməkdən daha SƏRT davranışdır (uyğunlaşdırma trivial).
         SaveAsync(
-            fine.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(fine.TenantId),
+            TenantScope.FromTenantId(fine.TenantId),
             fine,
             cancellationToken);
 

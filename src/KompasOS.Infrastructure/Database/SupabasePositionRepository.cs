@@ -171,7 +171,7 @@ public sealed class SupabasePositionRepository : TenantScopedRepositoryBase, IPo
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<Position?> GetByIdAsync(Guid tenantId, Guid positionId, CancellationToken ct = default) =>
-        GetByIdAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), positionId, ct);
+        GetByIdAsync(TenantScope.FromTenantId(tenantId), positionId, ct);
 
     public async Task<Position?> GetByIdAsync(TenantScope tenantScope, Guid positionId, CancellationToken ct = default)
     {
@@ -236,7 +236,7 @@ public sealed class SupabasePositionRepository : TenantScopedRepositoryBase, IPo
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<Position>> ListForTenantAsync(Guid tenantId, CancellationToken ct = default) =>
-        ListForTenantAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        ListForTenantAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<IReadOnlyList<Position>> ListForTenantAsync(TenantScope tenantScope, CancellationToken ct = default)
     {

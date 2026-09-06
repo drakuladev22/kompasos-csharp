@@ -101,7 +101,7 @@ public sealed class SupabaseTelegramConfigRepository
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<TelegramConfig?> GetAsync(Guid tenantId, CancellationToken ct = default) =>
-        GetAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), tenantId, ct);
+        GetAsync(TenantScope.FromTenantId(tenantId), tenantId, ct);
 
     public async Task<TelegramConfig?> GetAsync(TenantScope tenantScope, Guid tenantId, CancellationToken ct = default)
     {
@@ -134,7 +134,7 @@ public sealed class SupabaseTelegramConfigRepository
         Guid tenantId, TelegramReplacementIntent intent,
         Guid updatedBy, DateTimeOffset atUtc, CancellationToken ct = default) =>
         SaveReplacementAsync(
-            tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId),
+            TenantScope.FromTenantId(tenantId),
             tenantId, intent, updatedBy, atUtc, ct);
 
     public async Task SaveReplacementAsync(
@@ -179,7 +179,7 @@ public sealed class SupabaseTelegramConfigRepository
     public Task SetActiveAsync(
         Guid tenantId, bool isActive, Guid updatedBy, DateTimeOffset atUtc, CancellationToken ct = default) =>
         SetActiveAsync(
-            tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId),
+            TenantScope.FromTenantId(tenantId),
             tenantId, isActive, updatedBy, atUtc, ct);
 
     public async Task SetActiveAsync(

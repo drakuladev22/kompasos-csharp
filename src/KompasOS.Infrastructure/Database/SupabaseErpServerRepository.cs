@@ -97,7 +97,7 @@ public sealed class SupabaseErpServerRepository : TenantScopedRepositoryBase, IE
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<ErpServer>> ListAsync(Guid tenantId, CancellationToken ct = default) =>
-        ListAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        ListAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<IReadOnlyList<ErpServer>> ListAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
@@ -118,7 +118,7 @@ public sealed class SupabaseErpServerRepository : TenantScopedRepositoryBase, IE
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<ErpServer?> GetAsync(Guid tenantId, Guid serverId, CancellationToken ct = default) =>
-        GetAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), serverId, ct);
+        GetAsync(TenantScope.FromTenantId(tenantId), serverId, ct);
 
     public async Task<ErpServer?> GetAsync(TenantScope tenantScope, Guid serverId, CancellationToken ct = default)
     {
@@ -138,7 +138,7 @@ public sealed class SupabaseErpServerRepository : TenantScopedRepositoryBase, IE
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
     public Task SaveAsync(ErpServer server, CancellationToken ct = default) =>
-        SaveAsync(server.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(server.TenantId), server, ct);
+        SaveAsync(TenantScope.FromTenantId(server.TenantId), server, ct);
 
     public async Task SaveAsync(TenantScope tenantScope, ErpServer server, CancellationToken ct = default)
     {
@@ -269,7 +269,7 @@ public sealed class SupabaseErpServerRepository : TenantScopedRepositoryBase, IE
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task BackupAsync(Guid tenantId, Guid serverId, CancellationToken ct = default) =>
-        BackupAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), serverId, ct);
+        BackupAsync(TenantScope.FromTenantId(tenantId), serverId, ct);
 
     public async Task BackupAsync(TenantScope tenantScope, Guid serverId, CancellationToken ct = default)
     {
@@ -359,7 +359,7 @@ public sealed class SupabaseErpServerRepository : TenantScopedRepositoryBase, IE
     public Task<ErpServer?> RestoreLastBackupAsync(
         Guid tenantId, Guid serverId, Guid actorId, DateTimeOffset atUtc, CancellationToken ct = default) =>
         RestoreLastBackupAsync(
-            tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId),
+            TenantScope.FromTenantId(tenantId),
             serverId, actorId, atUtc, ct);
 
     public async Task<ErpServer?> RestoreLastBackupAsync(

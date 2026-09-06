@@ -71,7 +71,7 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<Plugin>> ListAsync(Guid tenantId, CancellationToken ct = default) =>
-        ListAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        ListAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<IReadOnlyList<Plugin>> ListAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
@@ -92,7 +92,7 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<Plugin?> GetAsync(Guid tenantId, Guid pluginId, CancellationToken ct = default) =>
-        GetAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), pluginId, ct);
+        GetAsync(TenantScope.FromTenantId(tenantId), pluginId, ct);
 
     public async Task<Plugin?> GetAsync(TenantScope tenantScope, Guid pluginId, CancellationToken ct = default)
     {
@@ -113,7 +113,7 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
     public Task SaveAsync(Plugin plugin, CancellationToken ct = default) =>
         SaveAsync(
-            plugin.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(plugin.TenantId),
+            TenantScope.FromTenantId(plugin.TenantId),
             plugin, ct);
 
     public async Task SaveAsync(TenantScope tenantScope, Plugin plugin, CancellationToken ct = default)
@@ -195,7 +195,7 @@ public sealed class SupabasePluginRegistry : TenantScopedRepositoryBase, IPlugin
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task RemoveAsync(Guid tenantId, Guid pluginId, CancellationToken ct = default) =>
-        RemoveAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), pluginId, ct);
+        RemoveAsync(TenantScope.FromTenantId(tenantId), pluginId, ct);
 
     public async Task RemoveAsync(TenantScope tenantScope, Guid pluginId, CancellationToken ct = default)
     {

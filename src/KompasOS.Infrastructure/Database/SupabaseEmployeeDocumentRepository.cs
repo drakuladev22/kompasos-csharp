@@ -74,7 +74,7 @@ public sealed class SupabaseEmployeeDocumentRepository : TenantScopedRepositoryB
     // yeni yola düşürük. Guid.Empty gələrsə Root scope-una düşür (fallback, vendor path).
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<EmployeeDocument?> GetByIdAsync(Guid tenantId, Guid documentId, CancellationToken ct = default) =>
-        GetByIdAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), documentId, ct);
+        GetByIdAsync(TenantScope.FromTenantId(tenantId), documentId, ct);
 
     public async Task<EmployeeDocument?> GetByIdAsync(TenantScope tenantScope, Guid documentId, CancellationToken ct = default)
     {
@@ -95,7 +95,7 @@ public sealed class SupabaseEmployeeDocumentRepository : TenantScopedRepositoryB
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<EmployeeDocument>> ListForEmployeeAsync(
         Guid tenantId, Guid employeeId, CancellationToken ct = default) =>
-        ListForEmployeeAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), employeeId, ct);
+        ListForEmployeeAsync(TenantScope.FromTenantId(tenantId), employeeId, ct);
 
     public async Task<IReadOnlyList<EmployeeDocument>> ListForEmployeeAsync(
         TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
@@ -128,7 +128,7 @@ public sealed class SupabaseEmployeeDocumentRepository : TenantScopedRepositoryB
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<EmployeeDocument>> ListBlockingForEmployeeAsync(
         Guid tenantId, Guid employeeId, CancellationToken ct = default) =>
-        ListBlockingForEmployeeAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), employeeId, ct);
+        ListBlockingForEmployeeAsync(TenantScope.FromTenantId(tenantId), employeeId, ct);
 
     public async Task<IReadOnlyList<EmployeeDocument>> ListBlockingForEmployeeAsync(
         TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
@@ -156,7 +156,7 @@ public sealed class SupabaseEmployeeDocumentRepository : TenantScopedRepositoryB
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<EmployeeDocument>> ListExpiringAsync(
         Guid tenantId, DateOnly asOf, int windowDays, CancellationToken ct = default) =>
-        ListExpiringAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), asOf, windowDays, ct);
+        ListExpiringAsync(TenantScope.FromTenantId(tenantId), asOf, windowDays, ct);
 
     public async Task<IReadOnlyList<EmployeeDocument>> ListExpiringAsync(
         TenantScope tenantScope, DateOnly asOf, int windowDays, CancellationToken ct = default)
@@ -190,7 +190,7 @@ public sealed class SupabaseEmployeeDocumentRepository : TenantScopedRepositoryB
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
     public Task SaveAsync(EmployeeDocument document, CancellationToken ct = default) =>
         SaveAsync(
-            document.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(document.TenantId),
+            TenantScope.FromTenantId(document.TenantId),
             document,
             ct);
 

@@ -37,7 +37,7 @@ public sealed class SupabaseTenantBrandingRepository : TenantScopedRepositoryBas
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<TenantBranding?> GetAsync(Guid tenantId, CancellationToken ct = default) =>
-        GetAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), tenantId, ct);
+        GetAsync(TenantScope.FromTenantId(tenantId), tenantId, ct);
 
     public async Task<TenantBranding?> GetAsync(TenantScope tenantScope, Guid tenantId, CancellationToken ct = default)
     {
@@ -67,7 +67,7 @@ public sealed class SupabaseTenantBrandingRepository : TenantScopedRepositoryBas
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
     public Task SaveAsync(TenantBranding branding, CancellationToken ct = default) =>
         SaveAsync(
-            branding.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(branding.TenantId),
+            TenantScope.FromTenantId(branding.TenantId),
             branding, ct);
 
     public async Task SaveAsync(TenantScope tenantScope, TenantBranding branding, CancellationToken ct = default)

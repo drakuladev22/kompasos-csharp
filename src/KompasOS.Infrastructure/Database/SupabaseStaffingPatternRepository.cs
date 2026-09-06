@@ -62,7 +62,7 @@ public sealed class SupabaseStaffingPatternRepository : TenantScopedRepositoryBa
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
     public Task SaveAsync(StaffingPatternSuggestion suggestion, CancellationToken ct = default) =>
         SaveAsync(
-            suggestion.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(suggestion.TenantId),
+            TenantScope.FromTenantId(suggestion.TenantId),
             suggestion,
             ct);
 
@@ -110,7 +110,7 @@ public sealed class SupabaseStaffingPatternRepository : TenantScopedRepositoryBa
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<StaffingPatternSuggestion>> ListForStoreAsync(
         Guid tenantId, Guid storeId, CancellationToken ct = default) =>
-        ListForStoreAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), storeId, ct);
+        ListForStoreAsync(TenantScope.FromTenantId(tenantId), storeId, ct);
 
     public async Task<IReadOnlyList<StaffingPatternSuggestion>> ListForStoreAsync(
         TenantScope tenantScope, Guid storeId, CancellationToken ct = default)
@@ -186,7 +186,7 @@ public sealed class SupabaseStaffingHistoryProvider : TenantScopedRepositoryBase
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<StoreDayHeadcount>> HeadcountByDayAsync(
         Guid tenantId, Guid storeId, DateOnly since, DateOnly until, CancellationToken ct = default) =>
-        HeadcountByDayAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), storeId, since, until, ct);
+        HeadcountByDayAsync(TenantScope.FromTenantId(tenantId), storeId, since, until, ct);
 
     public async Task<IReadOnlyList<StoreDayHeadcount>> HeadcountByDayAsync(
         TenantScope tenantScope, Guid storeId, DateOnly since, DateOnly until, CancellationToken ct = default)

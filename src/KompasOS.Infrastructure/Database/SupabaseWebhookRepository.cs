@@ -78,7 +78,7 @@ public sealed class SupabaseWebhookRepository : TenantScopedRepositoryBase, IWeb
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<Webhook>> ListAsync(Guid tenantId, CancellationToken ct = default) =>
-        ListAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        ListAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<IReadOnlyList<Webhook>> ListAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
@@ -99,7 +99,7 @@ public sealed class SupabaseWebhookRepository : TenantScopedRepositoryBase, IWeb
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<Webhook?> GetAsync(Guid tenantId, Guid webhookId, CancellationToken ct = default) =>
-        GetAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), webhookId, ct);
+        GetAsync(TenantScope.FromTenantId(tenantId), webhookId, ct);
 
     public async Task<Webhook?> GetAsync(TenantScope tenantScope, Guid webhookId, CancellationToken ct = default)
     {
@@ -120,7 +120,7 @@ public sealed class SupabaseWebhookRepository : TenantScopedRepositoryBase, IWeb
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
     public Task SaveAsync(Webhook webhook, string plainSecret, CancellationToken ct = default) =>
         SaveAsync(
-            webhook.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(webhook.TenantId),
+            TenantScope.FromTenantId(webhook.TenantId),
             webhook, plainSecret, ct);
 
     public async Task SaveAsync(TenantScope tenantScope, Webhook webhook, string plainSecret, CancellationToken ct = default)
@@ -169,7 +169,7 @@ public sealed class SupabaseWebhookRepository : TenantScopedRepositoryBase, IWeb
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task UpdateActiveAsync(Guid tenantId, Guid webhookId, bool isActive, CancellationToken ct = default) =>
-        UpdateActiveAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), webhookId, isActive, ct);
+        UpdateActiveAsync(TenantScope.FromTenantId(tenantId), webhookId, isActive, ct);
 
     public async Task UpdateActiveAsync(TenantScope tenantScope, Guid webhookId, bool isActive, CancellationToken ct = default)
     {

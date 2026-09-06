@@ -162,7 +162,7 @@ public sealed class HttpOneCConnectionTester : IErpConnectionTester
             return TimeSpan.FromSeconds(FallbackTimeoutSeconds);
         }
 
-        var scope = draft.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(draft.TenantId);
+        var scope = TenantScope.FromTenantId(draft.TenantId);
         double seconds;
         try
         {

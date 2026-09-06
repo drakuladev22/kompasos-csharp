@@ -62,6 +62,34 @@ public sealed record TenantScope
     public static TenantScope Root { get; } = new TenantScope(RootSentinel, isRoot: true);
 
     /// <summary>
+    /// Xam <c>Guid</c>-dən DÜZGÜN scope qurur: Root sentinel-i <see cref="Root"/>-a düşür,
+    /// digər dəyər <see cref="Create(Guid)"/>-ə. <see cref="Guid.Empty"/> HƏLƏ DƏ atır.
+    ///
+    /// <para>
+    /// <b>Niyə lazım oldu.</b> <see cref="TenantId"/> Root scope üçün sentinel qaytarır,
+    /// lakin sentinel <c>private</c>-dir — yəni çağıran tərəf «bu Guid Root-durmu?» sualını
+    /// tipin özündən SORUŞA bilmirdi. Nəticədə 25-dən çox yerdə əl ilə yazılmış
+    /// <c>x == Guid.Empty ? Root : Create(x)</c> naxışı yaranmışdı. O naxış İKİ cəhətdən səhvdir:
+    /// </para>
+    /// <list type="number">
+    ///   <item><description>
+    ///     Root sentinel-i tanımır — <see cref="Create(Guid)"/>-ə düşür və
+    ///     «Root sentinel-i adi tenant kimi qəbul edilmir» istisnası ilə DAYANIR.
+    ///   </description></item>
+    ///   <item><description>
+    ///     <see cref="Guid.Empty"/>-ni Root sayır — yəni məhz bu tipin qarşısını almaq üçün
+    ///     yaradıldığı semantik toqquşmanı geri gətirir: «kontekst təyin olunmayıb» sükutla
+    ///     «cross-tenant əməliyyat»a çevrilir (bax sinif başlığındakı izah, SEC-008).
+    ///   </description></item>
+    /// </list>
+    /// <para>
+    /// Bu metod hər iki halı bir yerdə düzəldir: sentinel → Root, boş → istisna.
+    /// </para>
+    /// </summary>
+    public static TenantScope FromTenantId(Guid tenantId)
+        => tenantId == RootSentinel ? Root : Create(tenantId);
+
+    /// <summary>
     /// <see cref="Create(Guid)"/>-in istisna ATMAYAN variantı: yararsız ID üçün <c>null</c>.
     ///
     /// <para>

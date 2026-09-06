@@ -41,7 +41,7 @@ public sealed class SupabaseDbEndpointRepository : TenantScopedRepositoryBase, I
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<DbEndpoint>> ListAsync(Guid tenantId, CancellationToken ct = default) =>
-        ListAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        ListAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<IReadOnlyList<DbEndpoint>> ListAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
@@ -65,7 +65,7 @@ public sealed class SupabaseDbEndpointRepository : TenantScopedRepositoryBase, I
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<DbEndpoint?> GetActiveAsync(Guid tenantId, CancellationToken ct = default) =>
-        GetActiveAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        GetActiveAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<DbEndpoint?> GetActiveAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
@@ -88,7 +88,7 @@ public sealed class SupabaseDbEndpointRepository : TenantScopedRepositoryBase, I
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]
     public Task SaveAsync(DbEndpoint endpoint, CancellationToken ct = default) =>
         SaveAsync(
-            endpoint.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(endpoint.TenantId),
+            TenantScope.FromTenantId(endpoint.TenantId),
             endpoint, ct);
 
     public async Task SaveAsync(TenantScope tenantScope, DbEndpoint endpoint, CancellationToken ct = default)
@@ -218,7 +218,7 @@ public sealed class NpgsqlDatabaseMigrator : TenantScopedRepositoryBase, IDataba
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<string> ChecksumAsync(DbEndpoint endpoint, CancellationToken ct = default) =>
-        ChecksumAsync(endpoint.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(endpoint.TenantId), endpoint, ct);
+        ChecksumAsync(TenantScope.FromTenantId(endpoint.TenantId), endpoint, ct);
 
     public async Task<string> ChecksumAsync(TenantScope tenantScope, DbEndpoint endpoint, CancellationToken ct = default)
     {
@@ -246,7 +246,7 @@ public sealed class NpgsqlDatabaseMigrator : TenantScopedRepositoryBase, IDataba
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task CopyAsync(DbEndpoint source, DbEndpoint destination, CancellationToken ct = default) =>
-        CopyAsync(source.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(source.TenantId), source, destination, ct);
+        CopyAsync(TenantScope.FromTenantId(source.TenantId), source, destination, ct);
 
     public Task CopyAsync(TenantScope tenantScope, DbEndpoint source, DbEndpoint destination, CancellationToken ct = default)
     {
@@ -259,7 +259,7 @@ public sealed class NpgsqlDatabaseMigrator : TenantScopedRepositoryBase, IDataba
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SwitchActiveAsync(DbEndpoint destination, CancellationToken ct = default) =>
-        SwitchActiveAsync(destination.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(destination.TenantId), destination, ct);
+        SwitchActiveAsync(TenantScope.FromTenantId(destination.TenantId), destination, ct);
 
     public async Task SwitchActiveAsync(TenantScope tenantScope, DbEndpoint destination, CancellationToken ct = default)
     {
@@ -282,7 +282,7 @@ public sealed class NpgsqlDatabaseMigrator : TenantScopedRepositoryBase, IDataba
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task RollbackAsync(DbEndpoint source, string reason, CancellationToken ct = default) =>
-        RollbackAsync(source.TenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(source.TenantId), source, reason, ct);
+        RollbackAsync(TenantScope.FromTenantId(source.TenantId), source, reason, ct);
 
     public Task RollbackAsync(TenantScope tenantScope, DbEndpoint source, string reason, CancellationToken ct = default)
     {
@@ -318,7 +318,7 @@ public sealed class SupabaseReadOnlyModeController : TenantScopedRepositoryBase,
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<bool> IsReadOnlyAsync(Guid tenantId, CancellationToken ct = default) =>
-        IsReadOnlyAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        IsReadOnlyAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<bool> IsReadOnlyAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
@@ -337,7 +337,7 @@ public sealed class SupabaseReadOnlyModeController : TenantScopedRepositoryBase,
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task EnterReadOnlyAsync(Guid tenantId, string reason, CancellationToken ct = default) =>
-        EnterReadOnlyAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), reason, ct);
+        EnterReadOnlyAsync(TenantScope.FromTenantId(tenantId), reason, ct);
 
     public async Task EnterReadOnlyAsync(TenantScope tenantScope, string reason, CancellationToken ct = default)
     {
@@ -364,7 +364,7 @@ public sealed class SupabaseReadOnlyModeController : TenantScopedRepositoryBase,
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task LeaveReadOnlyAsync(Guid tenantId, CancellationToken ct = default) =>
-        LeaveReadOnlyAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        LeaveReadOnlyAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task LeaveReadOnlyAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
@@ -453,7 +453,7 @@ public sealed class SupabaseOfflineBufferDrain : TenantScopedRepositoryBase, IOf
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<int> PendingCountAsync(Guid tenantId, CancellationToken ct = default) =>
-        PendingCountAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        PendingCountAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<int> PendingCountAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
@@ -479,7 +479,7 @@ public sealed class SupabaseOfflineBufferDrain : TenantScopedRepositoryBase, IOf
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<int> FlushAsync(Guid tenantId, CancellationToken ct = default) =>
-        FlushAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        FlushAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<int> FlushAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
@@ -659,7 +659,7 @@ public sealed class SupabaseMigrationEventLog : TenantScopedRepositoryBase, IMig
     public Task<Guid> StartAsync(
         Guid tenantId, Guid initiatedBy, DbEndpoint source, DbEndpoint destination,
         DateTimeOffset windowStartUtc, CancellationToken ct = default) =>
-        StartAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId),
+        StartAsync(TenantScope.FromTenantId(tenantId),
             initiatedBy, source, destination, windowStartUtc, ct);
 
     public async Task<Guid> StartAsync(
@@ -734,7 +734,7 @@ public sealed class SupabaseMigrationEventLog : TenantScopedRepositoryBase, IMig
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task<IReadOnlyList<MigrationEventRow>> HistoryAsync(Guid tenantId, CancellationToken ct = default) =>
-        HistoryAsync(tenantId == Guid.Empty ? TenantScope.Root : TenantScope.Create(tenantId), ct);
+        HistoryAsync(TenantScope.FromTenantId(tenantId), ct);
 
     public async Task<IReadOnlyList<MigrationEventRow>> HistoryAsync(TenantScope tenantScope, CancellationToken ct = default)
     {
