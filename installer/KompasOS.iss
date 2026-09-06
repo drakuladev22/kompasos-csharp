@@ -41,7 +41,17 @@
 #endif
 
 #define AppName "KompasOS"
-#define AppVersion "1.0.0"
+
+; AppVersion qurulmuş `KompasOS.UI.exe`-nin ProductVersion-undan gəlir —
+; `build-setup.ps1` onu `/DAppVersionOverride=...` ilə ötürür.
+; NİYƏ: burada sabit yazılsaydı `csproj`-dakı `Version` ilə ayrı sürüşərdi və
+; müştəri «1.0.0» quraşdırıb Haqqında pəncərəsində başqa rəqəm görərdi.
+; Aşağıdakı sabit yalnız FALLBACK-dır (ISCC əl ilə, skriptsiz çağırılanda).
+#ifdef AppVersionOverride
+  #define AppVersion AppVersionOverride
+#else
+  #define AppVersion "1.0.0"
+#endif
 #define AppPublisher "KompasOS Team"
 #define AppURL "https://kompasos.local"
 #define AppExeName "KompasOS.UI.exe"
@@ -115,6 +125,31 @@ Source: "..\dist\KompasOS\*"; DestDir: "{app}"; \
     Excludes: "*.pdb,*.lib,*.exp,*.ilk"; \
     Flags: recursesubdirs createallsubdirs
 
+; ─── Baza miqrasiyaları ──────────────────────────────────────────────────────
+; NİYƏ PAKETƏ DÜŞÜR: bunlarsız quraşdırma YARIMÇIQDIR. Proqram açılır və DB-yə
+; qoşulur, amma `000-rls-helpers.sql` tətbiq olunmayıbsa RLS köməkçiləri yoxdur,
+; `003` isə fail-closed dayanır — müştəri «proqram işləmir» görür, səbəb isə onun
+; əlində OLMAYAN bir SQL faylıdır. Əvvəl bu fayllar yalnız git repo-da idi:
+; Setup.exe alan müştəri onlara heç vaxt çata bilmirdi.
+; SIRA MƏCBURİDİR: 000 → 001 → 002 → 003 (bax `migrations\README.md`).
+Source: "migrations\*.sql"; DestDir: "{app}\migrations"; Flags: ignoreversion
+Source: "migrations\README.md"; DestDir: "{app}\migrations"; Flags: ignoreversion
+
+; ─── Operator sənədləri ──────────────────────────────────────────────────────
+; Quraşdıran şəxs ilk 10 dəqiqədə məhz bunlara baxır. Onlayn link əvəzinə paketə
+; qoyulur: quraşdırma tez-tez şəbəkəsi məhdud kassa/server maşınında gedir.
+Source: "FIRST_RUN_GUIDE.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\README.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\docs\DATABASE_RLS_SETUP.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+
+; ─── Operator skriptləri ─────────────────────────────────────────────────────
+; `provision-tenant.ps1` vendor üçün yeni müştəri şirkəti açır; `reset-user-data.sql`
+; demo/təlim datasını təmizləyir. Hər ikisi quraşdırmadan SONRA lazım olur, ona görə
+; müştəri maşınında olmalıdır.
+Source: "provision-tenant.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "refresh-schema-contract.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "reset-user-data.sql"; DestDir: "{app}\scripts"; Flags: ignoreversion
+
 [Dirs]
 Name: "{commonappdata}\KompasOS"; Permissions: users-modify
 Name: "{commonappdata}\KompasOS\logs"; Permissions: users-modify
@@ -122,6 +157,10 @@ Name: "{commonappdata}\KompasOS\logs"; Permissions: users-modify
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Tasks: desktopicon
+; Təlimat və miqrasiya qovluğu Start menyusundan bir kliklə açılır — quraşdıran
+; şəxs `{app}` yolunu əlindən axtarmır (müştəri maşınında bu, ən çox itirilən addımdır).
+Name: "{group}\Quraşdırma təlimatı"; Filename: "{app}\docs\FIRST_RUN_GUIDE.md"
+Name: "{group}\Miqrasiyalar (SQL)"; Filename: "{app}\migrations"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 
 [Run]

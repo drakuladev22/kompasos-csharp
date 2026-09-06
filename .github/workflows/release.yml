@@ -195,8 +195,27 @@ jobs:
           KOMPASOS_SIGN_PFX_PATH:     ${{ steps.pfx.outputs.path }}
           KOMPASOS_SIGN_PFX_PASSWORD: ${{ secrets.SIGN_CERT_PFX_PASSWORD }}
         run: |
-          $iscc     = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-          $isccArgs = @('installer\KompasOS.iss')
+          # ISCC yolu SABİT yazılmır: `choco install innosetup` versiyaya görə həm
+          # "Inno Setup 6", həm "Inno Setup 7" qovluğuna quraşdıra bilər (7.x artıq
+          # buraxılıb). Sabit yol o keçidi sükutla sındırardı — üstəlik bu iş axını
+          # heç vaxt işlədilmədiyi üçün nasazlıq yalnız İLK buraxılışda üzə çıxardı.
+          $iscc = @(
+            'C:\Program Files (x86)\Inno Setup 7\ISCC.exe',
+            'C:\Program Files\Inno Setup 7\ISCC.exe',
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe tapılmadı — `choco install innosetup` uğursuz oldu?' }
+          Write-Host "ISCC: $iscc"
+
+          # Setup versiyası qurulmuş binardan gəlir — `.iss`-dəki fallback ilə
+          # `csproj`-dakı `Version` ayrı sürüşməsin (bax installer\build-setup.ps1).
+          $productVersion = (Get-Item 'dist\KompasOS\KompasOS.UI.exe').VersionInfo.ProductVersion
+          $productVersion = ($productVersion -split '\+')[0].Trim()
+          if (-not $productVersion) { throw 'KompasOS.UI.exe-də ProductVersion boşdur.' }
+          Write-Host "AppVersion: $productVersion"
+
+          $isccArgs = @('installer\KompasOS.iss', "/DAppVersionOverride=$productVersion")
 
           # Setup.exe + uninstaller-i də imzala. Azure rejimində Setup.exe
           # aşağıdakı ayrıca addımda imzalanır (action yalnız qovluq üzərində

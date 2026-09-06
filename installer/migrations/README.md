@@ -2,6 +2,47 @@
 
 DDL faylları. Hər biri Supabase Dashboard → **SQL Editor**-dan icra olunur.
 
+> **Bu fayllar artıq quraşdırıcıya daxildir.** Setup.exe ilə quraşdırandan sonra
+> `C:\Program Files\KompasOS\migrations\` qovluğunda olurlar (Start menyusunda
+> «Miqrasiyalar (SQL)» qısayolu). Əvvəl yalnız git repo-da idilər və Setup.exe
+> alan müştəri bazanı ümumiyyətlə qura bilmirdi.
+
+---
+
+## İCRADAN SONRA — «işlədimi?» yoxlaması
+
+Miqrasiya icra edilib «uğurlu» yazsa belə, tranzaksiya geri qayıda bilər
+(məs. `000` buraxılıbsa `003` fail-closed dayanır və heç bir cədvəl yaranmır —
+aşağıdakı izaha bax). Ona görə **hər dəfə** bu sorğunu qaçırın:
+
+```sql
+-- Gözlənilən: 5 sətir, hamısında mövcud = true
+SELECT t.name,
+       to_regclass('kompasos.' || t.name) IS NOT NULL AS mövcud
+FROM (VALUES ('db_endpoints'), ('read_only_flags'), ('offline_buffer'),
+             ('payment_reminders_log'), ('public_holidays')) AS t(name)
+ORDER BY 1;
+
+-- RLS köməkçiləri (000) — gözlənilən: 2 sətir
+SELECT p.proname
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE p.proname IN ('current_tenant_id', 'current_is_master')
+ORDER BY 1;
+```
+
+`mövcud = false` görsəniz həmin miqrasiya **tətbiq olunmayıb** — proqramda
+uyğun ekran `NotSupportedException` ilə «cədvəl canlı sxemdə mövcud deyil»
+deyəcək. Sıranı əvvəldən təkrarlayın: `000` → `001` → `002` → `003`.
+
+Tətbiqin özündən də yoxlaya bilərsiniz:
+
+```powershell
+"C:\Program Files\KompasOS\KompasOS.UI.exe" --dump-schema
+# → C:\ProgramData\KompasOS\schema-snapshot.json  (`tables` massivinə baxın)
+```
+
+---
+
 | Fayl | Nə gətirir | Canlı bazada |
 |---|---|---|
 | `000-rls-helpers.sql` | `current_tenant_id()` + `current_is_master()` — **bütün RLS-in təməli** | ⏳ **gözləyir** |

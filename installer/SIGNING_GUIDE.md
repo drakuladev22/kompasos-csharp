@@ -16,22 +16,54 @@ Yalnız env dəyişənləri / GitHub Secrets doldurulur.
 ## 0. Sürətli xülasə — sertifikat gələndə nə etməli
 
 ```powershell
-# 1) Env dəyişənlərini təyin et (yalnız cari sessiya üçün — heç yerə yazılmır)
+# 1) Env dəyişənini təyin et (yalnız cari sessiya üçün — heç yerə yazılmır)
 $env:KOMPASOS_SIGN_PFX_PATH = 'C:\secrets\kompasos-codesign.pfx'   # repo-dan KƏNARDA
 
-# 2) Publish + imzala + installer + imzala
-dotnet publish src\KompasOS.UI -c Release -r win-x64 -o dist\KompasOS
-.\installer\sign-artifacts.ps1 -Path dist\KompasOS
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\KompasOS.iss `
-    /DSignSetup `
-    /S"kompasossign=powershell -NoProfile -ExecutionPolicy Bypass -File ""$PWD\installer\sign-artifacts.ps1"" -Quiet -Force -Path `$f"
+# 2) BİR əmr: build + test + publish + imza + installer + imza + SHA256
+pwsh installer\build-setup.ps1 -Sign
 
 # 3) Yoxla
 .\installer\sign-artifacts.ps1 -Path dist\KompasOS -IncludeInstaller -VerifyOnly
 ```
 
+**Kodda dəyişən TƏK şey `-Sign` bayrağıdır.** İmzalama zənciri (binarlar əvvəl,
+Setup.exe sonra), ISCC-yə sign-tool ötürülməsi və sertifikatın mənbədə
+saxlanmaması — hamısı `build-setup.ps1`-in içindədir.
+
 CI üçün: GitHub Secrets-ə `SIGN_CERT_PFX_BASE64` + `SIGN_CERT_PFX_PASSWORD` əlavə et,
 `v1.0.1` kimi tag push et — qalanını `.github/workflows/release.yml` edir.
+
+---
+
+## 0.5. ARALIQ DÖVR — sertifikat hələ yoxdursa
+
+Sertifikat almaq günlər/həftələr çəkir (EV üçün təşkilat doğrulaması).
+O vaxta qədər paket **imzasız** çıxır:
+
+```powershell
+pwsh installer\build-setup.ps1        # -Sign YOXDUR → imzasız
+```
+
+Skript bu halda açıq xəbərdarlıq yazır. Nə gözləyin və müştəriyə nə deyin:
+
+| Nə baş verir | Müştəri nə görür | Nə etməli |
+|---|---|---|
+| SmartScreen ekranı | «Windows protected your PC» mavi pəncərə | **More info** → **Run anyway** |
+| Naşir adı | «Unknown publisher» | Normaldır — imza gələnə qədər |
+| Antivirus | Nadir hallarda karantin | İstisna əlavə et və ya SHA256-nı təsdiqlə |
+
+**Müştəriyə mütləq SHA256 verin.** `build-setup.ps1` hər artefaktın yanında
+`.sha256` faylı yaradır — müştəri yüklədiyinin dəyişdirilmədiyini yalnız bununla
+yoxlaya bilər:
+
+```powershell
+Get-FileHash .\KompasOS-Setup-1.0.0.exe -Algorithm SHA256
+# Nəticə .sha256 faylındakı ilə eyni olmalıdır
+```
+
+> **Kommersiya baxımından:** imzasız paket sınaq/pilot quraşdırmalar üçün qəbul
+> edilə bilər, geniş satış üçün isə əsas etiraz mənbəyidir. Sertifikat xərci
+> ilk itirilən müştəridən ucuzdur — §1 (Azure Trusted Signing) ən sürətli yoldur.
 
 ---
 

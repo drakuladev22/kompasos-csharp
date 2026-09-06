@@ -482,22 +482,40 @@ Remove-Item "$env:ProgramData\KompasOS\offline.db" -Force -ErrorAction SilentlyC
 
 ## 11. Developer — build, test, paketləmə
 
+### Buraxılış paketi — bir əmr
+
 ```powershell
-# Testlər
-dotnet test KompasOS.sln -c Debug
-
-# Publish (self-contained, single-file)
-dotnet publish src\KompasOS.UI -c Release -r win-x64 --self-contained -o dist\KompasOS
-
-# İmzala (sertifikat varsa) — installer-dən ƏVVƏL
-.\installer\sign-artifacts.ps1 -Path dist\KompasOS
-
-# Quraşdırıcı
-& "C:\Program Files\Inno Setup 7\ISCC.exe" installer\KompasOS.iss
-# → dist\KompasOS-Setup-1.0.0.exe
+pwsh installer\build-setup.ps1          # imzasız (yalnız daxili test)
+pwsh installer\build-setup.ps1 -Sign    # müştəriyə veriləcək paket
 ```
 
-**Cari vəziyyət:** 3040 test keçir, 0 uğursuz · Release build 0 xəta.
+Skript zənciri **məcburi sıraya** salır və hər addımı yoxlayır:
+build + test qapısı → `dist\KompasOS` təmizlənir → single-file publish →
+(imza) → ISCC → SHA256. Versiya qurulmuş `.exe`-nin `ProductVersion`-undan
+oxunur, ona görə Setup ilə proqramın versiyası **ayrı sürüşə bilmir**.
+
+Addımları əl ilə etmək lazım gələrsə:
+
+```powershell
+dotnet test KompasOS.sln -c Release
+dotnet publish src\KompasOS.UI -c Release -r win-x64 --self-contained -o dist\KompasOS
+.\installer\sign-artifacts.ps1 -Path dist\KompasOS      # installer-dən ƏVVƏL
+& "C:\Program Files\Inno Setup 7\ISCC.exe" installer\KompasOS.iss
+# → dist\KompasOS-Setup-<versiya>.exe
+```
+
+> `dist\KompasOS` təmizlənmədən publish edilsə köhnə binar paketə düşə bilər —
+> skript məhz buna görə qovluğu hər dəfə silib yenidən yaradır.
+
+### Quraşdırıcı nə daşıyır
+
+`.exe`-dən başqa: `migrations\` (000→003 + README), `docs\`
+(FIRST_RUN_GUIDE, README, DATABASE_RLS_SETUP) və `scripts\`
+(provision-tenant, refresh-schema-contract, reset-user-data).
+Bunlarsız müştəri bazanı qura bilmirdi — fayllar yalnız git repo-da idi.
+
+**Cari vəziyyət:** 3060 test keçir, 0 uğursuz, 0 skip · Release build
+`-warnaserror` ilə 0 xəbərdarlıq.
 
 `Release` konfiqurasiyasında `.pdb` yaradılmır (`Directory.Build.props`) —
 debug simvolları müştəri paketinə düşmür.
@@ -512,9 +530,9 @@ src/
   KompasOS.Infrastructure/  repozitoriyalar, Supabase/Postgres, 1C, təhlükəsizlik
   KompasOS.UI/              WPF — ekranlar, ViewModel-lər, naviqasiya
 tests/
-  KompasOS.Core.Tests/            1750 test
-  KompasOS.Infrastructure.Tests/   859 test
-  KompasOS.UI.Tests/               431 test
+  KompasOS.Core.Tests/            1755 test
+  KompasOS.Infrastructure.Tests/   870 test
+  KompasOS.UI.Tests/               435 test
 installer/                  quraşdırıcı, miqrasiyalar, provisioning skriptləri
 docs/                       spesifikasiya, RLS quraşdırması, təhlükəsizlik modeli
 ```

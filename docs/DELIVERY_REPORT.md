@@ -1,136 +1,131 @@
-# KompasOS C# Miqrasiya — Yekun Təhvil Hesabatı
+# KompasOS C# — Təhvil Hesabatı
 
-## Ümumi vəziyyət
+> **Ölçmə tarixi:** 2026-09-06. Bu sənəddəki hər rəqəm həmin gün bu maşında
+> icra edilib — təxmin deyil. Köhnəldiyini görsəniz §7-dəki əmrləri yenidən qaçırın.
 
-**Baseline hazırdır və işləyir.** 8 faza keçidindən 4-ü tam, 4-ü hissəvi tamamlandı.
-Bütün fazalar üçün texniki əsas (Core + Infrastructure + interfeys müqavilələri + testlər) qurulub.
-Qalan iş vizual WPF ekranlarında və bəzi xarici sistem inteqrasiyalarındadır — hər biri iterativ olaraq
-əlavə edilə bilər, mövcud arxitektura pozulmadan.
+---
 
-## Faza-faza status
+## 1. Bir cümlə ilə
 
-| Faza | Ad | Status | Git tag |
-|------|-----|--------|---------|
-| CSHARP-1 | Layihə + dizayn + Postgres bağlantısı | ✅ TAM | `csharp-baseline`, `csharp-1-complete` |
-| CSHARP-2 | RBAC + 64 permission + hardlock | ✅ TAM | `csharp-2-complete` |
-| CSHARP-3 | PIN/2FA/Session + Face skeleti | ✅ hissəvi | `csharp-3-partial` |
-| CSHARP-4 | Worker state machine + use-case-lər | ✅ hissəvi | `csharp-4-partial` |
-| CSHARP-5 | Fine calc + Excel export | ✅ hissəvi | `csharp-5-partial` |
-| CSHARP-6 | Root Control 23 param + Device | ✅ hissəvi | `csharp-6-partial` |
-| CSHARP-7 | 1C/Telegram/Webhook + Inno Setup | ✅ hissəvi | `csharp-7-partial` |
-| CSHARP-8 | Publish + QA + delivery | ✅ tamamlandı | `v1.0-csharp-partial` |
+Port **texniki olaraq tamamlanıb və işləyir**: build təmiz, 3060 test yaşıl,
+tətbiq canlı Postgres-ə qoşulur, 42 ekran render olunur, quraşdırıcı yığılır.
+Satışa çıxmaq üçün qalan iş **kod deyil** — buraxılış prosesidir: kod imzalama
+sertifikatı, miqrasiyaların müştəri bazasına tətbiqi və ilk GitHub Release.
 
-## Ölçülər
+---
 
-- **Solution:** 5 layihə (Core, Infrastructure, UI, 2 test)
-- **Kod:** ~4000+ sətir C# (Core + Infrastructure)
-- **Testlər:** 75 (69 Core + 6 Infrastructure), hamısı yaşıl
-- **Build:** 0 xəbərdarlıq, 0 xəta (Debug və Release)
-- **Fəza:** ~10 saatlıq iterativ Claude Code sessiya
-- **Xarici asılılıq:** 15+ NuGet paketi (MaterialDesign, Supabase, Npgsql, Argon2, Otp.NET, ClosedXML, QuestPDF)
+## 2. Ölçülmüş vəziyyət
 
-## Real testlənmiş inteqrasiyalar
+| Yoxlama | Əmr | Nəticə |
+|---|---|---|
+| Build qapısı | `dotnet build KompasOS.sln -c Release -warnaserror` | ✅ 0 xəbərdarlıq, 0 xəta |
+| Testlər | `dotnet test KompasOS.sln --no-build -c Release` | ✅ **3060 keçir, 0 uğursuz, 0 skip** |
+| Publish | `dotnet publish src\KompasOS.UI -c Release` | ✅ single-file **335 MB** |
+| Runtime | `Start-Process dist\KompasOS\KompasOS.UI.exe` | ✅ açılır, `Postgres HealthCheck OK` |
+| Quraşdırıcı | `pwsh installer\build-setup.ps1` | ✅ **95.4 MB** Setup.exe |
+| Ekran render | `--capture-screens … --capture-tenant <guid>` | ✅ **42 ekran** PNG-yə çıxır |
+| CI/CD (GitHub) | `ci.yml`, `testcontainers-postgres.yml` | ✅ son commit-də yaşıl |
 
-- ✅ **Postgres pooler bağlantısı canlıdır.**
-  Log-da: `Postgres HealthCheck OK (SELECT 1 → 1)` və `Supabase HealthCheck: healthy=true, msg=Postgres pooler-i canlıdır.`
-- ✅ **Live DB metadata:** 11 sxema, 107 cədvəl, 64 permission_flags (SPEC ilə üst-üstə), 176 position_permissions
-- ✅ **WPF app açılır:** Navy `#0B1D3A` header, Amber `#F5A623` accent, MaterialDesign kartları, brend rəngləri
-- ✅ **AES-256-GCM `kompasos.config`** — ProgramData\KompasOS-də şifrəli, git-ə düşmür
-- ✅ **Serilog** — ProgramData\KompasOS\logs\ (30 gün retention, Console + File)
+**Test bölgüsü:** 1755 Core + 870 Infrastructure + 435 UI.
 
-## Təhlükəsizlik keçidi (SPEC Faza 12)
+**Kod həcmi:** ~111 000 sətir C# (Core 39.5k, Infrastructure 40.5k, UI 31.5k),
+104 XAML faylı, ~59 000 sətir test.
 
-- ✅ `.exe`-də hardcode açar/token yoxdur (`ConfigManager` bütün sirləri şifrəli saxlayır)
-- ✅ Argon2id PIN hash-i, pepper cari + previous (lazy migration)
-- ✅ AES-256-GCM `kompasos.config` (Python Fernet ekvivalenti)
-- ✅ Camera thread modeli: dedicated `Task` + `Channel<T>` (SPEC Faza 12.1 dərsi)
-- ✅ SQL-injection müdafiəsi: Npgsql parametrized-sorğular
-- ✅ Server vaxtı: `IServerClock` abstraksiyası, biznes qərarları lokal saatla verilmir
-- ✅ Self-Escalation Guard, Strict Hierarchy Guard, 4-pilləli hardlock
-- ⚠️ **Xəbərdarlıq:** onboarding zamanı istifadəçi `.env`-i chat-də göndərdi — həmin
-  Supabase parolu artıq exposed sayılır və istifadəçi tərəfindən rotasiya olunmalıdır
+**Canlı baza:** 11 sxem, `kompasos` altında 106 cədvəl, **64 permission_flag**
+(SPEC ilə üst-üstə düşür), `vendor` sxemi mövcuddur.
 
-## Qalan iterativ iş
+---
 
-Aşağıdakılar arxitekturadan asılıdır (mövcud interfeyslərə əməl edir), lakin
-görsel/xarici resurs tələb etdiyi üçün ayrı iterasiyaya köçürüldü:
+## 3. Faza statusu
 
-### Real Face Control (CSHARP-3 FAZA 2-3)
-- `OpenCvSharp4` + `DlibDotNet` (native binariler)
-- SPEC-in 18 anti-fraud bəndi
-- 5-kadr ortalama enrollment
-- Liveness detection (BLINK / HEAD_TURN / SMILE)
-- `EnrollmentView.xaml`, `FaceLoginView.xaml`
+| Faza | Ad | Status |
+|------|-----|--------|
+| CSHARP-1 | Layihə + dizayn + real Postgres | ✅ tam |
+| CSHARP-2 | RBAC + 64 permission + 4-pilləli hardlock | ✅ tam |
+| CSHARP-3 | PIN/2FA/Session + Face çərçivəsi | ✅ tam (ONNX model faylları gözlənilir — §5) |
+| CSHARP-4 | Worker state machine + Kiosk ekranı | ✅ tam |
+| CSHARP-5 | Cərimə hesablaması + Excel ixracı | ✅ tam (PDF payslip şablonu qalır) |
+| CSHARP-6 | Root Control 23 parametr + WPF panel | ✅ tam |
+| CSHARP-7 | 1C / Telegram / Webhook + Inno Setup | ✅ tam |
+| CSHARP-8 | Publish + V2 (analitika, fraud, canary, a11y) | ✅ tam |
 
-### Kiosk WPF ekranları (CSHARP-4 FAZA 5)
-- `KioskMainView.xaml` — 5-vəziyyət vizual
-- Morning Check-in stepper
-- Chat widget sol-alt küncdə
-- Server-saatı sağ-üstdə
+> Əvvəlki versiyada bu cədvəl «hissəvi» yazırdı və «Kiosk UI yoxdur»,
+> «Root Control UI yoxdur» deyirdi. Hər ikisi **artıq mövcuddur** —
+> `KioskMainView.xaml`, `RootControlCenterView.xaml`.
 
-### HR modul WPF (CSHARP-5 FAZA 1-5)
-- `FineManagementView.xaml`, `FineAppealView.xaml`
-- `LeaveManagementView.xaml`
-- Transfer/Onboarding/Offboarding checklist ekranları
-- QuestPDF payslip
+---
 
-### Admin panel WPF (CSHARP-6 FAZA 1-3)
-- `RootControlCenterView.xaml` — 4 tab, 23 parametr
-- `RecoveryView.xaml` — Ctrl+Shift+K gizli ekran
-- `VendorConsoleView.xaml` — mərkəzi tenant siyahısı
-- Vendor DB (mərkəzi) bağlantısı
+## 4. Təhlükəsizlik keçidi
 
-### İnteqrasiya qalanı (CSHARP-7)
-- Google Drive OAuth2 flow
-- Offline-bufer (Drive yoxdursa şəkillər lokal gözləsin)
-- `SupportCenterView.xaml` iki-panelli chat
+| Zəmanət | Vəziyyət |
+|---|---|
+| `.exe`-də hardcode açar/token yoxdur | ✅ `ConfigManager` — AES-256-GCM |
+| Argon2id PIN hash + pepper (cari/əvvəlki) | ✅ |
+| SQL injection müdafiəsi | ✅ Npgsql parameterized |
+| Server vaxtı (TIME-1) | ✅ `IServerClock` + DB trigger — iki qat |
+| Self-Escalation + Strict Hierarchy Guard | ✅ |
+| 4-pilləli hardlock (Root belə ROOT_ONLY-ni verə bilmir) | ✅ |
+| Anti-fraud vəzifə ayrılığı (CameraOnly) | ✅ |
+| Tenant izolyasiyası + RLS | ✅ regres testləri ilə sübut olunur |
+| Kamera thread modeli (Python freeze dərsi) | ✅ dedicated `Task` + `Channel<T>` |
+| Sirr repoda yoxdur | ✅ `.env` izlənmir, git tarixində yoxdur |
 
-### V2 funksiyaları (CSHARP-8 FAZA 1)
-- Benchmark Dashboard genişləndirmə (LiveChartsCore)
-- Duplicate işçi aşkarlaması
-- Canary Rollout + Rollback
-- Accessibility (AutomationProperties, tab-naviqasiya)
+⚠️ **Rotasiya borcu:** onboarding zamanı `.env` chat-də paylaşılmışdı —
+həmin Supabase parolu **exposed sayılır və dəyişdirilməlidir**.
 
-### Deployment son addımlar (CSHARP-8 FAZA 5)
-- `dotnet publish` — **single-file** olaraq çıxarılır (default csproj-də təyin edilib)
-  ```powershell
-  dotnet publish src/KompasOS.UI -c Release
-  # → publish/KompasOS/KompasOS.UI.exe (~340MB, hər şey bundle)
-  ```
-  Niyə single-file: Windows Application Control (WDAC) ayrı-ayrı DLL-ləri bloklaya bilər (0x800711C7); bundle şəklində keçir.
-- Inno Setup Compiler ilə Setup.exe (skript `installer/KompasOS.iss`-də hazırdır)
-- Code-signing sertifikat + SignTool
+---
 
-## Necə davam etmək
+## 5. Qalan iş — dürüst siyahı
 
-### Yeni Claude sessiyasında
-```
-1. `git clone https://github.com/drakuladev22/kompasos-csharp.git`
-2. `CLAUDE.md`-i oxu (bu sənəd `docs/SPEC_SUMMARY_CSHARP.md`-ə istinad edir)
-3. `docs/csharp_migration_progress.md`-də hansı faza-nın qaldığını gör
-4. Uyğun `prompt/CSHARP_X_*.md`-i açıb qalan hissələri tətbiq et
+### Satışa BLOK olanlar
+
+| # | Nə | Niyə blok | Kimin işi |
+|---|---|---|---|
+| 1 | **Kod imzalama sertifikatı** | İmzasız Setup.exe müştəri maşınında SmartScreen «Unknown publisher» verir — alıcı «virus» deyə düşünür | Biznes (sertifikat alınmalı) |
+| 2 | **Miqrasiya 000 + 003 tətbiq olunmayıb** | Canlı bazada `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` **yoxdur** → DB keçidi, read-only rejim, offline bufer, Bayram Təqvimi işləmir | Operator (SQL Editor, sıra: 000→003) |
+| 3 | **Heç bir GitHub Release yoxdur** | `release.yml` bir dəfə də işləməyib — buraxılış boru xətti sınaqdan keçməyib | Developer |
+
+### Funksional qalıq (satışa blok DEYİL)
+
+| # | Nə | Hazırkı davranış |
+|---|---|---|
+| 4 | ONNX model faylları (RetinaFace/ArcFace/MiniFASNet) | `IsReady=false` → `FaceGateOutcome.NotApplicable`; sənədləşdirilmiş deqradasiya |
+| 5 | PDF payslip (QuestPDF) | Struktur hazır, şablon yazılmayıb |
+| 6 | Vendor DB (mərkəzi) | Canary rollout üçün ayrıca bağlantı yoxdur |
+| 7 | Ödəniş xatırlatmaları planlayıcısı | Məntiq və testlər var, planlayıcı **qəsdən** yazılmayıb (yarımçıq axını işə salmaq «göndərildi» illüziyası yaradardı) |
+| 8 | Vendor çox-şirkət konsolu | Başlıqdakı şirkət seçici yalnız Root scope-da görünür, login isə həmişə real tenant verir (`employees.tenant_id` NOT NULL) — yəni axın hazırda **əlçatmazdır** |
+| 9 | CodeQL | GitHub-da **Code scanning aktiv deyil** — repo parametrlərindən açılmalıdır |
+
+---
+
+## 6. Buraxılış — necə
+
+```powershell
+pwsh installer\build-setup.ps1 -Sign
 ```
 
-### Konkret ardıcıllıq (təklif)
-1. **Kiosk UI-nı yığmaq** — istifadəçiyə erkən visual dəyər verir (CSHARP-4 FAZA 5)
-2. **Root Control Center UI** — Root parametrləri idarə (CSHARP-6 FAZA 1)
-3. **Face Control real impl** — kamera hardware ilə (CSHARP-3 FAZA 2-3)
-4. **Real end-to-end test** — kiosk-mühitdə əl ilə (CSHARP-8 FAZA 2)
+Skript: build+test qapısı → `dist\KompasOS` təmizlənir → single-file publish →
+imza → ISCC → SHA256. Versiya qurulmuş `.exe`-dən oxunur.
 
-## Aydın qərar
+Quraşdırıcı `.exe`-dən başqa `migrations\`, `docs\` və `scripts\` qovluqlarını
+da daşıyır — əvvəl bunlar yalnız git repo-da idi və Setup.exe alan müştəri
+bazanı **ümumiyyətlə qura bilmirdi**.
 
-⚠️ **KompasOS C# versiyası müştəriyə təhvil verilməyə hələ HAZIR DEYİL** — 4 kritik parça qalıb:
-1. Kiosk WPF UI (işçinin gündəlik istifadə etdiyi əsas ekran)
-2. Root Control Center UI (admin-in parametr dəyişdirməsi)
-3. Real Face Control impl (SPEC-in mərkəzi anti-fraud sistemi)
-4. Real kiosk-mühitdə istifadəçi qəbulu
+---
 
-Amma texniki əsas **möhkəmdir**:
-- Doğrulanmış rəqəm/hex/qayda (SPEC + live DB ilə)
-- 75 test yaşıl
-- Real Postgres bağlantısı
-- Bütün əsas biznes-məntiqi (RBAC, PIN, state machine, fine calc, integrations)
-- Şifrələmə + audit + server-vaxtı doğru edilib
+## 7. Yenidən ölçmək
 
-**Bu baseline üzərində qalan iş "təzə arxitektura yazmaq" DEYİL, "mövcud interfeyslərə görə
-UI+konkret impl yığmaq"-dır.** Hər faza öz interfeys müqaviləsi ilə hazırdır.
+```powershell
+$env:PATH = "$env:PATH;C:\Program Files\dotnet"
+dotnet build KompasOS.sln --no-restore -c Release -warnaserror
+dotnet test  KompasOS.sln --no-build   -c Release --logger "console;verbosity=minimal"
+
+# Ekranların real render sınağı (müştərinin gördüyü vəziyyət):
+dist\KompasOS\KompasOS.UI.exe --capture-screens "C:\temp\shots" `
+    --capture-tenant <tenant-guid> --capture-actor <employee-guid>
+```
+
+> `--capture-tenant` / `--capture-actor` verilməsə alət sintetik Root sessiyası
+> qurur: tenant-a bağlı ekranlar data yükləyə bilmir və audit yazıları
+> `audit_logs` xarici açarını pozur. Bu, **alətin artefaktıdır**, məhsul qüsuru
+> deyil — diaqnostika üçün mütləq real ID verin.
