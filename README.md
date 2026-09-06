@@ -124,8 +124,16 @@ Hamısı **Supabase Dashboard → SQL Editor**-dan icra olunur. **Sıra məcburi
 | 1 | `installer/migrations/001-late-arrival-fine.sql` | İşə gecikmə cəriməsi |
 | 2 | `installer/migrations/002-announcement-date-range.sql` | Elan tarix aralığı |
 | 3 | `installer/migrations/003-db-switch-and-reminders.sql` | `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` |
+| 4 | `installer/migrations/004-attendance-events.sql` | `attendance_events` — **kiosk davamiyyət hadisələrinin hədəf cədvəli** |
 
 Köməkçi: `003-diagnose.sql` — 003-ün tətbiq olunub-olunmadığını yoxlayır (DDL yazmır).
+
+> **`004` buraxılmamalıdır.** Bu cədvəl olmadan kiosk hadisələri (giriş/fasilə/çıxış)
+> bazaya **düşmür** — lokal offline buferdə qalır və heç vaxt sinxronlaşmır. Proqram
+> normal işləyir, xəta göstərmir, ayın sonunda isə davamiyyət hesabatı **boş** olur.
+
+Quraşdırıcı bu faylları `{app}\migrations\` qovluğuna qoyur (Start menyusunda
+«Miqrasiyalar (SQL)» qısayolu) — Setup.exe alan müştəri onlara repo olmadan çatır.
 
 ### Bilməli olduğunuz üç tələ
 

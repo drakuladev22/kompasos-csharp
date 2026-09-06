@@ -25,6 +25,7 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
 {
     private readonly FirstRunSetupUseCase _useCase;
     private readonly ICurrentActorContext _actor;
+    private readonly KompasOS.Core.Interfaces.IConfigManager _config;
     private readonly ILogger<FirstRunSetupWizardViewModel> _log;
 
     private Guid? _scopeTenantIdOverride;
@@ -47,6 +48,54 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
         get => _scopeTenantIdOverride ?? _actor.ActingScope.TenantId;
         set => _scopeTenantIdOverride = value;
     }
+
+    /// <summary>
+    /// Sihirbazın YAZACAĞI tenant kimliyini müəyyən edir və <see cref="ScopeTenantId"/>-ni
+    /// kilidləyir.
+    ///
+    /// <para>
+    /// <b>BUG FIX — əvvəl dəyər <c>_actor.ActingScope.TenantId</c>-dən gəlirdi.</b> Sihirbaz
+    /// login-dən ƏVVƏL açılır (route <c>onboarding</c> pre-auth-dır), aktor isə hələ yoxdur —
+    /// yəni oxunan dəyər <c>CurrentActorContext</c>-in dev defoltu, TƏSADÜFİ
+    /// <c>Guid.NewGuid()</c> idi. Nəticə: CEO təsadüfi tenant altına yazılırdı,
+    /// <c>Argon2PasswordAuthenticator</c> isə config-dəki tenant ilə axtarır — həmin CEO
+    /// «İstifadəçi adı və ya parol yanlışdır» alırdı. Növbəti açılışda GUID yenidən dəyişir,
+    /// sihirbaz təkrar açılır, DB-də isə hər cəhddən bir zibil tenant/mağaza sətri qalır.
+    /// </para>
+    /// <para>
+    /// İndi mənbə HƏQİQİ olandır — <c>kompasos.config</c>. Config-də <c>TenantId</c> varsa
+    /// (adi hal: <c>--onboard-config</c> onu yazıb) o işlədilir. Yoxdursa sihirbaz YENİ
+    /// kimlik qurur və <see cref="CompleteAsync"/> UĞURLU olan kimi onu config-ə yazır —
+    /// yəni kimlik yalnız real quraşdırma baş verəndə sabitlənir.
+    /// </para>
+    /// </summary>
+    private async Task<Guid> ResolveTenantIdAsync()
+    {
+        if (_scopeTenantIdOverride is Guid overridden) return overridden;
+
+        Guid? fromConfig = null;
+        try
+        {
+            fromConfig = (await _config.LoadAsync().ConfigureAwait(true))?.TenantId;
+        }
+        catch (Exception ex)
+        {
+            // Config oxunmursa sihirbaz DAYANMIR — yeni kimlik qurulur və sonda yazılmağa
+            // çalışılır. Səbəb loglanır, çünki yazı da uğursuz olacaqsa istifadəçi bunu
+            // tamamlama mesajında görməlidir.
+            _log.LogWarning(ex, "SETUP_CONFIG_READ_FAILED — tenant kimliyi config-dən oxunmadı.");
+        }
+
+        var resolved = fromConfig is Guid t && t != Guid.Empty ? t : Guid.NewGuid();
+        _scopeTenantIdOverride = resolved;
+        _tenantCameFromConfig = fromConfig is Guid c && c != Guid.Empty;
+        _log.LogInformation(
+            "SETUP_TENANT_RESOLVED tenant={Tenant} mənbə={Source}",
+            resolved, _tenantCameFromConfig ? "config" : "yeni");
+        return resolved;
+    }
+
+    private bool _tenantCameFromConfig;
 
     public ObservableCollection<StoreDraftRow> Stores { get; } = new();
     public ObservableCollection<InviteDraftRow> Invites { get; } = new();
@@ -102,10 +151,12 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
     public FirstRunSetupWizardViewModel(
         FirstRunSetupUseCase useCase,
         ICurrentActorContext actor,
+        KompasOS.Core.Interfaces.IConfigManager config,
         ILogger<FirstRunSetupWizardViewModel> log)
     {
         _useCase = useCase;
         _actor = actor;
+        _config = config;
         _log = log;
     }
 
@@ -250,8 +301,12 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
                 i.FirstName, i.LastName, i.Username, i.RoleCode, i.TemporaryPassword,
                 StoreId: null, NotificationEmail: i.Email)).ToList();
 
+            // Tenant kimliyi config-dən gəlir (yoxdursa burada qurulur) — bax
+            // `ResolveTenantIdAsync`. Aktor kontekstindən OXUNMUR: sihirbaz pre-auth açılır.
+            var tenantId = await ResolveTenantIdAsync();
+
             var result = await _useCase.CompleteAsync(
-                ScopeTenantId, executive, stores, invites, ProvisionTenant, RecommendedAdminCount);
+                tenantId, executive, stores, invites, ProvisionTenant, RecommendedAdminCount);
 
             switch (result.Outcome)
             {
@@ -259,6 +314,27 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
                     IsCompleted = true;
                     CompletionWarning = result.Checklist?.SingleAdminWarning;
                     StatusMessage = "Quraşdırma tamamlandı — sistem indi hazırdır.";
+
+                    // Kimlik YALNIZ quraşdırma uğurlu olandan sonra sabitlənir. Əks halda
+                    // uğursuz cəhd config-i yarımçıq bir tenant-a bağlayardı.
+                    // Yazı UĞURSUZ olsa istifadəçi bunu GÖRMƏLİDİR: config-siz yaradılmış
+                    // CEO növbəti açılışda login ola bilməz və səbəb tamamilə görünməz qalar.
+                    if (!_tenantCameFromConfig)
+                    {
+                        try
+                        {
+                            await _config.SaveTenantIdAsync(tenantId).ConfigureAwait(true);
+                        }
+                        catch (Exception ex)
+                        {
+                            _log.LogError(ex, "SETUP_TENANT_SAVE_FAILED tenant={Tenant}", tenantId);
+                            CompletionWarning =
+                                $"DİQQƏT: şirkət kimliyi ({tenantId}) konfiqurasiyaya YAZILA BİLMƏDİ. " +
+                                "Bu kimlik `KOMPASOS_ONBOARD_TENANT_ID` ilə `--onboard-config` " +
+                                "əmrinə verilməsə, yaradılan hesabla giriş mümkün olmayacaq. " +
+                                $"Səbəb: {ex.Message}";
+                        }
+                    }
                     break;
                 case SetupOutcome.AlreadyCompleted:
                     IsCompleted = true;

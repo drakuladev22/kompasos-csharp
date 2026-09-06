@@ -242,8 +242,20 @@ public sealed class SupabaseFirstRunPositionLookup : TenantScopedRepositoryBase,
         // Positions cədvəli tenant-scoped-dir (bir çox konfiqurasiyada); tenant_id sütunu yoxdursa
         // sorğu 0 sətir qaytarar — sihirbaz `null` cavabı sükutla qəbul edir və istifadəçiyə xəbərdarlıq göstərir.
         await using var cmd = new NpgsqlCommand(
+            // FAZA 6 (təkrar): burada da `role_code` yazılmışdı — canlı `kompasos.positions`-da
+            // BELƏ SÜTUN YOXDUR. Eyni faylın yuxarısındakı `CountExecutivesAsync` bunu artıq
+            // düzəldib (`UPPER(p.code)`), bu metod isə köhnə formada qalmışdı və `42703`
+            // (`column "role_code" does not exist`) ilə DÜŞÜRDÜ.
+            //
+            // Nəticə istifadəçi üçün belə görünürdü: First-Run sihirbazında CEO addımına
+            // çatan müştəri xam Postgres mətni alırdı — «Xəta: 42703: column "role_code"
+            // does not exist» — və ilk hesabını heç cür yarada bilmirdi. Yəni sıfırdan
+            // quraşdırma yolu 100% bağlı idi.
+            //
+            // Rol kanonik `code` sütunundadır; `UPPER` müqayisəsi `PositionSchemaResolver`
+            // və `CountExecutivesAsync` ilə eyni davranışı verir.
             @"SELECT id FROM kompasos.positions
-              WHERE role_code = @c AND (tenant_id IS NULL OR tenant_id = @t)
+              WHERE UPPER(code) = UPPER(@c) AND (tenant_id IS NULL OR tenant_id = @t)
               ORDER BY tenant_id NULLS LAST
               LIMIT 1", session.Connection);
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;

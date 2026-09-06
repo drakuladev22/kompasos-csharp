@@ -17,6 +17,34 @@ public interface IConfigManager
 
     /// <summary>Config faylının tam yolu (deyilən diaqnostika üçün).</summary>
     string ConfigFilePath { get; }
+
+    /// <summary>
+    /// <see cref="KompasConfig.TenantId"/>-ni config-ə yazır. Qalan sahələr TOXUNULMUR.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır:</b> First-Run sihirbazı config-də <c>TenantId</c> olmayanda açılır
+    /// (bax <c>PostgresStartupRouteResolver</c> qərar ağacı, hal 2). Sihirbaz yeni tenant
+    /// kimliyi qurur, lakin onu YAZMAĞIN yolu yox idi — nəticədə növbəti açılışda kimlik
+    /// itirdi, sihirbaz təkrar açıldı və hər cəhddən DB-də bir zibil tenant/mağaza sətri
+    /// qaldı. Yaradılan CEO isə heç vaxt login ola bilmirdi, çünki
+    /// <c>Argon2PasswordAuthenticator</c> config-dəki tenant ilə axtarır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə tam <c>SaveAsync</c> deyil:</b> port-un qalan hissəsi QƏSDƏN yalnız-oxudur —
+    /// sirlər (DSN, pepper) tətbiq içindən deyil, <c>--onboard-config</c> bootstrap yolundan
+    /// yazılır. Bu metod yalnız BİR sahəni, özü də sirr olmayanı dəyişir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Default: DƏSTƏKLƏNMİR.</b> Test qoşmaları və yalnız-oxu adapterlər bu üzvü
+    /// yazmağa məcbur deyil; sükutla «yazdım» demək isə ən pis variantdır — çağıran
+    /// kimliyin saxlandığını sanardı.
+    /// </para>
+    /// </summary>
+    Task SaveTenantIdAsync(System.Guid tenantId, CancellationToken cancellationToken = default)
+        => throw new System.NotSupportedException(
+            "Bu konfiqurasiya adapteri yazmağı dəstəkləmir (yalnız-oxu).");
 }
 
 /// <summary>

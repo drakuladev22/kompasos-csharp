@@ -16,11 +16,12 @@ Miqrasiya icra edilib «uğurlu» yazsa belə, tranzaksiya geri qayıda bilər
 aşağıdakı izaha bax). Ona görə **hər dəfə** bu sorğunu qaçırın:
 
 ```sql
--- Gözlənilən: 5 sətir, hamısında mövcud = true
+-- Gözlənilən: 6 sətir, hamısında mövcud = true
 SELECT t.name,
        to_regclass('kompasos.' || t.name) IS NOT NULL AS mövcud
 FROM (VALUES ('db_endpoints'), ('read_only_flags'), ('offline_buffer'),
-             ('payment_reminders_log'), ('public_holidays')) AS t(name)
+             ('payment_reminders_log'), ('public_holidays'),
+             ('attendance_events')) AS t(name)
 ORDER BY 1;
 
 -- RLS köməkçiləri (000) — gözlənilən: 2 sətir
@@ -49,6 +50,14 @@ Tətbiqin özündən də yoxlaya bilərsiniz:
 | `001-late-arrival-fine.sql` | Gecikmə cəriməsi sütunları | ✅ tətbiq olunub |
 | `002-announcement-date-range.sql` | Elan tarix aralığı | ✅ tətbiq olunub |
 | `003-db-switch-and-reminders.sql` | 5 cədvəl: `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` | ⏳ **gözləyir** (000-dən SONRA) |
+| `004-attendance-events.sql` | `attendance_events` — **kiosk davamiyyət hadisələrinin hədəf cədvəli** | ⏳ **gözləyir** (000-dən SONRA) |
+
+> **004 niyə ən vacibidir.** Bu cədvəl olmadan kiosk hadisələri (giriş / fasilə /
+> çıxış) bazaya **ümumiyyətlə düşmür** — `PostgresAttendanceEventLogger`
+> `to_regclass` probu ilə hədəfi tapmayıb hadisəni lokal offline buferdə saxlayır,
+> drenaj isə hər turda eyni səbəblə uğursuz olur. Nəticə: işçilər hər gün işləyir,
+> ayın sonunda davamiyyət hesabatı **boş** çıxır. Cədvəl nə canlı sxemdə, nə də
+> 000–003-də var idi; onu yaradan heç nə yox idi.
 
 ## ⚠️ 000 niyə sonradan yarandı
 

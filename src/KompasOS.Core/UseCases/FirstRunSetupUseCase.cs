@@ -92,7 +92,20 @@ public sealed class FirstRunSetupUseCase
             if (string.IsNullOrWhiteSpace(executive.RecoveryEmail))
                 return new SetupResult(SetupOutcome.RecoveryEmailRequired, null);
             var name = ResolveTenantName(stores);
-            await _provisioning.EnsureSelfHostedTenantAsync(scope, tenantId, name, executive.RecoveryEmail!, ct).ConfigureAwait(false);
+
+            // LÖVBƏR SƏTRİ ROOT SCOPE TƏLƏB EDİR. `license_tenants` cross-tenant
+            // metadata-dır: orada tenant-in İLK dəfə mövcudluğu elan olunur, yəni adi
+            // tenant scope-u ilə yazmaq «öz kimliyini özü yaratmaq» olardı. İmplementasiya
+            // bunu açıq bloklayır (`SupabaseFirstRunSetupStores`: `if (!tenantScope.IsRoot)
+            // throw new UnauthorizedAccessException(...)`).
+            //
+            // BUG: burada `scope` (IsRoot=false) ötürülürdü, halbuki sihirbazda
+            // `_provisionTenant = true` DEFOLTDUR — yəni standart yol 100% hallarda
+            // `UnauthorizedAccessException` ilə dayanırdı və müştəri ilk hesabını
+            // yarada bilmirdi. Qalan bütün yazılar (mağaza, CEO, dəvətlər) `scope`
+            // altında qalır — cross-tenant genişlənmə YOXDUR, yalnız lövbər sətri.
+            await _provisioning.EnsureSelfHostedTenantAsync(
+                TenantScope.Root, tenantId, name, executive.RecoveryEmail!, ct).ConfigureAwait(false);
         }
 
         // SİHİRBAZ `CEO` YARADIR (SEC-024): Root təchizatçının pilləsidir. Sənədin başlığına bax.

@@ -165,6 +165,28 @@ public sealed class ConfigManager : IConfigManager
         }
     }
 
+    /// <summary>
+    /// <inheritdoc cref="IConfigManager.SaveTenantIdAsync"/>
+    /// <para>
+    /// Oxu-dəyiş-yaz: qalan sahələr (DSN, pepper, cihaz UUID) olduğu kimi qalır. Config
+    /// hələ yoxdursa istisna atılır — sihirbaz tenant kimliyini «heç yerə» yazdığını
+    /// sanmamalıdır; belə halda əvvəlcə <c>--onboard-config</c> işlədilməlidir.
+    /// </para>
+    /// </summary>
+    public async Task SaveTenantIdAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        if (tenantId == Guid.Empty)
+            throw new ArgumentException("Boş GUID tenant kimliyi ola bilməz.", nameof(tenantId));
+
+        var current = await LoadAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException(
+                $"kompasos.config yoxdur ({ConfigFilePath}) — tenant kimliyi yazıla bilmədi. " +
+                "Əvvəlcə `KompasOS.UI.exe --onboard-config` ilə konfiqurasiya qurun.");
+
+        await SaveAsync(current with { TenantId = tenantId }, cancellationToken).ConfigureAwait(false);
+        _log?.LogInformation("CONFIG_TENANT_SAVED tenant={Tenant}", tenantId);
+    }
+
     /// <summary>Onboarding/miqrasiya yazısı — HƏMİŞƏ cari (v2) formatda.</summary>
     public async Task SaveAsync(KompasConfig config, CancellationToken cancellationToken = default)
     {
