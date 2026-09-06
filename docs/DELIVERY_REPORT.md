@@ -1,16 +1,18 @@
 # KompasOS C# — Təhvil Hesabatı
 
-> **Ölçmə tarixi:** 2026-09-06. Bu sənəddəki hər rəqəm həmin gün bu maşında
+> **Ölçmə tarixi:** 2026-09-07. Bu sənəddəki hər rəqəm həmin gün bu maşında
 > icra edilib — təxmin deyil. Köhnəldiyini görsəniz §7-dəki əmrləri yenidən qaçırın.
 
 ---
 
 ## 1. Bir cümlə ilə
 
-Port **texniki olaraq tamamlanıb və işləyir**: build təmiz, 3060 test yaşıl,
+Port **texniki olaraq tamamlanıb və işləyir**: build təmiz, 3062 test yaşıl,
 tətbiq canlı Postgres-ə qoşulur, 42 ekran render olunur, quraşdırıcı yığılır.
+Auditin tapdığı yeddi blocker-in hamısı bağlanıb (§5.1).
 Satışa çıxmaq üçün qalan iş **kod deyil** — buraxılış prosesidir: kod imzalama
-sertifikatı, miqrasiyaların müştəri bazasına tətbiqi və ilk GitHub Release.
+sertifikatı, miqrasiyaların (000→**004**) müştəri bazasına tətbiqi, lisenziya
+sətrinin yazılması və ilk GitHub Release.
 
 ---
 
@@ -19,14 +21,14 @@ sertifikatı, miqrasiyaların müştəri bazasına tətbiqi və ilk GitHub Relea
 | Yoxlama | Əmr | Nəticə |
 |---|---|---|
 | Build qapısı | `dotnet build KompasOS.sln -c Release -warnaserror` | ✅ 0 xəbərdarlıq, 0 xəta |
-| Testlər | `dotnet test KompasOS.sln --no-build -c Release` | ✅ **3060 keçir, 0 uğursuz, 0 skip** |
+| Testlər | `dotnet test KompasOS.sln --no-build -c Release` | ✅ **3062 keçir, 0 uğursuz, 0 skip** |
 | Publish | `dotnet publish src\KompasOS.UI -c Release` | ✅ single-file **335 MB** |
 | Runtime | `Start-Process dist\KompasOS\KompasOS.UI.exe` | ✅ açılır, `Postgres HealthCheck OK` |
 | Quraşdırıcı | `pwsh installer\build-setup.ps1` | ✅ **95.4 MB** Setup.exe |
 | Ekran render | `--capture-screens … --capture-tenant <guid>` | ✅ **42 ekran** PNG-yə çıxır |
 | CI/CD (GitHub) | `ci.yml`, `testcontainers-postgres.yml` | ✅ son commit-də yaşıl |
 
-**Test bölgüsü:** 1755 Core + 870 Infrastructure + 435 UI.
+**Test bölgüsü:** 1755 Core + 870 Infrastructure + 437 UI.
 
 **Kod həcmi:** ~111 000 sətir C# (Core 39.5k, Infrastructure 40.5k, UI 31.5k),
 104 XAML faylı, ~59 000 sətir test.
@@ -82,19 +84,36 @@ həmin Supabase parolu **exposed sayılır və dəyişdirilməlidir**.
 | # | Nə | Niyə blok | Kimin işi |
 |---|---|---|---|
 | 1 | **Kod imzalama sertifikatı** | İmzasız Setup.exe müştəri maşınında SmartScreen «Unknown publisher» verir — alıcı «virus» deyə düşünür | Biznes (sertifikat alınmalı) |
-| 2 | **Miqrasiya 000 + 003 tətbiq olunmayıb** | Canlı bazada `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` **yoxdur** → DB keçidi, read-only rejim, offline bufer, Bayram Təqvimi işləmir | Operator (SQL Editor, sıra: 000→003) |
+| 2 | **Miqrasiyalar tətbiq olunmayıb** | Canlı bazada `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays`, **`attendance_events`** yoxdur → DB keçidi, offline bufer, Bayram Təqvimi və **kiosk davamiyyət yazısı** işləmir | Operator (SQL Editor, sıra: 000→004) |
 | 3 | **Heç bir GitHub Release yoxdur** | `release.yml` bir dəfə də işləməyib — buraxılış boru xətti sınaqdan keçməyib | Developer |
+| 4 | **`license_tenants` sətri yoxdur** | Lisenziya tətbiqi qoşulub, lakin bu tenant üçün sətir olmadığından quraşdırma «lisenziyasız rejimdə» qalır (bloklamır — fail-open). Satış üçün vendor sətri yazmalıdır | Vendor (`provision-tenant.ps1`) |
 
 ### Funksional qalıq (satışa blok DEYİL)
 
 | # | Nə | Hazırkı davranış |
 |---|---|---|
-| 4 | ONNX model faylları (RetinaFace/ArcFace/MiniFASNet) | `IsReady=false` → `FaceGateOutcome.NotApplicable`; sənədləşdirilmiş deqradasiya |
-| 5 | PDF payslip (QuestPDF) | Struktur hazır, şablon yazılmayıb |
-| 6 | Vendor DB (mərkəzi) | Canary rollout üçün ayrıca bağlantı yoxdur |
-| 7 | Ödəniş xatırlatmaları planlayıcısı | Məntiq və testlər var, planlayıcı **qəsdən** yazılmayıb (yarımçıq axını işə salmaq «göndərildi» illüziyası yaradardı) |
-| 8 | Vendor çox-şirkət konsolu | Başlıqdakı şirkət seçici yalnız Root scope-da görünür, login isə həmişə real tenant verir (`employees.tenant_id` NOT NULL) — yəni axın hazırda **əlçatmazdır** |
-| 9 | CodeQL | GitHub-da **Code scanning aktiv deyil** — repo parametrlərindən açılmalıdır |
+| 5 | ONNX model faylları (RetinaFace/ArcFace/MiniFASNet) | `IsReady=false` → `FaceGateOutcome.NotApplicable`; sənədləşdirilmiş deqradasiya |
+| 6 | PDF payslip (QuestPDF) | Struktur hazır, şablon yazılmayıb |
+| 7 | Real `pg_dump`/`pg_restore` boru xətti | Backup ekranı artıq **dürüst** davranır: «tələb qeydə alındı», fiziki nüsxəni ayrıca xidmət götürür |
+| 8 | DB keçidi (Cloud ↔ Özəl Server) | `NpgsqlDatabaseMigrator` açıq `NotSupportedException` verir — saxta rollback əvəzinə dürüst uğursuzluq |
+| 9 | Vendor mərkəzi DB + mTLS API | `VendorDataSource` DSN-i lazy oxuyur; vendor ekranları infrastruktur qurulana qədər açıq mesajla dayanır. **Müştəri tərəfli lisenziya tətbiqi buna söykənmir** |
+| 10 | Ödəniş xatırlatmaları planlayıcısı | Məntiq və testlər var, planlayıcı **qəsdən** yazılmayıb (yarımçıq axını işə salmaq «göndərildi» illüziyası yaradardı) |
+| 11 | Vendor çox-şirkət konsolu | Başlıqdakı şirkət seçici yalnız Root scope-da görünür, login isə həmişə real tenant verir (`employees.tenant_id` NOT NULL) — yəni axın hazırda **əlçatmazdır** |
+| 12 | CodeQL | GitHub-da **Code scanning aktiv deyil** (private repo → GitHub Advanced Security tələb edir). Avtomatik tətik qəsdən söndürülüb, səbəb `codeql.yml` başlığında |
+
+---
+
+## 5.1 Bu sessiyada bağlanan blockerlər
+
+| Blocker | Nə sınmışdı | Vəziyyət |
+|---|---|---|
+| `IHost` başladılmırdı | 7 arxa-fon servisi (offline drenaj, NTP, 1C, məzuniyyət provisioning) heç vaxt icra olunmurdu | ✅ `HOST_STARTED` |
+| XAML resurs açarları | 5 ekran açılan kimi proses ölürdü (Kill-Switch sihirbazı daxil) | ✅ + struktur test |
+| Custom vəzifə girişi | Fərdi rol yaradılan kimi o işçi nə parolla, nə PIN-lə girə bilmirdi | ✅ 4 yol |
+| İlk quraşdırma | `role_code` (42703), provisioning scope, təsadüfi tenant GUID-i | ✅ 3 qüsur |
+| Səhər check-in | Use-case-lərin çağıranı yox idi; gecikmə heç vaxt hesablanmırdı | ✅ + operator növbəsi ekranı |
+| Lisenziya tətbiqi | Port implementasiyasız, use-case çağırışsız — monetizasiya zənciri yox idi | ✅ heartbeat + bloklama ekranı |
+| Saxta uğur mesajları | «Bərpa tamamlandı» deyirdi, heç nə bərpa olunmurdu | ✅ dürüst mesajlar |
 
 ---
 

@@ -38,7 +38,7 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 ```
 ┌─ 1. Quraşdır ────────── KompasOS-Setup-1.0.0.exe   (admin hüququ ilə)
 │
-├─ 2. Baza sxemi ──────── Supabase SQL Editor → migrations 000 → 001 → 002 → 003
+├─ 2. Baza sxemi ──────── Supabase SQL Editor → migrations 000 → 001 → 002 → 003 → 004
 │                          SIRA MƏCBURİDİR (§4)
 │
 ├─ 3. Config ──────────── --onboard-config           (DSN + TenantId; pepper burada yaranır)
@@ -522,7 +522,7 @@ dotnet publish src\KompasOS.UI -c Release -r win-x64 --self-contained -o dist\Ko
 (provision-tenant, refresh-schema-contract, reset-user-data).
 Bunlarsız müştəri bazanı qura bilmirdi — fayllar yalnız git repo-da idi.
 
-**Cari vəziyyət:** 3060 test keçir, 0 uğursuz, 0 skip · Release build
+**Cari vəziyyət:** 3062 test keçir, 0 uğursuz, 0 skip · Release build
 `-warnaserror` ilə 0 xəbərdarlıq.
 
 `Release` konfiqurasiyasında `.pdb` yaradılmır (`Directory.Build.props`) —
@@ -540,7 +540,7 @@ src/
 tests/
   KompasOS.Core.Tests/            1755 test
   KompasOS.Infrastructure.Tests/   870 test
-  KompasOS.UI.Tests/               435 test
+  KompasOS.UI.Tests/               437 test
 installer/                  quraşdırıcı, miqrasiyalar, provisioning skriptləri
 docs/                       spesifikasiya, RLS quraşdırması, təhlükəsizlik modeli
 ```

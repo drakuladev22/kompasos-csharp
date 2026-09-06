@@ -29,7 +29,7 @@ daxil ola bilmir — və səbəbi dərhal aydın olmur.
 ```
 ┌─ 1. Quraşdır ────────── KompasOS-Setup-1.0.0.exe (admin hüququ ilə)
 │
-├─ 2. Baza sxemi ──────── Supabase SQL Editor → migrations 000 → 001 → 002 → 003
+├─ 2. Baza sxemi ──────── Supabase SQL Editor → migrations 000 → 001 → 002 → 003 → 004
 │                          (SIRA MƏCBURİDİR — §B.2)
 │
 ├─ 3. Config ──────────── --onboard-config  (DSN + TenantId; pepper burada yaranır)
