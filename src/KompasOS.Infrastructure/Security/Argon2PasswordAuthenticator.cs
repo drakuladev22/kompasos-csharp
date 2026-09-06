@@ -134,7 +134,15 @@ public sealed class Argon2PasswordAuthenticator : IPasswordAuthenticator
                        e.must_change_password,
                        COALESCE(NULLIF(TRIM(BOTH FROM e.first_name || ' ' || e.last_name), ''), e.username, e.id::text) AS full_name,
                        e.username,
-                       COALESCE({roleExpr}, 'SELLER') AS role_code
+                       COALESCE({roleExpr}, 'SELLER') AS role_code,
+                       -- Fərdi (custom) vəzifələr üçün rol məhz bu üçlüklə həll olunur:
+                       -- kanonik kod tapılmayanda `ResolveRole` prioritet + iki bayraqla
+                       -- effektiv sistem rolunu tapır. Sütunlar canlı sxemdə mövcuddur
+                       -- (positions.priority smallint NOT NULL, is_camera_type/is_store_tier bool NOT NULL);
+                       -- `positions` sətri olmayan işçi üçün COALESCE Satıcı pilləsini verir.
+                       COALESCE(p.priority, 4)            AS role_priority,
+                       COALESCE(p.is_camera_type, FALSE)  AS role_is_camera,
+                       COALESCE(p.is_store_tier, FALSE)   AS role_is_store_tier
                 FROM kompasos.employees e
                 LEFT JOIN kompasos.positions p ON p.id = e.position_id
                 WHERE LOWER(e.username) = LOWER(@u)
@@ -154,6 +162,8 @@ public sealed class Argon2PasswordAuthenticator : IPasswordAuthenticator
             Guid? empId = null, empTenant = null, empStore = null;
             bool isActive = false, mustChange = false;
             string? fullName = null, uname = null, roleCode = null;
+            short rolePriority = 4;
+            bool roleIsCamera = false, roleIsStoreTier = false;
 
             if (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
@@ -166,6 +176,9 @@ public sealed class Argon2PasswordAuthenticator : IPasswordAuthenticator
                 fullName = r.IsDBNull(6) ? null : r.GetString(6);
                 uname = r.IsDBNull(7) ? null : r.GetString(7);
                 roleCode = r.IsDBNull(8) ? "SELLER" : r.GetString(8);
+                rolePriority = r.IsDBNull(9) ? (short)4 : r.GetInt16(9);
+                roleIsCamera = !r.IsDBNull(10) && r.GetBoolean(10);
+                roleIsStoreTier = !r.IsDBNull(11) && r.GetBoolean(11);
             }
             await r.DisposeAsync().ConfigureAwait(false);
 
@@ -219,16 +232,31 @@ public sealed class Argon2PasswordAuthenticator : IPasswordAuthenticator
             await _throttle.RegisterAttemptAsync(throttleTenant, throttleKey, success: true, PinThrottleKind.PasswordLogin, cancellationToken)
                 .ConfigureAwait(false);
 
-            // Senior review #1 fix: rol kodu artıq TƏK `RoleCodeParser` ilə oxunur.
-            // Naməlum kod → sükutla Seller-ə DÜŞMÜRÜK. Səbəb: səssiz downgrade həm
-            // istifadəçini yanlış (aşağı) səlahiyyətlə içəri buraxır, həm də səhvi
-            // gizlədir. Fail-closed: giriş rədd olunur + CRITICAL log.
-            if (!RoleCodeParser.TryParse(roleCode, out var parsedRole))
+            // Rol həlli TƏK mənbədən gedir: `SupabasePositionRepository.ResolveRole`.
+            // Sıra: kanonik kod (7 sistem rolu) → prioritet + iki bayraq (fərdi vəzifələr).
+            //
+            // BUG FIX: əvvəl burada birbaşa `RoleCodeParser.TryParse` çağırılırdı, o isə
+            // YALNIZ 7 kanonik kodu tanıyır. Halbuki məhsulun özü `PositionManagementUseCase`
+            // ilə ixtiyari kodlu fərdi vəzifə yaradır və kanonik adları QADAĞAN edir — yəni
+            // yaradılan hər custom rol (KASSIR, ANBARDAR, MÜHASİB) tərifən parser-dən keçmirdi
+            // və həmin işçi sistemə HEÇ CÜR girə bilmirdi. Eyni nəticə müştərinin mövcud
+            // (Python-un idarə etdiyi) bazasındakı kirayəçiyə xas vəzifə kodları üçün də alınırdı.
+            //
+            // Fail-closed davranış QALIR: `ResolveRole` diapazondan kənar prioritet üçün
+            // `NotSupportedException` atır — səssiz Satıcı downgrade-i yoxdur.
+            SystemRole parsedRole;
+            try
             {
-                _log.LogCritical(
-                    "UNKNOWN_ROLE_CODE '{Code}' employee={Emp} — giriş rədd edildi. " +
-                    "kompasos.positions cədvəlində rol kodunu düzəlt (kanonik: MAGAZA_MENECERI/KAMERA_NEZARETCISI/SATICI).",
-                    roleCode, empId);
+                parsedRole = Database.SupabasePositionRepository.ResolveRole(
+                    roleCode ?? string.Empty, rolePriority, roleIsCamera, roleIsStoreTier);
+            }
+            catch (NotSupportedException ex)
+            {
+                _log.LogCritical(ex,
+                    "UNKNOWN_ROLE '{Code}' priority={Priority} camera={Camera} storeTier={StoreTier} " +
+                    "employee={Emp} — giriş rədd edildi. kompasos.positions sətrində prioritet " +
+                    "0..4 aralığında olmalıdır.",
+                    roleCode, rolePriority, roleIsCamera, roleIsStoreTier, empId);
                 return new(PasswordLoginOutcome.Error,
                     DiagnosticMessage: "Hesabın rolu tanınmadı. Administratora müraciət edin.");
             }

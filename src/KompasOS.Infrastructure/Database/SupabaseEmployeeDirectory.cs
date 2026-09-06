@@ -76,11 +76,22 @@ public sealed class SupabaseEmployeeDirectory : TenantScopedRepositoryBase, IEmp
                 // İndi vahid RoleCodeParser. Naməlum kod → sətir SİYAHIYA SALINMIR:
                 // səhv rolla göstərmək istifadəçini yanıldır və seçildikdə səlahiyyət
                 // qərarına təsir edir; CRITICAL log ilə admin xəbərdar olur.
-                if (!RoleCodeParser.TryParse(rawRole, out var role))
+                // BUG FIX: əvvəl yalnız `RoleCodeParser` yoxlanırdı və fərdi vəzifəyə
+                // (KASSIR, ANBARDAR…) təyin olunmuş HƏR işçi siyahıdan sükutla düşürdü.
+                SystemRole role;
+                try
                 {
-                    _log.LogCritical(
-                        "UNKNOWN_ROLE_CODE '{Code}' employee={Emp} — işçi siyahıdan çıxarıldı. " +
-                        "kompasos.positions rol kodunu düzəlt (kanonik: MAGAZA_MENECERI/KAMERA_NEZARETCISI/SATICI).",
+                    role = SupabasePositionRepository.ResolveRole(
+                        rawRole ?? string.Empty,
+                        r.IsDBNull(5) ? (short)4 : r.GetInt16(5),
+                        !r.IsDBNull(6) && r.GetBoolean(6),
+                        !r.IsDBNull(7) && r.GetBoolean(7));
+                }
+                catch (NotSupportedException ex)
+                {
+                    _log.LogCritical(ex,
+                        "UNKNOWN_ROLE '{Code}' employee={Emp} — işçi siyahıdan çıxarıldı. " +
+                        "kompasos.positions sətrində `priority` 0..4 aralığında olmalıdır.",
                         rawRole, id);
                     continue;
                 }
@@ -130,7 +141,15 @@ public sealed class SupabaseEmployeeDirectory : TenantScopedRepositoryBase, IEmp
                COALESCE(NULLIF(TRIM(COALESCE(e.first_name, '') || ' ' || COALESCE(e.last_name, '')), ''), e.id::text),
                {roleExpr},
                {positionNameExpr},
-               e.store_id
+               e.store_id,
+               -- Fərdi (custom) vəzifə üçün rol həlli: kanonik kod tapılmayanda
+               -- `SupabasePositionRepository.ResolveRole` prioritet + iki bayraqla
+               -- effektiv sistem rolunu tapır. Bunlarsız KASSIR/ANBARDAR kimi
+               -- kirayəçiyə xas vəzifəsi olan bir sətir BÜTÜN filial siyahısını
+               -- istisna ilə dağıdırdı.
+               COALESCE(p.priority, 4)           AS role_priority,
+               COALESCE(p.is_camera_type, FALSE) AS role_is_camera,
+               COALESCE(p.is_store_tier, FALSE)  AS role_is_store_tier
           FROM kompasos.employees e
           LEFT JOIN kompasos.positions p ON p.id = e.position_id
          WHERE e.tenant_id = @tenantId
@@ -224,15 +243,28 @@ public sealed class SupabaseEmployeeDirectory : TenantScopedRepositoryBase, IEmp
                 // Naməlum/boş rol kodu SÜZÜLÜB ATILMIR (ListActiveAsync-dən fərq): atılan sətir
                 // məhz filialın meneceri ola bilər və nəticə «menecer yoxdur» kimi oxunardı —
                 // yəni səhv, amma tamamilə inandırıcı cavab. Fail-closed + göstərişli mesaj.
-                if (!RoleCodeParser.TryParse(rawRole, out var role))
+                //
+                // BUG FIX: əvvəl burada YALNIZ `RoleCodeParser` (7 kanonik kod) yoxlanırdı,
+                // yəni məhsulun özünün yaratdığı hər fərdi vəzifə (KASSIR, ANBARDAR…) bütün
+                // filial siyahısını istisna ilə dağıdırdı. İndi rol vahid mənbədən —
+                // prioritet + iki bayraq da nəzərə alınmaqla — həll olunur.
+                SystemRole role;
+                try
                 {
-                    _log.LogCritical(
-                        "UNKNOWN_ROLE_CODE '{Code}' employee={Emp} store={Store} — filialın işçi siyahısı qurula bilmədi.",
+                    role = SupabasePositionRepository.ResolveRole(
+                        rawRole ?? string.Empty,
+                        r.IsDBNull(5) ? (short)4 : r.GetInt16(5),
+                        !r.IsDBNull(6) && r.GetBoolean(6),
+                        !r.IsDBNull(7) && r.GetBoolean(7));
+                }
+                catch (NotSupportedException ex)
+                {
+                    _log.LogCritical(ex,
+                        "UNKNOWN_ROLE '{Code}' employee={Emp} store={Store} — filialın işçi siyahısı qurula bilmədi.",
                         rawRole, id, storeId);
                     throw new InvalidOperationException(
-                        $"Filialın işçisinin ({id}) vəzifə kodu tanınmır: «{rawRole ?? "(boş)"}». " +
-                        "kompasos.positions kodunu kanonik dəyərə düzəldin " +
-                        "(MAGAZA_MENECERI / KAMERA_NEZARETCISI / SATICI / HR_ADMIN / CEO / ADMIN / ROOT).");
+                        $"Filialın işçisinin ({id}) vəzifəsi tanınmır: «{rawRole ?? "(boş)"}». " +
+                        "kompasos.positions sətrində `priority` 0..4 aralığında olmalıdır.", ex);
                 }
 
                 list.Add(new EmployeeSummary(
@@ -299,7 +331,14 @@ public sealed class SupabaseEmployeeDirectory : TenantScopedRepositoryBase, IEmp
         // EmployeeSummary.StoreId şərhi) — sütun yoxdursa NULL, boş siyahı YOX.
         var storeIdExpr = columns.Contains("store_id") ? "e.store_id" : "NULL::uuid";
 
-        var selectExpr = $"SELECT e.id, COALESCE({nameExpr}, e.id::text), {roleExpr}, {positionExpr}, {storeIdExpr} " +
+        // Rol meta-üçlüyü: fərdi (custom) vəzifələr üçün `ResolveRole`-un tələb etdiyi
+        // prioritet + iki bayraq. `positions` join olunmayan sxemdə həmin sütunlar YOXDUR,
+        // ona görə sabitlə əvəzlənir (Satıcı pilləsi) — sorğu 42703 ilə sınmasın.
+        var roleMetaExpr = joinExpr.Length > 0
+            ? "COALESCE(p.priority, 4), COALESCE(p.is_camera_type, FALSE), COALESCE(p.is_store_tier, FALSE)"
+            : "4::smallint, FALSE, FALSE";
+
+        var selectExpr = $"SELECT e.id, COALESCE({nameExpr}, e.id::text), {roleExpr}, {positionExpr}, {storeIdExpr}, {roleMetaExpr} " +
                          $"FROM kompasos.employees e{joinExpr}";
         var orderLimit = " ORDER BY 2 LIMIT 200";
 

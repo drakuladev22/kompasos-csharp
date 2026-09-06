@@ -66,7 +66,16 @@ public class ShiftHandoffUseCaseTests
 
         await uc.LeaveNoteAsync(Scope(StoreA), TenantA, StoreA, Employee, "480 AZN seyfdə");
 
-        Assert.DoesNotContain(audit.Actions, a => a.Contains("480", StringComparison.Ordinal));
+        // FLAKY FIX: əvvəl «480» axtarılırdı. Audit sətri
+        // `shift_handoff.note.left:{Guid}:len=14` formasındadır və TƏSADÜFİ Guid-in
+        // hex-ində «480» ardıcıllığı çıxa bilər — test ~1-2% hallarda səbəbsiz sınırdı
+        // (bu, ölçülüb: eyni dəstin ardıcıl qaçışlarında bir dəfə qırmızı oldu).
+        //
+        // İndi yoxlama qeydin HƏRF hissəsinə baxır: Guid yalnız hex (0-9a-f) daşıyır,
+        // ona görə «AZN»/«seyfdə» heç vaxt təsadüfən uyğun gələ bilməz. Testin əsl
+        // niyyəti də elə budur — qeydin MƏTNİ audit izinə düşməsin.
+        Assert.DoesNotContain(audit.Actions, a => a.Contains("AZN", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(audit.Actions, a => a.Contains("seyfdə", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(audit.Actions, a => a.Contains(":len=14", StringComparison.Ordinal));
     }
 

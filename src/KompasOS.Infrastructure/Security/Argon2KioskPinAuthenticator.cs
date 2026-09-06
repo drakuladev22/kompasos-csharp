@@ -89,7 +89,13 @@ public sealed class Argon2KioskPinAuthenticator : IKioskPinAuthenticator
                        e.pin_hash, e.pin_failed_attempts, e.pin_locked_until,
                        COALESCE(NULLIF(TRIM(BOTH FROM e.first_name || ' ' || e.last_name), ''), e.username, e.id::text) AS full_name,
                        COALESCE({roleExpr}, 'SELLER') AS role_code,
-                       {posNameExpr} AS position_name
+                       {posNameExpr} AS position_name,
+                       -- Fərdi (custom) vəzifə üçün rol həlli üçüncü mənbədir — bax
+                       -- `SupabasePositionRepository.ResolveRole`. Kanonik kod tapılmayanda
+                       -- prioritet + iki bayraq effektiv sistem rolunu verir.
+                       COALESCE(p.priority, 4)           AS role_priority,
+                       COALESCE(p.is_camera_type, FALSE) AS role_is_camera,
+                       COALESCE(p.is_store_tier, FALSE)  AS role_is_store_tier
                 FROM kompasos.employees e
                 LEFT JOIN kompasos.positions p ON p.id = e.position_id
                 WHERE e.is_active = TRUE
@@ -114,7 +120,10 @@ public sealed class Argon2KioskPinAuthenticator : IKioskPinAuthenticator
                         LockedUntilUtc: r.IsDBNull(5) ? null : r.GetFieldValue<DateTimeOffset>(5),
                         FullName: r.IsDBNull(6) ? "—" : r.GetString(6),
                         RoleCode: r.IsDBNull(7) ? "SELLER" : r.GetString(7),
-                        PositionName: r.IsDBNull(8) ? null : r.GetString(8)));
+                        PositionName: r.IsDBNull(8) ? null : r.GetString(8),
+                        RolePriority: r.IsDBNull(9) ? (short)4 : r.GetInt16(9),
+                        RoleIsCamera: !r.IsDBNull(10) && r.GetBoolean(10),
+                        RoleIsStoreTier: !r.IsDBNull(11) && r.GetBoolean(11)));
                 }
             }
             _log.LogInformation("KIOSK_PIN_CANDIDATES tenant={T} store={S} count={C}",
@@ -171,16 +180,25 @@ public sealed class Argon2KioskPinAuthenticator : IKioskPinAuthenticator
                         DiagnosticMessage: "Hesab müvəqqəti kilidlənib.");
                 }
 
-                // Senior review #1 fix: rol kodu TƏK `RoleCodeParser` ilə oxunur. Naməlum
-                // kod sükutla Seller-ə DÜŞMÜR — kiosk axını cərimə/qayıdış təsdiqinə
-                // bağlıdır, səhv rol maliyyə nəticəsi verir. Fail-closed: giriş rədd.
-                if (!RoleCodeParser.TryParse(c.RoleCode, out var parsedRole))
+                // Rol həlli TƏK mənbədən: kanonik kod → prioritet + iki bayraq.
+                // BUG FIX: əvvəl yalnız `RoleCodeParser` (7 kanonik kod) çağırılırdı, yəni
+                // fərdi vəzifəyə (KASSIR, ANBARDAR…) təyin olunmuş işçi kioska DA girə
+                // bilmirdi — məhsulun özü isə məhz belə vəzifələr yaratmağı təklif edir.
+                // Fail-closed davranış qalır: diapazondan kənar prioritet girişi rədd edir —
+                // kiosk axını cərimə/qayıdış təsdiqinə bağlıdır, səhv rol maliyyə nəticəsi verir.
+                SystemRole parsedRole;
+                try
+                {
+                    parsedRole = Database.SupabasePositionRepository.ResolveRole(
+                        c.RoleCode, c.RolePriority, c.RoleIsCamera, c.RoleIsStoreTier);
+                }
+                catch (NotSupportedException ex)
                 {
                     await _throttle.RegisterAttemptAsync(tenantId, _machine.MachineHash, success: false, ct).ConfigureAwait(false);
-                    _log.LogCritical(
-                        "UNKNOWN_ROLE_CODE '{Code}' emp={Emp} — kiosk girişi rədd edildi. " +
-                        "kompasos.positions rol kodunu düzəlt (kanonik: MAGAZA_MENECERI/KAMERA_NEZARETCISI/SATICI).",
-                        c.RoleCode, c.Id);
+                    _log.LogCritical(ex,
+                        "UNKNOWN_ROLE '{Code}' priority={Priority} emp={Emp} — kiosk girişi rədd edildi. " +
+                        "kompasos.positions sətrində prioritet 0..4 aralığında olmalıdır.",
+                        c.RoleCode, c.RolePriority, c.Id);
                     return new(KioskAuthOutcome.InternalError, EmployeeId: c.Id,
                         DiagnosticMessage: "Hesabın rolu tanınmadı. Rəhbərliyə müraciət edin.");
                 }
@@ -213,5 +231,6 @@ public sealed class Argon2KioskPinAuthenticator : IKioskPinAuthenticator
     private sealed record Candidate(
         Guid Id, Guid TenantId, Guid? StoreId,
         string PinHash, int FailedAttempts, DateTimeOffset? LockedUntilUtc,
-        string FullName, string RoleCode, string? PositionName);
+        string FullName, string RoleCode, string? PositionName,
+        short RolePriority, bool RoleIsCamera, bool RoleIsStoreTier);
 }
