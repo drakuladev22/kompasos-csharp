@@ -190,7 +190,17 @@ public sealed class SupabaseSystemLimits : ISystemLimits
         _keyColumn = columns.Contains("limit_key") ? "limit_key"
                    : columns.Contains("key")        ? "key"
                    : null;
-        _valueColumn = columns.Contains("value")         ? "value"
+        // `limit_value` BİRİNCİ yoxlanır — canlı sxemin (Python miqrasiyalarının qurduğu)
+        // həqiqi adı budur; `limit_key` üçün də eyni üstünlük verilir (yuxarıda).
+        //
+        // BUG FIX: bu siyahıda əvvəl `limit_value` YOX idi. Cədvəldə `limit_key` tapılırdı,
+        // dəyər sütunu isə tapılmırdı → metod `false` qaytarır, yəni ADAPTER TAMAMİLƏ
+        // SÖNÜR. Nəticə: 23 Root parametrinin HEÇ BİRİ bazadan oxunmurdu, hamısı koddakı
+        // fallback dəyərində qalırdı. Root panel dəyəri saxlayırdı, DB-də sətir dəyişirdi,
+        // davranış isə dəyişmirdi — səhv «işləmir» kimi yox, «heç nə olmur» kimi görünürdü
+        // və ona görə uzun müddət nəzərdən qaçdı. Jurnalda yeganə iz bir `LogWarning` idi.
+        _valueColumn = columns.Contains("limit_value")   ? "limit_value"
+                     : columns.Contains("value")         ? "value"
                      : columns.Contains("current_value") ? "current_value"
                      : columns.Contains("string_value")  ? "string_value"
                      : null;

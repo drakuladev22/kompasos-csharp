@@ -38,6 +38,41 @@ public partial class App : Application
     private ILogger<App> _logger = NullLogger<App>.Instance;
     private string? _captureMode;
 
+    /// <summary>
+    /// <c>--capture-tenant &lt;guid&gt;</c> ilə verilən şirkət. <c>null</c> → Root (cross-tenant) sessiya.
+    ///
+    /// <para>
+    /// <b>Niyə lazım oldu:</b> capture rejimi əvvəl HƏMİŞƏ <c>TenantScope.Root</c> ilə işləyirdi.
+    /// Root sessiyada şirkət seçilməyibsə tenant-a bağlı ekranlar (Telegram, webhook, plugin,
+    /// brendinq, kampaniya, kataloq, sənəd, overtime…) data yükləyə BİLMİR — nəticədə alət
+    /// 41 ekrandan 20-si üçün boş/xətalı şəkil çıxarırdı. Yəni nə sənəd/marketinq üçün
+    /// yararlı skrinşot alınırdı, nə də «hansı ekran həqiqətən sınıqdır» sualına cavab.
+    /// </para>
+    /// <para>
+    /// İndi real şirkət ID-si veriləndə alət MÜŞTƏRİNİN gördüyü vəziyyəti render edir və
+    /// beləliklə diaqnostika dəyəri qazanır. Root rejimi qəsdən saxlanılıb — vendor
+    /// cross-tenant ekranlarını da yoxlamaq lazım ola bilər.
+    /// </para>
+    /// </summary>
+    private Guid? _captureTenantId;
+
+    /// <summary>
+    /// <c>--capture-actor &lt;guid&gt;</c> ilə verilən REAL işçi ID-si. <c>null</c> → sintetik ID.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır:</b> capture rejimi aktor kimi <c>Guid.NewGuid()</c> işlədirdi — yəni
+    /// <c>kompasos.employees</c>-də OLMAYAN bir ID. Nəticədə hər audit yazısı
+    /// <c>audit_logs.actor_id</c> xarici açarını pozurdu (<c>23503</c>), audit istisnası isə
+    /// qayda üzrə UDULMUR — ona görə onlarla ekran «yüklənmədi» kimi görünürdü. Bunlar
+    /// MƏHSUL qüsuru deyildi, alətin öz artefaktı idi və diaqnostikanı yanıltmışdı.
+    /// </para>
+    /// <para>
+    /// Real ID veriləndə audit yazısı keçir və çıxan şəkillər həqiqətən istifadəçinin
+    /// gördüyü ekranlardır — həm sənəd/marketinq skrinşotu, həm də düzgün diaqnostika üçün.
+    /// </para>
+    /// </summary>
+    private Guid? _captureActorId;
+
     /// <summary>Y-16 — UI donmasını AYRI axından ölçən nəzarətçi (bax <c>WireSessionTimeout</c> yaxınlığı).</summary>
     private KompasOS.UI.Services.MainThreadWatchdog? _uiWatchdog;
 
@@ -203,6 +238,25 @@ public partial class App : Application
             System.IO.Directory.CreateDirectory(outDir);
             // Serilog qurulmadan davam edirik — capture mode Serilog-a ehtiyac duymur.
             _captureMode = outDir;
+
+            // `--capture-tenant <guid>` — hansı şirkətin gözü ilə render edilsin.
+            // Verilməsə Root (cross-tenant) sessiya qalır; bax `_captureTenantId` şərhi.
+            var tenIdx = Array.IndexOf(e.Args, "--capture-tenant");
+            if (tenIdx >= 0 && tenIdx + 1 < e.Args.Length
+                && Guid.TryParse(e.Args[tenIdx + 1], out var capTenant)
+                && capTenant != Guid.Empty)
+            {
+                _captureTenantId = capTenant;
+            }
+
+            // `--capture-actor <guid>` — REAL işçi ID-si; bax `_captureActorId` şərhi.
+            var actIdx = Array.IndexOf(e.Args, "--capture-actor");
+            if (actIdx >= 0 && actIdx + 1 < e.Args.Length
+                && Guid.TryParse(e.Args[actIdx + 1], out var capActor)
+                && capActor != Guid.Empty)
+            {
+                _captureActorId = capActor;
+            }
         }
 
         Log.Logger = new LoggerConfiguration()
@@ -282,6 +336,14 @@ public partial class App : Application
                 // heç kim yazmırdı — il dönümündə istifadə edilməmiş günlər keçmirdi və
                 // yeni ildə sətir ümumiyyətlə yaranmırdı.
                 services.AddHostedService<KompasOS.Infrastructure.Persistence.AnnualLeaveProvisioningWorker>();
+                // İstisna motorunun DATA qatı. Əvvəl `IExceptionRepository`-nin src/ altında
+                // HEÇ BİR implementasiyası yox idi (yalnız interfeys + bir test-double), ona
+                // görə `ExceptionEngineUseCase` qurula bilmirdi. Bu, aşağıdakı worker-i
+                // resolve olunmaz edirdi və `IHost.StartAsync()`-i tamamilə DAYANDIRIRDI —
+                // yəni tək çatışmayan adapter BÜTÜN arxa-fon qatını söndürürdü.
+                services.AddSingleton<KompasOS.Core.Interfaces.IExceptionRepository,
+                    KompasOS.Infrastructure.Database.SupabaseExceptionRepository>();
+                services.AddSingleton<KompasOS.Core.Application.Exceptions.ExceptionEngineUseCase>();
                 // Aşkarlama qaydalarını İŞLƏDƏN proses: Y-34 reyestri və Y-10 qaydası
                 // yazılmışdı, lakin RunRulesAsync-i çağıran heç nə yox idi.
                 services.AddHostedService<KompasOS.Infrastructure.Exceptions.ExceptionDetectionWorker>();
@@ -1155,6 +1217,47 @@ public partial class App : Application
         // Əks halda ilk `DB_POOL_OPENED` / `DB_POOL_SWITCHED` hadisəsi `NullLogger`-ə düşər və
         // hovuz keçidi jurnalda görünməz — yəni DB switch-in uğursuzluğu səssiz qalar.
         _ = _host.Services.GetRequiredService<KompasOS.Infrastructure.Database.INpgsqlDataSourceProvider>();
+
+        // ─────────────────────────────────────────────────────────────────────────────
+        // HOSTU BAŞLAT — bunsuz QEYDİYYATDAN KEÇMİŞ HEÇ BİR ARXA-FON SERVİSİ İŞLƏMİR.
+        //
+        // BUG (bütün məhsul boyu təsir): `Host.Build()` heç nə başlatmır — o, yalnız
+        // konteyneri qurur. Kod isə `.Build()`-dan sonra YALNIZ `Services.GetRequiredService`
+        // çağırırdı, `StartAsync` isə heç yerdə YOX idi. Halbuki `OnExit` (bax aşağıda)
+        // `StopAsync` çağırır — yəni proqram heç vaxt başlatmadığı hostu «nizamlı
+        // dayandırırdı». Aşkar əlamət yox idi: nə xəta, nə log.
+        //
+        // `BackgroundService.ExecuteAsync`-i YALNIZ `IHost.StartAsync()` işə salır, ona görə
+        // bu yeddi servis prosesin ömrü boyu BİR DƏFƏ də icra olunmurdu:
+        //   OfflineBufferDrainService, PostgresOfflineBufferWorker,
+        //   AnnualLeaveProvisioningWorker, ExceptionDetectionWorker,
+        //   NtpSyncWorker, OneCSyncWorker, EvidenceUploadDrainService
+        // Nəticə: şəbəkə kəsiləndə buferə düşən davamiyyət hadisələri şəbəkə qayıdandan
+        // sonra da DB-yə köçmürdü (geri dönməz məlumat itkisi), NTP heç vaxt sorğulanmırdı
+        // (cərimə «server-təsdiqli vaxt» olmadan hesablanırdı), 1C sinxronu işə düşmürdü,
+        // illik məzuniyyət balansı il dönümündə açılmırdı.
+        //
+        // NİYƏ `Task.Run` (sinxron `GetAwaiter().GetResult()` DEYİL): `StartAsync` şəbəkəyə
+        // çıxan servisləri işə salır; UI thread-də gözləsək açılış donardı — bu isə məhz
+        // Python versiyasını qeyri-sabit edən donma sinfidir (CLAUDE.md). Faylda mövcud
+        // `_ = Task.Run(...)` naxışı ilə eynidir (pepper preload, HealthCheck).
+        //
+        // NİYƏ `LogCritical`: host qalxmasa məhsul SƏSSİZCƏ yarımçıq işləyir — bu, ilk
+        // növbədə diaqnoz edilməli haldır, xəbərdarlıq səviyyəsi azdır.
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await _host.StartAsync().ConfigureAwait(false);
+                _logger.LogInformation("HOST_STARTED — arxa fon servisləri işə düşdü.");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogCritical(ex,
+                    "HOST_START_FAILED — arxa fon servisləri işə düşmədi: offline drenaj, " +
+                    "NTP sinxronu, 1C sinxronu və məzuniyyət provisioning-i İŞLƏMİR.");
+            }
+        });
 
         // Liquid Glass komponentləri singleton PerformanceMonitor-u static locator vasitəsilə
         // əlçatan edir (UserControl-lar DI-a çıxışı olmadıqları üçün).
@@ -2704,11 +2807,22 @@ public partial class App : Application
             catch (Exception ex) { _logger?.LogError(ex, "Capture uğursuz: {Route}", route); }
         }
 
-        // İndi auth stub — qalan route-lar üçün ROOT actor set olunur.
+        // İndi auth stub — qalan route-lar üçün actor set olunur.
         // Bu YALNIZ --capture-screens rejimidir; digər axınlarda mövcud login qapısı işləyir.
-        var tenantScope = KompasOS.Core.Domain.Auth.TenantScope.Root;
+        //
+        // `--capture-tenant` veriləndə REAL şirkət scope-u qurulur — yəni alət müştərinin
+        // gördüyü ekranı render edir. Verilməyəndə Root (cross-tenant) sessiya: vendor
+        // ekranlarını yoxlamaq üçün, lakin tenant-a bağlı ekranlar orada data yükləməyəcək.
+        var tenantScope = _captureTenantId is Guid capTenantId
+            ? KompasOS.Core.Domain.Auth.TenantScope.Create(capTenantId)
+            : KompasOS.Core.Domain.Auth.TenantScope.Root;
+        _logger?.LogInformation(
+            "CAPTURE_SCOPE {Mode} tenant={Tenant} actor={Actor}",
+            _captureTenantId is null ? "ROOT (cross-tenant)" : "TENANT",
+            _captureTenantId?.ToString() ?? "-",
+            _captureActorId?.ToString() ?? "sintetik");
         actor.SetAuthenticatedActor(
-            Guid.NewGuid(),
+            _captureActorId ?? Guid.NewGuid(),
             KompasOS.Core.Domain.Auth.SystemRole.Root,
             tenantScope,
             KompasOS.Core.Domain.Auth.StoreScope.AllStores(tenantScope));
