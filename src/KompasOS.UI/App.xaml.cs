@@ -1178,9 +1178,46 @@ public partial class App : Application
                 // Wave 5 — Master License Panel UC + Vendor portları
                 services.AddSingleton<KompasOS.Core.Application.Vendor.MasterLicensePanelUseCase>();
                 services.AddSingleton<KompasOS.Core.Application.Vendor.VendorTelemetryUseCase>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IVendorSubscriptionRepository, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemorySubscriptionRepository>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IVendorTelemetryRepository, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryTelemetryRepository>();
+                // ─────────────────────────────────────────────────────────────────────
+                // VENDOR PORTLARI — REAL implementasiyalar.
+                //
+                // Əvvəl üçü də `InMemoryVendorStores.*`-a bağlı idi. Həmin sinfin ÖZ başlığı
+                // bunu qadağan edir: «Niyə istehsalatda BU İSTİFADƏ EDİLMİR … Yalnız unit
+                // test-lər üçün.» Nəticə: Master panel həmişə «0 tenant» göstərirdi,
+                // kill-switch əmri RAM-da yaranıb proses bağlananda itirdi və müştəri
+                // maşınına heç vaxt çatmırdı.
+                //
+                // TƏHLÜKƏSİZ KEÇİD: `VendorDataSource` DSN-i LAZY oxuyur (`GetAsync`),
+                // yəni vendor DB konfiqurasiya olunmayıbsa DI konteynerinin qurulması
+                // SINMIR — nasazlıq yalnız vendor ekranı açılanda, açıq mesajla üzə çıxır.
+                // Bu, sükutla RAM stub-a düşməkdən yaxşıdır: orada nasazlıq HEÇ VAXT
+                // görünmürdü.
+                // ─────────────────────────────────────────────────────────────────────
+                services.AddSingleton<KompasOS.Core.Interfaces.IVendorSubscriptionRepository, KompasOS.Infrastructure.Vendor.SupabaseVendorSubscriptionRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IVendorTelemetryRepository, KompasOS.Infrastructure.Vendor.SupabaseVendorTelemetryRepository>();
+                // `IVendorLicenseClient` (mTLS, vendor API-yə ÇIXAN port) QƏSDƏN dəyişmir:
+                // `MTlsVendorLicenseClient` KONSTRUKTORUNDA sertifikat/pin tələb edir və
+                // onlarsız istisna atır — qeydiyyata salsaq vendor infrastrukturu qurulana
+                // qədər tətbiq resolve anında çökərdi. Müştəri tərəfli lisenziya TƏTBİQİ
+                // bu porta söykənmir: o, aşağıdakı `ILicenseTenantRepository` ilə tenant-ın
+                // ÖZ bazasındakı `license_tenants` sətrindən oxunur.
                 services.AddSingleton<KompasOS.Core.Interfaces.IVendorLicenseClient, KompasOS.Infrastructure.Vendor.InMemoryVendorStores.InMemoryLicenseClient>();
+
+                // ─────────────────────────────────────────────────────────────────────
+                // LİSENZİYA TƏTBİQİ (müştəri tərəfi) — monetizasiya zənciri.
+                //
+                // `LicenseStatusUseCase` və `ILicenseTenantRepository` yazılmışdı, lakin
+                // portun HEÇ BİR implementasiyası yox idi və use-case UI-dan heç vaxt
+                // çağırılmırdı: lisenziya HEÇ YERDƏ yoxlanılmırdı. Müştəri abunəni
+                // dayandırsa belə proqram işləməyə davam edirdi.
+                // ─────────────────────────────────────────────────────────────────────
+                services.AddSingleton<KompasOS.Core.Application.Licensing.ILicenseTenantRepository,
+                    KompasOS.Infrastructure.Database.SupabaseLicenseTenantRepository>();
+                services.AddSingleton<KompasOS.Core.Application.Licensing.LicenseStatusUseCase>();
+                services.AddSingleton<KompasOS.UI.Services.ILicenseGate, KompasOS.UI.Services.LicenseGate>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Licensing.LicenseBlockedViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Licensing.LicenseBlockedView>();
+                services.AddHostedService<KompasOS.UI.Services.LicenseHeartbeatWorker>();
                 // Y-63 — Master səlahiyyəti REAL vendor bazasından yoxlanılır.
                 // Əvvəl `InMemoryMasterAuthGuard` qeydiyyatdaydı: onun whitelist-i heç vaxt
                 // doldurulmurdu, yəni `IsMasterActorAsync` HƏMİŞƏ false qaytarırdı və panel
@@ -1359,6 +1396,7 @@ public partial class App : Application
         }
 
         WireSessionTimeout(actor, nav, snackbar);
+        WireLicenseGate(nav, snackbar);
 
         // Y-16 — UI donmasının aşkarlanması. Nəzarətçi AYRI axındadır: `PerformanceMonitor`
         // `CompositionTarget.Rendering`-ə abunə olduğu üçün UI donanda o da susurdu, yəni
@@ -1537,6 +1575,71 @@ public partial class App : Application
             _logger.LogError(ex, "MASTER_PANEL_OPEN_FAILED");
             snackbar.Enqueue("Master panel açılmadı — jurnala baxın.");
         }
+    }
+
+    /// <summary>
+    /// Lisenziya qapısını naviqasiyaya bağlayır: vəziyyət «istifadə edilə bilməz» olan kimi
+    /// tətbiq bloklama ekranına keçir, bərpa olunanda isə geri qayıdır.
+    ///
+    /// <para>
+    /// <b>Niyə burada, ViewModel-də deyil:</b> qərar TƏK yerdə verilməlidir. Bloklama ekranı
+    /// da özü buraxılış qərarı versəydi, iki tərəf fərqli nəticəyə gələ bilərdi — ekran
+    /// «keçdi» sanar, naviqasiya isə bloklanmış qalardı.
+    /// </para>
+    /// <para>
+    /// <b>Niyə `--capture-screens`-də söndürülür:</b> skrinşot rejimi bütün marşrutları
+    /// ardıcıl gəzir; bloklama işə düşsəydi hər kadr bloklama ekranını göstərərdi.
+    /// </para>
+    /// </summary>
+    private void WireLicenseGate(NavigationService nav, MaterialDesignThemes.Wpf.SnackbarMessageQueue snackbar)
+    {
+        if (_captureMode is not null) return;
+
+        var gate = _host!.Services.GetService<KompasOS.UI.Services.ILicenseGate>();
+        if (gate is null)
+        {
+            _logger.LogWarning("ILicenseGate qeydiyyatdan keçməyib — lisenziya tətbiq olunmur.");
+            return;
+        }
+
+        // Bloklamadan ƏVVƏLKİ marşrut yadda saxlanılır ki, lisenziya bərpa olunanda
+        // istifadəçi məhz işlədiyi ekrana qayıtsın, «login»-ə atılmasın.
+        string? routeBeforeBlock = null;
+
+        gate.Changed += (_, _) =>
+        {
+            var d = System.Windows.Application.Current?.Dispatcher;
+            if (d is null) return;
+            d.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    if (gate.IsBlocked)
+                    {
+                        if (nav.CurrentRoute == "license-blocked") return;
+                        routeBeforeBlock = nav.CurrentRoute;
+                        _logger.LogWarning(
+                            "LICENSE_BLOCK_ENGAGED əvvəlki marşrut={Route} — {Text}",
+                            routeBeforeBlock ?? "-", gate.StatusText);
+                        nav.NavigateTo("license-blocked");
+                    }
+                    else if (nav.CurrentRoute == "license-blocked")
+                    {
+                        _logger.LogInformation("LICENSE_BLOCK_RELEASED — {Text}", gate.StatusText);
+                        snackbar.Enqueue("Lisenziya yenidən aktivdir.");
+                        nav.NavigateTo(routeBeforeBlock ?? "login");
+                        routeBeforeBlock = null;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Naviqasiya nasazlığı tətbiqi ÖLDÜRMƏMƏLİDİR: `Changed` arxa-fon
+                    // axınından gəlir və buradan sızan istisna `UnobservedTaskException`
+                    // ilə prosesi bağlayardı.
+                    _logger.LogError(ex, "LICENSE_GATE_NAVIGATION_FAILED");
+                }
+            }));
+        };
     }
 
     private void WireSessionTimeout(

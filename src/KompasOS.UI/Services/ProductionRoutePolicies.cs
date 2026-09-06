@@ -42,6 +42,12 @@ public static class ProductionRoutePolicies
         new("recovery", typeof(Views.Recovery.RecoveryView), RouteAccessPolicy.PreAuth),
         new("onboarding", typeof(Views.Onboarding.FirstRunSetupWizard), RouteAccessPolicy.PreAuth),
 
+        // Lisenziya bloklaması. `PreAuth` QƏSDƏNdir: müddəti bitmiş quraşdırmada istifadəçi
+        // login ola bilməməlidir, yəni ekran authentication-dan ƏVVƏL əlçatan olmalıdır.
+        // Səlahiyyət qapısı burada mənasızdır — ekran heç bir məlumat göstərmir, yalnız
+        // vəziyyəti və «yenidən yoxla» düyməsini.
+        new("license-blocked", typeof(Views.Licensing.LicenseBlockedView), RouteAccessPolicy.PreAuth),
+
         // ── Hər authenticated işçi üçün ──────────────────────────────────────
         new("kiosk", typeof(Views.Kiosk.KioskMainView), RouteAccessPolicy.AuthenticatedOnly),
         new("profile", typeof(Views.Profile.EmployeeProfileView), RouteAccessPolicy.AuthenticatedOnly),
