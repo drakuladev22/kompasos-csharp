@@ -349,8 +349,16 @@ public sealed class LeaveVerificationUseCase
                 .GetIntAsync(scope, SystemLimitKey.MonthlyLeaveMinutesLimit, ct).ConfigureAwait(false);
             if (monthlyLimit > 0)
             {
+                // Ay pəncərəsi ETİKETLƏ EYNİ təqvimdə qurulur — hər ikisi `tz`-dən.
+                // Ofset ayın öz başlanğıcına görə alınır ki, yay/qış keçidi olan
+                // qurşaqlarda sərhəd bir saat sürüşməsin.
+                var startLocal = new DateTime(usageDate.Year, usageDate.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+                var endLocal = startLocal.AddMonths(1);
+                var monthStartUtc = new DateTimeOffset(startLocal, tz.GetUtcOffset(startLocal)).ToUniversalTime();
+                var monthEndUtc = new DateTimeOffset(endLocal, tz.GetUtcOffset(endLocal)).ToUniversalTime();
+
                 var used = await _quotas
-                    .GetMonthlyUsedMinutesAsync(scope, employeeId, usageDate.Year, usageDate.Month, ct)
+                    .GetMonthlyUsedMinutesAsync(scope, employeeId, monthStartUtc, monthEndUtc, ct)
                     .ConfigureAwait(false);
                 if (Domain.Leaves.LeaveQuotaPolicy.WouldExceedMonthlyLimit(monthlyLimit, used, requestedMinutes))
                 {

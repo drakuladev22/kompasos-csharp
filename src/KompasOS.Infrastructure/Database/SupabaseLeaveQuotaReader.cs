@@ -139,18 +139,25 @@ public sealed class SupabaseLeaveQuotaReader : TenantScopedRepositoryBase, ILeav
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Aralıq artıq MÜTLƏQdir (UTC) — qurşaq hesablaması çağırandadır (bax
+    /// <see cref="ILeaveQuotaReader.GetMonthlyUsedMinutesAsync"/>). Əvvəl bu metod il/ay
+    /// alıb onu `TimeSpan.Zero` ilə UTC yarımgecəsinə çevirirdi, halbuki etiket mağazanın
+    /// YERLİ günündən gəlirdi — iki fərqli təqvim ay sərhədində boşluq yaradırdı.
+    /// </summary>
     public async Task<int> GetMonthlyUsedMinutesAsync(
-        TenantScope tenantScope, Guid employeeId, int year, int month,
+        TenantScope tenantScope, Guid employeeId,
+        DateTimeOffset monthStartUtc, DateTimeOffset monthEndUtc,
         CancellationToken cancellationToken = default)
     {
         AssertTenantScope(tenantScope);
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
 
-        // Ay sərhədləri YARI-AÇIQdır: [ayın 1-i, növbəti ayın 1-i). «Ayın son günü 23:59:59»
-        // yazsaydıq, həmin saniyədən sonrakı sətirlər heç bir aya düşməzdi.
-        var monthStart = new DateTimeOffset(year, month, 1, 0, 0, 0, TimeSpan.Zero);
-        var monthEnd = monthStart.AddMonths(1);
+        // Sərhədlər YARI-AÇIQdır: [start, end). «Ayın son günü 23:59:59» yazsaydıq,
+        // həmin saniyədən sonrakı sətirlər heç bir aya düşməzdi.
+        var monthStart = monthStartUtc.ToUniversalTime();
+        var monthEnd = monthEndUtc.ToUniversalTime();
 
         await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(SelectMonthlyUsedSql, session.Connection);

@@ -52,9 +52,16 @@ internal sealed class TestLeaveQuotas : ILeaveQuotaReader
         return Task.CompletedTask;
     }
 
+    /// <summary>Sorğulanan aralıq — testlər qurşaq hesabını buradan yoxlayır.</summary>
+    public (DateTimeOffset Start, DateTimeOffset End)? LastMonthWindow { get; private set; }
+
     public Task<int> GetMonthlyUsedMinutesAsync(
-        TenantScope scope, Guid employeeId, int year, int month, CancellationToken ct = default)
-        => Task.FromResult(MonthlyUsedMinutes);
+        TenantScope scope, Guid employeeId,
+        DateTimeOffset monthStartUtc, DateTimeOffset monthEndUtc, CancellationToken ct = default)
+    {
+        LastMonthWindow = (monthStartUtc, monthEndUtc);
+        return Task.FromResult(MonthlyUsedMinutes);
+    }
 
     public Task<string?> GetStoreTimeZoneAsync(TenantScope scope, Guid storeId, CancellationToken ct = default)
         => Task.FromResult(StoreTimeZone);

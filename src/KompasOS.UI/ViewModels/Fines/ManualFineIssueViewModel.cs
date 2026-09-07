@@ -64,6 +64,29 @@ public partial class ManualFineIssueViewModel : ObservableObject
     /// <summary>Seçilmiş foto faylının yolu — yalnız göndərişə qədər yaddaşda.</summary>
     [ObservableProperty] private string? _evidenceFilePath;
 
+    /// <summary>
+    /// GÖNDƏRİŞ AÇARI — D7 ikiqat-göndəriş zəmanətinin GUI yarısı.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> açar göndərmə anında <c>Guid.NewGuid()</c> ilə yaradılırdı, yəni
+    /// HƏR klik yeni açarla gəlirdi və <c>FindByIdempotencyKeyAsync</c> heç vaxt uyğunluq
+    /// tapa bilmirdi. Aqreqatın müqaviləsi (<c>Fine.IdempotencyKey</c>) bunun ƏKSİNİ deyir:
+    /// açar «GUI FORMA AÇILANDA bir dəfə yaradılır». Şəbəkə taymautu / yenidən cəhd
+    /// ikinci cərimə yazırdı — yəni zəmanət faktiki olaraq ölü idi. <c>IsBusy</c> yalnız
+    /// EYNİ prosesdəki ikiqat kliki tutur, təkrar cəhdi yox.
+    /// </para>
+    /// <para>
+    /// <b>Niyə məzmun dəyişəndə YENİLƏNİR:</b> əks halda operator xətadan sonra məbləği
+    /// və ya işçini düzəldib göndərsə, köhnə açar <c>FindByIdempotencyKeyAsync</c> ilə
+    /// ƏVVƏLKİ cəriməni qaytarardı və ekran «yazıldı» deyərdi — düzəliş isə heç vaxt
+    /// DB-yə getməzdi. Açar məhz sətrin MƏZMUNUNA bağlıdır.
+    /// </para>
+    /// </summary>
+    private Guid _submissionKey = Guid.NewGuid();
+
+    /// <summary>Forma məzmunu göndərişdən sonra dəyişdi — növbəti göndəriş YENİ sətirdir.</summary>
+    private void InvalidateSubmissionKey() => _submissionKey = Guid.NewGuid();
+
     public string EvidenceFileName =>
         string.IsNullOrEmpty(EvidenceFilePath) ? "Foto seçilməyib" : Path.GetFileName(EvidenceFilePath);
 
@@ -100,7 +123,11 @@ public partial class ManualFineIssueViewModel : ObservableObject
         && !string.IsNullOrWhiteSpace(EvidenceFilePath)
         && TryParseAmount(out _);
 
-    partial void OnSelectedEmployeeChanged(EmployeeSummary? value) => OnPropertyChanged(nameof(CanIssue));
+    partial void OnSelectedEmployeeChanged(EmployeeSummary? value)
+    {
+        InvalidateSubmissionKey();
+        OnPropertyChanged(nameof(CanIssue));
+    }
     /// <summary>
     /// Növ seçiləndə məbləğ KATALOQDAN doldurulur — operator onu yaza bilmir.
     ///
@@ -123,7 +150,11 @@ public partial class ManualFineIssueViewModel : ObservableObject
 
         OnPropertyChanged(nameof(CanIssue));
     }
-    partial void OnAmountTextChanged(string value) => OnPropertyChanged(nameof(CanIssue));
+    partial void OnAmountTextChanged(string value)
+    {
+        InvalidateSubmissionKey();
+        OnPropertyChanged(nameof(CanIssue));
+    }
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanIssue));
 
     partial void OnEvidenceFilePathChanged(string? value)
@@ -200,19 +231,22 @@ public partial class ManualFineIssueViewModel : ObservableObject
             //    əks halda sübutsuz pul kəsintisi yaranardı.
             var bytes = await File.ReadAllBytesAsync(EvidenceFilePath!).ConfigureAwait(true);
             var drive = _driveScopes.Create(scope, scope.TenantId);
+            // Sübut növbəsi də TƏKRAR-TƏHLÜKƏSİZ olmalıdır: `Guid.NewGuid()` hər cəhddə
+            // yeni yükləmə sətri yaradırdı, yəni bir cərimə üçün eyni foto dəfələrlə
+            // Drive-a gedirdi. Sahib açarı göndəriş açarından törəyir.
             var evidenceKey = await drive.Queue.EnqueueAsync(
-                scope.TenantId, UploadOwnerType.Fine, ownerId: Guid.NewGuid().ToString("N"),
+                scope.TenantId, UploadOwnerType.Fine, ownerId: _submissionKey.ToString("N"),
                 storeId: storeId, fileName: Path.GetFileName(EvidenceFilePath!),
                 content: bytes, takenAtUtc: now, nowUtc: now).ConfigureAwait(true);
 
-            // 2) Cərimə. `idempotencyKey` FORMA AÇILIŞINDA deyil, burada yaradılır və hər
-            //    uğurlu göndərişdən sonra forma təmizlənir — ikiqat klik eyni açarla gəlir,
-            //    çünki `IsBusy` ikinci çağırışı bloklayır.
+            // 2) Cərimə. Açar FORMA SƏVİYYƏSİNDƏDİR (`_submissionKey`) — bax həmin sahənin
+            //    şərhinə: eyni məzmunun təkrar göndərilməsi eyni açarla gəlir və use case
+            //    mövcud cəriməni qaytarır; məzmun dəyişəndə isə açar yenilənir.
             var fine = await _fines.IssueManualAsync(
                 _actor.CurrentStoreScope, scope.TenantId, SelectedEmployee.Id, storeId,
                 _actor.ActorId, SelectedFineType.Id, new Money(amount),
                 photoEvidenceUrl: evidenceKey,
-                idempotencyKey: Guid.NewGuid()).ConfigureAwait(true);
+                idempotencyKey: _submissionKey).ConfigureAwait(true);
 
             StatusMessage = $"Cərimə yazıldı (№ {fine.Id:N}). Foto yükləmə növbəsindədir.";
             ResetForm();
@@ -243,7 +277,14 @@ public partial class ManualFineIssueViewModel : ObservableObject
         SelectedEmployee = null;
         AmountText = string.Empty;
         EvidenceFilePath = null;
+
+        // Növbəti cərimə YENİ sətirdir. `OnSelectedEmployeeChanged` onsuz da açarı
+        // yeniləyir, lakin buradakı açıq çağırış sıradan asılı olmamağı təmin edir.
+        InvalidateSubmissionKey();
     }
+
+    /// <summary>Test görünüşü — göndərişdə istifadə olunan açar.</summary>
+    internal Guid SubmissionKey => _submissionKey;
 
     /// <summary>
     /// Operatorun mağazası. <see cref="StoreScope"/> TƏK mağaza daşımırsa <c>null</c> —

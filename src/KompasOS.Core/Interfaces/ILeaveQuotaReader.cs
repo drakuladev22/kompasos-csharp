@@ -53,9 +53,22 @@ public interface ILeaveQuotaReader
     /// <summary>
     /// Həmin ayda işçinin istifadə etdiyi icazə dəqiqələrinin CƏMİ
     /// (<c>leave_requests.total_minutes</c>, tamamlanmış sətirlər).
+    ///
+    /// <para>
+    /// <b>Niyə il/ay DEYİL, mütləq aralıq:</b> əvvəl imza <c>(int year, int month)</c> idi
+    /// və çağıran ay etiketini mağazanın YERLİ günündən çıxarırdı (Y-26), Infrastructure
+    /// isə həmin etiketi UTC yarımgecəsinə çevirirdi. İki fərqli təqvim: Bakıda (UTC+4)
+    /// ayın 1-i 00:00–04:00 arasındakı icazələr ÖNCƏKİ UTC ayına düşdüyü üçün nə köhnə,
+    /// nə yeni aya sayılırdı — həmin saatlarda aylıq hədd faktiki olaraq işləmirdi.
+    /// İndi «ay» anlayışının yeganə mənbəyi çağırandır (mağazanın qurşağı), port isə
+    /// sadəcə verilmiş [start, end) UTC aralığını sorğulayır — qat sırası da pozulmur.
+    /// </para>
     /// </summary>
+    /// <param name="monthStartUtc">Ayın YERLİ başlanğıcının UTC qarşılığı (daxil).</param>
+    /// <param name="monthEndUtc">Növbəti ayın YERLİ başlanğıcının UTC qarşılığı (xaric).</param>
     Task<int> GetMonthlyUsedMinutesAsync(
-        TenantScope tenantScope, Guid employeeId, int year, int month,
+        TenantScope tenantScope, Guid employeeId,
+        DateTimeOffset monthStartUtc, DateTimeOffset monthEndUtc,
         CancellationToken cancellationToken = default);
 
     /// <summary>

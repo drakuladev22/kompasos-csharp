@@ -172,6 +172,60 @@ public class ManualFineIssueViewModelTests
         Assert.Equal(new Money(10m), fine.Amount);
     }
 
+    /// <summary>
+    /// TAPINTI #3 — <b>idempotentlik açarı forma səviyyəsindədir, klik səviyyəsində yox.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> açar göndərmə anında <c>Guid.NewGuid()</c> ilə yaradılırdı, yəni
+    /// HƏR cəhd yeni açarla gedirdi və <c>FindByIdempotencyKeyAsync</c> heç vaxt uyğunluq
+    /// tapmırdı. Şəbəkə taymautundan sonra təkrar cəhd İKİNCİ cərimə yazırdı — D7
+    /// zəmanətinin GUI yarısı faktiki olaraq ölü idi. <c>IsBusy</c> yalnız eyni prosesdəki
+    /// ikiqat kliki tutur.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task The_idempotency_key_is_stable_across_retries_of_the_same_content()
+    {
+        using var f = new Fixture();
+        FillValidForm(f);
+
+        var before = f.Vm.SubmissionKey;
+        await f.Vm.IssueCommand.ExecuteAsync(null);
+
+        var fine = Assert.Single(f.Fines.Saved);
+        Assert.Equal(before, fine.IdempotencyKey);
+    }
+
+    /// <summary>
+    /// Məzmun DƏYİŞƏNDƏ açar yenilənir — əks halda operator xətadan sonra işçini düzəldib
+    /// göndərsə, köhnə açar ƏVVƏLKİ cəriməni qaytarardı və ekran «yazıldı» deyərdi,
+    /// halbuki düzəliş heç vaxt DB-yə getməzdi.
+    /// </summary>
+    [Fact]
+    public void Changing_the_form_content_starts_a_new_submission_key()
+    {
+        using var f = new Fixture();
+        FillValidForm(f);
+        var first = f.Vm.SubmissionKey;
+
+        f.Vm.SelectedEmployee = new EmployeeSummary(Guid.NewGuid(), "Başqa işçi", SystemRole.Seller, null, Store);
+
+        Assert.NotEqual(first, f.Vm.SubmissionKey);
+    }
+
+    /// <summary>Uğurlu göndərişdən sonra da YENİ açar — növbəti cərimə ayrı sətirdir.</summary>
+    [Fact]
+    public async Task A_successful_issue_starts_a_new_submission_key()
+    {
+        using var f = new Fixture();
+        FillValidForm(f);
+        var used = f.Vm.SubmissionKey;
+
+        await f.Vm.IssueCommand.ExecuteAsync(null);
+
+        Assert.NotEqual(used, f.Vm.SubmissionKey);
+    }
+
     /// <summary>Uğurdan sonra forma təmizlənir — növbəti pozuntu üçün hazır olsun.</summary>
     [Fact]
     public async Task Form_resets_after_a_successful_issue()

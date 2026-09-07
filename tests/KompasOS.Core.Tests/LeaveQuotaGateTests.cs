@@ -34,10 +34,14 @@ public class LeaveQuotaGateTests
     private static readonly Guid LunchType = Guid.Parse("dddddddd-0000-0000-0000-000000000004");
     private static readonly DateTimeOffset T0 = new(2026, 3, 10, 9, 0, 0, TimeSpan.Zero);
 
+    /// <summary>1 mart 2026, 01:00Z — Bakıda (UTC+4) artıq 05:00, yəni MART.</summary>
+    private static readonly DateTimeOffset MarchFirstEarly = new(2026, 3, 1, 1, 0, 0, TimeSpan.Zero);
+
     private static LeaveVerificationUseCase Make(
-        ILeaveQuotaReader quotas, QuotaLimits limits, Repo? repo = null)
+        ILeaveQuotaReader quotas, QuotaLimits limits, Repo? repo = null,
+        DateTimeOffset? clockAt = null)
     {
-        var clock = new FixedClock(T0);
+        var clock = new FixedClock(clockAt ?? T0);
         return new LeaveVerificationUseCase(
             repo ?? new Repo(), clock, new NoopDispatcher(), new NoopAudit(),
             new FineIssuanceUseCase(new StubFineRepo(), new NoopDispatcher(), clock, new NoopAudit(),
@@ -237,6 +241,37 @@ public class LeaveQuotaGateTests
         Assert.NotNull(result.Request);
     }
 
+    /// <summary>
+    /// TAPINTI #15 / #24 — <b>aylıq pəncərə mağazanın qurşağında qurulur.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> ay ETİKETİ mağazanın YERLİ günündən çıxarılırdı (Y-26), ay
+    /// PƏNCƏRƏSİ isə Infrastructure-də <c>TimeSpan.Zero</c> ilə UTC yarımgecəsindən.
+    /// İki fərqli təqvim: Bakıda (UTC+4) ayın 1-i yerli 00:00–04:00 arasındakı icazələr
+    /// UTC-də hələ ÖNCƏKİ aydadır, etiket isə artıq YENİ aydır — həmin sətirlər nə köhnə,
+    /// nə yeni aya sayılırdı və aylıq hədd o saatlarda faktiki olaraq işləmirdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Monthly_window_is_built_in_the_store_timezone_not_utc()
+    {
+        // Server vaxtı: 1 mart 2026, 01:00Z → Bakıda artıq 05:00, YƏNİ mart ayı.
+        var quotas = new TestLeaveQuotas { MonthlyUsedMinutes = 0, StoreTimeZone = "Asia/Baku" };
+        var uc = Make(quotas, new QuotaLimits(monthlyMinutes: 300), clockAt: MarchFirstEarly);
+
+        await Open(uc, null, allowance: 30);
+
+        Assert.NotNull(quotas.LastMonthWindow);
+        var window = quotas.LastMonthWindow!.Value;
+
+        // Mart ayının YERLİ başlanğıcı = 28 fevral 20:00Z (UTC+4).
+        Assert.Equal(new DateTimeOffset(2026, 2, 28, 20, 0, 0, TimeSpan.Zero), window.Start);
+        Assert.Equal(new DateTimeOffset(2026, 3, 31, 20, 0, 0, TimeSpan.Zero), window.End);
+
+        // Səhv davranış UTC yarımgecəsi verirdi (1 mart 00:00Z) — həmin 4 saatlıq zolaq itirdi.
+        Assert.NotEqual(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero), window.Start);
+    }
+
     // ─────────────── saf siyasət ───────────────
 
     [Theory]
@@ -318,7 +353,7 @@ public class LeaveQuotaGateTests
             => throw new InvalidOperationException("baza əlçatmazdır");
         public Task RecordBreakStartedAsync(TenantScope s, Guid e, DateOnly d, BreakKind k, DateTimeOffset at, CancellationToken ct = default)
             => Task.CompletedTask;
-        public Task<int> GetMonthlyUsedMinutesAsync(TenantScope s, Guid e, int y, int m, CancellationToken ct = default)
+        public Task<int> GetMonthlyUsedMinutesAsync(TenantScope s, Guid e, DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
             => throw new InvalidOperationException("baza əlçatmazdır");
         public Task<string?> GetStoreTimeZoneAsync(TenantScope s, Guid st, CancellationToken ct = default)
             => Task.FromResult<string?>("Asia/Baku");
@@ -334,7 +369,7 @@ public class LeaveQuotaGateTests
             => Task.FromResult(0);
         public Task RecordBreakStartedAsync(TenantScope s, Guid e, DateOnly d, BreakKind k, DateTimeOffset at, CancellationToken ct = default)
             => throw new InvalidOperationException("sayğac yazıla bilmədi");
-        public Task<int> GetMonthlyUsedMinutesAsync(TenantScope s, Guid e, int y, int m, CancellationToken ct = default)
+        public Task<int> GetMonthlyUsedMinutesAsync(TenantScope s, Guid e, DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
             => Task.FromResult(0);
         public Task<string?> GetStoreTimeZoneAsync(TenantScope s, Guid st, CancellationToken ct = default)
             => Task.FromResult<string?>("Asia/Baku");

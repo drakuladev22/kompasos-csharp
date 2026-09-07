@@ -322,11 +322,25 @@ public sealed class ShiftSwapUseCase
             return new ShiftSwapResult(ShiftSwapOutcome.InvalidState, request);
         }
 
-        await _repo.SaveAsync(request, ct).ConfigureAwait(false);
-        await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-
+        // ── SIRA QƏSDƏN BELƏDİR: MATRİS ƏVVƏL, STATUS SONRA ────────────────────────
+        //
         // Bölmə 3: təsdiqdən sonra təqvim yenilənir. Sorğuda iş rejimi göstərilməyibsə bu,
         // «həmin gün işləmək istəmirəm» deməkdir → istirahət günü.
+        //
+        // <b>Nə sınmışdı:</b> əvvəl `SaveAsync` (status = Approved) BİRİNCİ gedirdi və
+        // matris yazısı sonra. `ApplyAssignmentAsync` isə açıq istisna ata bilir (bağlantı
+        // yoxdursa) — bu halda sorğu «Təsdiqləndi» kimi KOMMİT olunmuş qalırdı, matris isə
+        // köhnə. Təkrar cəhd struktur olaraq bağlıdır (`RequirePending` → ikinci təsdiq
+        // `InvalidState` qaytarır), yəni vəziyyət ƏLLƏ DÜZƏLƏ BİLMİRDİ.
+        //
+        // Yeni sıra kompensasiya tələb etmir, çünki matris yazısı İDEMPOTENTdir
+        // (`SaveAssignmentAsync` → `ON CONFLICT (employee_id, shift_date) DO UPDATE`):
+        // matris yazılıb `SaveAsync` sınsa, sorğu `PendingApproval` qalır və HR-in təkrar
+        // «Təsdiqlə» kliki eyni təyinatı yenidən yazıb statusu kommit edir. Tərs
+        // istiqamətdə isə «status təsdiqli, matris köhnə» vəziyyəti artıq yarana bilmir.
+        //
+        // Hadisə dispatch-i `SaveAsync`-dən SONRA qalır (CLAUDE.md §6): commit olmamış
+        // dəyişiklik heç vaxt yayılmır.
         ShiftChangeResult? change = null;
         if (_planning is not null)
         {
@@ -340,6 +354,9 @@ public sealed class ShiftSwapUseCase
         {
             await _audit.WriteAsync("swap.approve.matrix_skipped", approverId, scope, ct).ConfigureAwait(false);
         }
+
+        await _repo.SaveAsync(request, ct).ConfigureAwait(false);
+        await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
 
         await _audit.WriteAsync(
             $"swap.approve.granted:{request.Id}:{request.TargetDate:yyyy-MM-dd}", approverId, scope, ct)
