@@ -198,6 +198,12 @@ public partial class FinesReviewViewModel : ObservableObject
         // sətirlər ümumiyyətlə mövcud olmur.
         if (!CanReviewAppeals) return string.Empty;
 
+        // Root (cross-tenant) sessiya: etiraz növbəsi BİR şirkətin sənədidir və
+        // `TenantScope.Create(Root sentinel)` AÇIQ istisna atır. Əvvəl bu, ekranda izahsız
+        // «Xəta: log-a baxın» kimi görünürdü — səbəbi jurnalda axtarmaq lazım gəlirdi.
+        if (_actor.CurrentScope.IsRoot)
+            return "Etiraz növbəsi bir şirkətin sənədidir — Root sessiyasında göstərilmir.";
+
         try
         {
             var list = await _appeals.ListUndecidedAsync(_actor.CurrentScope.TenantId, _actor.ActorId);

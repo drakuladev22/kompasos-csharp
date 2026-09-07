@@ -713,6 +713,10 @@ public partial class App : Application
                 // «Filial köçürmə sorğusu» kartı + EmployeeTransferUseCase.
                 services.AddSingleton<KompasOS.Core.Interfaces.IEmployeeTransferRepository,
                     KompasOS.Infrastructure.Database.SupabaseEmployeeTransferRepository>();
+                // Use-case-in ÖZÜ qeydiyyatdan keçməmişdi: yalnız anbar yazılmışdı. Nəticədə
+                // `EmployeeSelfServiceActions` (kioskdakı köçürmə kartı) ilk resolve anında
+                // «Unable to resolve service» ilə çökürdü. Skrinşot aləti bunu üzə çıxardı.
+                services.AddSingleton<KompasOS.Core.Application.Employees.EmployeeTransferUseCase>();
                 // «Açıq növbələr» kartı. `TryClaimAsync` şərti UPDATE-dir — «ilk basan qazanır»
                 // yarışının qapağı DB sətrindədir, tətbiq tərəfində deyil.
                 services.AddSingleton<KompasOS.Core.Interfaces.IOpenShiftRepository,
@@ -3136,7 +3140,16 @@ public partial class App : Application
         var actor = _host!.Services.GetRequiredService<ICurrentActorContext>();
 
         // Əvvəl UNAUTH route-lar — AppHeader/AppSidebar/AppStatusBar gizli olsun deyə.
-        var preAuthRoutes = new[] { "login", "recovery", "onboarding" };
+        //
+        // SİYAHI ARTIQ ƏL İLƏ YAZILMIR (#84-lə eyni sinif qüsur): əvvəl həm bu, həm aşağıdakı
+        // massiv sabit idi və `ProductionRoutePolicies.All`-dan SÜRÜŞMÜŞDÜ — yeni əlavə edilən
+        // hər ekran skrinşot alətindən kənarda qalırdı, yəni orada gizlənən runtime qüsuru
+        // (məs. təyin olunmamış XAML resurs açarı, sınmış binding) heç vaxt görünmürdü.
+        // İndi mənbə TƏKDİR və sürüşmə struktur olaraq mümkün deyil.
+        var preAuthRoutes = KompasOS.UI.Services.ProductionRoutePolicies.All
+            .Where(r => r.Policy.PreAuthAllowed)
+            .Select(r => r.Route)
+            .ToArray();
         await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
         foreach (var route in preAuthRoutes)
         {
@@ -3170,30 +3183,12 @@ public partial class App : Application
             tenantScope,
             KompasOS.Core.Domain.Auth.StoreScope.AllStores(tenantScope));
 
-        var routes = new[]
-        {
-            // Root/admin
-            "admin", "analytics", "root",
-            // HR/Users
-            "users", "positions", "profile", "documents", "employees", "backup", "stores",
-            // Ops/POS
-            "catalog", "sales-review", "sync-conflicts", "fine-management", "fines-review", "campaigns",
-            "announcements", "tasks", "task-review",
-            // Integration
-            "erp", "telegram", "webhooks", "plugins", "db-switch",
-            // Wave 3
-            "branding", "staffing", "compliance", "overtime", "pos-thresholds",
-            "shift-matrix",
-            // Wave 4
-            "audit", "support-inbox", "dev-console", "dashboard-builder", "digest-config", "benchmark", "plugin-wizard",
-            "monthly-reports", "leave-verification", "daily-attendance",
-            // STEP C təsdiq növbəsi + lisenziya bloklaması. Siyahı natamam qaldıqda
-            // skrinşot aləti həmin ekranları HEÇ VAXT render etmir — yəni orada gizlənən
-            // runtime qüsuru (məs. təyin olunmamış XAML resurs açarı) görünmür.
-            "attendance-approval", "license-blocked",
-            // Kiosk (MainWindow-un daxilində — ayrı KioskWindow deyil)
-            "kiosk", "camera-picker",
-        };
+        // Qalan HƏR marşrut — eyni tək mənbədən. `license-blocked` PreAuth-dur, ona görə
+        // yuxarıdakı dövrədə artıq çəkilib və burada təkrarlanmır.
+        var routes = KompasOS.UI.Services.ProductionRoutePolicies.All
+            .Where(r => !r.Policy.PreAuthAllowed)
+            .Select(r => r.Route)
+            .ToArray();
 
         await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
         foreach (var route in routes)

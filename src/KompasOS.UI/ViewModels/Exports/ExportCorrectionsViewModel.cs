@@ -82,6 +82,15 @@ public partial class ExportCorrectionsViewModel : ObservableObject
         StatusMessage = null;
         try
         {
+            // Root (cross-tenant) sessiya: düzəlişlər bir şirkətin sənədidir və
+            // `TenantScope.Create(Root sentinel)` AÇIQ istisna atır. Yoxlama olmasaydı ekran
+            // izahsız xəta göstərərdi.
+            if (_actor.ActingScope.IsRoot)
+            {
+                StatusMessage = "İxrac düzəlişləri bir şirkətin sənədidir — Root sessiyasında açıla bilmir.";
+                return;
+            }
+
             var tenantId = _actor.ActingScope.TenantId;
             var rows = await _useCase.ListCorrectionsAsync(
                 tenantId,

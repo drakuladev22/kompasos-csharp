@@ -224,7 +224,13 @@ public sealed class OneCSyncWorker : BackgroundService
             SELECT id, tenant_id, server_name, host, port, use_https, infobase, username,
                    password_encrypted, connector_type, sync_interval_seconds, consecutive_failures
               FROM kompasos.erp_servers
-             WHERE status <> 'DISABLED'
+             -- `DISABLED` bu enum-un etiketi DEYİL: `kompasos.erp_server_status` yalnız
+             -- ACTIVE/INACTIVE/ERROR daşıyır. Köhnə şərt hər tikdə 22P02 ilə düşürdü, yəni
+             -- 1C sinxronu HEÇ VAXT işləmirdi — server siyahısı oxuna bilmədiyi üçün.
+             -- `ERROR` QƏSDƏN daxildir: server açıqdır, sadəcə son cəhd uğursuz olub
+             -- (`SupabaseErpServerRepository.StatusFromDb` da onu Active kimi oxuyur) —
+             -- xaric etsəydik, bir dəfə uğursuz olan server əbədi sinxrondan düşərdi.
+             WHERE status IN ('ACTIVE', 'ERROR')
                AND COALESCE(password_encrypted, '') <> ''", session.Connection);
 
         var rows = new List<ErpServerRow>();
