@@ -56,6 +56,9 @@ public static class SystemLimitUsage
         // ona görə `ISystemLimits` üzərindən grep ilə görünmür. Qeydiyyat siyahısı
         // MEXANİZMDƏN asılı olmamalıdır — sual «kod bunu oxuyurmu», «necə oxuyur» deyil.
         SystemLimitKey.LateToleranceMinutes,
+        // #6 — PIN uzunluğu: `PinPolicy.LoadAsync` oxuyur, kiosk pad-i ona tabedir.
+        SystemLimitKey.PinMinLength,
+        SystemLimitKey.PinMaxLength,
         // #14 — LeaveVerificationEscalationWorker: STEP 2 taymaut eskalasiyası.
         // Parametr əvvəl HEÇ YERDƏ oxunmurdu, çünki eskalasiyanı çağıran kod yox idi.
         SystemLimitKey.VerificationTimeoutMinutes,

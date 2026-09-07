@@ -23,12 +23,24 @@ public sealed record PinPolicy(
     int MinPinLength,
     int MaxPinLength)
 {
-    /// <summary>SPEC Faza 3 defoltu: 5 uğursuz cəhd / 15 dəqiqə kilid; PIN 4-8 rəqəm.</summary>
+    /// <summary>
+    /// SPEC Faza 3 defoltu: 5 uğursuz cəhd / 15 dəqiqə kilid; PIN 4 rəqəm.
+    ///
+    /// <para>
+    /// <b>Niyə maksimum 8 DEYİL, 4:</b> əvvəl burada 4–8 yazılmışdı, LAKİN kiosk PIN pad-i
+    /// sabit 4 rəqəm qəbul edirdi. Yəni HR 6 rəqəmli PIN yarada bilirdi və həmin işçi
+    /// kioskda HEÇ VAXT giriş edə bilmirdi — iki qat bir-birinə zidd idi. İndi hər ikisi
+    /// EYNİ mənbədən (<c>PIN_MIN_LENGTH</c>/<c>PIN_MAX_LENGTH</c>) oxuyur; defolt isə
+    /// məhsulun FAKTİKİ davranışına bərabərləşdirilib ki, mövcud quraşdırmalarda heç nə
+    /// dəyişməsin. Daha uzun PIN istəyən sahibkar hər iki həddi Root panelindən qaldırır
+    /// (məs. 6/6) — pad da, HR da dərhal ona tabe olur.
+    /// </para>
+    /// </summary>
     public static readonly PinPolicy Default = new(
         MaxFailedAttempts: 5,
         LockoutMinutes: 15,
         MinPinLength: 4,
-        MaxPinLength: 8);
+        MaxPinLength: 4);
 
     /// <summary>Cəhd sayının yuxarı həddi — brute-force müdafiəsini praktikada söndürən dəyəri kəsir.</summary>
     public const int MaxAllowedFailedAttempts = 100;
@@ -45,11 +57,29 @@ public sealed record PinPolicy(
     /// <c>&lt;= 0</c> → SPEC defoltu (5 / 15), həddən böyük → tavan.
     /// </para>
     /// </summary>
-    public static PinPolicy From(int rawMaxFailedAttempts, int rawLockoutMinutes) => Default with
+    /// <summary>Ən uzun icazə verilən PIN — pad və HR ekranı bu tavana tabedir.</summary>
+    public const int MaxAllowedPinLength = 12;
+
+    public static PinPolicy From(
+        int rawMaxFailedAttempts, int rawLockoutMinutes,
+        int rawMinPinLength = 0, int rawMaxPinLength = 0)
     {
-        MaxFailedAttempts = Clamp(rawMaxFailedAttempts, Default.MaxFailedAttempts, MaxAllowedFailedAttempts),
-        LockoutMinutes = Clamp(rawLockoutMinutes, Default.LockoutMinutes, MaxAllowedLockoutMinutes),
-    };
+        var min = Clamp(rawMinPinLength, Default.MinPinLength, MaxAllowedPinLength);
+        var max = Clamp(rawMaxPinLength, Default.MaxPinLength, MaxAllowedPinLength);
+
+        // Root min > max yazsa dəyərlər YER DƏYİŞİR, istisna atılmır: səhv konfiqurasiya
+        // bütün kioskları bloklamamalıdır (PIN daxil edilə bilməyən pad = işə başlaya
+        // bilməyən şəbəkə). Hər iki dəyər onsuz da öz tavanına sıxılıb.
+        if (min > max) (min, max) = (max, min);
+
+        return Default with
+        {
+            MaxFailedAttempts = Clamp(rawMaxFailedAttempts, Default.MaxFailedAttempts, MaxAllowedFailedAttempts),
+            LockoutMinutes = Clamp(rawLockoutMinutes, Default.LockoutMinutes, MaxAllowedLockoutMinutes),
+            MinPinLength = min,
+            MaxPinLength = max,
+        };
+    }
 
     private static int Clamp(int raw, int fallback, int ceiling)
     {
@@ -74,6 +104,19 @@ public sealed record PinPolicy(
             .GetIntAsync(tenantScope, SystemLimitKey.PinLockoutMinutes, cancellationToken)
             .ConfigureAwait(false);
 
-        return From(attempts, minutes);
+        // PIN UZUNLUĞU DA ROOT PARAMETRİDİR.
+        //
+        // <b>Nə sınmışdı:</b> `MinPinLength`/`MaxPinLength` yalnız `Default`-da sabit idi və
+        // heç bir açardan oxunmurdu. Nəticə TƏKCƏ konfiqurasiya boşluğu deyildi: HR ekranı
+        // 4–8 rəqəmli PIN yaratmağa İCAZƏ VERİRDİ, kiosk pad-i isə 4-cü rəqəmdən sonra
+        // avtomatik göndərirdi — yəni 6 rəqəmli PIN alan işçi heç vaxt giriş edə bilmirdi.
+        var minLen = await limits
+            .GetIntAsync(tenantScope, SystemLimitKey.PinMinLength, cancellationToken)
+            .ConfigureAwait(false);
+        var maxLen = await limits
+            .GetIntAsync(tenantScope, SystemLimitKey.PinMaxLength, cancellationToken)
+            .ConfigureAwait(false);
+
+        return From(attempts, minutes, minLen, maxLen);
     }
 }

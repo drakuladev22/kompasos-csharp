@@ -23,6 +23,10 @@ public static class DefaultLimits
         [SystemLimitKey.VerificationTimeoutMinutes] = "45",
         [SystemLimitKey.DualControlThresholdMinutes] = "30",
         [SystemLimitKey.DualControlApprovalTimeoutMinutes] = "480",
+        // PIN uzunluğu — `PinPolicy.Default` ilə EYNİ rəqəmlər olmalıdır (bax orada
+        // «niyə 8 deyil, 4» əsaslandırması).
+        [SystemLimitKey.PinMinLength] = "4",
+        [SystemLimitKey.PinMaxLength] = "4",
         [SystemLimitKey.PinMaxFailedAttempts] = "5",
         [SystemLimitKey.PinLockoutMinutes] = "15",
         [SystemLimitKey.NtpMaxDriftSeconds] = "60",

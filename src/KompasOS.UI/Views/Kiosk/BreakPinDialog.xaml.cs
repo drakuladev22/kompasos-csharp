@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.UI.Views.Kiosk;
 
@@ -26,7 +27,27 @@ public partial class BreakPinDialog : Window
 
     public BreakPinDialogMode Mode { get; }
 
-    private const int MaxPinLen = 4;
+    /// <summary>
+    /// PIN uzunluğu siyasəti — <c>PIN_MIN_LENGTH</c> / <c>PIN_MAX_LENGTH</c> Root
+    /// parametrlərindən gəlir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> burada da <c>const int MaxPinLen = 4</c> var idi (kiosk pad-i
+    /// ilə eyni qüsur). Fasilə təsdiqi 4 rəqəmdən sonra avtomatik göndərirdi, yəni 6
+    /// rəqəmli PIN daşıyan işçi fasiləyə çıxa/qayıda BİLMİRDİ.
+    /// </para>
+    /// <para>
+    /// Dialoq statik <c>Prompt</c> ilə açıldığı üçün siyasət property olaraq verilir;
+    /// verilməzsə <see cref="PinPolicy.Default"/> işləyir.
+    /// </para>
+    /// </summary>
+    public PinPolicy Policy
+    {
+        get => _policy;
+        set { _policy = value ?? PinPolicy.Default; RefreshDots(); }
+    }
+
+    private PinPolicy _policy = PinPolicy.Default;
     private string _pin = string.Empty;
     private int _attempts;
     private const int MaxAttempts = 3;
@@ -43,10 +64,10 @@ public partial class BreakPinDialog : Window
 
     private void Digit_Click(object sender, RoutedEventArgs e)
     {
-        if (_pin.Length >= MaxPinLen) return;
+        if (_pin.Length >= _policy.MaxPinLength) return;
         _pin += (string)((Button)sender).Tag;
         RefreshDots();
-        if (_pin.Length == MaxPinLen) TrySubmit();
+        if (_pin.Length == _policy.MaxPinLength) TrySubmit();
     }
 
     private void Backspace_Click(object sender, RoutedEventArgs e)
@@ -92,7 +113,8 @@ public partial class BreakPinDialog : Window
 
     private void RefreshDots()
     {
-        PinDots.Text = new string('●', _pin.Length) + new string('○', MaxPinLen - _pin.Length);
+        PinDots.Text = new string('●', _pin.Length)
+                     + new string('○', System.Math.Max(0, _policy.MaxPinLength - _pin.Length));
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -126,10 +148,10 @@ public partial class BreakPinDialog : Window
 
     private void AppendDigit(string digit)
     {
-        if (_pin.Length >= MaxPinLen) return;
+        if (_pin.Length >= _policy.MaxPinLength) return;
         _pin += digit;
         RefreshDots();
-        if (_pin.Length == MaxPinLen) TrySubmit();
+        if (_pin.Length == _policy.MaxPinLength) TrySubmit();
     }
 }
 

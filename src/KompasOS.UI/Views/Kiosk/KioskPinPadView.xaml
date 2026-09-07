@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Kiosk.KioskPinPadView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Kiosk.KioskPinPadView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -55,6 +55,25 @@
                 <Button Content="0" Command="{Binding AppendDigitCommand}" CommandParameter="0" />
                 <Button Command="{Binding BackspaceCommand}"><materialDesign:PackIcon Kind="BackspaceOutline" /></Button>
             </UniformGrid>
+
+            <!--
+              TƏSDİQ düyməsi. PIN uzunluğu artıq Root parametridir (PIN_MIN_LENGTH /
+              PIN_MAX_LENGTH), ona görə pad işçinin PIN-inin neçə rəqəm olduğunu BİLMİR:
+              maksimum uzunluqda avtomatik göndərir, ondan qısa PIN üçün isə bu düymə lazımdır.
+              Əvvəl pad 4-cü rəqəmdə avtomatik göndərirdi və 6 rəqəmli PIN alan işçi
+              ÜMUMİYYƏTLƏ giriş edə bilmirdi.
+            -->
+            <Button Command="{Binding SubmitCommand}"
+                    Style="{StaticResource Button.Primary}"
+                    Height="48"
+                    Margin="0,16,0,0"
+                    AutomationProperties.Name="PIN-i təsdiqlə"
+                    ToolTip="Minimum rəqəm sayına çatmayana qədər deaktivdir">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Check" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="TƏSDİQ" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
 
             <TextBlock Text="{Binding StatusMessage}"
                        Foreground="{DynamicResource Text.Secondary}"

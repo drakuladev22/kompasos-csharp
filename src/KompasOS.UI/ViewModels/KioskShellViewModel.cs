@@ -139,6 +139,27 @@ public partial class KioskShellViewModel : ObservableObject
             StoreName = "Kiosk",
             TerminalName = terminal ?? "Terminal",
         };
+
+        // PIN UZUNLUĞU SİYASƏTİ — Root parametrindən.
+        //
+        // Pad əvvəl uzunluğu sabit 4 sayırdı; HR isə 4–8 rəqəmli PIN yarada bilirdi və
+        // 6 rəqəmli PIN alan işçi kioskda HEÇ VAXT giriş edə bilmirdi. Oxu uğursuz olsa
+        // `PinPolicy.Default` qalır — pad açılmamış qalmaqdansa defolt aralıqla işləsin.
+        try
+        {
+            var limits = _sp.GetService<KompasOS.Core.Domain.Policies.ISystemLimits>();
+            if (limits is not null && _session is null)
+            {
+                var tenantId = (await _config.LoadAsync().ConfigureAwait(true))?.TenantId;
+                if (tenantId is Guid tid)
+                    _pinPadVm.Policy = await KompasOS.Core.Domain.Auth.PinPolicy
+                        .LoadAsync(limits, TenantScope.Create(tid)).ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "KIOSK_PIN_POLICY_LOAD_FAILED — defolt uzunluq aralığı işlədilir.");
+        }
         // `async (_, pin) => await …` YOX — o, `async void`-dir və tutulmamış istisna
         // terminalı çökdürərdi (K-10).
         _pinPadVm.PinCompleted += (_, pin) => RunGuarded(() => OnPinCompletedAsync(pin), "KIOSK_PIN");

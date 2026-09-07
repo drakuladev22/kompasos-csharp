@@ -274,6 +274,19 @@ public partial class ShellViewModel : ObservableObject
         if (Has(Permission.CanVerifyReturns) || Has(Permission.CanApproveDualControlOverride))
             daily.Add(new NavItem("leave-verification", "Qayıdış Təsdiqi", "ClockCheckOutline"));
 
+        // STEP C — SƏHƏR CHECK-IN TƏSDİQ NÖVBƏSİ.
+        //
+        // <b>Nə sınmışdı:</b> `attendance-approval` marşrutu qeydiyyatdan keçmişdi, ekran,
+        // ViewModel və use-case tam yazılmışdı və DI-da idi — LAKİN heç bir menyuda yox idi
+        // və heç bir kod ona `NavigateTo` etmirdi. Yəni kamera operatoru səhər gələnlərin
+        // təsdiq növbəsini proqramın İÇİNDƏN heç cür aça bilmirdi; ekran yalnız skrinşot
+        // alətinin siyahısında yaşayırdı. Gündəlik əməliyyatın bir addımı tamamilə əlçatmaz idi.
+        //
+        // İcazə şərti marşrutun öz siyasəti ilə EYNİ saxlanılır (`CanVerifyReturns`) —
+        // menyuda görünən, lakin açılmayan element ən pis variantdır.
+        if (Has(Permission.CanVerifyReturns))
+            daily.Add(new NavItem("attendance-approval", "Gəliş Təsdiqi", "AccountCheckOutline"));
+
         if (Has(Permission.CanFillDailyAttendance))
             daily.Add(new NavItem("daily-attendance", "Gündəlik Tabel", "ClipboardTextClockOutline"));
 
