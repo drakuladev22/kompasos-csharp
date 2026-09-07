@@ -254,8 +254,19 @@ public sealed class Fine : AggregateRoot
     }
 
     /// <summary>İşçi/mağaza meneceri/HR görünüşlərində göstərilə bilərmi.
-    /// Kamera operatorunun ÖZ fəaliyyət siyahısı bu qaydadan istisnadır.</summary>
-    public bool IsVisibleToEmployee => Status is not FineStatus.PendingReview;
+    /// Kamera operatorunun ÖZ fəaliyyət siyahısı bu qaydadan istisnadır.
+    ///
+    /// <para>
+    /// <b>Niyə status DEYİL, <c>PublishedAt</c>:</b> əvvəl qayda
+    /// «<c>Status is not PendingReview</c>» idi. <c>DiscardInReview</c> («İcmalda Sil»)
+    /// isə məhz «heç vaxt görünməməli» halı yaradır — statusu <c>Reversed</c>-ə çevirir,
+    /// <c>PublishedAt</c>-i NULL saxlayır. Nəticədə İCMALDAN SİLİNMİŞ cərimə işçinin
+    /// kiosk kartında «(ləğv edilib)» kimi görünürdü: işçi heç vaxt mövcud olmamış
+    /// cəriməni görür və ona etiraz göndərə bilirdi. Görünmə indi tək bir fakta
+    /// bağlıdır — cərimə NƏŞR OLUNUBMU.
+    /// </para>
+    /// </summary>
+    public bool IsVisibleToEmployee => PublishedAt is not null;
 
     /// <summary>«Bütün Filiallara Göndər» — cərimə işçiyə açılır. Etiraz
     /// pəncərəsi MƏHZ BURADA başlayır.</summary>
@@ -316,7 +327,13 @@ public sealed class Fine : AggregateRoot
         ExportedPeriod is not null && (Status is FineStatus.Reversed or FineStatus.Reduced);
 
     /// <summary>Nəşr olunmamış cərimənin pəncərəsi hələ AÇILMAYIB — «bağlanıb»
-    /// deyib export-a icazə vermək olardı, ona görə <c>true</c> qaytarılır.</summary>
+    /// deyib export-a icazə vermək olardı, ona görə <c>true</c> qaytarılır.
+    /// <para>
+    /// <b>Diqqət:</b> bu, «etiraz göndərilə bilər» demək DEYİL. Etiraz qapısı
+    /// <see cref="IsVisibleToEmployee"/> ilə birlikdə işləyir: nəşr olunmamış sətir işçiyə
+    /// onsuz da görünmür. İkisini bir metoda yığmaq export məntiqini pozardı — orada
+    /// «pəncərə hələ açılmayıb» məhz <c>true</c> olmalıdır.
+    /// </para></summary>
     public bool IsAppealWindowOpen(DateTimeOffset now)
     {
         if (AppealWindowClosesAt is null) return true;

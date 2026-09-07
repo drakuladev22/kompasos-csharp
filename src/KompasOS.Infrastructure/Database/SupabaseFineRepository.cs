@@ -461,8 +461,13 @@ public sealed class SupabaseFineRepository : TenantScopedRepositoryBase, IFineRe
         await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
         var hasAttendanceColumn = await EnsureSchemaAsync(session.Connection, cancellationToken).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
+            // `published_at IS NOT NULL` — `status <> 'PENDING_REVIEW'` DEYİL: icmalda
+            // silinmiş sətir `REVERSED` statusu alır, amma heç vaxt nəşr olunmayıb və
+            // işçiyə görünməməlidir (bax `Fine.IsVisibleToEmployee`). Bu, aşağıdakı
+            // `ORDER BY COALESCE(published_at, created_at)` şərhindəki «published_at
+            // yalnız nəzəri halda NULL» iddiasını da həqiqətə çevirir.
             SelectColumnsFor(hasAttendanceColumn) + @" WHERE f.employee_id = @employeeId
-                                 AND f.status <> 'PENDING_REVIEW'
+                                 AND f.published_at IS NOT NULL
                                  AND (@storeId::uuid IS NULL OR f.store_id = @storeId)
                                  AND (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId)
                                ORDER BY COALESCE(f.published_at, f.created_at) DESC", session.Connection);

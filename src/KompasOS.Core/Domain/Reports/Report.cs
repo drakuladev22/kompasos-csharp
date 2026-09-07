@@ -174,9 +174,20 @@ public sealed record BonusPenaltyRow(
     int AlreadyExportedCount = 0,
     decimal OwnerSharePercent = 0m,
     decimal OwnerShareAmount = 0m,
-    decimal RemainderAmount = 0m)
+    decimal RemainderAmount = 0m,
+    int DisputedFineCount = 0)
 {
     /// <summary>Python <c>BonusPenaltyRow.has_deferred_fines</c> — «Etiraz Pəncərəsi»
     /// sütununun «Bağlı» yoxsa «N cərimə gözləyir» yazacağını təyin edir.</summary>
     public bool HasDeferredFines => OpenAppealCount > 0;
+
+    /// <summary>
+    /// Etirazı QƏRARSIZ qalmış cərimə var — «Bağlı» yazmaq YALAN olardı.
+    /// <para>
+    /// <b>Niyə ayrı sahə:</b> <see cref="OpenAppealCount"/> «pəncərə hələ açıqdır» deməkdir
+    /// (işçi etiraz edə bilər), bu isə «etiraz EDİLİB, qərar yoxdur». İkisini birləşdirsək
+    /// mühasib hansı pulun gələcək ayda tutulacağını ayırd edə bilməzdi.
+    /// </para>
+    /// </summary>
+    public bool HasDisputedFines => DisputedFineCount > 0;
 }

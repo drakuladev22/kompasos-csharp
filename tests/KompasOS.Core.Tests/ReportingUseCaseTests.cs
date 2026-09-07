@@ -114,6 +114,46 @@ public class ReportingUseCaseTests
         Assert.Single(selection.IncludedFines);
     }
 
+    /// <summary>
+    /// TAPINTI #4 — <b>etirazı qərarsız qalmış cərimə hesabatdan İZSİZ yox olurdu.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> təsnifat zənciri üç budaqlı idi və belə sətir HEÇ BİRİNƏ
+    /// düşmürdü: <c>IsExportable</c> <c>HasOpenAppeal</c>-də kəsir, <c>ExportedPeriod</c>
+    /// NULL, <c>IsAppealWindowOpen</c> isə pəncərə bitdiyi üçün <c>false</c>. Nəticədə
+    /// cərimə nə tutulurdu, nə sayılırdı, nə də xəbərdarlıq verirdi — Excel faylının
+    /// «Etiraz Pəncərəsi» sütunu həmin işçiyə «Bağlı» yazırdı, halbuki HR-də qərar
+    /// gözləyən pul var idi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task A_fine_with_an_undecided_appeal_is_counted_and_announced()
+    {
+        var uc = MakeUc();
+        var hrAdmin = MakeEmployee(SystemRole.HrAdmin);
+        var emp = Guid.NewGuid();
+
+        // Pəncərə BAĞLIDIR (100 saat keçib), amma etiraz açıqdır və qərar verilməyib.
+        var fine = Fine.Issue(Guid.NewGuid(), Tenant, emp, Store, FineSource.AutoDelay,
+            new Money(100m), Now.AddDays(-5), leaveRequestId: Guid.NewGuid());
+        fine.Publish(hrAdmin.Id, Now.AddHours(-100));
+        fine.MarkAppealOpened();
+
+        var facts = new[] { new EmployeeSalesFacts(emp, "Ali", "Store", 1000m, 5) };
+        var selection = await uc.BuildBonusPenaltyAsync(hrAdmin, facts, new[] { fine });
+
+        var row = Assert.Single(selection.Rows);
+        Assert.Equal(0, row.ConfirmedFineCount);      // tutulmur — düzgün
+        Assert.Equal(1, row.DisputedFineCount);       // AMMA sayılır — əvvəl 0 idi
+        Assert.True(row.HasDisputedFines);
+        Assert.False(row.HasDeferredFines);           // pəncərə açıq deyil, mübahisə var
+        Assert.Equal(1, selection.DisputedFineCount);
+
+        var notice = selection.OverlapNoticeAz();
+        Assert.NotNull(notice);
+        Assert.Contains("qərarsız", notice, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task Bonus_Penalty_Already_Exported_Overlap_Counted_And_Notice_Built()
     {

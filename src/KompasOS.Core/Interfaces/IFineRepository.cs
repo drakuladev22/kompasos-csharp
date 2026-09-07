@@ -90,7 +90,7 @@ public interface IFineRepository
     /// <summary>
     /// İşçinin ÖZÜNƏ GÖRÜNƏN cərimələri — kiosk «Cərimələr» kartı və işçi profili üçün.
     /// <para>
-    /// <b>PENDING_REVIEW SƏTİRLƏRİ QAYTARILMIR</b> (<see cref="Fine.IsVisibleToEmployee"/>,
+    /// <b>NƏŞR OLUNMAMIŞ SƏTİRLƏR QAYTARILMIR</b> (<see cref="Fine.IsVisibleToEmployee"/>,
     /// <c>Fine.cs</c> «İKİ MƏRHƏLƏLİ GÖRÜNMƏ»): cərimə hələ Aylıq İcmaldadır, heç kim onu
     /// təsdiqləməyib. Onu işçiyə göstərmək «sənə cərimə yazıldı» demək olardı, halbuki icmal
     /// onu SİLƏ bilər — mövcud olmayan cərimə göstərmək ən pis səhvdir.

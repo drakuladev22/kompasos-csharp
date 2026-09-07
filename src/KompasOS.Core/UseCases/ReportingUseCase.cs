@@ -97,6 +97,13 @@ public sealed class ReportingUseCase
         var included = new Dictionary<Guid, List<Fine>>();
         var deferred = new Dictionary<Guid, int>();
         var already = new Dictionary<Guid, int>();
+
+        // MÜBAHİSƏLİ (etirazı qərarsız qalmış) cərimələr. Əvvəl bu sinif zəncirin HEÇ BİR
+        // budağına düşmürdü: `IsExportable` `HasOpenAppeal`-də kəsir, `ExportedPeriod` NULL,
+        // `IsAppealWindowOpen` isə pəncərə bitdiyi üçün false. Nəticədə cərimə hesabatdan
+        // İZSİZ yox olurdu — nə tutulur, nə sayılır, nə də xəbərdarlıq verilir. Mühasib
+        // faylda «Bağlı» görür, halbuki HR-də qərar gözləyən pul var.
+        var disputed = new Dictionary<Guid, int>();
         var alreadyPeriods = new SortedSet<string>(StringComparer.Ordinal);
 
         foreach (var fine in fines)
@@ -116,6 +123,13 @@ public sealed class ReportingUseCase
             {
                 deferred[fine.EmployeeId] = deferred.GetValueOrDefault(fine.EmployeeId) + 1;
             }
+            else if (fine.HasOpenAppeal)
+            {
+                disputed[fine.EmployeeId] = disputed.GetValueOrDefault(fine.EmployeeId) + 1;
+            }
+
+            // Zəncirin sonunda `else` QƏSDƏN yoxdur: `Reversed` (0 AZN) sətirlər üçün
+            // sayğac mənasızdır və altlıq onları onsuz da adlandırır.
         }
 
         var selection = new BonusPenaltySelection
@@ -142,11 +156,13 @@ public sealed class ReportingUseCase
                 AlreadyExportedCount: already.GetValueOrDefault(fact.EmployeeId),
                 OwnerSharePercent: share.OwnerSharePercent,
                 OwnerShareAmount: ownerShare.Amount,
-                RemainderAmount: remainder.Amount));
+                RemainderAmount: remainder.Amount,
+                DisputedFineCount: disputed.GetValueOrDefault(fact.EmployeeId)));
             selection.IncludedFines.AddRange(employeeFines);
         }
         selection.DeferredFineCount = deferred.Values.Sum();
         selection.AlreadyExportedCount = already.Values.Sum();
+        selection.DisputedFineCount = disputed.Values.Sum();
         return selection;
     }
 
@@ -260,6 +276,12 @@ public sealed class BonusPenaltySelection
     public List<Fine> IncludedFines { get; } = new();
     public int DeferredFineCount { get; set; }
     public int AlreadyExportedCount { get; set; }
+
+    /// <summary>
+    /// Etirazı QƏRARSIZ qalmış cərimələr — bu hesabatda tutulmur, LAKİN yox da olmur.
+    /// Sıfırdan böyükdürsə <see cref="OverlapNoticeAz"/> bunu ayrıca cümlə ilə deyir.
+    /// </summary>
+    public int DisputedFineCount { get; set; }
     public IReadOnlyList<string> AlreadyExportedPeriods { get; set; } = Array.Empty<string>();
 
     /// <summary>Bu hesabatda tətbiq olunmuş sahibkar payı bölgüsü — Excel altlığında
@@ -275,9 +297,19 @@ public sealed class BonusPenaltySelection
     /// <summary>Üst-üstə düşmə barədə hazır Az cümləsi (yoxdursa <c>null</c>).</summary>
     public string? OverlapNoticeAz()
     {
-        if (AlreadyExportedCount <= 0) return null;
-        return $"{AlreadyExportedCount} cərimə bu aralığa düşür, lakin artıq əvvəlki dövr(lər)də " +
-               $"tutulub ({string.Join(", ", AlreadyExportedPeriods)}) — təkrar tutulmur.";
+        var parts = new List<string>();
+
+        if (AlreadyExportedCount > 0)
+            parts.Add($"{AlreadyExportedCount} cərimə bu aralığa düşür, lakin artıq əvvəlki dövr(lər)də " +
+                      $"tutulub ({string.Join(", ", AlreadyExportedPeriods)}) — təkrar tutulmur.");
+
+        // Mübahisəli sətirlər hesabatda GÖRÜNMƏLİDİR. Əvvəl onlar sükutla düşürdü və
+        // mühasib «hamısı bağlıdır» qənaətinə gəlirdi — halbuki HR-də qərar gözləyən pul var.
+        if (DisputedFineCount > 0)
+            parts.Add($"{DisputedFineCount} cərimənin etirazı hələ qərarsızdır — bu hesabata " +
+                      "DAXİL EDİLMİR və qərardan sonrakı dövrdə tutulacaq.");
+
+        return parts.Count == 0 ? null : string.Join(" ", parts);
     }
 }
 

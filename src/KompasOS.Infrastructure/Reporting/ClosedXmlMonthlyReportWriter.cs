@@ -142,9 +142,15 @@ public sealed class ClosedXmlMonthlyReportWriter : IMonthlyReportWriter
             ws.Cell(r, 7).Value = row.TotalFineAmount;
             // Python ilə eyni mətn: açıq pəncərə varsa neçəsinin gözlədiyi YAZILIR —
             // «Açıq» tək sözü mühasibə neçə cərimənin gələcək aya keçdiyini demirdi.
+            //
+            // MÜBAHİSƏLİ sətir ayrıca yazılır: əvvəl `HasDeferredFines` false olduğu üçün
+            // etirazı qərarsız qalmış cərimə daşıyan işçiyə «Bağlı» yazılırdı — yəni fayl
+            // mühasibə YALAN deyirdi.
             ws.Cell(r, 8).Value = row.HasDeferredFines
                 ? $"{row.OpenAppealCount} cərimə gözləyir"
-                : "Bağlı";
+                : row.HasDisputedFines
+                    ? $"{row.DisputedFineCount} etiraz qərar gözləyir"
+                    : "Bağlı";
             ws.Cell(r, 9).Value = Text(NoteFor(notes, row.EmployeeId));
             ws.Cell(r, 10).Value = row.OwnerSharePercent;
             ws.Cell(r, 11).Value = row.OwnerShareAmount;

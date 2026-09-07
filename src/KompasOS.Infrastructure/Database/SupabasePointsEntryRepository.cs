@@ -105,10 +105,18 @@ public sealed class SupabasePointsEntryRepository : TenantScopedRepositoryBase, 
         var monthStartUtc = new DateTimeOffset(monthStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var nextMonthUtc = monthStartUtc.AddMonths(1);
 
+        // Dövrün sonu ÇAĞIRANDAN gəlmir — `periodStart`-dan törəyir, belədə port imzası
+        // sabit qalır və «dövr» anlayışının yeganə mənbəyi `PointsPeriod` olur.
+        var period = KompasOS.Core.Domain.SalesPoints.PointsPeriod.Containing(periodStart);
+        var periodStartUtc = new DateTimeOffset(period.Start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var periodEndUtc = new DateTimeOffset(period.End.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(CardSummarySql, session.Connection);
         cmd.Parameters.Add("@employee", NpgsqlDbType.Uuid).Value = employeeId;
         cmd.Parameters.Add("@periodStart", NpgsqlDbType.Date).Value = periodStart;
+        cmd.Parameters.Add("@periodStartUtc", NpgsqlDbType.TimestampTz).Value = periodStartUtc;
+        cmd.Parameters.Add("@periodEndUtc", NpgsqlDbType.TimestampTz).Value = periodEndUtc;
         cmd.Parameters.Add("@monthStart", NpgsqlDbType.TimestampTz).Value = monthStartUtc;
         cmd.Parameters.Add("@nextMonth", NpgsqlDbType.TimestampTz).Value = nextMonthUtc;
         AddTenant(cmd, tenantScope);
@@ -173,7 +181,18 @@ public sealed class SupabasePointsEntryRepository : TenantScopedRepositoryBase, 
          LIMIT @limit";
 
     /// <summary><c>::int</c> cast-ları QƏSDƏNDİR: <c>SUM(integer)</c> Postgres-də
-    /// <c>bigint</c> qaytarır və oxu tərəfi <c>GetInt32</c> ilə tip xətası verərdi.</summary>
+    /// <c>bigint</c> qaytarır və oxu tərəfi <c>GetInt32</c> ilə tip xətası verərdi.
+    ///
+    /// <para>
+    /// <b><c>held</c> CTE-si CARİ DÖVRƏ süzülür.</b> Əvvəl süzgəc yox idi, halbuki
+    /// <c>earned</c> <c>period_start = @periodStart</c> ilə süzülürdü. <c>FULFILLED</c>
+    /// terminal statusdur və sətir əbədi qalır, yəni köhnə dövrlərdə xərclənmiş xallar hər
+    /// yeni dövrdə yenidən çıxılırdı: 6 aylıq sıfırlanmadan sonra işçinin balansı
+    /// <c>GREATEST(earned - held, 0)</c> səbəbindən 0-da ilişirdi və mükafat sistemi
+    /// köhnə istifadəçilər üçün ölürdü. Aralıq YARI-AÇIQdır — <c>PointsPeriod</c>-un
+    /// <c>[Start, End)</c> müqaviləsi ilə eyni.
+    /// </para>
+    /// </summary>
     internal const string CardSummarySql = @"
         WITH ledger AS (
             SELECT
@@ -190,6 +209,8 @@ public sealed class SupabasePointsEntryRepository : TenantScopedRepositoryBase, 
               FROM kompasos.reward_redemptions rr
              WHERE rr.employee_id = @employee
                AND rr.status IN ('REQUESTED', 'APPROVED', 'FULFILLED')
+               AND rr.created_at >= @periodStartUtc
+               AND rr.created_at <  @periodEndUtc
                AND (@t::uuid IS NULL OR rr.tenant_id = @t)
         ),
         balance AS (
