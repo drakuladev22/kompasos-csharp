@@ -54,6 +54,16 @@ public sealed class ShiftSwapUseCase
     private readonly ISystemLimits? _limits;
     private readonly IFeatureModuleToggles? _toggles;
 
+    /// <summary>
+    /// Mağazanın saat qurşağı — «bugün» anlayışının mənbəyi.
+    /// <para>
+    /// <b>Opsionaldır, çünki</b> <c>storeId</c> imzada onsuz da nullable-dır: mağaza məlum
+    /// olmayan çağırış üçün qurşaq da məlum deyil. Port qoşulmayanda davranış SÜKUTLA
+    /// dəyişmir — hal audit sətri ilə görünür (bax <see cref="ResolveTodayAsync"/>).
+    /// </para>
+    /// </summary>
+    private readonly IStoreTimeZoneReader? _stores;
+
     /// <param name="planning">
     /// Təsdiqdən sonra matrisi yeniləyən ORTAQ funksiya. İSTƏYƏ BAĞLIDIR yalnız ona görə ki,
     /// test/bootstrap qurulmaları onu qoşmadan da sinfi yarada bilsin; <c>null</c> halında
@@ -77,7 +87,8 @@ public sealed class ShiftSwapUseCase
         ShiftPlanningUseCase? planning = null,
         IShiftSwapNotifier? notifier = null,
         ISystemLimits? limits = null,
-        IFeatureModuleToggles? toggles = null)
+        IFeatureModuleToggles? toggles = null,
+        IStoreTimeZoneReader? stores = null)
     {
         _repo = repo;
         _clock = clock;
@@ -88,6 +99,40 @@ public sealed class ShiftSwapUseCase
         _notifier = notifier;
         _limits = limits;
         _toggles = toggles;
+        _stores = stores;
+    }
+
+    /// <summary>
+    /// «Bugün» — MAĞAZANIN təqvim günü.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> həm göndərmə, həm qərar yolu <c>DateOnly.FromDateTime(now.UtcDateTime)</c>
+    /// işlədirdi. Bakı UTC+4-dür: yerli 00:00–04:00 arasında UTC hələ ƏVVƏLKİ gündədir, yəni
+    /// hər gecə dörd saat ərzində KEÇMİŞ tarixə sorğu qəbul edilirdi və irəli pəncərə bir gün
+    /// genişlənirdi. Layihə bu naxışı artıq qüsur kimi sənədləşdirib
+    /// (<c>WorkDateResolver</c> başlığı) və hazır alət verib.
+    /// </para>
+    /// <para>
+    /// <b>Qurşaq məlum olmayanda</b> (mağaza verilməyib və ya port qoşulmayıb) davranış
+    /// UTC-də qalır, LAKİN sükutla yox: audit sətri yazılır. Uydurma qurşaq seçmək daha
+    /// pisdir — o, səhvi gizlədib «düzəldilmiş» görünüş yaradardı.
+    /// </para>
+    /// </summary>
+    private async Task<DateOnly> ResolveTodayAsync(
+        TenantScope scope, Guid? storeId, Guid actorId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (_stores is not null && storeId is Guid store)
+        {
+            var tzId = await _stores.GetStoreTimeZoneAsync(scope, store, ct).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(tzId))
+            {
+                var tz = Domain.Attendance.WorkDateResolver.TimeZoneFor(tzId);
+                return Domain.Attendance.WorkDateResolver.Resolve(now, tz);
+            }
+        }
+
+        await _audit.WriteAsync("swap.timezone_unresolved", actorId, scope, ct).ConfigureAwait(false);
+        return DateOnly.FromDateTime(now.UtcDateTime);
     }
 
     // ─────────────────────────── GÖNDƏR ─────────────────────────── //
@@ -142,7 +187,7 @@ public sealed class ShiftSwapUseCase
         if (trust == TimeTrustLevel.Untrusted)
             return new ShiftSwapResult(ShiftSwapOutcome.UntrustedClock, null);
 
-        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var today = await ResolveTodayAsync(scope, storeId, employeeId, now, ct).ConfigureAwait(false);
         if (targetDate < today)
         {
             await _audit.WriteAsync("swap.submit.past_date", employeeId, scope, ct).ConfigureAwait(false);
@@ -309,7 +354,11 @@ public sealed class ShiftSwapUseCase
         // çevirirdi. Bu, sadəcə təqvim səhvi deyil — həmin günün gecikmə hesablamasının
         // istinad nöqtəsi (planlaşdırılmış başlanğıc) itir və cərimə səhv hesablanır.
         // Sərhəd `<`-dir (`<=` DEYİL): hədəf günün ÖZÜ hələ qanuni təsdiq günüdür.
-        if (request.TargetDate < DateOnly.FromDateTime(now.UtcDateTime))
+        // «Bugün» göndərmə yolu ilə EYNİ mənbədən gəlir — iki fərqli təqvim sorğunun
+        // qəbul edilib təsdiq mərhələsində rədd olunmasına gətirərdi.
+        var approvalToday = await ResolveTodayAsync(
+            scope, request.StoreId, approverId, now, ct).ConfigureAwait(false);
+        if (request.TargetDate < approvalToday)
         {
             await _audit.WriteAsync("swap.approve.past_date", approverId, scope, ct).ConfigureAwait(false);
             return new ShiftSwapResult(ShiftSwapOutcome.PastDate, request);

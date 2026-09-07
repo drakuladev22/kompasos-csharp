@@ -357,6 +357,13 @@ public partial class App : Application
                 // vəziyyət idi, ona görə kamera operatoru olmayanda HR_Admin/CEO təsdiq edə
                 // bilmirdi və işçinin açıq icazəsi əbədi qalırdı.
                 services.AddHostedService<KompasOS.Infrastructure.Persistence.LeaveVerificationEscalationWorker>();
+                // «İCAZƏSİZ QAYIB» aşkarlanması (SPEC `detect_absences`). Sütunu OXUYAN
+                // yerlər var idi (aylıq hesabat, işçi-itkisi riski), YAZAN isə yox — 10 gün
+                // işə çıxmayan işçi HR-ə «0 icazəsiz qayıb» kimi görünürdü.
+                services.AddSingleton<KompasOS.Core.Interfaces.IAbsenceDetectionStore,
+                    KompasOS.Infrastructure.Database.SupabaseAbsenceDetectionStore>();
+                services.AddSingleton<KompasOS.Core.UseCases.DetectAbsencesUseCase>();
+                services.AddHostedService<KompasOS.Infrastructure.Persistence.UnauthorizedAbsenceDetectionWorker>();
                 // İstisna motorunun DATA qatı. Əvvəl `IExceptionRepository`-nin src/ altında
                 // HEÇ BİR implementasiyası yox idi (yalnız interfeys + bir test-double), ona
                 // görə `ExceptionEngineUseCase` qurula bilmirdi. Bu, aşağıdakı worker-i
@@ -405,6 +412,10 @@ public partial class App : Application
                 // MONTHLY_LEAVE_MINUTES_LIMIT parametrləri ölü qalırdı.
                 services.AddSingleton<KompasOS.Core.Interfaces.ILeaveQuotaReader,
                     KompasOS.Infrastructure.Database.SupabaseLeaveQuotaReader>();
+                // Eyni nüsxə qurşaq portu kimi də verilir: «mağazanın günü» sualı yalnız
+                // kvota sayğacına aid deyil (növbə dəyişmə sorğusunun «bugün»ü də ondandır).
+                services.AddSingleton<KompasOS.Core.Interfaces.IStoreTimeZoneReader>(
+                    sp => sp.GetRequiredService<KompasOS.Core.Interfaces.ILeaveQuotaReader>());
                 // Vaxt ölçmə — Python attendance_events cədvəlinə yazan Postgres logger
                 // (fail-open: cədvəl yoxdursa app log-a düşür, tətbiq çökmür).
                 services.AddSingleton<KompasOS.Core.Interfaces.IAttendanceEventLogger,

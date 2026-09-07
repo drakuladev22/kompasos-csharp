@@ -22,7 +22,7 @@ namespace KompasOS.Core.Interfaces;
 /// <see cref="LeaveQuotaPolicy"/>-dədir (saf funksiya, hər sərhəd halı test olunub).
 /// </para>
 /// </summary>
-public interface ILeaveQuotaReader
+public interface ILeaveQuotaReader : IStoreTimeZoneReader
 {
     /// <summary>
     /// İcazə növünün sistem fasiləsi olub-olmaması (<c>leave_types.break_kind</c>).
@@ -72,13 +72,28 @@ public interface ILeaveQuotaReader
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Filialın IANA saat qurşağı (<c>stores.timezone</c>).
-    /// <para>
-    /// <b>Niyə burada:</b> gündəlik sayğac YERLİ günə bağlıdır (Y-26) və bu portdan başqa
-    /// heç bir asılılıq həmin dəyəri gətirmir. Sütun <c>NOT NULL DEFAULT 'Asia/Baku'</c>-dur,
-    /// ona görə boş qayıtma normal hal DEYİL — çağıran onu xəta kimi qiymətləndirir.
-    /// </para>
+    /// Filialın IANA saat qurşağı — bax <see cref="IStoreTimeZoneReader"/>.
     /// </summary>
+    new Task<string?> GetStoreTimeZoneAsync(
+        TenantScope tenantScope, Guid storeId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Filialın IANA saat qurşağı (<c>stores.timezone</c>).
+///
+/// <para>
+/// <b>Niyə ayrıca port:</b> «mağazanın günü» sualı yalnız kvota sayğacına aid deyil — növbə
+/// dəyişmə sorğusunun «bugün»ü də ondan asılıdır. <see cref="ILeaveQuotaReader"/>-in
+/// bütövünü inject etmək həmin yerlərə lazımsız kvota metodlarını da gətirərdi; qurşağı
+/// ayrı porta çıxarmaq isə mövcud implementasiyanı DƏYİŞMİR (o, bu üzvü onsuz da daşıyır).
+/// </para>
+/// <para>
+/// Sütun <c>NOT NULL DEFAULT 'Asia/Baku'</c>-dur, ona görə boş qayıtma normal hal DEYİL —
+/// çağıran onu xəta kimi qiymətləndirir.
+/// </para>
+/// </summary>
+public interface IStoreTimeZoneReader
+{
     Task<string?> GetStoreTimeZoneAsync(
         TenantScope tenantScope, Guid storeId, CancellationToken cancellationToken = default);
 }

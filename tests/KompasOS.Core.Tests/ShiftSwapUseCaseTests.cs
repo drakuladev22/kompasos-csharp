@@ -9,6 +9,7 @@ using KompasOS.Core.Application.Shifts;
 using KompasOS.Core.Domain;
 using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Shifts;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using IServerClock = KompasOS.Core.UseCases.IServerClock;
 using IAuditLog = KompasOS.Core.UseCases.IAuditLog;
@@ -24,6 +25,7 @@ public class ShiftSwapUseCaseTests
     private static readonly Guid Emp = new("22222222-2222-2222-2222-222222222222");
     private static readonly Guid Manager = new("33333333-3333-3333-3333-333333333333");
     private static readonly Guid Approver = new("44444444-4444-4444-4444-444444444444");
+    private static readonly Guid Store = new("55555555-5555-5555-5555-555555555555");
     private static readonly DateOnly Day = new(2026, 3, 5);
     private static readonly DateTimeOffset T0 = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
 
@@ -132,6 +134,58 @@ public class ShiftSwapUseCaseTests
         var r = await sameDay.ApproveAsync(Tenant, submitted.Request!.Id, Approver);
 
         Assert.Equal(ShiftSwapOutcome.Ok, r.Outcome);
+    }
+
+    /// <summary>
+    /// TAPINTI #30 — <b>«bugün» MAĞAZANIN təqvim günüdür, UTC-nin yox.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> hər iki qapı <c>DateOnly.FromDateTime(now.UtcDateTime)</c>
+    /// işlədirdi. Bakı UTC+4-dür: yerli 00:00–04:00 arasında UTC hələ ƏVVƏLKİ gündədir,
+    /// yəni hər gecə dörd saat ərzində KEÇMİŞ tarixə sorğu qəbul edilirdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Yesterdays_date_is_rejected_in_the_store_calendar_even_when_utc_still_shows_it_as_today()
+    {
+        var repo = new Repo();
+
+        // Server vaxtı: 5 mart 21:00Z → Bakıda ARTIQ 6 mart 01:00.
+        var uc = new ShiftSwapUseCase(repo,
+            new StaticClock(new DateTimeOffset(2026, 3, 5, 21, 0, 0, TimeSpan.Zero), TimeTrustLevel.ServerVerified),
+            new NoopDispatcher(), new NoopAudit(), new AllowAllPermissions(),
+            stores: new FixedZone("Asia/Baku"));
+
+        // 5 mart Bakıda artıq KEÇMİŞDİR (yerli bugün 6 mart).
+        var r = await uc.SubmitAsync(Tenant, Emp, new DateOnly(2026, 3, 5), "səbəb yazıram burada",
+            storeId: Store);
+
+        Assert.Equal(ShiftSwapOutcome.PastDate, r.Outcome);
+    }
+
+    /// <summary>Yerli bugünün ÖZÜ hələ qəbul edilir — sərhəd `&lt;`, `&lt;=` deyil.</summary>
+    [Fact]
+    public async Task The_local_today_itself_is_still_accepted()
+    {
+        var repo = new Repo();
+        var uc = new ShiftSwapUseCase(repo,
+            new StaticClock(new DateTimeOffset(2026, 3, 5, 21, 0, 0, TimeSpan.Zero), TimeTrustLevel.ServerVerified),
+            new NoopDispatcher(), new NoopAudit(), new AllowAllPermissions(),
+            stores: new FixedZone("Asia/Baku"));
+
+        var r = await uc.SubmitAsync(Tenant, Emp, new DateOnly(2026, 3, 6), "səbəb yazıram burada",
+            storeId: Store);
+
+        Assert.Equal(ShiftSwapOutcome.Ok, r.Outcome);
+    }
+
+    /// <summary>Sabit qurşaq qaytaran qoşqu.</summary>
+    private sealed class FixedZone : IStoreTimeZoneReader
+    {
+        private readonly string _tz;
+        public FixedZone(string tz) => _tz = tz;
+        public Task<string?> GetStoreTimeZoneAsync(TenantScope scope, Guid storeId, CancellationToken ct = default)
+            => Task.FromResult<string?>(_tz);
     }
 
     // ─────────────────────────── köməkçilər ─────────────────────────── //

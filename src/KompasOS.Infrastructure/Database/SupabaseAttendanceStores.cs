@@ -100,17 +100,54 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
         // `WHERE` uyğun gəlməyəndə `RETURNING` BOŞ qalır, ona görə aşağıdakı `SELECT`
         // fallback-i mövcud sətrin id-sini qaytarır: metodun müqaviləsi «günün sətrinin
         // id-si» verməkdir, «yeni sətir yaratmaq» yox.
+        // ── İŞ GÜNÜ (`work_date`) TƏQVİM GÜNÜ DEYİL ────────────────────────────
+        //
+        // <b>Nə sınmışdı:</b> `work_date` sadəcə `(@at AT TIME ZONE s.timezone)::date` idi.
+        // Gecə növbəsində (22:00–06:00) işləyən işçi üçün bu, növbəni İKİ GÜNƏ bölürdü:
+        // 22:10-da gələn D gününə, 00:10-da gələn isə D+1-ə düşürdü. İki nəticəsi var idi:
+        //   1) `VerifyAsync` planlanmış başlanğıcı `a.work_date` üzərindən axtarır — səhv
+        //      gün seçiləndə gecikmə səhv ölçülürdü;
+        //   2) `(employee_id, work_date)` unikaldır: NÖVBƏTİ gecənin check-in-i əvvəlki
+        //      günün `VERIFIED` sətri ilə toqquşub `WHERE … <> 'VERIFIED'` səbəbindən
+        //      SÜKUTLA udulurdu — işçi gəlir, sistem onu görmür.
+        //
+        // Qayda `VerifyAsync`-dəki namizəd seçimi ilə EYNİ meyardadır: gecə növbəsi
+        // `end_time <= start_time` ilə tanınır (bayrağa deyil, saatların ÖZÜNƏ söykənir) və
+        // `[start, end)` yarı-açıq pəncərəsi gəliş anını əhatə edirsə iş günü ƏVVƏLKİ gündür.
+        // İki yerdə fərqli qayda saxlasaq, biri dəyişəndə digəri sükutla köhnələrdi.
         await using var cmd = new NpgsqlCommand(@"
-            WITH upserted AS (
-                INSERT INTO kompasos.attendance_records
-                    (id, tenant_id, employee_id, store_id, work_date,
-                     check_in_status, requested_at, updated_at)
-                SELECT gen_random_uuid(), e.tenant_id, e.id, e.store_id,
-                       (@at AT TIME ZONE s.timezone)::date,
-                       'PENDING_VERIFICATION'::kompasos.check_in_status, @at, now()
+            WITH ctx AS (
+                SELECT e.id AS emp, e.tenant_id, e.store_id, s.timezone,
+                       (@at AT TIME ZONE s.timezone)::date AS local_date
                   FROM kompasos.employees e
                   JOIN kompasos.stores    s ON s.id = e.store_id
                  WHERE e.id = @e
+            ),
+            wd AS (
+                SELECT ctx.emp, ctx.tenant_id, ctx.store_id,
+                       COALESCE((
+                           SELECT ctx.local_date - 1
+                             FROM kompasos.shift_assignments sa
+                             JOIN kompasos.work_modes wm ON wm.id = sa.work_mode_id
+                            WHERE sa.employee_id = ctx.emp
+                              AND sa.is_off_day  = FALSE
+                              AND sa.shift_date  = ctx.local_date - 1
+                              AND wm.end_time   <= wm.start_time
+                              AND @at >= ((sa.shift_date + wm.start_time) AT TIME ZONE ctx.timezone)
+                              AND @at <  ((sa.shift_date + wm.start_time
+                                           + interval ''1 day''
+                                           + (wm.end_time - wm.start_time)) AT TIME ZONE ctx.timezone)
+                            LIMIT 1
+                       ), ctx.local_date) AS work_date
+                  FROM ctx
+            ),
+            upserted AS (
+                INSERT INTO kompasos.attendance_records
+                    (id, tenant_id, employee_id, store_id, work_date,
+                     check_in_status, requested_at, updated_at)
+                SELECT gen_random_uuid(), wd.tenant_id, wd.emp, wd.store_id, wd.work_date,
+                       'PENDING_VERIFICATION'::kompasos.check_in_status, @at, now()
+                  FROM wd
                 ON CONFLICT (employee_id, work_date) DO UPDATE SET
                     check_in_status = 'PENDING_VERIFICATION'::kompasos.check_in_status,
                     requested_at    = EXCLUDED.requested_at,
@@ -124,11 +161,9 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
             SELECT id FROM upserted
             UNION ALL
             SELECT a.id
-              FROM kompasos.attendance_records a
-              JOIN kompasos.employees e ON e.id = a.employee_id
-              JOIN kompasos.stores    s ON s.id = e.store_id
-             WHERE a.employee_id = @e
-               AND a.work_date   = (@at AT TIME ZONE s.timezone)::date
+              FROM kompasos.attendance_records a, wd
+             WHERE a.employee_id = wd.emp
+               AND a.work_date   = wd.work_date
             LIMIT 1", session.Connection);
         cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;
         cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = serverTime;
