@@ -1,4 +1,5 @@
-﻿using System;
+﻿using KompasOS.Core.Domain.Policies;
+using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -68,20 +69,70 @@ public partial class DocumentComplianceViewModel : ObservableObject
     [ObservableProperty] private int _blockingCount;
     [ObservableProperty] private int _expiringCount;
 
+    private readonly ISystemLimits? _limits;
+
+    /// <param name="limits">
+    /// <c>EMPLOYEE_DOCUMENT_EXPIRY_WARNING_DAYS</c> mənbəyi (#78). Açar DB-də ÜÇ PİLLƏLİ
+    /// siyahıdır (<c>30,14,7</c>), kod isə tək 14 günlük sabitə düşürdü — yəni ilk
+    /// xəbərdarlıq 30-cu gün əvəzinə 14-cü gün gəlirdi və HR-in iki həftəsi itirdi.
+    /// </param>
     public DocumentComplianceViewModel(
         IEmployeeDirectory directory,
         DocumentComplianceUseCase useCase,
         ICurrentActorContext actor,
-        ILogger<DocumentComplianceViewModel> log)
+        ILogger<DocumentComplianceViewModel> log,
+        ISystemLimits? limits = null)
     {
         _directory = directory;
         _useCase = useCase;
         _actor = actor;
         _log = log;
+        _limits = limits;
+    }
+
+    /// <summary>
+    /// Xəbərdarlıq pəncərəsini limitlərdən oxuyur.
+    ///
+    /// <para>
+    /// Dəyər CSV-dir (<c>30,14,7</c>) — çoxpilləli xatırlatma nəzərdə tutulub. Evaluator
+    /// tək pəncərə qəbul etdiyi üçün <b>ƏN BÖYÜK</b> dəyər götürülür: ilk xəbərdarlıq ən
+    /// erkən pillədə görünməlidir, kiçik pillələr onsuz da onun içindədir.
+    /// </para>
+    /// </summary>
+    internal static int ParseWarningDays(string? raw, int fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+
+        var best = 0;
+        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (int.TryParse(part.Trim(), out var v) && v > best && v <= 365) best = v;
+        }
+        return best > 0 ? best : fallback;
+    }
+
+    private async Task RefreshWarningWindowAsync(CancellationToken ct = default)
+    {
+        if (_limits is null) return;
+        try
+        {
+            var raw = await _limits
+                .GetStringAsync(_actor.CurrentScope, SystemLimitKey.EmployeeDocumentExpiryWarningDays, ct)
+                .ConfigureAwait(true);
+            ExpiryWarningDays = ParseWarningDays(raw, DocumentRuleEvaluator.DefaultExpiryWarningDays);
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "DOCUMENT_EXPIRY_WINDOW_FALLBACK");
+        }
     }
 
     public async Task LoadAsync()
     {
+        // #78 — xəbərdarlıq pəncərəsi `system_limits`-dən (CSV «30,14,7»); əvvəl kod
+        // tək 14 günlük sabitə düşürdü və HR ilk xəbərdarlığı iki həftə GEC alırdı.
+        await RefreshWarningWindowAsync().ConfigureAwait(true);
+
         var load = _screenLoads.Begin();
         try
         {

@@ -54,7 +54,26 @@ public sealed class LeaveVerificationEscalationWorker : BackgroundService
     /// Tik 2 dəqiqədir: hədd 45 dəqiqədir, yəni eskalasiya ən çox 2 dəqiqə gecikir.
     /// Daha tez-tez sorğu DB-ni əbəs yükləyərdi, daha seyrək isə HR bildirişini gecikdirərdi.
     /// </summary>
+    /// <summary>
+    /// <b>FALLBACK</b> — həqiqi mənbə <c>system_limits.WORKER_LEAVE_ESCALATION_SCAN_MINUTES</c> (#82).
+    /// Əvvəl bu dəyər <c>static readonly</c> idi: nə DI, nə konfiqurasiya ilə
+    /// dəyişdirilə bilmirdi.
+    /// </summary>
     private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(2);
+
+    /// <summary>Root parametri oxuna bilməsə fallback qalır — işçi DAYANMIR.</summary>
+    private async Task<TimeSpan> ResolveIntervalAsync(CancellationToken ct)
+    {
+        try
+        {
+            var minutes = await _limits
+                .GetIntAsync(KompasOS.Core.Domain.Auth.TenantScope.Root,
+                             KompasOS.Core.Domain.Policies.SystemLimitKey.WorkerLeaveEscalationScanMinutes, ct)
+                .ConfigureAwait(false);
+            return minutes is > 0 and <= 1440 ? TimeSpan.FromMinutes(minutes) : TickInterval;
+        }
+        catch (Exception) { return TickInterval; }
+    }
 
     private readonly ILeaveRequestRepository _repo;
     private readonly ISystemLimits _limits;
@@ -108,7 +127,7 @@ public sealed class LeaveVerificationEscalationWorker : BackgroundService
                 _log.LogError(ex, "LEAVE_ESCALATION_TICK_FAILED — növbəti tikdə təkrar cəhd.");
             }
 
-            try { await Task.Delay(TickInterval, stoppingToken).ConfigureAwait(false); }
+            try { await Task.Delay(await ResolveIntervalAsync(stoppingToken).ConfigureAwait(false), stoppingToken).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
         }
     }

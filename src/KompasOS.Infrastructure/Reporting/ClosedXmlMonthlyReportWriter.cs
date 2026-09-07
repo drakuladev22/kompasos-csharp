@@ -1,3 +1,4 @@
+using KompasOS.Core.Domain.ValueObjects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -66,7 +67,17 @@ public sealed class ClosedXmlMonthlyReportWriter : IMonthlyReportWriter
         "Qalan Məbləğ",                                 // L  ← pul
     };
 
-    private const string MoneyFormat = "#,##0.00\" AZN\"";
+    /// <summary>
+    /// Pul sütununun format maskası. Valyuta <see cref="CurrencyDisplay"/>-dan gəlir (#77) —
+    /// əvvəl maskada sabit «AZN» vardı və hesabat ekranın göstərdiyi valyutadan fərqlənə
+    /// bilərdi.
+    ///
+    /// <para>
+    /// <b>Dəyər hələ də MASKADADIR, mətndə yox:</b> xanaya «12.50 AZN» sətri yazılsaydı
+    /// Excel-in <c>SUM()</c> funksiyası sükutla sıfır qaytarardı.
+    /// </para>
+    /// </summary>
+    private static string MoneyFormat => "#,##0.00\" " + CurrencyDisplay.Code + "\"";
     private const string PercentFormat = "0.##\"%\"";
     private const string HeaderFillHex = "#0B1D3A";
     private const double MinColumnWidth = 12d;
@@ -191,7 +202,8 @@ public sealed class ClosedXmlMonthlyReportWriter : IMonthlyReportWriter
             var owner = selection.TotalOwnerShare.ToString("N2", CultureInfo.InvariantCulture);
             var total = selection.TotalFineAmount.ToString("N2", CultureInfo.InvariantCulture);
             note +=
-                $" | Sahibkar payı {p}%: cəmi {total} AZN cərimədən {owner} AZN sahibkar hesabına " +
+                $" | Sahibkar payı {p}%: cəmi {total} {CurrencyDisplay.Code} cərimədən " +
+                $"{owner} {CurrencyDisplay.Code} sahibkar hesabına " +
                 "köçür (J/K/L sütunları). Bu bölgü işçidən tutulan məbləği DƏYİŞMİR — " +
                 "G sütunu tam məbləğdir, K + L = G.";
         }

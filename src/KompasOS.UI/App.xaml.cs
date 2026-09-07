@@ -1178,6 +1178,9 @@ public partial class App : Application
                     return runner;
                 });
                 services.AddHostedService<KompasOS.Infrastructure.Persistence.NightlyJobWorker>();
+                // #77 — CURRENCY_CODE-u CurrencyDisplay-a tətbiq edir; oxu async, format
+                // yolu isə sinxrondur, ona görə dəyər fonda bir dəfə yazılır.
+                services.AddHostedService<KompasOS.Infrastructure.Persistence.CurrencyDisplayWorker>();
                 services.AddSingleton<KompasOS.Core.UseCases.AuditQueryUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.DeveloperConsoleUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.SupportChatUseCase>();

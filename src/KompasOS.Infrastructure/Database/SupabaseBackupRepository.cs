@@ -1,3 +1,4 @@
+using KompasOS.Core.Domain.Policies;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -148,10 +149,38 @@ public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBack
     private readonly ILogger<SupabaseBackupOperations> _log;
     private bool? _tableExists;
 
-    public SupabaseBackupOperations(IConfigManager config, ILogger<SupabaseBackupOperations> log)
+    private readonly ISystemLimits? _limits;
+
+    /// <param name="limits">
+    /// <c>BACKUP_RETENTION_DAYS</c> mənbəyi (#76/#89). Sinifin öz şərhi «DI wire olunanadək
+    /// 30» deyirdi — wire HEÇ VAXT olunmamışdı, yəni saxlama müddəti müştəridən asılı
+    /// olmayaraq həmişə 30 gün idi və dəyər birbaşa SQL-ə (`retention_until`) gedirdi.
+    /// </param>
+    public SupabaseBackupOperations(
+        IConfigManager config, ILogger<SupabaseBackupOperations> log, ISystemLimits? limits = null)
     {
         _config = config;
         _log = log;
+        _limits = limits;
+    }
+
+    /// <summary>Saxlama müddətini limitlərdən oxuyur; oxunmasa sinif sabiti qalır.</summary>
+    private async Task<int> ResolveRetentionDaysAsync(TenantScope scope, CancellationToken ct)
+    {
+        if (_limits is null) return DefaultRetentionDays;
+        try
+        {
+            var days = await _limits.GetIntAsync(scope, SystemLimitKey.BackupRetentionDays, ct)
+                .ConfigureAwait(false);
+            // 1–3650 gün: 0 nüsxəni DƏRHAL köhnəlmiş sayardı, 10 ildən uzunu isə disk yeyir.
+            return days is > 0 and <= 3650 ? days : DefaultRetentionDays;
+        }
+        catch (Exception ex)
+        {
+            // Limit oxunmadısa nüsxə YENƏ yaradılır — saxlama müddəti defolt qalır.
+            _log.LogDebug(ex, "BACKUP_RETENTION_FALLBACK");
+            return DefaultRetentionDays;
+        }
     }
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken ct)
@@ -205,9 +234,11 @@ public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBack
         var storageRef = $"pending://{tenantId:N}/{id:N}";
         var checksum = "sha256:pending";
         var now = DateTimeOffset.UtcNow;
+        // #76/#89 — saxlama müddəti artıq Root parametrindən gəlir.
+        var retentionDays = await ResolveRetentionDaysAsync(tenantScope, ct).ConfigureAwait(false);
         var record = new BackupRecord(
             id, tenantId, storageRef, sizeBytes: 0, checksum,
-            backupType, now, retentionDays: DefaultRetentionDays);
+            backupType, now, retentionDays: retentionDays);
 
         // `created_at` göndərilmir — TIME-1 trigger yazır (`enforce_server_created_at`).
         // FAZA 6 / C-19: `retention_days` → `retention_until` (date, NOT NULL).
@@ -226,7 +257,7 @@ public sealed class SupabaseBackupOperations : TenantScopedRepositoryBase, IBack
         cmd.Parameters.Add("@sizeBytes", NpgsqlDbType.Bigint).Value = 0L;
         cmd.Parameters.Add("@checksum", NpgsqlDbType.Text).Value = checksum;
         cmd.Parameters.Add("@backupType", NpgsqlDbType.Text).Value = SupabaseBackupCatalog.BackupTypeToDb(backupType);
-        cmd.Parameters.Add("@retentionDays", NpgsqlDbType.Integer).Value = DefaultRetentionDays;
+        cmd.Parameters.Add("@retentionDays", NpgsqlDbType.Integer).Value = retentionDays;
 
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         return record;

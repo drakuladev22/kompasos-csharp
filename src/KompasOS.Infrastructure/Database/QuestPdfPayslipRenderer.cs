@@ -1,3 +1,4 @@
+using KompasOS.Core.Domain.ValueObjects;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,17 +44,17 @@ public sealed class QuestPdfPayslipRenderer : IPayslipRenderer
 
                     col.Item().Row(row =>
                     {
-                        row.RelativeItem().Text($"Baza maaş: {data.BaseSalary:N2} AZN");
-                        row.RelativeItem().Text($"Bonus: {data.Bonus:N2} AZN");
+                        row.RelativeItem().Text($"Baza maaş: {data.BaseSalary:N2} {CurrencyDisplay.Code}");
+                        row.RelativeItem().Text($"Bonus: {data.Bonus:N2} {CurrencyDisplay.Code}");
                     });
                     col.Item().Row(row =>
                     {
-                        row.RelativeItem().Text($"Overtime: {data.Overtime:N2} AZN");
-                        row.RelativeItem().Text($"Kəsintilər: {data.Deductions:N2} AZN").FontColor("#B3261E");
+                        row.RelativeItem().Text($"Overtime: {data.Overtime:N2} {CurrencyDisplay.Code}");
+                        row.RelativeItem().Text($"Kəsintilər: {data.Deductions:N2} {CurrencyDisplay.Code}").FontColor("#B3261E");
                     });
 
                     col.Item().BorderTop(1).BorderColor("#E5E7EB").PaddingTop(8);
-                    col.Item().Text($"NET: {data.Net:N2} AZN").FontSize(16).SemiBold().FontColor("#0B1D3A");
+                    col.Item().Text($"NET: {data.Net:N2} {CurrencyDisplay.Code}").FontSize(16).SemiBold().FontColor("#0B1D3A");
 
                     if (data.LineItems.Count > 0)
                     {

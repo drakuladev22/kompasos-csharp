@@ -1,4 +1,5 @@
-﻿using System;
+﻿using KompasOS.Core.Domain.ValueObjects;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -341,7 +342,7 @@ public partial class MonthlyReportsViewModel : ObservableObject
         PreviewEmployeeCount = selection.Rows.Count;
         IncludedFineCount = selection.IncludedFines.Count;
         DeferredFineCount = selection.DeferredFineCount;
-        TotalFineText = $"{selection.TotalFineAmount:#,##0.00} AZN";
+        TotalFineText = $"{selection.TotalFineAmount:#,##0.00} {CurrencyDisplay.Code}";
         OverlapNotice = selection.OverlapNoticeAz();
         SharePolicyStatus = selection.SharePolicy.StatusAz;
         HasPreview = true;

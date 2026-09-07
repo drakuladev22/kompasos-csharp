@@ -58,8 +58,12 @@ public sealed class MonthlyFineReportPublisher : IMonthlyFineReportPublisher
 
         // Hesabat da EYNİ validasiyadan keçir: XLSX/PDF, ölçü həddi, imza yoxlaması. Ayrıca
         // «hesabat üçün yumşaq qayda» yaratsaydıq, ora ixtiyari fayl qoymaq mümkün olardı.
+        // #54: hədd artıq sabit DEYİL — fabrik onu `system_limits`-dən qurur və keşləyir.
+        // Əvvəl burada birbaşa `DefaultMaxUploadBytes` yazılırdı, yəni Root paneldəki
+        // MAX_UPLOAD_SIZE_BYTES hesabat yoluna heç vaxt təsir etmirdi.
+        var maxBytes = await _factory.ResolveMaxUploadBytesAsync(ct).ConfigureAwait(false);
         EvidencePayloadValidator.Validate(
-            content, fileName, EvidencePayloadValidator.DefaultMaxUploadBytes, UploadOwnerType.MonthlyFineReport);
+            content, fileName, maxBytes, UploadOwnerType.MonthlyFineReport);
 
         var (api, folders, connectionId) = await _factory.GetActiveInternalsAsync(ct).ConfigureAwait(false);
         var folderId = await folders.ResolveMonthlyReportFolderAsync(period, ct).ConfigureAwait(false);

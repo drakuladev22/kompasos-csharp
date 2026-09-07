@@ -46,14 +46,38 @@ public sealed class ExceptionDetectionWorker : BackgroundService
     /// <summary>Açılışda gözləmə — DI/konfiqurasiya qurulsun.</summary>
     private static readonly TimeSpan StartupDelay = TimeSpan.FromMinutes(2);
 
-    /// <summary>Planlayıcı tiki — «bu gün icra olundumu» yoxlaması.</summary>
+    /// <summary>
+    /// Planlayıcı tiki — «bu gün icra olundumu» yoxlaması.
+    ///
+    /// <para>
+    /// <b>FALLBACK</b> — həqiqi mənbə <c>system_limits.WORKER_EXCEPTION_SCAN_MINUTES</c> (#82).
+    /// Əvvəl <c>static readonly</c> idi: nə DI, nə konfiqurasiya ilə dəyişdirilə bilmirdi,
+    /// yəni müştəri istisna aşkarlamasını nə sıxlaşdıra, nə seyrəldə bilirdi.
+    /// </para>
+    /// </summary>
     private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(15);
+
+    /// <summary>Root parametri oxuna bilməsə fallback qalır — işçi DAYANMIR.</summary>
+    private async Task<TimeSpan> ResolveIntervalAsync(CancellationToken ct)
+    {
+        if (_limits is null) return TickInterval;
+        try
+        {
+            var minutes = await _limits
+                .GetIntAsync(KompasOS.Core.Domain.Auth.TenantScope.Root,
+                             KompasOS.Core.Domain.Policies.SystemLimitKey.WorkerExceptionScanMinutes, ct)
+                .ConfigureAwait(false);
+            return minutes is > 0 and <= 1440 ? TimeSpan.FromMinutes(minutes) : TickInterval;
+        }
+        catch (Exception) { return TickInterval; }
+    }
 
     private readonly ExceptionEngineUseCase _engine;
     private readonly FaceEnrollmentUseCase _faceEnrollment;
     private readonly IConfigManager _config;
     private readonly IServerClock _clock;
     private readonly ILogger<ExceptionDetectionWorker> _log;
+    private readonly KompasOS.Core.Domain.Policies.ISystemLimits? _limits;
 
     /// <summary>Kirayəçi başına sonuncu uğurlu icra günü.</summary>
     private readonly Dictionary<Guid, DateOnly> _lastRunOn = new();
@@ -63,8 +87,10 @@ public sealed class ExceptionDetectionWorker : BackgroundService
         FaceEnrollmentUseCase faceEnrollment,
         IConfigManager config,
         IServerClock clock,
-        ILogger<ExceptionDetectionWorker> log)
+        ILogger<ExceptionDetectionWorker> log,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
     {
+        _limits = limits;
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _faceEnrollment = faceEnrollment ?? throw new ArgumentNullException(nameof(faceEnrollment));
         _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -92,7 +118,8 @@ public sealed class ExceptionDetectionWorker : BackgroundService
                 _log.LogError(ex, "EXCEPTION_DETECTION_TICK_FAILED — növbəti tikdə təkrar cəhd.");
             }
 
-            try { await Task.Delay(TickInterval, stoppingToken).ConfigureAwait(false); }
+            try { await Task.Delay(await ResolveIntervalAsync(stoppingToken).ConfigureAwait(false), stoppingToken)
+                    .ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
         }
     }

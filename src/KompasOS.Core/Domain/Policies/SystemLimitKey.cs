@@ -255,6 +255,18 @@ public enum SystemLimitKey
     FaceDailyFailLimit,
     /// <summary>Anti-spoofing minimum canlılıq balı (FACE_MIN_LIVENESS_SCORE).</summary>
     FaceMinLivenessScore,
+
+    /// <summary>İcazəsiz qayıb skanının tezliyi (WORKER_ABSENCE_SCAN_MINUTES).</summary>
+    /// <summary>Göstərilən valyuta kodu, ISO-4217 (CURRENCY_CODE).</summary>
+    CurrencyCode,
+
+    WorkerAbsenceScanMinutes,
+    /// <summary>İstisna aşkarlama skanının tezliyi (WORKER_EXCEPTION_SCAN_MINUTES).</summary>
+    WorkerExceptionScanMinutes,
+    /// <summary>İllik məzuniyyət provisioning tezliyi (WORKER_ANNUAL_LEAVE_SCAN_MINUTES).</summary>
+    WorkerAnnualLeaveScanMinutes,
+    /// <summary>Qayıdış təsdiqi eskalasiyasının tezliyi (WORKER_LEAVE_ESCALATION_SCAN_MINUTES).</summary>
+    WorkerLeaveEscalationScanMinutes,
     CameraQueueStoreFilterThreshold,
     DashboardGridColumns,
     AdminPanelSessionIdleTimeoutMinutes,
@@ -514,6 +526,11 @@ public static class SystemLimitKeys
         [SystemLimitKey.FaceVerificationMaxSeconds] = "FACE_VERIFICATION_MAX_SECONDS",
         [SystemLimitKey.FaceDailyFailLimit] = "FACE_DAILY_FAIL_LIMIT",
         [SystemLimitKey.FaceMinLivenessScore] = "FACE_MIN_LIVENESS_SCORE",
+        [SystemLimitKey.CurrencyCode] = "CURRENCY_CODE",
+        [SystemLimitKey.WorkerAbsenceScanMinutes] = "WORKER_ABSENCE_SCAN_MINUTES",
+        [SystemLimitKey.WorkerExceptionScanMinutes] = "WORKER_EXCEPTION_SCAN_MINUTES",
+        [SystemLimitKey.WorkerAnnualLeaveScanMinutes] = "WORKER_ANNUAL_LEAVE_SCAN_MINUTES",
+        [SystemLimitKey.WorkerLeaveEscalationScanMinutes] = "WORKER_LEAVE_ESCALATION_SCAN_MINUTES",
         [SystemLimitKey.CameraQueueStoreFilterThreshold] = "CAMERA_QUEUE_STORE_FILTER_THRESHOLD",
         [SystemLimitKey.DashboardGridColumns] = "DASHBOARD_GRID_COLUMNS",
         [SystemLimitKey.AdminPanelSessionIdleTimeoutMinutes] = "ADMIN_PANEL_SESSION_IDLE_TIMEOUT_MINUTES",

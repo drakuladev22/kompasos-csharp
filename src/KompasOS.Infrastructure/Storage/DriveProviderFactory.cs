@@ -41,6 +41,13 @@ public sealed class DriveProviderFactory : IDriveProviderFactory, IDisposable
     private readonly ILogger<DriveProviderFactory> _log;
     private readonly DriveApiOptions _apiOptions;
     private readonly Func<CancellationToken, ValueTask<DriveApiOptions>>? _apiOptionsResolver;
+
+    /// <summary>
+    /// #54 — <c>MAX_UPLOAD_SIZE_BYTES</c>-in CANLI mənbəyi. <c>null</c> olduqda konstruktorda
+    /// verilmiş <see cref="EvidenceImageOptions.MaxUploadBytes"/> qalır (test/erkən-boot yolu).
+    /// </summary>
+    private readonly Func<CancellationToken, ValueTask<int>>? _maxUploadBytesResolver;
+    private EvidenceImageOptions? _resolvedImageOptions;
     private DriveApiOptions? _resolvedApiOptions;
     private readonly EvidenceImageOptions _imageOptions;
     private readonly HttpClient? _sharedTransport;
@@ -62,8 +69,10 @@ public sealed class DriveProviderFactory : IDriveProviderFactory, IDisposable
         DriveApiOptions? apiOptions = null,
         EvidenceImageOptions? imageOptions = null,
         HttpClient? sharedTransport = null,
-        Func<CancellationToken, ValueTask<DriveApiOptions>>? apiOptionsResolver = null)
+        Func<CancellationToken, ValueTask<DriveApiOptions>>? apiOptionsResolver = null,
+        Func<CancellationToken, ValueTask<int>>? maxUploadBytesResolver = null)
     {
+        _maxUploadBytesResolver = maxUploadBytesResolver;
         _repository = repository;
         _oauthProvider = oauthProvider;
         _cache = cache;
@@ -110,6 +119,30 @@ public sealed class DriveProviderFactory : IDriveProviderFactory, IDisposable
         return _resolvedApiOptions;
     }
 
+    /// <summary>
+    /// Yükləmə həddini <c>system_limits</c>-dən qurulmuş şəkil hədlərindən verir (#54).
+    ///
+    /// <para>
+    /// <b>Niyə public:</b> <see cref="MonthlyFineReportPublisher"/> validasiyanı ÖZÜ çağırır
+    /// (hesabat qovluğu mağaza ağacından ayrıdır) və eyni həddi tətbiq etməlidir — əks halda
+    /// «hesabat üçün yumşaq qayda» yaranardı.
+    /// </para>
+    /// </summary>
+    public async ValueTask<int> ResolveMaxUploadBytesAsync(CancellationToken ct = default) =>
+        (await ResolveImageOptionsAsync(ct).ConfigureAwait(false)).MaxUploadBytes;
+
+    /// <summary>Şəkil hədləri — API hədləri ilə EYNİ naxış: bir dəfə oxunur və keşlənir.</summary>
+    private async ValueTask<EvidenceImageOptions> ResolveImageOptionsAsync(CancellationToken ct)
+    {
+        if (_resolvedImageOptions is not null) return _resolvedImageOptions;
+        if (_maxUploadBytesResolver is null) return _resolvedImageOptions = _imageOptions;
+
+        var bytes = await _maxUploadBytesResolver(ct).ConfigureAwait(false);
+        _resolvedImageOptions = _imageOptions with { MaxUploadBytes = bytes };
+        _log.LogInformation("DRIVE_IMAGE_OPTIONS_LOADED max_upload_bytes={Bytes}", bytes);
+        return _resolvedImageOptions;
+    }
+
     public async Task<IEvidenceStorageProvider> ForConnectionAsync(Guid connectionId, CancellationToken ct = default)
     {
         if (_providers.TryGetValue(connectionId, out var cached)) return cached.Provider;
@@ -147,7 +180,7 @@ public sealed class DriveProviderFactory : IDriveProviderFactory, IDisposable
             var provider = new GoogleDriveStorageProvider(
                 api, folders, _cache, connectionId,
                 _loggerFactory.CreateLogger<GoogleDriveStorageProvider>(),
-                _storeNames, _imageOptions);
+                _storeNames, await ResolveImageOptionsAsync(ct).ConfigureAwait(false));
 
             _providers[connectionId] = new CachedProvider(provider, api, folders);
             return provider;

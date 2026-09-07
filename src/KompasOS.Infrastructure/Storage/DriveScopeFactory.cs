@@ -177,7 +177,14 @@ public sealed class DriveScopeFactory : IDriveScopeFactory, IDisposable
                 _cipher,
                 dbPath: System.IO.Path.Combine(dataDir, "evidence_uploads.db"),
                 spoolDirectory: System.IO.Path.Combine(dataDir, "evidence_spool"),
-                options: _options.Queue);
+                options: _options.Queue,
+                // #54 — hədd növbənin GİRİŞİNDƏ də canlı olmalıdır: fayl növbəyə düşəndən
+                // sonra rədd edilsəydi, o, hər 10 dəqiqədən bir eyni cavabla təkrar cəhd
+                // olunardı və heç vaxt təmizlənməzdi.
+                maxUploadBytesResolver: _limits is null ? null : ct =>
+                    new ValueTask<int>(SystemLimitsUploadLimit.LoadAsync(
+                        _limits, scope,
+                        _loggerFactory.CreateLogger<SqliteEvidenceUploadQueue>(), ct)));
 
             var providers = new DriveProviderFactory(
                 _connections,
@@ -196,7 +203,11 @@ public sealed class DriveScopeFactory : IDriveScopeFactory, IDisposable
                 // delegat ötürülür və oxu ilk provider qurulanda baş verir (sync-over-async YOX).
                 apiOptionsResolver: _limits is null ? null : ct =>
                     new ValueTask<DriveApiOptions>(SystemLimitsDriveApiOptions.LoadAsync(
-                        _limits, scope, _loggerFactory.CreateLogger<DriveApiClient>(), ct)));
+                        _limits, scope, _loggerFactory.CreateLogger<DriveApiClient>(), ct)),
+                maxUploadBytesResolver: _limits is null ? null : ct =>
+                    new ValueTask<int>(SystemLimitsUploadLimit.LoadAsync(
+                        _limits, scope,
+                        _loggerFactory.CreateLogger<GoogleDriveStorageProvider>(), ct)));
 
             var worker = new EvidenceUploadWorker(
                 queue, providers, scope, tenantId,
@@ -221,7 +232,8 @@ public sealed class DriveScopeFactory : IDriveScopeFactory, IDisposable
                 // dəyişəndə heç nə baş vermədiyini jurnalda görməlidir.
                 _log.LogWarning(
                     "DRIVE_LIMITS_NOT_WIRED tenant={Tenant} — ISystemLimits ötürülməyib, " +
-                    "DRIVE_REQUEST_TIMEOUT_SECONDS/DRIVE_MAX_RETRIES tətbiq olunmur.", tenantId);
+                    "DRIVE_REQUEST_TIMEOUT_SECONDS/DRIVE_MAX_RETRIES/MAX_UPLOAD_SIZE_BYTES tətbiq olunmur.",
+                    tenantId);
             return built;
         }
         finally

@@ -10,7 +10,12 @@ namespace KompasOS.Core.Domain.ValueObjects;
 /// </summary>
 public readonly struct Money : IEquatable<Money>, IComparable<Money>
 {
-    public const string Currency = "AZN";
+    /// <summary>
+    /// Göstərilən valyuta kodu — <see cref="CurrencyDisplay"/>-dan gəlir (#77).
+    /// Əvvəl <c>const "AZN"</c> idi: müştəri başqa bazarda işləsəydi kod dəyişikliyi
+    /// tələb olunardı və eyni sətri daşıyan digər dörd yer unudula bilərdi.
+    /// </summary>
+    public static string Currency => CurrencyDisplay.Code;
     public const int DecimalPlaces = 2;
 
     /// <summary>DB-dəki NUMERIC(10, 2) limiti.</summary>
@@ -22,7 +27,7 @@ public readonly struct Money : IEquatable<Money>, IComparable<Money>
     {
         if (Math.Abs(amount) > MaxAmount)
             throw new ArgumentOutOfRangeException(nameof(amount),
-                $"Məbləğ {MaxAmount} AZN limitini aşır: {amount}");
+                $"Məbləğ {MaxAmount} {CurrencyDisplay.Code} limitini aşır: {amount}");
         // Mühasibatlıq konvensiyası: ROUND_HALF_UP (Python-un ROUND_HALF_EVEN-i deyil).
         Amount = Math.Round(amount, DecimalPlaces, MidpointRounding.AwayFromZero);
     }

@@ -66,6 +66,28 @@ public sealed class SqliteEvidenceUploadQueue : IEvidenceUploadQueue, IDisposabl
     private readonly string _spoolDirectory;
     private readonly Guid _tenantId;
     private readonly EvidenceQueueOptions _options;
+
+    /// <summary>
+    /// #54 — <c>MAX_UPLOAD_SIZE_BYTES</c>-in CANLI mənbəyi. <c>null</c> olduqda
+    /// <see cref="EvidenceQueueOptions.MaxUploadBytes"/> qalır (test/erkən-boot yolu).
+    /// </summary>
+    private readonly Func<CancellationToken, ValueTask<int>>? _maxUploadBytesResolver;
+    private int? _resolvedMaxUploadBytes;
+
+    /// <summary>
+    /// Həddi bir dəfə oxuyub keşləyir — hər sübut şəkli üçün DB round-trip-i növbəyə
+    /// yazma yolunu yavaşladardı. Dəyər dəyişəndə növbə obyekti onsuz da yenidən qurulur
+    /// (<see cref="DriveScopeFactory"/> tenant qrafını atır).
+    /// </summary>
+    private async ValueTask<int> ResolveMaxUploadBytesAsync(CancellationToken ct)
+    {
+        if (_resolvedMaxUploadBytes is int cached) return cached;
+        if (_maxUploadBytesResolver is null)
+            return (int)(_resolvedMaxUploadBytes = _options.MaxUploadBytes);
+
+        var bytes = await _maxUploadBytesResolver(ct).ConfigureAwait(false);
+        return (int)(_resolvedMaxUploadBytes = bytes);
+    }
     private readonly SecretCipher? _cipher;
     private readonly ILogger<SqliteEvidenceUploadQueue> _log;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -94,8 +116,10 @@ public sealed class SqliteEvidenceUploadQueue : IEvidenceUploadQueue, IDisposabl
         SecretCipher? cipher = null,
         string? dbPath = null,
         string? spoolDirectory = null,
-        EvidenceQueueOptions? options = null)
+        EvidenceQueueOptions? options = null,
+        Func<CancellationToken, ValueTask<int>>? maxUploadBytesResolver = null)
     {
+        _maxUploadBytesResolver = maxUploadBytesResolver;
         if (tenantId == Guid.Empty)
             throw new ArgumentException(
                 "`tenantId` boş ola bilməz — növbə kirayəçiyə bağlıdır.", nameof(tenantId));
@@ -104,6 +128,7 @@ public sealed class SqliteEvidenceUploadQueue : IEvidenceUploadQueue, IDisposabl
         _log = log;
         _cipher = cipher;
         _options = options ?? new EvidenceQueueOptions();
+
 
         var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         var path = dbPath ?? Path.Combine(programData, "KompasOS", "evidence_uploads.db");
@@ -194,7 +219,9 @@ public sealed class SqliteEvidenceUploadQueue : IEvidenceUploadQueue, IDisposabl
         // İstisna QƏSDƏN yuxarı ötürülür: operator səbəbi dərhal ekranda görməlidir.
         try
         {
-            EvidencePayloadValidator.Validate(content, fileName, _options.MaxUploadBytes, ownerType);
+            EvidencePayloadValidator.Validate(
+                content, fileName,
+                await ResolveMaxUploadBytesAsync(ct).ConfigureAwait(false), ownerType);
         }
         catch (EvidenceValidationException ex)
         {

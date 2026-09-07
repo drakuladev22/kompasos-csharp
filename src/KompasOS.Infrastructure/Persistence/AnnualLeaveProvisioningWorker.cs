@@ -50,7 +50,27 @@ public sealed class AnnualLeaveProvisioningWorker : BackgroundService
     /// Gündə bir dəfədən tez-tez lazım deyil, lakin tik qısadır ki, 1 yanvar gecəsi
     /// açılan proqram günün əvvəlində provisioning etsin.
     /// </summary>
+    /// <summary>
+    /// <b>FALLBACK</b> — həqiqi mənbə <c>system_limits.WORKER_ANNUAL_LEAVE_SCAN_MINUTES</c> (#82).
+    /// Əvvəl bu dəyər <c>static readonly</c> idi: nə DI, nə konfiqurasiya ilə
+    /// dəyişdirilə bilmirdi.
+    /// </summary>
     private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(30);
+
+    /// <summary>Root parametri oxuna bilməsə fallback qalır — işçi DAYANMIR.</summary>
+    private async Task<TimeSpan> ResolveIntervalAsync(CancellationToken ct)
+    {
+        if (_limits is null) return TickInterval;
+        try
+        {
+            var minutes = await _limits
+                .GetIntAsync(KompasOS.Core.Domain.Auth.TenantScope.Root,
+                             KompasOS.Core.Domain.Policies.SystemLimitKey.WorkerAnnualLeaveScanMinutes, ct)
+                .ConfigureAwait(false);
+            return minutes is > 0 and <= 1440 ? TimeSpan.FromMinutes(minutes) : TickInterval;
+        }
+        catch (Exception) { return TickInterval; }
+    }
 
     /// <summary>Bir turda emal olunan maksimum işçi — böyük şəbəkədə tur uzun sürməsin.</summary>
     private const int BatchSize = 200;
@@ -67,6 +87,7 @@ public sealed class AnnualLeaveProvisioningWorker : BackgroundService
     /// </summary>
     private readonly IAuditLog? _audit;
     private readonly ILogger<AnnualLeaveProvisioningWorker> _log;
+    private readonly KompasOS.Core.Domain.Policies.ISystemLimits? _limits;
 
     private readonly Dictionary<Guid, DateOnly> _lastRunOn = new();
 
@@ -76,7 +97,8 @@ public sealed class AnnualLeaveProvisioningWorker : BackgroundService
         IConfigManager config,
         IServerClock clock,
         ILogger<AnnualLeaveProvisioningWorker> log,
-        IAuditLog? audit = null)
+        IAuditLog? audit = null,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
     {
         _entitlements = entitlements ?? throw new ArgumentNullException(nameof(entitlements));
         _repo = repo ?? throw new ArgumentNullException(nameof(repo));
@@ -84,6 +106,7 @@ public sealed class AnnualLeaveProvisioningWorker : BackgroundService
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _audit = audit;
+        _limits = limits;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -106,7 +129,7 @@ public sealed class AnnualLeaveProvisioningWorker : BackgroundService
                 _log.LogError(ex, "ANNUAL_LEAVE_PROVISION_TICK_FAILED — növbəti tikdə təkrar cəhd.");
             }
 
-            try { await Task.Delay(TickInterval, stoppingToken).ConfigureAwait(false); }
+            try { await Task.Delay(await ResolveIntervalAsync(stoppingToken).ConfigureAwait(false), stoppingToken).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
         }
     }

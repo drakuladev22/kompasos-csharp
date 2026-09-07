@@ -1,4 +1,5 @@
-﻿using System;
+﻿using KompasOS.Core.Domain.Policies;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -85,18 +86,57 @@ public partial class SupportInboxViewModel : ObservableObject
         set => _scopeTenantIdOverride = value;
     }
 
+    private readonly ISystemLimits? _limits;
+
+    /// <param name="limits">
+    /// SLA hədlərinin mənbəyi. <b>Nə sınmışdı (#55):</b> hədlər <c>Thresholds</c> record-unun
+    /// defolt dəyərlərində sabit idi (4 saat / 24 saat) və çağıran onları ötürmürdü, halbuki
+    /// DB defoltları TAMAM FƏRQLİ idi (24 saat / 72 saat). Yəni panel «SLA pozuldu» deyəndə
+    /// müqavilədəki SLA ilə heç bir əlaqəsi yox idi.
+    /// </param>
     public SupportInboxViewModel(
         ISupportInboxSource source,
         SupportChatUseCase chat,
         DeveloperConsoleUseCase console,
         ICurrentActorContext actor,
-        ILogger<SupportInboxViewModel> log)
+        ILogger<SupportInboxViewModel> log,
+        ISystemLimits? limits = null)
     {
         _source = source;
         _chat = chat;
         _console = console;
         _actor = actor;
         _log = log;
+        _limits = limits;
+    }
+
+    /// <summary>SLA hədlərini limitlərdən qurur; oxunmasa record defoltları qalır.</summary>
+    private async Task<DeveloperConsoleUseCase.Thresholds?> ResolveThresholdsAsync(
+        CancellationToken ct = default)
+    {
+        if (_limits is null) return null;
+        try
+        {
+            var scope = _actor.CurrentScope;
+            var first = await _limits.GetIntAsync(scope, SystemLimitKey.SupportFirstResponseSlaHours, ct)
+                .ConfigureAwait(true);
+            var resolve = await _limits.GetIntAsync(scope, SystemLimitKey.SupportResolutionSlaHours, ct)
+                .ConfigureAwait(true);
+            var ratio = (double)await _limits
+                .GetDecimalAsync(scope, SystemLimitKey.SupportSlaAtRiskRatio, ct).ConfigureAwait(true);
+
+            var d = new DeveloperConsoleUseCase.Thresholds();
+            return new DeveloperConsoleUseCase.Thresholds(
+                FirstResponseSlaHours: first > 0 ? first : d.FirstResponseSlaHours,
+                ResolutionSlaHours: resolve > 0 ? resolve : d.ResolutionSlaHours,
+                AtRiskRatio: ratio is > 0 and <= 1 ? ratio : d.AtRiskRatio);
+        }
+        catch (Exception ex)
+        {
+            // Limit oxunmadısa inbox YENƏ göstərilir — record defoltları ilə.
+            _log.LogDebug(ex, "SUPPORT_SLA_FALLBACK");
+            return null;
+        }
     }
 
     public Task LoadAsync() => RefreshAsync();
@@ -114,7 +154,10 @@ public partial class SupportInboxViewModel : ObservableObject
             // Y-18: kanal/status süzgəci gözləmə müddətində dəyişibsə bu nəticə köhnəlib.
             if (load.IsStale) return;
 
-            var views = _console.BuildInbox(records, DateTimeOffset.UtcNow);
+            // #55 — SLA hədləri artıq `system_limits`-dən gəlir; əvvəl record defoltları
+            // (4/24 saat) işləyirdi və DB defoltları (24/72) ilə ZİDD idi.
+            var views = _console.BuildInbox(records, DateTimeOffset.UtcNow,
+                await ResolveThresholdsAsync().ConfigureAwait(true));
             Rows.Clear();
             foreach (var v in views)
                 Rows.Add(new InboxRowViewModel(v));

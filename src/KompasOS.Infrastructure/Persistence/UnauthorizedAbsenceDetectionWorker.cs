@@ -32,17 +32,40 @@ namespace KompasOS.Infrastructure.Persistence;
 public sealed class UnauthorizedAbsenceDetectionWorker : BackgroundService
 {
     private static readonly TimeSpan StartupDelay = TimeSpan.FromMinutes(5);
+    /// <summary>
+    /// <b>FALLBACK</b> — həqiqi mənbə <c>system_limits.WORKER_ABSENCE_SCAN_MINUTES</c> (#82).
+    /// Əvvəl bu dəyər <c>static readonly</c> idi: nə DI, nə konfiqurasiya ilə
+    /// dəyişdirilə bilmirdi.
+    /// </summary>
     private static readonly TimeSpan TickInterval = TimeSpan.FromHours(1);
+
+    /// <summary>Root parametri oxuna bilməsə fallback qalır — işçi DAYANMIR.</summary>
+    private async Task<TimeSpan> ResolveIntervalAsync(CancellationToken ct)
+    {
+        if (_limits is null) return TickInterval;
+        try
+        {
+            var minutes = await _limits
+                .GetIntAsync(KompasOS.Core.Domain.Auth.TenantScope.Root,
+                             KompasOS.Core.Domain.Policies.SystemLimitKey.WorkerAbsenceScanMinutes, ct)
+                .ConfigureAwait(false);
+            return minutes is > 0 and <= 1440 ? TimeSpan.FromMinutes(minutes) : TickInterval;
+        }
+        catch (Exception) { return TickInterval; }
+    }
 
     private readonly DetectAbsencesUseCase _useCase;
     private readonly IConfigManager _config;
     private readonly ILogger<UnauthorizedAbsenceDetectionWorker> _log;
+    private readonly KompasOS.Core.Domain.Policies.ISystemLimits? _limits;
 
     public UnauthorizedAbsenceDetectionWorker(
         DetectAbsencesUseCase useCase,
         IConfigManager config,
-        ILogger<UnauthorizedAbsenceDetectionWorker> log)
+        ILogger<UnauthorizedAbsenceDetectionWorker> log,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
     {
+        _limits = limits;
         _useCase = useCase ?? throw new ArgumentNullException(nameof(useCase));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -68,7 +91,7 @@ public sealed class UnauthorizedAbsenceDetectionWorker : BackgroundService
                 _log.LogError(ex, "ABSENCE_DETECTION_TICK_FAILED — növbəti tikdə təkrar cəhd.");
             }
 
-            try { await Task.Delay(TickInterval, stoppingToken).ConfigureAwait(false); }
+            try { await Task.Delay(await ResolveIntervalAsync(stoppingToken).ConfigureAwait(false), stoppingToken).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
         }
     }

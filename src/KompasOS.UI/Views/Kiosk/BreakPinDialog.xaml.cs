@@ -50,7 +50,17 @@ public partial class BreakPinDialog : Window
     private PinPolicy _policy = PinPolicy.Default;
     private string _pin = string.Empty;
     private int _attempts;
-    private const int MaxAttempts = 3;
+    /// <summary>
+    /// Cəhd sayı — <c>PIN_MAX_FAILED_ATTEMPTS</c> Root parametrindən (#80).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> burada <c>const int MaxAttempts = 3</c> vardı və Root-un
+    /// «PIN kilidlənmə cəhd sayı» parametri (defolt 5) ilə ZİDD idi: fasilə dialoqu
+    /// 3-cü cəhddə bağlanır, hesab isə hələ kilidlənmirdi — işçi «niyə fasiləyə çıxa
+    /// bilmirəm?» sualı ilə qalırdı, sistem isə heç bir kilid göstərmirdi.
+    /// </para>
+    /// </summary>
+    private int MaxAttempts => Policy.MaxFailedAttempts;
 
     public BreakPinDialog(BreakPinDialogMode mode, string title, string subtitle, bool allowCancel)
     {

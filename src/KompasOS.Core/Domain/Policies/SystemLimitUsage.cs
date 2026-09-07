@@ -78,6 +78,31 @@ public static class SystemLimitUsage
         SystemLimitKey.AuditLogDefaultPageSize,
         SystemLimitKey.AuditLogMaxPageSize,
         SystemLimitKey.LicensePaymentReminderOffsetDays,
+
+        // #55 — Master/Vendor dəstək panelinin SLA hədləri (kodda 4/24 idi, DB-də 24/72).
+        SystemLimitKey.SupportFirstResponseSlaHours,
+        SystemLimitKey.SupportResolutionSlaHours,
+        SystemLimitKey.SupportSlaAtRiskRatio,
+        // #78 — sənəd bitmə xəbərdarlığı (CSV «30,14,7»; kod tək 14-ə düşürdü).
+        SystemLimitKey.EmployeeDocumentExpiryWarningDays,
+
+        // #82 — fon işçilərinin skan tezliyi. Əvvəl `static readonly TimeSpan` idi:
+        // nə DI, nə konfiqurasiya ilə dəyişdirilə bilmirdi.
+        // #76/#89 — ehtiyat nüsxə saxlanma müddəti. Repozitoriya öz şərhində «DI wire
+        // olunanadək 30» yazsa da, heç kim onu wire etmirdi — indi oxunur.
+        // #54 — sübut/hesabat yükləmə həddi. Açar elan olunub, defoltu vardı, şərhlərdə
+        // «Root parametri» yazılırdı, LAKİN heç kim oxumurdu: hədd həmişə 5 MB idi.
+        // #77 — «AZN» beş müstəqil yerdə sabit idi; indi TƏK mənbədən (CurrencyDisplay).
+        SystemLimitKey.CurrencyCode,
+
+        SystemLimitKey.MaxUploadSizeBytes,
+
+        SystemLimitKey.BackupRetentionDays,
+
+        SystemLimitKey.WorkerAbsenceScanMinutes,
+        SystemLimitKey.WorkerExceptionScanMinutes,
+        SystemLimitKey.WorkerAnnualLeaveScanMinutes,
+        SystemLimitKey.WorkerLeaveEscalationScanMinutes,
         // #14 — LeaveVerificationEscalationWorker: STEP 2 taymaut eskalasiyası.
         // Parametr əvvəl HEÇ YERDƏ oxunmurdu, çünki eskalasiyanı çağıran kod yox idi.
         SystemLimitKey.VerificationTimeoutMinutes,

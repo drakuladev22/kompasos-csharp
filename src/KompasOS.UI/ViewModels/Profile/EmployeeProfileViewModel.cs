@@ -1,4 +1,6 @@
-﻿using System;
+﻿using System.Threading;
+using KompasOS.Core.Domain.Policies;
+using System;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -115,14 +117,43 @@ public partial class EmployeeProfileViewModel : ObservableObject
         EmployeeProfileUseCase profile,
         UserManagementUseCase users,
         ICurrentActorContext actor,
-        ILogger<EmployeeProfileViewModel> log)
+        ILogger<EmployeeProfileViewModel> log,
+        ISystemLimits? limits = null)
     {
+        _limits = limits;
         _directory = directory;
         _repo = repo;
         _profile = profile;
         _users = users;
         _actor = actor;
         _log = log;
+    }
+
+    /// <summary>
+    /// #54 — <c>MAX_UPLOAD_SIZE_BYTES</c> mənbəyi. Bu ekran öz MÜSTƏQİL <c>5 * 1024 * 1024</c>
+    /// sabitini daşıyırdı: sübut şəkilləri üçün hədd dəyişdirilsə belə profil şəkli 5 MB-da
+    /// qalırdı, yəni eyni parametrin iki fərqli «həqiqəti» vardı.
+    /// </summary>
+    private readonly ISystemLimits? _limits;
+
+    /// <summary>Həddi limitlərdən oxuyur; oxunmasa 5 MB-lıq defolt qalır.</summary>
+    private async Task<long> ResolveMaxPhotoBytesAsync(CancellationToken ct = default)
+    {
+        const long fallback = 5L * 1024 * 1024;
+        if (_limits is null) return fallback;
+        try
+        {
+            var raw = await _limits
+                .GetIntAsync(_actor.CurrentScope, SystemLimitKey.MaxUploadSizeBytes, ct)
+                .ConfigureAwait(true);
+            // 64 KB – 64 MB: eyni hüdudlar sübut yükləmə yolunda da tətbiq olunur.
+            return raw is >= 64 * 1024 and <= 64 * 1024 * 1024 ? raw : fallback;
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "PROFILE_PHOTO_LIMIT_FALLBACK");
+            return fallback;
+        }
     }
 
     public async Task LoadAsync()
@@ -312,10 +343,12 @@ public partial class EmployeeProfileViewModel : ObservableObject
         }
 
         var info = new FileInfo(path);
-        const long maxBytes = 5 * 1024 * 1024;
+        var maxBytes = await ResolveMaxPhotoBytesAsync().ConfigureAwait(true);
         if (info.Length > maxBytes)
         {
-            MessageBox.Show($"Fayl ölçüsü 5 MB-dan çox ola bilməz (indi {info.Length / 1024} KB).",
+            MessageBox.Show(
+                $"Fayl ölçüsü {maxBytes / (1024 * 1024)} MB-dan çox ola bilməz "
+                + $"(indi {info.Length / 1024} KB).",
                 "Çox böyük", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
