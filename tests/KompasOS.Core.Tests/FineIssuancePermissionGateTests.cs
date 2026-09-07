@@ -43,8 +43,11 @@ public class FineIssuancePermissionGateTests
     private static StoreScope Scope() =>
         StoreScope.SingleStore(TenantScope.Create(TenantId), Store);
 
+    // Manual cərimənin məbləği KATALOQDAN gəlir (anti-fraud) — 10 AZN aşağıdakı
+    // `IssueManual`-ın göndərdiyi dəyərlə eyni olmalıdır, əks halda use case rədd edir.
     private static FineIssuanceUseCase Make(IPermissionService perms, RecordingAudit audit, InMemoryFineRepo repo) =>
-        new(repo, new NoopDispatcher(), new FakeClock(), audit, perms);
+        new(repo, new NoopDispatcher(), new FakeClock(), audit, perms,
+            new StubFineTypeCatalog().With(FineType, TenantId, 10m));
 
     private static Task<Fine> IssueManual(FineIssuanceUseCase uc) =>
         uc.IssueManualAsync(

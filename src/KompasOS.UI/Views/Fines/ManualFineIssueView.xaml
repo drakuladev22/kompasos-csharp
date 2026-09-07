@@ -48,9 +48,21 @@
                           Margin="0,0,0,16"
                           materialDesign:HintAssist.Hint="Cərimə növü" />
 
-                <TextBox Text="{Binding AmountText, UpdateSourceTrigger=PropertyChanged}"
-                         Margin="0,0,0,16"
-                         materialDesign:HintAssist.Hint="Məbləğ (müsbət)" />
+                <!-- ANTİ-FRAUD: məbləğ KATALOQDAN gəlir, operator onu yaza BİLMƏZ.
+                     Əvvəl bu sahə sərbəst redaktə olunurdu və use case onu kataloqla
+                     tutuşdurmurdu — 5 AZN-lik pozuntuya 500 AZN yazmaq mümkün idi.
+                     İndi növ seçiləndə avtomatik dolur; ikinci qat use case tərəfindədir
+                     (uyğunsuzluqda açıq istisna). -->
+                <TextBox Text="{Binding AmountText, Mode=OneWay}"
+                         IsReadOnly="True"
+                         IsTabStop="False"
+                         Focusable="False"
+                         Margin="0,0,0,4"
+                         materialDesign:HintAssist.Hint="Məbləğ (kataloqdan — dəyişdirilə bilməz)" />
+                <TextBlock Text="Məbləğ seçilmiş cərimə növünün kataloq dəyəridir."
+                           Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,0,0,16" />
 
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
                     <Button Style="{StaticResource MaterialDesignOutlinedButton}"

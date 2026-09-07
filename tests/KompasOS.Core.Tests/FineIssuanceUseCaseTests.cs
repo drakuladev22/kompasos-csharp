@@ -27,6 +27,13 @@ public class FineIssuanceUseCaseTests
     private static readonly Guid Store = new("33333333-3333-3333-3333-333333333333");
     private static readonly Guid Op = new("44444444-4444-4444-4444-444444444444");
     private static readonly Guid FineType = new("55555555-5555-5555-5555-555555555555");
+
+    /// <summary>
+    /// Manual cərimənin məbləği artıq KATALOQDAN gəlir (anti-fraud) — testlərdəki
+    /// 50 AZN həmin növün kataloq dəyəri olmalıdır, əks halda use case açıq istisna atır.
+    /// </summary>
+    private static StubFineTypeCatalog Catalog(decimal amount = 50m) =>
+        new StubFineTypeCatalog().With(FineType, Tenant, amount);
     private static readonly Guid Leave = new("66666666-6666-6666-6666-666666666666");
     private static readonly Guid IdemA = new("77777777-7777-7777-7777-777777777777");
     private static readonly Guid IdemB = new("88888888-8888-8888-8888-888888888888");
@@ -38,7 +45,7 @@ public class FineIssuanceUseCaseTests
     {
         var repo = new InMemoryFineRepo();
         var events = new CapturingDispatcher();
-        var uc = new FineIssuanceUseCase(repo, events, new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
+        var uc = new FineIssuanceUseCase(repo, events, new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance, Catalog());
 
         var fine = await uc.IssueAutoDelayAsync(
             Tenant, Emp, Store, Leave, new Money(15m), IdemA);
@@ -55,7 +62,7 @@ public class FineIssuanceUseCaseTests
         // D7 audit tapıntısı: ikiqat GUI klikinin nəticəsi tək cərimə olmalıdır.
         var repo = new InMemoryFineRepo();
         var events = new CapturingDispatcher();
-        var uc = new FineIssuanceUseCase(repo, events, new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
+        var uc = new FineIssuanceUseCase(repo, events, new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance, Catalog());
 
         var first = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, Leave, new Money(15m), IdemA);
         var second = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, Leave, new Money(15m), IdemA);
@@ -70,7 +77,7 @@ public class FineIssuanceUseCaseTests
     public async Task IssueAutoDelay_Distinct_IdempotencyKeys_Yield_Two_Fines()
     {
         var repo = new InMemoryFineRepo();
-        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
+        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance, Catalog());
 
         var a = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, Leave, new Money(15m), IdemA);
         var b = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, Leave, new Money(20m), IdemB);
@@ -81,11 +88,56 @@ public class FineIssuanceUseCaseTests
 
     // ─────────────────────────── MANUAL_CAMERA ─────────────────────────── //
 
+    /// <summary>
+    /// ANTİ-FRAUD: operator kataloqdan FƏRQLİ məbləğ göndərə bilməz.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> məbləğ tamamilə çağırandan gəlirdi və heç yerdə kataloqla
+    /// tutuşdurulmurdu; ekran isə onu sərbəst mətn sahəsi kimi qəbul edirdi. Yəni
+    /// kataloqda 10 AZN olan pozuntuya görə 500 AZN kəsmək, tanışına 0.01 AZN yazmaq
+    /// mümkün idi — audit sətri tamamilə normal görünürdü.
+    /// </para>
+    /// <para>
+    /// <b>Bu test niyə vacibdir:</b> ekran testi (`ManualFineIssueViewModelTests`) əvvəl
+    /// məhz SƏHV davranışı kilidləyirdi (`AmountText = "25"` → `Assert.Equal(25)`), yəni
+    /// yaşıl test qüsuru QORUYURDU.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task IssueManual_Rejects_An_Amount_That_Differs_From_The_Catalog()
+    {
+        var uc = new FineIssuanceUseCase(
+            new InMemoryFineRepo(), new CapturingDispatcher(), new FakeClock(), new NoopAudit(),
+            AlwaysAllowPermissions.Instance, Catalog(amount: 10m));
+
+        var ex = await Assert.ThrowsAsync<DomainRuleException>(() => uc.IssueManualAsync(
+            Tenant, Emp, Store, Op, FineType, new Money(500m),
+            photoEvidenceUrl: "https://evidence/x.jpg",
+            idempotencyKey: IdemA));
+
+        Assert.Contains("kataloq", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Deaktiv edilmiş növ yeni cərimədə işlədilə bilməz (kataloq qaydası).</summary>
+    [Fact]
+    public async Task IssueManual_Rejects_A_Deactivated_Fine_Type()
+    {
+        var uc = new FineIssuanceUseCase(
+            new InMemoryFineRepo(), new CapturingDispatcher(), new FakeClock(), new NoopAudit(),
+            AlwaysAllowPermissions.Instance,
+            new StubFineTypeCatalog().With(FineType, Tenant, 50m, active: false));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => uc.IssueManualAsync(
+            Tenant, Emp, Store, Op, FineType, new Money(50m),
+            photoEvidenceUrl: "https://evidence/x.jpg",
+            idempotencyKey: IdemA));
+    }
+
     [Fact]
     public async Task IssueManual_Creates_Full_Fine_With_Evidence_And_Operator()
     {
         var repo = new InMemoryFineRepo();
-        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
+        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance, Catalog());
 
         var fine = await uc.IssueManualAsync(
             Tenant, Emp, Store, Op, FineType, new Money(50m),
@@ -103,7 +155,7 @@ public class FineIssuanceUseCaseTests
     {
         // Aqreqat qadağası UseCase səviyyəsindən buraxılır (bir yerdən susdurulmur).
         var uc = new FineIssuanceUseCase(new InMemoryFineRepo(), new CapturingDispatcher(),
-            new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance);
+            new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance, Catalog());
         await Assert.ThrowsAsync<DomainRuleException>(() => uc.IssueManualAsync(
             Tenant, Emp, Store, Op, FineType, new Money(50m),
             photoEvidenceUrl: "",
@@ -136,7 +188,7 @@ public class FineIssuanceUseCaseTests
         // Operator YALNIZ öz şirkətində `can_issue_fines` daşıyır.
         var permissions = new TenantScopedPermissions(allowedTenant: Tenant);
         var repo = new InMemoryFineRepo();
-        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit(), permissions);
+        var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(), new FakeClock(), new NoopAudit(), permissions, Catalog());
 
         var fine = await uc.IssueManualAsync(
             StoreScope.ForTests(TenantScope.Create(Tenant), Store),

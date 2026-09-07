@@ -46,24 +46,38 @@ public sealed class FineIssuanceUseCase
     private readonly IServerClock _clock;
     private readonly IAuditLog _audit;
     private readonly IPermissionService _permissions;
+    private readonly ICatalogRepository? _catalog;
 
     /// <param name="permissions">
     /// Y-31 — MƏCBURİ asılılıq (nullable defolt DEYİL). Nullable defolt qoysaydıq,
     /// yeni bir çağıran onu ötürməyi unutduqda cərimə yolu SÜKUTLA icazəsiz açılardı;
     /// məcburi parametr həmin səhvi kompilyasiya vaxtına çəkir.
     /// </param>
+    /// <param name="catalog">
+    /// Cərimə növü kataloqu — manual cərimənin MƏBLƏĞ MƏNBƏYİ (anti-fraud).
+    ///
+    /// <para>
+    /// <b>Niyə nullable defolt, <c>permissions</c>-dan fərqli olaraq:</b> null halı burada
+    /// sükutla İCAZƏ VERMİR — <see cref="IssueManualAsync"/> kataloq yoxdursa açıq istisna
+    /// atır. Yəni «unudulmuş asılılıq» qapını açıq qoymur, BAĞLAYIR. Avtomatik gecikmə
+    /// cəriməsi (<c>IssueAutoDelayAsync</c>) kataloqa söykənmir — məbləği domen siyasəti
+    /// hesablayır — ona görə o yolu işlədən çağıranları məcbur etmirik.
+    /// </para>
+    /// </param>
     public FineIssuanceUseCase(
         IFineRepository repo,
         IDomainEventDispatcher events,
         IServerClock clock,
         IAuditLog audit,
-        IPermissionService permissions)
+        IPermissionService permissions,
+        ICatalogRepository? catalog = null)
     {
         _repo = repo;
         _events = events;
         _clock = clock;
         _audit = audit;
         _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
+        _catalog = catalog;
     }
 
     /// <summary>
@@ -294,6 +308,40 @@ public sealed class FineIssuanceUseCase
         // IssueAutoDelayAsync şərhi. Manual cərimədə risk daha böyükdür: `issuedAt` tamamilə
         // kioskun saatındandır və etiraz pəncərəsinin başlanğıcını təyin edir.
         var now = await RequireTrustedNowAsync(scope, operatorId, "manual", ct).ConfigureAwait(false);
+
+        // ─────────────────────────────────────────────────────────────────────────
+        // MƏBLƏĞ KATALOQDAN GƏLİR — ANTİ-FRAUD (SPEC bölmə 4).
+        //
+        // NƏ SINMIŞDI: məbləğ tamamilə çağırandan gəlirdi və heç bir yerdə kataloqla
+        // TUTUŞDURULMURDU. `ManualFineIssueView`-də isə operator onu SƏRBƏST yazırdı.
+        // Nəticə: kataloqda 5 AZN olan pozuntuya görə 500 AZN kəsmək də, tanışına 0.01 AZN
+        // yazmaq da mümkün idi — audit sətri tamamilə normal görünürdü. `Fine.Issue`-nun
+        // şərhi bunun ƏKSİNİ iddia edirdi («operator sərbəst məbləğ təyin edə bilməz»),
+        // yəni qayda SƏNƏDLƏNMİŞ, lakin TƏTBİQ EDİLMƏMİŞ idi.
+        //
+        // `AmountForNewFine()` eyni anda DEAKTİV növü də bloklayır — o yoxlama da bu
+        // yolda ümumiyyətlə keçilmirdi (metodun produksiyada çağıranı yox idi).
+        if (_catalog is null)
+            throw new InvalidOperationException(
+                "Cərimə növü kataloqu inject edilməyib — manual cərimənin məbləği " +
+                "yoxlanıla bilməz (fail-closed, anti-fraud).");
+
+        var fineType = await _catalog.GetFineTypeAsync(scope, fineTypeId, ct).ConfigureAwait(false)
+            ?? throw new DomainRuleException(
+                $"Cərimə növü tapılmadı ({fineTypeId}) — manual cərimə yazıla bilməz.");
+
+        var catalogAmount = fineType.AmountForNewFine();
+
+        // Uyğunsuzluq SÜKUTLA düzəldilmir, AÇIQ rədd edilir: çağıran fərqli məbləğ
+        // göndəribsə bu, ya UI qüsurudur, ya sui-istifadə cəhdi — hər ikisi görünməlidir.
+        if (amount != catalogAmount)
+            throw new DomainRuleException(
+                $"Manual cərimənin məbləği kataloqla üst-üstə düşmür: göndərilən {amount}, " +
+                $"«{fineType.Name}» növünün kataloq məbləği {catalogAmount}. " +
+                "Operator sərbəst məbləğ təyin edə bilməz (anti-fraud, SPEC bölmə 4).");
+
+        // Bundan sonra kataloq dəyəri işlədilir — parametr yalnız uyğunluq yoxlaması üçündür.
+        amount = catalogAmount;
 
         var existing = await _repo.FindByIdempotencyKeyAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
         if (existing is not null) return existing;

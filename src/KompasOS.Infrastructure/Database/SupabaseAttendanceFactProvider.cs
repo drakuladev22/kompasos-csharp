@@ -113,18 +113,42 @@ public sealed class SupabaseAttendanceFactProvider : TenantScopedRepositoryBase,
         cmd.Parameters.Add("@sheetDate", NpgsqlDbType.Date).Value = sheetDate;
 
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+
+        // ⚠️ OXU ORDİNALLA DEYİL, ADLA APARILIR.
+        //
+        // BUG: əvvəl `IsCurrentlyOutside: r.GetBoolean(8)` yazılmışdı, halbuki `FactsSql`
+        // cəmi SƏKKİZ sütun qaytarır (0..7) və `is_outside` YEDDİNCİDİR. Nəticə: ilk sətir
+        // oxunan kimi `IndexOutOfRangeException` — «Gündəlik Tabel» ekranı HƏR açılışda
+        // çökürdü. `OpenAsync` bütün axının girişi olduğuna görə Mağaza Menecerinin
+        // gündəlik işi (qeyd, təsdiq, yenidən açma) tamamilə ölü idi.
+        //
+        // Testlər tutmurdu: onlar `FakeFactProvider` işlədir və SQL-i yalnız sətir-fraqment
+        // kimi yoxlayır — ordinal sürüşməsi belə testlə PRİNSİPCƏ görünmür.
+        //
+        // Ada görə oxu eyni sinif səhvi gələcəkdə də bağlayır: SELECT siyahısına sütun
+        // əlavə/silinəndə ordinallar sürüşür, adlar isə sabit qalır (hamısı `AS` ilə
+        // FactsSql-in özündə təyin olunub, dinamik SQL yoxdur).
+        var oEmployee = r.GetOrdinal("id");
+        var oPlannedOff = r.GetOrdinal("planned_off");
+        var oHasVerified = r.GetOrdinal("has_verified");
+        var oIsPending = r.GetOrdinal("is_pending");
+        var oIsLate = r.GetOrdinal("is_late");
+        var oLateMinutes = r.GetOrdinal("late_minutes");
+        var oOnAnnualLeave = r.GetOrdinal("on_annual_leave");
+        var oIsOutside = r.GetOrdinal("is_outside");
+
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
             facts.Add(new AttendanceFact(
-                EmployeeId: r.GetGuid(0),
-                PlannedOff: r.GetBoolean(1),
-                HasVerifiedCheckIn: r.GetBoolean(2),
-                IsPendingVerification: r.GetBoolean(3),
-                IsCurrentlyOutside: r.GetBoolean(8),
-                IsLate: r.GetBoolean(4),
-                LateMinutes: r.GetInt32(5),
+                EmployeeId: r.GetGuid(oEmployee),
+                PlannedOff: r.GetBoolean(oPlannedOff),
+                HasVerifiedCheckIn: r.GetBoolean(oHasVerified),
+                IsPendingVerification: r.GetBoolean(oIsPending),
+                IsCurrentlyOutside: r.GetBoolean(oIsOutside),
+                IsLate: r.GetBoolean(oIsLate),
+                LateMinutes: r.GetInt32(oLateMinutes),
                 DayIsOver: dayIsOver,
-                OnAnnualLeave: r.GetBoolean(6)));
+                OnAnnualLeave: r.GetBoolean(oOnAnnualLeave)));
         }
 
         _log.LogInformation(

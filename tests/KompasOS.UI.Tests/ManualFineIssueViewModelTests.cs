@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -39,6 +39,7 @@ public class ManualFineIssueViewModelTests
         public string PhotoPath { get; }
         public RecordingFineRepo Fines { get; } = new();
         public RecordingQueue Queue { get; }
+        public StubCatalog Catalog { get; }
         public ManualFineIssueViewModel Vm { get; }
         public CurrentActorContext Actor { get; } = new();
 
@@ -50,6 +51,9 @@ public class ManualFineIssueViewModelTests
             File.WriteAllBytes(PhotoPath, new byte[] { 1, 2, 3 });
 
             Queue = new RecordingQueue();
+            // Manual cərimənin məbləği kataloqdan gəlir — use case bu nüsxədən oxuyur,
+            // test isə növü `Catalog.Types`-a qeyd edir (bax `FillValidForm`).
+            Catalog = new StubCatalog();
 
 #pragma warning disable CS0618 // test scope-u
             var tenant = TenantScope.ForTests(Guid.NewGuid());
@@ -60,12 +64,12 @@ public class ManualFineIssueViewModelTests
             var clock = new FixedClock();
             var fines = new FineIssuanceUseCase(
                 Fines, new NoopDispatcher(), clock, new NoopAudit(),
-                permissions ?? new AllowAllPermissions());
+                permissions ?? new AllowAllPermissions(), Catalog);
 
             Vm = new ManualFineIssueViewModel(
                 fines,
                 new StubDirectory(),
-                new CatalogManagementUseCase(new StubCatalog(), new AllowAllPermissions(), new NoopAudit()),
+                new CatalogManagementUseCase(Catalog, new AllowAllPermissions(), new NoopAudit()),
                 new StubDriveScopeFactory(Queue),
                 clock, Actor, NullLogger<ManualFineIssueViewModel>.Instance)
             {
@@ -82,8 +86,14 @@ public class ManualFineIssueViewModelTests
     private static void FillValidForm(Fixture f)
     {
         f.Vm.SelectedEmployee = new EmployeeSummary(Employee, "Test İşçi", SystemRole.Seller, "Satıcı", Store);
-        f.Vm.SelectedFineType = new FineTypeCatalogItem(Guid.NewGuid(), Guid.NewGuid(), "Geyim", new Money(10m));
-        f.Vm.AmountText = "25";
+
+        // Mebleg KATALOQDAN gelir: nov kataloqa qeyd olunur, `SelectedFineType` teyin
+        // olunanda `AmountText` avtomatik dolur. Evvel test burada `AmountText = "25"`
+        // yazirdi — yeni SINIQ davranisi (operatorun sərbəst mebleyi) KILIDLEYIRDI.
+        var type = new FineTypeCatalogItem(Guid.NewGuid(), Guid.NewGuid(), "Geyim", new Money(10m));
+        f.Catalog.Types[type.Id] = type;
+        f.Vm.SelectedFineType = type;
+
         f.Vm.SelectEvidenceCommand.Execute(null);
     }
 
@@ -108,7 +118,6 @@ public class ManualFineIssueViewModelTests
         using var f = new Fixture();
         f.Vm.SelectedEmployee = new EmployeeSummary(Employee, "Test", SystemRole.Seller, null, Store);
         f.Vm.SelectedFineType = new FineTypeCatalogItem(Guid.NewGuid(), Guid.NewGuid(), "Geyim", new Money(10m));
-        f.Vm.AmountText = "25";
 
         Assert.False(f.Vm.CanIssue);
     }
@@ -159,7 +168,8 @@ public class ManualFineIssueViewModelTests
         var fine = Assert.Single(f.Fines.Saved);
         Assert.Equal(enqueued, fine.PhotoEvidenceUrl);
         Assert.Equal(FineSource.ManualCamera, fine.Source);
-        Assert.Equal(new Money(25m), fine.Amount);
+        // KATALOQ mebleyi — operatorun yazdigi deyil (anti-fraud).
+        Assert.Equal(new Money(10m), fine.Amount);
     }
 
     /// <summary>Uğurdan sonra forma təmizlənir — növbəti pozuntu üçün hazır olsun.</summary>
@@ -218,8 +228,15 @@ public class ManualFineIssueViewModelTests
             => Task.FromResult<IReadOnlyList<WorkMode>>(Array.Empty<WorkMode>());
         public Task SaveWorkModeAsync(WorkMode entry, CancellationToken ct = default) => Task.CompletedTask;
 
+        /// <summary>
+        /// Manual cerimenin mebleyi artiq KATALOQDAN gelir (anti-fraud) — use case bu
+        /// metodla novu oxuyur. Evvel `null` qaytarirdi, yeni yoxlama umumiyyetle
+        /// mumkun deyildi.
+        /// </summary>
+        public readonly Dictionary<Guid, FineTypeCatalogItem> Types = new();
+
         public Task<FineTypeCatalogItem?> GetFineTypeAsync(Guid id, CancellationToken ct = default)
-            => Task.FromResult<FineTypeCatalogItem?>(null);
+            => Task.FromResult(Types.TryGetValue(id, out var v) ? v : null);
         public Task<IReadOnlyList<FineTypeCatalogItem>> ListFineTypesAsync(Guid tenantId, bool includeInactive, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<FineTypeCatalogItem>>(new[]
             {

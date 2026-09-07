@@ -250,8 +250,21 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
         // GECƏ NÖVBƏSİ (`is_overnight`): 22:00-da başlayan növbəyə 00:10-da gələn işçinin
         // `work_date`-i ARTIQ NÖVBƏTİ GÜNDÜR, növbənin `shift_date`-i isə əvvəlki gün.
         // Sadə `sa.shift_date = a.work_date` şərti belə halda HEÇ NƏ tapmır və 2 saat
-        // gecikmiş işçi cəriməsiz qalırdı. Ona görə əvvəlki günün gecə növbəsi də
-        // namizəddir; namizədlərdən gəlişdən ƏVVƏL başlayan ƏN SONUNCUSU seçilir.
+        // gecikmiş işçi cəriməsiz qalırdı. Ona görə əvvəlki günün gecə növbəsi də namizəddir.
+        //
+        // ⚠️ NAMİZƏD SEÇİMİ «BAŞLAYIB-BAŞLAMAMAĞA» GÖRƏ APARILA BİLMƏZ.
+        // İlk yazılışda seçim «gəlişdən ƏVVƏL başlayan ƏN SONUNCU» idi və bu, öz növbəsində
+        // pul xətası yaradırdı: gecə növbəsində işləyən, D-1 və D günləri üçün eyni növbəsi
+        // olan işçi D günü 21:50-də — yəni 10 dəqiqə ERKƏN — gələndə D 22:00 hələ
+        // başlamadığı üçün namizədlikdən düşür, D-1 22:00 (səhər 06:00-da BİTMİŞ növbə) isə
+        // «başlayıb» sayılıb seçilirdi → 1415 dəqiqə «gecikmə» → erkən gələn işçiyə cərimə.
+        //
+        // Düzgün meyar növbənin PƏNCƏRƏSİDİR: `[start, end)` yarı-açıq aralığı gəliş anını
+        // əhatə edirsə həmin növbədir; əhatə edən yoxdursa (erkən/gec gəliş) başlanğıcı ƏN
+        // YAXIN olan seçilir. Yarı-açıqlıq domendəki `TimeRange.Covers` ilə eyni qaydadır.
+        // `end_time <= start_time` gecə növbəsini bildirir (24 saatlıq rejimdə bərabərlik
+        // tam sutka verir) — `is_overnight` bayrağı ilə üst-üstə düşür, lakin hesablama
+        // bayrağa deyil, saatların ÖZÜNƏ söykənir.
         //
         // TOLERANTLIQ Root parametridir (`LATE_TOLERANCE_MINUTES`, defolt 15) və EYNİ
         // sorğuda oxunur — çağıran qat onu ayrıca oxusaydı, oxu ilə UPDATE arasında Root
@@ -275,17 +288,28 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
                   FROM kompasos.attendance_records a
                   JOIN kompasos.stores s ON s.id = a.store_id
                   LEFT JOIN LATERAL (
-                      SELECT ((sa.shift_date + wm.start_time) AT TIME ZONE s.timezone) AS scheduled_start
-                        FROM kompasos.shift_assignments sa
-                        JOIN kompasos.work_modes wm ON wm.id = sa.work_mode_id
-                       WHERE sa.employee_id = a.employee_id
-                         AND sa.is_off_day  = FALSE
-                         AND (sa.shift_date = a.work_date
-                              OR (wm.is_overnight AND sa.shift_date = a.work_date - 1))
+                      SELECT c.scheduled_start
+                        FROM (
+                            SELECT ((sa.shift_date + wm.start_time) AT TIME ZONE s.timezone)
+                                       AS scheduled_start,
+                                   ((sa.shift_date + wm.start_time
+                                     + CASE WHEN wm.end_time <= wm.start_time
+                                            THEN interval '1 day' ELSE interval '0' END
+                                     + (wm.end_time - wm.start_time)) AT TIME ZONE s.timezone)
+                                       AS scheduled_end
+                              FROM kompasos.shift_assignments sa
+                              JOIN kompasos.work_modes wm ON wm.id = sa.work_mode_id
+                             WHERE sa.employee_id = a.employee_id
+                               AND sa.is_off_day  = FALSE
+                               AND (sa.shift_date = a.work_date
+                                    OR (wm.is_overnight AND sa.shift_date = a.work_date - 1))
+                        ) c
                        ORDER BY
-                             (((sa.shift_date + wm.start_time) AT TIME ZONE s.timezone)
-                              <= a.requested_at) DESC,
-                             ((sa.shift_date + wm.start_time) AT TIME ZONE s.timezone) DESC
+                             -- 1) gəliş anı növbənin İÇİNDƏDİRSƏ (yarı-açıq [start, end)) o növbədir
+                             (a.requested_at >= c.scheduled_start
+                              AND a.requested_at <  c.scheduled_end) DESC,
+                             -- 2) əhatə edən yoxdursa başlanğıcı ƏN YAXIN olan
+                             abs(EXTRACT(EPOCH FROM (a.requested_at - c.scheduled_start))) ASC
                        LIMIT 1
                   ) sel ON TRUE
                  WHERE a.id = @id

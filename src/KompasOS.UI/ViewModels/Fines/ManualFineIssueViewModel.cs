@@ -101,7 +101,28 @@ public partial class ManualFineIssueViewModel : ObservableObject
         && TryParseAmount(out _);
 
     partial void OnSelectedEmployeeChanged(EmployeeSummary? value) => OnPropertyChanged(nameof(CanIssue));
-    partial void OnSelectedFineTypeChanged(FineTypeCatalogItem? value) => OnPropertyChanged(nameof(CanIssue));
+    /// <summary>
+    /// Növ seçiləndə məbləğ KATALOQDAN doldurulur — operator onu yaza bilmir.
+    ///
+    /// <para>
+    /// <b>NƏ SINMIŞDI (anti-fraud):</b> `AmountText` sərbəst redaktə olunan giriş idi və
+    /// use case onu kataloqla TUTUŞDURMURDU. Yəni kataloqda 5 AZN olan pozuntuya görə
+    /// 500 AZN kəsmək, tanışına isə 0.01 AZN yazmaq mümkün idi — audit sətri tamamilə
+    /// normal görünürdü. İndi qapı İKİ yerdədir: burada dəyər yalnız GÖSTƏRİLİR
+    /// (XAML-də salt-oxunan), use case tərəfində isə uyğunsuzluq açıq istisna atır
+    /// (CLAUDE.md §5 «hər qayda İKİ yerdə»).
+    /// </para>
+    /// </summary>
+    partial void OnSelectedFineTypeChanged(FineTypeCatalogItem? value)
+    {
+        // Deaktiv növ `AmountForNewFine()`-də istisna atır; burada isə sadəcə boş göstərilir —
+        // seçim siyahısı onsuz da yalnız aktiv növləri gətirir, bu, ikinci qatdır.
+        AmountText = value is { IsActive: true }
+            ? value.StandardAmount.Amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+            : string.Empty;
+
+        OnPropertyChanged(nameof(CanIssue));
+    }
     partial void OnAmountTextChanged(string value) => OnPropertyChanged(nameof(CanIssue));
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanIssue));
 
