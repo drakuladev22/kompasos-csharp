@@ -54,7 +54,7 @@ public class Wave3And4RegressionTests
         var audit = new ConcurrentAuditRecorder();
         var uc = new PerformanceReviewsUseCase(
             reviews, employees, catalog, new NoopReviewNotifier(),
-            new FixedClock(T0), audit, new NoopDispatcher());
+            new FixedClock(T0), audit, new NoopDispatcher(), AlwaysAllowPermissions.Instance);
 
         const int workers = 32;
         var tasks = Enumerable.Range(0, workers).Select(i => Task.Run(() =>
@@ -147,7 +147,7 @@ public class Wave3And4RegressionTests
             reviews, employees,
             new StaticKpiCatalog(new KpiDefinition("QUALITY", "K")),
             new NoopReviewNotifier(),
-            new FixedClock(T0), new ThrowingAudit(), new NoopDispatcher());
+            new FixedClock(T0), new ThrowingAudit(), new NoopDispatcher(), AlwaysAllowPermissions.Instance);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             uc.SubmitReviewAsync(Tenant, reviewer.Id, subject.Id, "2026-Q2",
@@ -196,7 +196,7 @@ public class Wave3And4RegressionTests
             reviews, employees,
             new StaticKpiCatalog(new KpiDefinition("QUALITY", "K")),
             new NoopReviewNotifier(),
-            new FixedClock(T0), new NoopAudit(), new NoopDispatcher());
+            new FixedClock(T0), new NoopAudit(), new NoopDispatcher(), AlwaysAllowPermissions.Instance);
         await Assert.ThrowsAsync<SelfReviewNotAllowedException>(() =>
             uc.SubmitReviewAsync(Tenant, hr.Id, hr.Id, "2026-Q2",
                 new Dictionary<string, int> { ["QUALITY"] = 5 }, notes: null));

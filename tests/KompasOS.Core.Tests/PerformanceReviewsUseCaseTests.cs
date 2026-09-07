@@ -180,7 +180,7 @@ public class PerformanceReviewsUseCaseTests
         var audit = new CapturingAudit();
         var uc = new PerformanceReviewsUseCase(
             reviews, employees, catalog, notifier,
-            new StaticClock(T0, trust), audit, new NoopDispatcher());
+            new StaticClock(T0, trust), audit, new NoopDispatcher(), AlwaysAllowPermissions.Instance);
         return (uc, employees, reviews, audit, notifier);
     }
 

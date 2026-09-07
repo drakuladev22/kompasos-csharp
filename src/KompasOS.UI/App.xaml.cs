@@ -1195,6 +1195,14 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Staffing.StaffingPatternViewModel>();
                 // Növbə matrisi (blocker #8): use-case və REAL repozitoriya onsuz da
                 // qeydiyyatdaydı, YALNIZ ekran yox idi.
+                // #61 — performans qiymətləndirmə ekranı.
+                services.AddSingleton<KompasOS.UI.ViewModels.Performance.PerformanceReviewViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Performance.PerformanceReviewView>();
+
+                // #61 — işdən çıxma riski ekranı.
+                services.AddSingleton<KompasOS.UI.ViewModels.Analytics.AttritionRiskViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Analytics.AttritionRiskView>();
+
                 // #61 — Break-Glass ekranı.
                 services.AddSingleton<KompasOS.UI.ViewModels.Security.BreakGlassViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Security.BreakGlassView>();

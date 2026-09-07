@@ -1,3 +1,4 @@
+using KompasOS.Core.Interfaces;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -38,7 +39,8 @@ public sealed class AttritionRiskUseCase
         IAttritionRiskNotifier notifier,
         IAttritionRiskLimits limits,
         IServerClock clock,
-        IAuditLog audit)
+        IAuditLog audit,
+        IPermissionService permissions)
     {
         _signals = signals;
         _scores = scores;
@@ -46,6 +48,50 @@ public sealed class AttritionRiskUseCase
         _limits = limits;
         _clock = clock;
         _audit = audit;
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
+    }
+
+    /// <summary>
+    /// #61 — <c>can_view_attrition_risk</c> qapısı.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> flag kataloqda vardı, heç bir kod ona baxmırdı və use-case-i çağıran
+    /// ekran da yox idi. İşdən çıxma riski balı işçi haqqında HƏSSAS qiymətdir — «kimin görə
+    /// bilməsi» sualı boş qalmışdı.
+    /// </para>
+    /// </summary>
+    private readonly IPermissionService _permissions;
+
+    /// <summary>
+    /// Ekran üçün cari bal siyahısı. Səlahiyyət yoxdursa AÇIQ istisna atılır (fail-closed) —
+    /// boş siyahı «heç kim riskli deyil» kimi oxunardı və bu, yalan təsəlli olardı.
+    /// </summary>
+    public async Task<IReadOnlyList<AttritionRiskScore>> ListScoresAsync(
+        TenantScope scope, Guid actorId, CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+        await RequireAsync(scope, actorId, ct).ConfigureAwait(false);
+        return await _scores.ListLatestForTenantAsync(scope, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Ekranın «yenidən hesabla» düyməsi — eyni qapıdan keçir.</summary>
+    public async Task<AttritionRecalculationReport> RecalculateAllAsync(
+        TenantScope scope, Guid actorId, CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+        await RequireAsync(scope, actorId, ct).ConfigureAwait(false);
+        return await RecalculateAllAsync(scope.TenantId, ct).ConfigureAwait(false);
+    }
+
+    private async Task RequireAsync(TenantScope scope, Guid actorId, CancellationToken ct)
+    {
+        if (await _permissions
+            .HasPermissionAsync(scope, actorId, Permission.CanViewAttritionRisk, ct)
+            .ConfigureAwait(false)) return;
+
+        await _audit.WriteAsync("attrition.view.denied", actorId, scope, ct).ConfigureAwait(false);
+        throw new UnauthorizedAccessException(
+            "İşdən çıxma riski üçün `can_view_attrition_risk` icazəsi tələb olunur.");
     }
 
     public async Task<AttritionRecalculationReport> RecalculateAllAsync(

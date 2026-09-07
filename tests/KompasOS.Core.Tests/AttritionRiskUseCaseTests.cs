@@ -167,7 +167,7 @@ public class AttritionRiskUseCaseTests
             notifier,
             new StaticLimits(Weights, monthlyLeaveMinutesLimit: 600),
             new StaticClock(Now, TimeTrustLevel.ServerVerified),
-            audit ?? new CapturingAudit());
+            audit ?? new CapturingAudit(), AlwaysAllowPermissions.Instance);
     }
 
     private sealed class StaticSignals : IAttritionSignalProvider

@@ -275,6 +275,14 @@ public partial class ShellViewModel : ObservableObject
             org.Add(new NavItem("devices", "Cihazlar", "MonitorMultiple"));
         }
 
+        // #61 — performans qiymətləndirməsi.
+        if (Has(Permission.CanConductPerformanceReview))
+            people.Add(new NavItem("performance-reviews", "Performans", "StarCheckOutline"));
+
+        // #61 — işdən çıxma riski. HR analitikasıdır, ona görə «İnsanlar» qrupundadır.
+        if (Has(Permission.CanViewAttritionRisk))
+            people.Add(new NavItem("attrition-risk", "İşdən Çıxma Riski", "AccountAlertOutline"));
+
         // #61 — fövqəladə giriş. Marşrutla EYNİ şərt: iki bayraqdan biri kifayətdir.
         if (Has(Permission.CanManageBreakGlass) || Has(Permission.CanApproveBreakGlass))
             system.Add(new NavItem("break-glass", "Fövqəladə Giriş", "ShieldKeyOutline"));

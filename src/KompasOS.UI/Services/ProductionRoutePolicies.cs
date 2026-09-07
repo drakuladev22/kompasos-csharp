@@ -201,6 +201,15 @@ public static class ProductionRoutePolicies
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
 
+        // #61 — performans qiymətləndirməsi. Bayraq «kim apara bilər», Strict Hierarchy
+        // Guard isə «kimi» sualına cavab verir — hər iki qat use-case-dədir.
+        new("performance-reviews", typeof(Views.Performance.PerformanceReviewView),
+            RouteAccessPolicy.AnyOf(Permission.CanConductPerformanceReview)),
+
+        // #61 — işdən çıxma riski. Bal işçi haqqında HƏSSAS qiymətdir, ona görə ayrıca bayraq.
+        new("attrition-risk", typeof(Views.Analytics.AttritionRiskView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewAttritionRisk)),
+
         // #61 — fövqəladə giriş (Break-Glass). İKİ bayraqdan BİRİ kifayətdir: idarəçi də,
         // təsdiqləyən etibarlı şəxs də eyni siyahıya baxmalıdır, əks halda təsdiqçi öz
         // növbəsini görməzdi (təsdiq pəncərəsi dəqiqələrlə ölçülür).

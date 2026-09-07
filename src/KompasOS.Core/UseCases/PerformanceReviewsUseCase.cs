@@ -48,7 +48,8 @@ public sealed class PerformanceReviewsUseCase
         IPerformanceReviewNotifier notifier,
         IServerClock clock,
         IAuditLog audit,
-        IDomainEventDispatcher events)
+        IDomainEventDispatcher events,
+        IPermissionService permissions)
     {
         _reviews = reviews;
         _employees = employees;
@@ -57,13 +58,42 @@ public sealed class PerformanceReviewsUseCase
         _clock = clock;
         _audit = audit;
         _events = events;
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
     }
+
+    /// <summary>
+    /// #61 — <c>can_conduct_performance_review</c> qapısı.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> yeganə qapı Strict Hierarchy Guard idi (aktor hədəfdən yuxarı
+    /// olmalıdır). O, STRUKTUR zəmanətdir və qalır — lakin «kim ümumiyyətlə qiymətləndirmə
+    /// apara bilər» sualı AYRI qərardır: hər menecerin performans dəyərləndirməsi yazmağı
+    /// gözlənilmir. Flag kataloqda vardı, kod ona heç vaxt baxmırdı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>İki qat birlikdə işləyir:</b> flag «icazən varmı», iyerarxiya «kimə» sualına cavab
+    /// verir. Yalnız biri qalsaydı, ya hər kəs qiymətləndirərdi, ya da flag mənasız olardı.
+    /// </para>
+    /// </summary>
+    private readonly IPermissionService _permissions;
 
     public async Task<PerformanceReview> SubmitReviewAsync(
         Guid tenantId, Guid actorId, Guid employeeId, string period,
         IReadOnlyDictionary<string, int> ratings, string? notes,
         CancellationToken ct = default)
     {
+        // (0) İcazə qapısı — iyerarxiyadan ƏVVƏL: icazəsi olmayan aktor «kimə» sualına
+        // ümumiyyətlə çatmamalıdır (fail-closed).
+        var permissionScope = TenantScope.Create(tenantId);
+        if (!await _permissions
+            .HasPermissionAsync(permissionScope, actorId, Permission.CanConductPerformanceReview, ct)
+            .ConfigureAwait(false))
+        {
+            throw new UnauthorizedAccessException(
+                "Performans qiymətləndirməsi üçün `can_conduct_performance_review` icazəsi tələb olunur.");
+        }
+
         // (1) Erkən öz-özünə qiymət yoxlaması — DB-yə çatmadan aydın mesaj.
         if (actorId == employeeId)
             throw new SelfReviewNotAllowedException(

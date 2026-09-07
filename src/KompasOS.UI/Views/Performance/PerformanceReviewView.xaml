@@ -1,0 +1,126 @@
+<UserControl x:Class="KompasOS.UI.Views.Performance.PerformanceReviewView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+            <materialDesign:PackIcon Kind="StarCheckOutline" Width="28" Height="28"
+                                     Foreground="{DynamicResource Accent.Primary}"
+                                     VerticalAlignment="Center" />
+            <TextBlock Text="Performans Qiymətləndirməsi" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}"
+                       VerticalAlignment="Center" Margin="12,0,0,0" />
+        </StackPanel>
+
+        <materialDesign:Card Grid.Row="1" Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}" Margin="0,0,0,12">
+            <WrapPanel>
+                <ComboBox Width="280" Margin="0,0,12,8"
+                          materialDesign:HintAssist.Hint="İşçi"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          ItemsSource="{Binding Candidates}"
+                          SelectedItem="{Binding SelectedEmployee}" />
+
+                <TextBox Width="150" Margin="0,0,12,8"
+                         materialDesign:HintAssist.Hint="Dövr (2026-Q1)"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         Text="{Binding Period, UpdateSourceTrigger=PropertyChanged}" />
+
+                <TextBox Width="280" Margin="0,0,12,8"
+                         materialDesign:HintAssist.Hint="Qeyd (istəyə bağlı)"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" />
+
+                <Button Content="YAZ" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                        Command="{Binding SubmitCommand}" />
+
+                <Button Content="TARİXÇƏ" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                        Command="{Binding LoadHistoryCommand}" />
+
+                <Button Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"
+                        Command="{Binding LoadCommand}" ToolTip="Yenilə">
+                    <materialDesign:PackIcon Kind="Refresh" />
+                </Button>
+            </WrapPanel>
+        </materialDesign:Card>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="1.4*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- KPI formu -->
+            <materialDesign:Card Padding="{StaticResource Padding.Sm}"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                                 Background="{DynamicResource Bg.Card}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="KPI balları (1–5)" FontWeight="Bold"
+                               Margin="4,0,0,8" Foreground="{DynamicResource Text.Primary}" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Kpis}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="4,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="90" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding LabelAz}" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Text.Primary}"
+                                                   TextWrapping="Wrap" />
+                                        <TextBox Grid.Column="1"
+                                                 Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                                 materialDesign:HintAssist.Hint="0–5"
+                                                 Text="{Binding Score, UpdateSourceTrigger=PropertyChanged}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </materialDesign:Card>
+
+            <!-- Tarixçə -->
+            <materialDesign:Card Grid.Column="2" Padding="0"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                                 Background="{DynamicResource Bg.Card}">
+                <DataGrid ItemsSource="{Binding History}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          CanUserAddRows="False"
+                          Background="Transparent"
+                          Foreground="{DynamicResource Text.Primary}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Dövr" Binding="{Binding Period}" Width="100" />
+                        <DataGridTextColumn Header="Ümumi" Binding="{Binding OverallText}" Width="80" />
+                        <DataGridTextColumn Header="Ballar" Binding="{Binding RatingSummary}" Width="2*" />
+                        <DataGridTextColumn Header="Qeyd" Binding="{Binding Notes}" Width="*" />
+                        <DataGridTextColumn Header="Yenilənib" Binding="{Binding UpdatedText}" Width="130" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </materialDesign:Card>
+        </Grid>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
+            <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                         IsIndeterminate="True" Width="18" Height="18" Margin="0,0,10,0"
+                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Text="{Binding StatusMessage}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+    </Grid>
+</UserControl>
