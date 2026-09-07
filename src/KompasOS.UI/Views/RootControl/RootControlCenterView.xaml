@@ -368,8 +368,38 @@
                         <TextBlock Text="DƏYİŞİKLİKLƏRİ YADDA SAXLA" FontWeight="SemiBold" />
                     </StackPanel>
                 </Button>
+                <!-- #32/#74/#73 — ƏMƏLİYYATLAR. Əvvəl miqrasiyalar yalnız komanda sətri
+                     bayrağı ilə tətbiq olunurdu (paneldə düymə yox idi) və loglara yeganə
+                     yol Bərpa ekranından qovluğu açmaq idi. -->
+                <Button Style="{StaticResource Button.Ghost}"
+                        Command="{Binding ApplyMigrationsCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                        Margin="12,0,0,0"
+                        ToolTip="Paketlə gələn SQL miqrasiyalarını sıra ilə tətbiq edir (təkrar çağırış təhlükəsizdir)">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="DatabaseArrowUpOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="MİQRASİYALARI TƏTBİQ ET" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource Button.Ghost}"
+                        Command="{Binding OpenLogsCommand}"
+                        Margin="8,0,0,0"
+                        ToolTip="%PROGRAMDATA%\KompasOS\logs">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="FileDocumentOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="LOGLAR" />
+                    </StackPanel>
+                </Button>
+                <TextBlock Text="{Binding OperationsMessage}"
+                           VerticalAlignment="Center"
+                           Margin="12,0,0,0"
+                           Style="{StaticResource Text.Caption}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding OperationsMessage}"
+                           Foreground="{DynamicResource Text.Primary}" />
                 <TextBlock Text="{Binding StatusMessage}"
                            VerticalAlignment="Center"
+                           Margin="12,0,0,0"
                            Style="{StaticResource Text.Caption}"
                            Foreground="{DynamicResource Text.Secondary}" />
             </DockPanel>

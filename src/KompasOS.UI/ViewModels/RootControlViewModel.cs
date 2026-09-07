@@ -10,6 +10,7 @@ using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.RootControl;
 using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Interfaces;
+using KompasOS.Infrastructure.Database;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
 
@@ -34,6 +35,13 @@ public partial class RootControlViewModel : ObservableObject
     private readonly IRootControlTenantDirectory _tenantDirectory;
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<RootControlViewModel> _log;
+
+    /// <summary>
+    /// Miqrasiya icraçısı — <b>opsional</b>. Testlər və erkən-boot yolu onsuz qurulur;
+    /// verilməsə «Əməliyyatlar» kartındakı düymə açıq şəkildə imtina edir, SÜKUTLA
+    /// heç nə etmir yox.
+    /// </summary>
+    private readonly SqlMigrationRunner? _migrations;
 
     /// <summary>
     /// Yükləmə nəsli. Şirkət sürətlə dəyişdirilsə köhnə (hələ uçan) yükləmə YENİ şirkətin
@@ -128,13 +136,110 @@ public partial class RootControlViewModel : ObservableObject
     public RootControlViewModel(IRootControlService service,
                                 IRootControlTenantDirectory tenantDirectory,
                                 ICurrentActorContext actor,
-                                ILogger<RootControlViewModel> log)
+                                ILogger<RootControlViewModel> log,
+                                SqlMigrationRunner? migrations = null)
     {
         _service = service;
         _tenantDirectory = tenantDirectory;
         _actor = actor;
         _log = log;
+        _migrations = migrations;
         Populate();
+    }
+
+    // ─────────────── ƏMƏLİYYATLAR (#32/#74, #73) ───────────────
+
+    /// <summary>Əməliyyat nəticəsi — parametr statusundan AYRI sətir.</summary>
+    [ObservableProperty] private string? _operationsMessage;
+
+    /// <summary>
+    /// Miqrasiyaları paneldən tətbiq edir (#32, #74).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> `--apply-migrations` CLI rejimi vardı, lakin quraşdırıcı onu
+    /// çağırmırdı və UI-də düymə YOX idi. Paketlə gedən təlimat isə müştəriyə beş faylı
+    /// Supabase SQL Editor-da ƏL İLƏ icra etməyi deyirdi — qeyri-texniki alıcı üçün
+    /// praktiki olaraq keçilməz addım. Üstəlik tətbiq olunmadığı istifadəçiyə heç yerdə
+    /// görünmürdü.
+    /// </para>
+    ///
+    /// <para>
+    /// İcraçı təkrar çağırışa DAVAMLIDIR: artıq tətbiq olunmuş fayllar atlanır
+    /// (`kompasos.schema_migrations` reyestri).
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    private async Task ApplyMigrationsAsync()
+    {
+        if (_migrations is null)
+        {
+            OperationsMessage = "Miqrasiya icraçısı bu qurğuda mövcud deyil.";
+            return;
+        }
+
+        var dir = System.IO.Path.Combine(AppContext.BaseDirectory, "migrations");
+        if (!System.IO.Directory.Exists(dir))
+        {
+            OperationsMessage = $"Miqrasiya qovluğu tapılmadı: {dir}";
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            OperationsMessage = "Miqrasiyalar tətbiq olunur…";
+
+            var results = await _migrations.ApplyAllAsync(dir).ConfigureAwait(true);
+            var applied = results.Count(r => r.Applied);
+            var skipped = results.Count(r => r.Skipped);
+            var failed = results.FirstOrDefault(r => r.Error is not null);
+
+            // Uğursuzluq SÜKUTLA udulmur — hansı faylda dayandığı yazılır.
+            OperationsMessage = failed is not null
+                ? $"DAYANDI: {failed.FileName} — {failed.Error}"
+                : $"Tamamlandı: {applied} tətbiq olundu, {skipped} artıq mövcud idi.";
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "ROOT_APPLY_MIGRATIONS_FAILED");
+            OperationsMessage = $"Xəta: {ex.GetType().Name} — jurnala baxın.";
+        }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Tətbiq loglarını açır (#73).
+    ///
+    /// <para>
+    /// Əvvəl loglara yeganə yol Bərpa ekranından qovluğu Explorer-də açmaq idi —
+    /// Root panelində isə heç bir iz yox idi.
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    private void OpenLogs()
+    {
+        var dir = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "KompasOS", "logs");
+
+        if (!System.IO.Directory.Exists(dir))
+        {
+            OperationsMessage = $"Log qovluğu hələ yoxdur: {dir}";
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true });
+            OperationsMessage = $"Açıldı: {dir}";
+        }
+        catch (Exception ex)
+        {
+            // Shell assosiasiyası yoxdursa/siyasət bloklayırsa düymə SƏSSİZ qalmamalıdır.
+            _log.LogError(ex, "ROOT_OPEN_LOGS_FAILED");
+            OperationsMessage = $"Açıla bilmədi: {ex.Message}";
+        }
     }
 
     /// <summary>

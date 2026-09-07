@@ -1037,7 +1037,17 @@ public partial class App : Application
                 services.AddTransient<MainWindowViewModel>();
                 services.AddSingleton<ShellViewModel>();
                 services.AddSingleton<LoginViewModel>();
-                services.AddSingleton<RootControlViewModel>();
+                // Miqrasiya icraçısı Root panelinə ötürülür (#32/#74): operator artıq
+                // komanda sətrinə çıxmadan sxemi tətbiq edə bilir.
+                services.AddSingleton(sp => new Infrastructure.Database.SqlMigrationRunner(
+                    sp.GetRequiredService<IConfigManager>(),
+                    sp.GetRequiredService<ILogger<Infrastructure.Database.SqlMigrationRunner>>()));
+                services.AddSingleton(sp => new RootControlViewModel(
+                    sp.GetRequiredService<IRootControlService>(),
+                    sp.GetRequiredService<KompasOS.Core.Interfaces.IRootControlTenantDirectory>(),
+                    sp.GetRequiredService<KompasOS.UI.Services.ICurrentActorContext>(),
+                    sp.GetRequiredService<ILogger<RootControlViewModel>>(),
+                    sp.GetRequiredService<Infrastructure.Database.SqlMigrationRunner>()));
                 services.AddSingleton<KioskViewModel>();
                 services.AddSingleton<AdminDashboardViewModel>();
                 services.AddSingleton<RecoveryViewModel>();
