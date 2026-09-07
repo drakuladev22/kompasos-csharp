@@ -230,9 +230,28 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
         // `FineSource.AutoLateArrival` və `001-late-arrival-fine.sql` miqrasiyası daxil
         // olmaqla BÜTÜN zəncir — heç vaxt işə düşə bilmirdi.
         //
+        // ⚠️ BAZA ANI `requested_at`-dır, `now()` DEYİL — ANTİ-FRAUD QAYDASI (M-3).
+        //
+        // İlk yazılışda burada `now()` işlədilmişdi və bu, PUL XƏTASI idi: `now()` operatorun
+        // TƏSDİQ anıdır. Növbədə 3 saat gözləyən sətir təsdiqlənəndə 5 dəqiqə gecikən işçi
+        // 3 saat 5 dəqiqəyə görə cərimələnərdi — yəni işçi OPERATORUN yavaşlığına görə pul
+        // itirərdi. Layihənin öz qaydası bunu açıq qadağan edir: «cərimə operatorun KLİK
+        // anına görə deyil, təsdiqlənmiş FAKTİKİ vaxta görə hesablanır»
+        // (`LeaveVerificationQueueViewModel` başlığı, M-3).
+        //
+        // `requested_at` işçinin kioskda PIN daxil etdiyi andır və server saatı ilə yazılır
+        // (`CreatePendingAsync` → `@at`), yəni terminalın lokal saatından asılı deyil.
+        // Operator TƏSDİQLƏYİR ki, gələn həqiqətən həmin işçidir — gəliş ANINI dəyişmir.
+        //
         // PLANLANMIŞ BAŞLANĞIC: `shift_assignments` (işçi + gün) → `work_modes.start_time`.
         // Mağazanın `timezone`-u ilə birləşdirilir, çünki `start_time` saat qurşağı
         // daşımayan `time`-dır: UTC kimi oxusaydıq gecikmə saat qurşağı qədər sürüşərdi.
+        //
+        // GECƏ NÖVBƏSİ (`is_overnight`): 22:00-da başlayan növbəyə 00:10-da gələn işçinin
+        // `work_date`-i ARTIQ NÖVBƏTİ GÜNDÜR, növbənin `shift_date`-i isə əvvəlki gün.
+        // Sadə `sa.shift_date = a.work_date` şərti belə halda HEÇ NƏ tapmır və 2 saat
+        // gecikmiş işçi cəriməsiz qalırdı. Ona görə əvvəlki günün gecə növbəsi də
+        // namizəddir; namizədlərdən gəlişdən ƏVVƏL başlayan ƏN SONUNCUSU seçilir.
         //
         // TOLERANTLIQ Root parametridir (`LATE_TOLERANCE_MINUTES`, defolt 15) və EYNİ
         // sorğuda oxunur — çağıran qat onu ayrıca oxusaydı, oxu ilə UPDATE arasında Root
@@ -252,15 +271,23 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
                  WHERE a.id = @id
             ),
             planned AS (
-                SELECT a.id,
-                       ((a.work_date + wm.start_time) AT TIME ZONE s.timezone) AS scheduled_start
+                SELECT a.id, a.requested_at, sel.scheduled_start
                   FROM kompasos.attendance_records a
                   JOIN kompasos.stores s ON s.id = a.store_id
-                  LEFT JOIN kompasos.shift_assignments sa
-                         ON sa.employee_id = a.employee_id
-                        AND sa.shift_date  = a.work_date
-                        AND sa.is_off_day  = FALSE
-                  LEFT JOIN kompasos.work_modes wm ON wm.id = sa.work_mode_id
+                  LEFT JOIN LATERAL (
+                      SELECT ((sa.shift_date + wm.start_time) AT TIME ZONE s.timezone) AS scheduled_start
+                        FROM kompasos.shift_assignments sa
+                        JOIN kompasos.work_modes wm ON wm.id = sa.work_mode_id
+                       WHERE sa.employee_id = a.employee_id
+                         AND sa.is_off_day  = FALSE
+                         AND (sa.shift_date = a.work_date
+                              OR (wm.is_overnight AND sa.shift_date = a.work_date - 1))
+                       ORDER BY
+                             (((sa.shift_date + wm.start_time) AT TIME ZONE s.timezone)
+                              <= a.requested_at) DESC,
+                             ((sa.shift_date + wm.start_time) AT TIME ZONE s.timezone) DESC
+                       LIMIT 1
+                  ) sel ON TRUE
                  WHERE a.id = @id
             )
             UPDATE kompasos.attendance_records
@@ -269,10 +296,10 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
                    verified_by     = @op,
                    updated_at      = now(),
                    late_minutes    = GREATEST(0, FLOOR(
-                                         EXTRACT(EPOCH FROM (now() - p.scheduled_start)) / 60.0
+                                         EXTRACT(EPOCH FROM (p.requested_at - p.scheduled_start)) / 60.0
                                      )::int - t.minutes),
                    is_late         = (GREATEST(0, FLOOR(
-                                         EXTRACT(EPOCH FROM (now() - p.scheduled_start)) / 60.0
+                                         EXTRACT(EPOCH FROM (p.requested_at - p.scheduled_start)) / 60.0
                                      )::int - t.minutes) > 0)
               FROM planned p, tolerance t
              WHERE kompasos.attendance_records.id = @id
@@ -280,9 +307,15 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
                AND kompasos.attendance_records.check_in_status
                    = 'PENDING_VERIFICATION'::kompasos.check_in_status
             -- Açıq cast: sütunun DB tipi (smallint/integer/bool) nə olursa olsun oxuma
-            -- tərəfdə tip uyğunsuzluğu ilə çökməsin. NULL → false/0 (növbə təyin
-            -- edilməyibsə `scheduled_start` NULL-dır, arifmetika da NULL verir) — yəni
-            -- gecikmə MƏLUM DEYİLSƏ cərimə yaranmır (işçinin xeyrinə fail-safe).
+            -- tərəfdə tip uyğunsuzluğu ilə çökməsin.
+            --
+            -- NÖVBƏ TƏYİN EDİLMƏYƏNDƏ nə baş verir (canlı bazada ölçüldü): `scheduled_start`
+            -- NULL olur, çıxma və `FLOOR(...)::int` NULL verir, LAKİN PostgreSQL-in
+            -- `GREATEST`-i NULL arqumentləri NƏZƏRƏ ALMIR (əksər digər DB-lərdən fərqli) —
+            -- yəni `GREATEST(0, NULL)` = 0. Nəticə: `late_minutes = 0`, `is_late = false`.
+            -- Bu, ARZU OLUNAN davranışdır (gecikmə məlum deyilsə cərimə yaranmır, şübhə
+            -- işçinin xeyrinədir), lakin mexanizm NULL-ın yayılması DEYİL — gələcək oxucu
+            -- «NULL keçir» fərziyyəsi ilə burada dəyişiklik etməsin.
             RETURNING kompasos.attendance_records.tenant_id,
                       kompasos.attendance_records.employee_id,
                       kompasos.attendance_records.store_id,
