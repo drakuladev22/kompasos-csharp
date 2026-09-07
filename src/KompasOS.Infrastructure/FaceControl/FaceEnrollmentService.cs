@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Policies;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.Infrastructure.FaceControl;
@@ -18,6 +19,8 @@ public sealed class FaceEnrollmentService
     private readonly FaceEncoder _encoder;
     private readonly AntiSpoofingService _antiSpoofing;
     private readonly FaceControlPolicy _policy;
+    private readonly bool _policyPinned;
+    private readonly ISystemLimits? _limits;
     private readonly ILogger<FaceEnrollmentService> _log;
 
     public FaceEnrollmentService(
@@ -25,16 +28,39 @@ public sealed class FaceEnrollmentService
         FaceEncoder encoder,
         AntiSpoofingService antiSpoofing,
         ILogger<FaceEnrollmentService> log,
-        FaceControlPolicy? policy = null)
+        FaceControlPolicy? policy = null,
+        ISystemLimits? limits = null)
     {
+        _limits = limits;
         _camera = camera;
         _encoder = encoder;
         _antiSpoofing = antiSpoofing;
         _log = log;
         _policy = policy ?? FaceControlPolicy.Default;
+        _policyPinned = policy is not null;
     }
 
-    public async Task<EnrollmentResult> EnrollAsync(Guid employeeId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Qeydiyyat hədlərini <c>system_limits</c>-dən oxuyur (kadr sayı, keyfiyyət, canlılıq).
+    /// Oxuna bilməsə fallback işləyir — qeydiyyat bloklanmır, səbəb loglanır.
+    /// </summary>
+    private async ValueTask<FaceControlPolicy> ResolvePolicyAsync(TenantScope scope, CancellationToken ct)
+    {
+        if (_policyPinned || _limits is null) return _policy;
+        try { return await FaceControlPolicy.LoadAsync(_limits, scope, ct).ConfigureAwait(false); }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "FACE_POLICY_LOAD_FAILED — defolt hədlər tətbiq olunur.");
+            return _policy;
+        }
+    }
+
+    /// <param name="scope">
+    /// Hədlərin oxunacağı şirkət. Verilməsə Root scope işlədilir — həmin halda qlobal
+    /// defolt sətir oxunur, kirayəçiyə xas dəyər yox.
+    /// </param>
+    public async Task<EnrollmentResult> EnrollAsync(
+        Guid employeeId, CancellationToken cancellationToken = default, TenantScope? scope = null)
     {
         if (!_encoder.IsReady)
             return new EnrollmentResult(EnrollmentOutcome.ModelsUnavailable, null, 0);

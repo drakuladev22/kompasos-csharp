@@ -209,14 +209,16 @@ public sealed class SupabaseVendorSubscriptionRepository : IVendorSubscriptionRe
         var licenseKey = _cipher.Decrypt(encryptedKey);
         var status = StatusFromDb(r.GetString(6));
 
-        // Domain-də `Hydrate` factory YOXDUR — konstruktor `Active` fərz edir, sonra
-        // status-a görə düzəldirik. `SetStatus` `KillSwitched`-ə keçidi qadağan edir,
-        // ona görə həmin hal üçün DB-dəki `killed_at`/`killed_reason` sətirlərini oxumaq
-        // ayrıca yol tələb edir. HAZIRDA: `KillSwitched` sətri load olunanda konstruktor
-        // `Active`-lə qalır (domain API-də hydrate factory olmadığı üçün) — LIST/GET SAVE
-        // dövriyyəsi bunun sayında xam DB status-una arxa göstərməlidir. INTERFACE
-        // UYĞUNSUZLUĞU olaraq port-vendor-a bildirilir; Hydrate əlavə edilincə burada
-        // 3 sətir dəyişir.
+        // #45 — ÖLDÜRÜLMÜŞ MÜŞTƏRİ «AKTİV» GÖRÜNÜRDÜ.
+        //
+        // Əvvəl aqreqat HƏMİŞƏ `Active` ilə qurulur, sonra `SetStatus` ilə düzəldilirdi.
+        // Lakin `SetStatus` `KillSwitched`-ə keçidi QADAĞAN edir (kill-switch yalnız öz
+        // əmri ilə verilir), ona görə həmin sətir `Active` qalırdı: panel öldürülmüş
+        // müştərini «aktiv» göstərir, növbəti yazma isə statusu SÜKUTLA ACTIVE-ə qaytarırdı.
+        //
+        // Həll: konstruktora DB-dəki statusu OLDUĞU KİMİ veririk. Konstruktor status
+        // parametrini qəbul edir və keçid qaydası tətbiq etmir — o, yükləmə yoludur,
+        // qərar yolu deyil.
         var sub = new TenantSubscription(
             subscriptionId: r.GetGuid(0),
             tenantId: r.GetGuid(1),
@@ -224,8 +226,10 @@ public sealed class SupabaseVendorSubscriptionRepository : IVendorSubscriptionRe
             activationDate: r.GetFieldValue<DateTimeOffset>(3),
             nextCheckAt: r.GetFieldValue<DateTimeOffset>(4),
             graceDays: r.GetInt32(5),
-            status: TenantSubscriptionStatus.Active);
+            status: status);
 
+        // Səbəb/aktor/vaxt sahələri yalnız statusu DƏYİŞMƏDƏN doldurulur —
+        // `SetStatus` çağırsaydıq keçid qaydası yenidən işə düşərdi.
         if (status != TenantSubscriptionStatus.Active && status != TenantSubscriptionStatus.KillSwitched)
         {
             var reason = r.IsDBNull(7) ? "Vendor DB reload" : r.GetString(7);

@@ -345,6 +345,30 @@ public static class RootControlCatalog
             RootParamCategory.ShiftsAndLabor, RootParamType.Int, "1000", "100", "10000"),
 
         // ══════════════════ ÜZ TANIMA ══════════════════
+        // #15/#28 — bu yeddi həddi `FaceControlPolicy.LoadAsync` oxuyur. Əvvəl onlar
+        // yalnız `DefaultLimits`-də vardı və heç kim oxumurdu: operator həssaslığı
+        // dəyişirdi, üz qapısı isə köhnə sabitlə işləyirdi.
+        new("FACE_MATCH_TOLERANCE", "Üz — uyğunluq həddi",
+            RootParamCategory.FaceRecognition, RootParamType.Decimal, "0.60", "0.30", "0.99",
+            HelpAz: "Aşağı dəyər daha çox üzü qəbul edir (yanlış müsbət riski), yüksək dəyər daha sərtdir (işçi tanınmaya bilər)."),
+        new("FACE_MISMATCH_LOCKOUT_THRESHOLD", "Üz — ardıcıl uyğunsuzluq həddi",
+            RootParamCategory.FaceRecognition, RootParamType.Int, "3", "1", "20",
+            HelpAz: "Bu qədər ardıcıl uğursuzluqdan sonra işçi müvəqqəti kilidlənir."),
+        new("FACE_DAILY_FAIL_LIMIT", "Üz — gündəlik uğursuzluq limiti",
+            RootParamCategory.FaceRecognition, RootParamType.Int, "5", "1", "50",
+            HelpAz: "Gün ərzində bu qədər uğursuzluqdan sonra üz yoxlaması dayandırılır."),
+        new("FACE_ENROLLMENT_FRAME_COUNT", "Üz qeydiyyatı — kadr sayı",
+            RootParamCategory.FaceRecognition, RootParamType.Int, "5", "1", "20",
+            HelpAz: "Qeydiyyatda neçə kadrın ortalaması götürülür. Çox kadr = daha dəqiq, daha uzun."),
+        new("FACE_ENROLLMENT_MIN_QUALITY", "Üz qeydiyyatı — minimum keyfiyyət",
+            RootParamCategory.FaceRecognition, RootParamType.Decimal, "0.50", "0.10", "0.99",
+            HelpAz: "Bundan aşağı keyfiyyətli kadr qeydiyyata qəbul edilmir."),
+        new("FACE_MIN_LIVENESS_SCORE", "Üz — minimum canlılıq balı",
+            RootParamCategory.FaceRecognition, RootParamType.Decimal, "0.75", "0.10", "0.99",
+            HelpAz: "Anti-spoofing həddi: şəkil/video ilə aldatma cəhdini bloklayır."),
+        new("FACE_VERIFICATION_LOG_RETENTION_MONTHS", "Üz — jurnal saxlama müddəti (ay)",
+            RootParamCategory.FaceRecognition, RootParamType.Int, "12", "1", "120",
+            HelpAz: "Üz yoxlama jurnalının saxlanma müddəti (biometrik məlumatın saxlanması)."),
         new("FACE_ENROLLMENT_GRACE_DAYS", "Üz qeydiyyatı üçün möhlət (gün)",
             RootParamCategory.FaceRecognition, RootParamType.Int, "7", "0", "90",
             HelpAz: "Yeni işçi bu müddət ərzində üz qeydiyyatısız işləyə bilər."),

@@ -17,6 +17,7 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 
 | Bölmə | |
 |---|---|
+| [0. Sıfırdan — addım-addım](#0-sıfırdan--addım-addım-heç-nə-bilmədən) | **Heç nə bilmədən quraşdırma** |
 | [1. Tez başlanğıc](#1-tez-başlanğıc) | 6 addımda işlək sistem |
 | [2. Ön şərtlər](#2-ön-şərtlər) | Maşın, şəbəkə, baza |
 | [3. Quraşdırma](#3-quraşdırma) | Setup.exe və fayl yerləri |
@@ -33,6 +34,242 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 
 ---
 
+## 0. Sıfırdan — addım-addım (heç nə bilmədən)
+
+> Bu bölmə **sıfır texniki bilik** üçün yazılıb. Hər addımda: **nə edirsən**, **niyə edirsən**,
+> **necə bilirsən ki, alındı**. Sıranı pozmayın — hər addım əvvəlkindən asılıdır.
+> Ümumi vaxt: **20–40 dəqiqə**.
+
+### Nə lazımdır (başlamazdan əvvəl masanın üstündə olsun)
+
+| Nə | Haradan | Nümunə |
+|---|---|---|
+| Windows 10/11 kompüter | müştərinin kassa/ofis maşını | — |
+| Administrator hüququ | həmin maşında | — |
+| İnternet | Supabase-ə çıxmaq üçün | — |
+| Supabase hesabı | supabase.com (pulsuz plan bəs edir) | — |
+| `KompasOS-Setup-1.0.0.exe` | `dist\` qovluğu | 95 MB |
+
+---
+
+### ADDIM 1 — Baza yaratmaq (Supabase)
+
+**Nə edirsən:** müştəri üçün boş verilənlər bazası açırsan.
+
+1. [supabase.com](https://supabase.com) → **Sign in** → **New project**.
+2. Ad yaz (məs. `kompasos-mehmet-market`), **Database Password** üçün güclü parol seç və
+   **onu bir yerə yaz** — bir daha göstərilmir.
+3. Region: müştəriyə ən yaxın olanı seç (məs. `Frankfurt`).
+4. **Create new project** → 2 dəqiqə gözlə.
+5. Layihə açılanda: **Settings** (dişli) → **Database** → **Connection string** → **URI**.
+   Sətri kopyala. Belə görünür:
+
+```
+postgresql://postgres.abcdefgh:PAROL@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+```
+
+> Bu sətir **açardır** — kim onu görsə bazaya tam giriş alır. WhatsApp/e-poçtla göndərmə.
+
+**Necə bilirsən ki, alındı:** Supabase panelində layihə yaşıl «Healthy» göstərir.
+
+---
+
+### ADDIM 2 — Sxemi qurmaq (cədvəlləri yaratmaq)
+
+**Nə edirsən:** boş bazaya proqramın 111 cədvəlini, 86 funksiyasını və başlanğıc
+məlumatını (7 vəzifə, 64 icazə) yükləyirsən.
+
+**Niyə:** bunsuz proqram açılır, amma «DB seed tam deyil» deyib dayanır.
+
+1. Supabase panelində sol menyudan **SQL Editor** → **New query**.
+2. Kompüterində `C:\Program Files\KompasOS\migrations\` qovluğunu aç
+   (quraşdırmadan sonra; hələ quraşdırmamısansa repo-dakı `installer/migrations/`).
+3. Faylları **BU SIRA İLƏ** aç, məzmununu kopyala, SQL Editor-a yapışdır, **Run** bas:
+
+```
+1) 00-base-schema.sql          ← ƏN BÖYÜK fayl (619 KB), 1–2 dəqiqə çəkir
+2) 000-rls-helpers.sql
+3) 001-late-arrival-fine.sql
+4) 002-announcement-date-range.sql
+5) 003-db-switch-and-reminders.sql
+6) 004-attendance-events.sql
+7) 005-vendor-license-chain.sql
+```
+
+> **Sıra vacibdir.** 000 faylı 003-dən əvvəl getməsə, 003 özünü ləğv edir və heç bir
+> cədvəl yaranmır (qəsdən belədir — yarımçıq sxem məlumat sızmasına səbəb olardı).
+
+4. Böyük fayl SQL Editor-a sığmasa, `psql` işlət (daha etibarlıdır):
+
+```powershell
+psql "postgresql://postgres.xxx:PAROL@host:5432/postgres" -f 00-base-schema.sql
+```
+
+**Necə bilirsən ki, alındı:** SQL Editor-da bunu qaçır — hər üç rəqəm göstərilən kimi olmalıdır:
+
+```sql
+SELECT (SELECT count(*) FROM kompasos.positions WHERE tenant_id IS NULL) AS vezifeler,  -- 7
+       (SELECT count(*) FROM kompasos.permission_flags)                  AS icazeler,   -- 64
+       (SELECT count(*) FROM kompasos.position_permissions)              AS defoltlar;  -- 176
+```
+
+---
+
+### ADDIM 3 — Tətbiq rolunun parolu
+
+**Nə edirsən:** proqramın bazaya girmək üçün işlədəcəyi istifadəçiyə parol qoyursan.
+
+**Niyə:** sxem faylı `kompasos_app` rolunu **parolsuz** yaradır — sirr fayla yazılmır.
+
+SQL Editor-da:
+
+```sql
+ALTER ROLE kompasos_app WITH PASSWORD 'buraya-guclu-parol-yaz';
+```
+
+Bu parolu da yaz — növbəti addımda lazım olacaq. Bağlantı sətrin belə olacaq:
+
+```
+postgresql://kompasos_app:buraya-guclu-parol-yaz@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+```
+
+> **Fərq:** ADDIM 1-dəki sətir **sahib** (postgres) sətridir — miqrasiyalar üçün.
+> Bu isə **tətbiq** sətridir — gündəlik iş üçün. Proqrama İKİNCİSİNİ verirsən.
+
+---
+
+### ADDIM 4 — Proqramı quraşdırmaq
+
+1. `KompasOS-Setup-1.0.0.exe` faylına **sağ klik** → **Run as administrator**.
+2. Windows «Unknown publisher» xəbərdarlığı verəcək → **More info** → **Run anyway**.
+
+> Bu normaldır: paket rəqəmsal sertifikatla imzalanmayıb. Sertifikat alınandan sonra
+> xəbərdarlıq itəcək.
+
+3. Quraşdırma bitəndə proqram açılır.
+
+**Necə bilirsən ki, alındı:** masaüstündə KompasOS ikonu var və proqram açılır.
+
+---
+
+### ADDIM 5 — Bazanı proqrama tanıtmaq
+
+**Nə edirsən:** ADDIM 3-dəki bağlantı sətrini proqrama verirsən.
+
+1. Proqram açılanda **avtomatik** «Bərpa Ekranı» görünəcək (config yoxdur deyə).
+   Görünmürsə: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> bas.
+2. **«Bağlantı quraşdırması»** kartına bağlantı sətrini yapışdır.
+3. **«Yoxla»** düyməsi — proqram özü sınayır. Gözlənilən cavab:
+   `✓ Bağlantı, sxem və seed qaydasındadır.`
+4. **«Saxla və davam et»**.
+
+| Gördüyün mesaj | Mənası | Nə etməli |
+|---|---|---|
+| `✓ Bağlantı, sxem və seed qaydasındadır` | hər şey yaxşı | davam et |
+| `Bağlantı işləyir, lakin baza sxemi tətbiq olunmayıb` | ADDIM 2 buraxılıb | miqrasiyaları icra et |
+| `İstifadəçi adı və ya parol səhvdir` | sətirdə səhv var | ADDIM 3-ü təkrar yoxla |
+| `Bağlantı qurulmadı` | internet/host problemi | şəbəkəni yoxla |
+
+---
+
+### ADDIM 6 — İlk hesabı yaratmaq (şirkət + mağaza + CEO)
+
+ADDIM 5-dən sonra proqram **avtomatik** İlk-Quraşdırma sihirbazını açır.
+
+1. **Şirkət adı** — müştərinin şirkəti (məs. «Mehmet Market MMC»).
+2. **Mağaza** — kod (məs. `M01`), ad, ünvan.
+3. **CEO** — ad, soyad, istifadəçi adı (kiçik hərflə, məs. `mehmet`), parol (≥8 simvol).
+4. **Bitir**.
+
+**Necə bilirsən ki, alındı:** Login ekranı açılır və CEO istifadəçi adı + parolla girə bilirsən.
+
+---
+
+### ADDIM 7 — Root hesabı (yalnız sən — texniki sahib)
+
+**Nə edirsən:** özün üçün ən yüksək səlahiyyətli hesab yaradırsan.
+
+**Niyə:** CEO müştərinin hesabıdır. Root — səninkidir: Root paneli, gizli parametrlər,
+lisenziya idarəsi ona bağlıdır.
+
+PowerShell-i **administrator kimi** aç:
+
+```powershell
+$env:KOMPASOS_SEED_ROOT_PIN       = "4271"
+$env:KOMPASOS_SEED_ROOT_FULLNAME  = "Texniki Sahib"
+$env:KOMPASOS_SEED_ROOT_TENANT_ID = "<ADDIM 6-da yaranan tenant UUID>"
+$env:KOMPASOS_SEED_ROOT_PASSWORD  = "guclu-root-parolu"
+
+& "C:\Program Files\KompasOS\KompasOS.UI.exe" --seed-root
+
+Remove-Item Env:KOMPASOS_SEED_ROOT_*      # sirr mühitdə qalmasın
+```
+
+Tenant UUID-ni haradan tapırsan: `%ProgramData%\KompasOS\onboard.log` faylında və ya
+SQL Editor-da `SELECT tenant_id, tenant_name FROM kompasos.license_tenants;`
+
+**Necə bilirsən ki, alındı:** `%ProgramData%\KompasOS\seed-root.log` faylında `STATUS=OK`.
+
+---
+
+### ADDIM 8 — Lisenziya (yalnız sən satırsansa)
+
+Bu addım **müştəridə deyil, sənin öz kompüterində** edilir — Master paneldə.
+
+1. Vendor bazasının bağlantısını təyin et (bir dəfə):
+
+```powershell
+$env:VENDOR_DB_DSN = "postgresql://postgres:PAROL@vendor-host:5432/postgres"
+```
+
+2. Master paneli aç: `KompasOS.UI.exe --master`
+3. Müştərini seç → **«Müştəri bazası»** sahəsinə ADDIM 1-dəki **sahib** sətrini yaz →
+   **«ÜNVANI QEYD ET»**.
+4. İndi **«AKTIVLƏŞDIR» / «DEAKTIVLƏŞDIR»** düymələri həqiqətən müştərinin proqramına
+   təsir edir. Nəticə ekranda görünür:
+   - `✓ Müştəri bazasında qüvvəyə mindi` — oldu;
+   - `⏳ NÖVBƏDƏDİR` — müştərinin serveri sönülüdür, proqram özü təkrar cəhd edəcək;
+   - `✗ ...` — səbəb yazılır.
+
+> **Vacib:** «Müştəri bazası» sahəsinə **sahib (postgres)** sətrini yaz, tətbiq sətrini yox.
+> Səbəb: müştərinin öz rolu lisenziyanı dəyişə bilməsin deyə qəsdən icazəsi yoxdur —
+> əks halda bloklanan müştəri özünü açardı.
+
+---
+
+### ADDIM 9 — Gündəlik iş üçün son yoxlama
+
+| Yoxla | Necə | Gözlənilən |
+|---|---|---|
+| Giriş | CEO adı + parolu ilə daxil ol | Dashboard açılır |
+| Kiosk | menyudan «Kiosk» | PIN pad görünür |
+| İşçi əlavə | «İşçilər» → yeni | siyahıda görünür |
+| Növbə planı | «Növbə Matrisi» | işçi × 7 gün cədvəli |
+| Baza sağlamlığı | sağ aşağıda yaşıl **DB** | yaşıl |
+
+---
+
+### Bir şey alınmadı? — sürətli cədvəl
+
+| Simptom | Ən çox rast gəlinən səbəb | Həll |
+|---|---|---|
+| «Konfiqurasiya faylı yoxdur» | ADDIM 5 edilməyib | Ctrl+Shift+K → bağlantı quraşdırması |
+| «Baza sxemi tətbiq olunmayıb» | ADDIM 2 yarımçıq | miqrasiyaları sıra ilə təkrarla |
+| Login qəbul etmir, parol düzdür | tenant kimliyi yoxdur | Bərpa ekranı → tenant UUID yaz |
+| Kioskda PIN işləmir | PIN uzunluğu fərqlidir | Root panel → `PIN_MIN_LENGTH`/`PIN_MAX_LENGTH` |
+| Panel «bloklandı» deyir, müştəri işləyir | müştəri bazasının ünvanı qeyd olunmayıb | ADDIM 8, punkt 3 |
+| Proqram açılmır | quraşdırma zədəli | `%ProgramData%\KompasOS\logs\` sonuncu fayla bax |
+
+### Nəyi HEÇ VAXT etmə
+
+- Bağlantı sətrini (DSN) mesajlaşma proqramları ilə göndərmə — o, tam giriş açarıdır.
+- Miqrasiya fayllarını əl ilə redaktə etmə — onlar generasiya olunur (`migrations/tools/`).
+- `%ProgramData%\KompasOS\kompasos.config` faylını kopyalayıb başqa maşına atma —
+  o, həmin maşına bağlı şifrələnib, digərində açılmır.
+- Bazadan cədvəl silmə: `audit_logs`, `fines`, `leave_requests` **append-only**-dir və
+  silinməsi auditi pozur.
+
+---
 ## 1. Tez başlanğıc
 
 ```

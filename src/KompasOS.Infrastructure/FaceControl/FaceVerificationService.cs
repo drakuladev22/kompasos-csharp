@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using Microsoft.Extensions.Logging;
@@ -22,6 +23,11 @@ public sealed class FaceVerificationService
     private readonly IFaceState _state;
     private readonly IAuditLog _audit;
     private readonly FaceControlPolicy _policy;
+    private readonly bool _policyPinned;
+    private readonly ISystemLimits? _limits;
+    private static readonly TimeSpan PolicyCacheDuration = TimeSpan.FromMinutes(5);
+    private FaceControlPolicy? _cached;
+    private DateTimeOffset _cachedAt;
     private readonly ILogger<FaceVerificationService> _log;
 
     public FaceVerificationService(
@@ -31,8 +37,10 @@ public sealed class FaceVerificationService
         IFaceState state,
         IAuditLog audit,
         ILogger<FaceVerificationService> log,
-        FaceControlPolicy? policy = null)
+        FaceControlPolicy? policy = null,
+        ISystemLimits? limits = null)
     {
+        _limits = limits;
         _camera = camera;
         _encoder = encoder;
         _antiSpoofing = antiSpoofing;
@@ -40,6 +48,43 @@ public sealed class FaceVerificationService
         _audit = audit;
         _log = log;
         _policy = policy ?? FaceControlPolicy.Default;
+        _policyPinned = policy is not null;
+    }
+
+    /// <summary>
+    /// Hədləri <c>system_limits</c>-dən oxuyur və qısa müddət keşləyir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> konstruktor parametri opsional idi, DI isə heç vaxt policy
+    /// vermirdi — yəni doqquz <c>FACE_*</c> Root açarının HEÇ BİRİ oxunmurdu və qərar
+    /// yolu (uyğunluq həddi, kilid sayı, canlılıq balı) həmişə sabit dəyərlərlə işləyirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə keş:</b> üz yoxlaması saniyələr içində dəfələrlə çağırılır; hər dəfə yeddi
+    /// açarı DB-dən oxumaq yoxlamanın özündən uzun çəkərdi.
+    /// </para>
+    /// </summary>
+    private async ValueTask<FaceControlPolicy> ResolvePolicyAsync(TenantScope scope, CancellationToken ct)
+    {
+        // Açıq şəkildə policy verilibsə (test/xüsusi qurğu) ona toxunmuruq.
+        if (_policyPinned || _limits is null) return _policy;
+
+        var now = DateTimeOffset.UtcNow;
+        if (_cached is not null && _cachedAt + PolicyCacheDuration > now) return _cached;
+
+        try
+        {
+            _cached = await FaceControlPolicy.LoadAsync(_limits, scope, ct).ConfigureAwait(false);
+            _cachedAt = now;
+            return _cached;
+        }
+        catch (Exception ex)
+        {
+            // Limit oxunmadısa üz qapısı BAĞLANMAMALIDIR — fallback işləyir, səbəb loglanır.
+            _log.LogWarning(ex, "FACE_POLICY_LOAD_FAILED — defolt hədlər tətbiq olunur.");
+            return _policy;
+        }
     }
 
     /// <param name="scope">
@@ -70,12 +115,13 @@ public sealed class FaceVerificationService
         }
 
         // Bənd 15: cari face_locked_until yoxlanır
+        var policy = await ResolvePolicyAsync(scope, cancellationToken).ConfigureAwait(false);
         var s = await _state.GetAsync(scope, employeeId, cancellationToken).ConfigureAwait(false);
         if (s.LockedUntilUtc is DateTimeOffset until && until > DateTimeOffset.UtcNow)
         {
             return new FaceGateResult(FaceGateOutcome.Locked, 0, $"Kilidli — {until:HH:mm}-dək.");
         }
-        if (s.DailyFailCount >= _policy.DailyFailLimit)
+        if (s.DailyFailCount >= policy.DailyFailLimit)
         {
             return new FaceGateResult(FaceGateOutcome.ManualApprovalRequired, 0, "Gündəlik limit aşıldı.");
         }
@@ -91,7 +137,7 @@ public sealed class FaceVerificationService
 
         // Bənd 12: liveness
         var liveness = _antiSpoofing.ScoreSequence(frames);
-        if (liveness < _policy.MinLivenessScore)
+        if (liveness < policy.MinLivenessScore)
         {
             await _audit.WriteAsync($"face.{point}.liveness_failed", employeeId, scope, cancellationToken).ConfigureAwait(false);
             return new FaceGateResult(FaceGateOutcome.Blocked, liveness, "Liveness aşağı.");
@@ -117,7 +163,7 @@ public sealed class FaceVerificationService
         }
 
         var similarity = FaceEncoder.CosineSimilarity(probe, reference);
-        if (similarity >= _policy.MatchTolerance)
+        if (similarity >= policy.MatchTolerance)
         {
             await _state.OnMatchAsync(scope, employeeId, similarity, cancellationToken).ConfigureAwait(false);
             await _audit.WriteAsync($"face.{point}.matched", employeeId, scope, cancellationToken).ConfigureAwait(false);
@@ -127,7 +173,7 @@ public sealed class FaceVerificationService
         // MISMATCH — sayğac artır, kilid həddi çatdıqda LOCKED
         var newMismatch = await _state.OnMismatchAsync(scope, employeeId, similarity, cancellationToken).ConfigureAwait(false);
         await _audit.WriteAsync($"face.{point}.mismatch:{newMismatch}", employeeId, scope, cancellationToken).ConfigureAwait(false);
-        if (newMismatch >= _policy.MismatchLockoutThreshold)
+        if (newMismatch >= policy.MismatchLockoutThreshold)
         {
             return new FaceGateResult(FaceGateOutcome.Locked, similarity, "Kilidlər həddi çatdı.");
         }

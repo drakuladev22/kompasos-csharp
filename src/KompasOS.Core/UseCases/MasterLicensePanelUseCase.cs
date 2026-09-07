@@ -114,6 +114,120 @@ public sealed class MasterLicensePanelUseCase
         return new MasterOperationResult(MasterOperationOutcome.Ok, subscription, push);
     }
 
+    // ─────────────────────────── YENİ ABUNƏ ─────────────────────────── //
+
+    /// <summary>
+    /// Mövcud müştəri üçün abunə sətri yaradır (#16, #44, #69).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> provisioning (`--provision-tenant`) tenant, mağaza və CEO
+    /// yaradırdı, lakin <c>vendor.tenant_subscriptions</c> sətri YARATMIRDI. Nəticədə
+    /// yeni satılan müştəri Master panelin siyahısında HEÇ VAXT görünmürdü — nə
+    /// bloklamaq, nə uzatmaq, nə də statusunu görmək mümkün idi. Yeganə yol bazaya
+    /// əl ilə INSERT yazmaq idi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>İdempotentdir:</b> sətir artıq varsa YENİSİ yaradılmır və mövcud qaytarılır —
+    /// təkrar klik müştərinin müddətini sıfırlamamalıdır.
+    /// </para>
+    /// </summary>
+    public async Task<MasterOperationResult> CreateSubscriptionAsync(
+        Guid masterActorId, Guid tenantId, string licenseKey, int initialDays,
+        CancellationToken ct = default)
+    {
+        await EnsureMasterAsync(masterActorId, ct).ConfigureAwait(false);
+        var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+            return new MasterOperationResult(MasterOperationOutcome.UntrustedClock, null);
+
+        if (tenantId == Guid.Empty || string.IsNullOrWhiteSpace(licenseKey) || initialDays < 1)
+            return new MasterOperationResult(MasterOperationOutcome.InvalidState, null);
+
+        var existing = await _repo.GetAsync(tenantId, ct).ConfigureAwait(false);
+        if (existing is not null)
+            return new MasterOperationResult(MasterOperationOutcome.Ok, existing);
+
+        var subscription = new TenantSubscription(
+            Guid.NewGuid(), tenantId, licenseKey.Trim(), now, now.AddDays(initialDays),
+            graceDays: 7, status: TenantSubscriptionStatus.Active);
+
+        await _repo.SaveAsync(subscription, ct).ConfigureAwait(false);
+        await _events.DispatchAllAsync(subscription.CollectEvents(), ct).ConfigureAwait(false);
+        await WriteDualAuditAsync($"master.subscription.created:{tenantId}:{initialDays}d", masterActorId, ct)
+            .ConfigureAwait(false);
+
+        var push = await PushToTenantAsync(subscription, "Yeni abunə yaradıldı", masterActorId, ct)
+            .ConfigureAwait(false);
+        return new MasterOperationResult(MasterOperationOutcome.Ok, subscription, push);
+    }
+
+    // ─────────────────────────── MÜDDƏT UZATMA ─────────────────────────── //
+
+    /// <summary>
+    /// Lisenziyanı UZADIR: növbəti yoxlama tarixini irəli çəkir və statusu bərpa edir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (#46, #68, #3):</b> paneldəki «GRACE UZAT» düyməsi HEÇ NƏYİ
+    /// uzatmırdı — yalnız statusu <c>Grace</c>-ə çevirirdi, <c>NextCheckAt</c> və
+    /// <c>GraceDays</c> toxunulmadan qalırdı. Üstəlik tarixi dəyişən YEGANƏ domen metodu
+    /// (<c>ScheduleNextCheck</c>) bütün repoda heç yerdən çağırılmırdı. Nəticə: müştəri
+    /// ödəyəndən sonra lisenziyanı uzadan kod yolu ÜMUMİYYƏTLƏ yox idi — əl ilə SQL
+    /// lazım gəlirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// Yeni tarix HƏM vendor abunəliyinə, HƏM DƏ müştərinin öz bazasına yazılır —
+    /// müştəri lisenziyanı öz bazasından oxuyur, ona görə yalnız vendor tərəfi
+    /// yeniləmək heç nə dəyişməzdi.
+    /// </para>
+    /// </summary>
+    /// <param name="days">Neçə gün uzadılır (1–3650).</param>
+    /// <param name="newStatus">
+    /// Uzatmadan sonrakı status. Ödəniş gəlibsə <c>Active</c>, möhlət verilirsə <c>Grace</c>.
+    /// </param>
+    public async Task<MasterOperationResult> ExtendSubscriptionAsync(
+        Guid masterActorId, Guid tenantId, int days, TenantSubscriptionStatus newStatus,
+        string reason, CancellationToken ct = default)
+    {
+        await EnsureMasterAsync(masterActorId, ct).ConfigureAwait(false);
+        var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+            return new MasterOperationResult(MasterOperationOutcome.UntrustedClock, null);
+
+        if (days < 1 || days > 3650)
+            return new MasterOperationResult(MasterOperationOutcome.InvalidState, null);
+
+        var subscription = await _repo.GetAsync(tenantId, ct).ConfigureAwait(false);
+        if (subscription is null)
+            return new MasterOperationResult(MasterOperationOutcome.NotFound, null);
+
+        // Uzatma MÖVCUD tarixdən gedir, «indi»dən yox — əks halda vaxtından əvvəl ödəyən
+        // müştəri qalan günlərini İTİRƏRDİ.
+        var basis = subscription.NextCheckAt > now ? subscription.NextCheckAt : now;
+        subscription.ScheduleNextCheck(basis.AddDays(days));
+
+        try
+        {
+            if (subscription.Status != newStatus)
+                subscription.SetStatus(newStatus, masterActorId, now, reason);
+        }
+        catch (InvalidOperationException ex)
+        {
+            await WriteDualAuditAsync($"master.extend.invalid:{ex.Message}", masterActorId, ct).ConfigureAwait(false);
+            return new MasterOperationResult(MasterOperationOutcome.InvalidState, subscription);
+        }
+
+        await _repo.SaveAsync(subscription, ct).ConfigureAwait(false);
+        await _events.DispatchAllAsync(subscription.CollectEvents(), ct).ConfigureAwait(false);
+        await WriteDualAuditAsync(
+            $"master.subscription.extended:{tenantId}:+{days}d:{subscription.NextCheckAt:O}",
+            masterActorId, ct).ConfigureAwait(false);
+
+        var push = await PushToTenantAsync(subscription, reason, masterActorId, ct).ConfigureAwait(false);
+        return new MasterOperationResult(MasterOperationOutcome.Ok, subscription, push);
+    }
+
     // ─────────────────────────── FORCED UPDATE ─────────────────────────── //
 
     /// <summary>

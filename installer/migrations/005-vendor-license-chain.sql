@@ -72,8 +72,11 @@ CREATE TABLE IF NOT EXISTS vendor.tenant_subscriptions (
     killed_at             timestamptz,
     killed_reason         text,
     created_at            timestamptz NOT NULL DEFAULT now(),
+    -- Dəyərlər `SupabaseVendorSubscriptionRepository.StatusToDb` ilə HƏRFİ-HƏRFİNƏ
+    -- eynidir. Enum adları (`Active`) yazsaydıq, repozitoriyanın yazdığı `ACTIVE`
+    -- hər dəfə 23514 ilə rədd edilərdi — panel açılar, hər əməliyyat düşərdi.
     CONSTRAINT chk_subscription_status
-        CHECK (status IN ('Active', 'Grace', 'Expired', 'Blocked', 'KillSwitched')),
+        CHECK (status IN ('ACTIVE', 'GRACE', 'EXPIRED', 'BLOCKED', 'KILL_SWITCHED')),
     CONSTRAINT chk_subscription_grace CHECK (grace_days BETWEEN 0 AND 365)
 );
 
@@ -84,7 +87,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_tenant_subscriptions_tenant
 
 CREATE INDEX IF NOT EXISTS idx_tenant_subscriptions_next_check
     ON vendor.tenant_subscriptions (next_check_at)
-    WHERE status <> 'KillSwitched';
+    WHERE status <> 'KILL_SWITCHED';
 
 -- ───────────────────── 2. KILL-SWITCH SİFARİŞİ ─────────────────────
 

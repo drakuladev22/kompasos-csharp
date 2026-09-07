@@ -236,6 +236,8 @@ public static class DefaultLimits
         [SystemLimitKey.FaceExemptionMaxDays] = "90",
         [SystemLimitKey.FaceVerificationLogRetentionMonths] = "12",
         [SystemLimitKey.FaceVerificationMaxSeconds] = "5",
+        [SystemLimitKey.FaceDailyFailLimit] = "5",
+        [SystemLimitKey.FaceMinLivenessScore] = "0.75",
         [SystemLimitKey.CameraQueueStoreFilterThreshold] = "3",
         [SystemLimitKey.DashboardGridColumns] = "2",
         [SystemLimitKey.AdminPanelSessionIdleTimeoutMinutes] = "30",

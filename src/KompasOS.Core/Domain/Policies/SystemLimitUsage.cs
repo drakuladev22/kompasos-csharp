@@ -59,6 +59,16 @@ public static class SystemLimitUsage
         // #6 — PIN uzunluğu: `PinPolicy.LoadAsync` oxuyur, kiosk pad-i ona tabedir.
         SystemLimitKey.PinMinLength,
         SystemLimitKey.PinMaxLength,
+
+        // #15/#28 — üz-tanıma hədləri: `FaceControlPolicy.LoadAsync` hamısını oxuyur.
+        // Əvvəl doqquz FACE_* açarı DefaultLimits-də vardı, oxuyan isə YOX idi.
+        SystemLimitKey.FaceMatchTolerance,
+        SystemLimitKey.FaceMismatchLockoutThreshold,
+        SystemLimitKey.FaceDailyFailLimit,
+        SystemLimitKey.FaceEnrollmentFrameCount,
+        SystemLimitKey.FaceEnrollmentMinQuality,
+        SystemLimitKey.FaceVerificationLogRetentionMonths,
+        SystemLimitKey.FaceMinLivenessScore,
         // #14 — LeaveVerificationEscalationWorker: STEP 2 taymaut eskalasiyası.
         // Parametr əvvəl HEÇ YERDƏ oxunmurdu, çünki eskalasiyanı çağıran kod yox idi.
         SystemLimitKey.VerificationTimeoutMinutes,

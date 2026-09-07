@@ -468,8 +468,27 @@ public partial class App : Application
                     sp => sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseFaceEnrollmentStore>());
                 services.AddSingleton<KompasOS.Infrastructure.FaceControl.IFaceState,
                     KompasOS.Infrastructure.Database.SupabaseFaceState>();
-                services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceVerificationService>();
-                services.AddSingleton<KompasOS.Infrastructure.FaceControl.FaceEnrollmentService>();
+                // #15/#28 — ÜZ-TANIMA HƏDLƏRİ ARTIQ ROOT PARAMETRİDİR.
+                // Əvvəl `FaceControlPolicy` DI-də ÜMUMİYYƏTLƏ qeyd olunmurdu, opsional
+                // konstruktor parametri həmişə `null` gəlirdi və hər iki servis sabit
+                // `Default`-u işlədirdi. Nəticədə doqquz `FACE_*` açarının heç biri
+                // oxunmurdu: operator həssaslığı dəyişirdi, qərar yolu köhnə sabiti işlədirdi.
+                services.AddSingleton(sp => new KompasOS.Infrastructure.FaceControl.FaceVerificationService(
+                    sp.GetRequiredService<KompasOS.Infrastructure.FaceControl.CameraManager>(),
+                    sp.GetRequiredService<KompasOS.Infrastructure.FaceControl.FaceEncoder>(),
+                    sp.GetRequiredService<KompasOS.Infrastructure.FaceControl.AntiSpoofingService>(),
+                    sp.GetRequiredService<KompasOS.Infrastructure.FaceControl.IFaceState>(),
+                    sp.GetRequiredService<KompasOS.Core.UseCases.IAuditLog>(),
+                    sp.GetRequiredService<ILogger<KompasOS.Infrastructure.FaceControl.FaceVerificationService>>(),
+                    policy: null,   // ← policy DB-dən oxunur, sabit verilmir
+                    limits: sp.GetRequiredService<KompasOS.Core.Domain.Policies.ISystemLimits>()));
+                services.AddSingleton(sp => new KompasOS.Infrastructure.FaceControl.FaceEnrollmentService(
+                    sp.GetRequiredService<KompasOS.Infrastructure.FaceControl.CameraManager>(),
+                    sp.GetRequiredService<KompasOS.Infrastructure.FaceControl.FaceEncoder>(),
+                    sp.GetRequiredService<KompasOS.Infrastructure.FaceControl.AntiSpoofingService>(),
+                    sp.GetRequiredService<ILogger<KompasOS.Infrastructure.FaceControl.FaceEnrollmentService>>(),
+                    policy: null,
+                    limits: sp.GetRequiredService<KompasOS.Core.Domain.Policies.ISystemLimits>()));
                 // Y-10: qeydiyyat servisi TAM yazılmışdı, lakin ÇAĞIRANI yox idi — bu adapter
                 // onu Core portuna bağlayır.
                 services.AddSingleton<KompasOS.Core.Interfaces.IFaceCaptureService,

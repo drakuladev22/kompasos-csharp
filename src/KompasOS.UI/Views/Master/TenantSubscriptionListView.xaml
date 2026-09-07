@@ -151,7 +151,16 @@
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                             Margin="0,0,0,8"
                             Height="{StaticResource TouchTarget.Min}" />
-                    <Button Content="GRACE UZAT"
+                    <!-- #9/#34/#46: bu düymələr artıq TARİXİ dəyişir. Əvvəl «GRACE UZAT»
+                         yalnız statusu çevirirdi, müddət isə toxunulmadan qalırdı —
+                         yəni ödəyən müştərinin lisenziyası uzanmırdı. -->
+                    <Button Content="ÖDƏNİŞ QƏBUL — 30 GÜN UZAT"
+                            Style="{StaticResource Button.Primary}"
+                            Command="{Binding RenewCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Margin="0,0,0,8"
+                            Height="{StaticResource TouchTarget.Min}" />
+                    <Button Content="GRACE UZAT (7 GÜN)"
                             Style="{StaticResource MaterialDesignOutlinedButton}"
                             Command="{Binding ExtendGraceCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
@@ -177,6 +186,28 @@
                     <!-- Lisenziya zəncirinin son halqası: status dəyişikliyi MÜŞTƏRİNİN öz
                          bazasına yazılmalıdır, çünki müştəri tətbiqi lisenziyanı oradan oxuyur.
                          Ünvan qeyd olunmayıbsa əməliyyat yalnız vendor tərəfdə qalır. -->
+                    <!-- #16: yeni satılan müştəri paneldə görünsün deyə abunə sətri buradan yaradılır. -->
+                    <TextBlock Text="Yeni abunə"
+                               Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,0,0,8" />
+                    <TextBox Text="{Binding NewTenantIdInput, UpdateSourceTrigger=PropertyChanged}"
+                             materialDesign:HintAssist.Hint="Şirkət kimliyi (UUID)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             FontFamily="{StaticResource Font.Mono}"
+                             Margin="0,0,0,8" />
+                    <TextBox Text="{Binding NewLicenseKeyInput, UpdateSourceTrigger=PropertyChanged}"
+                             materialDesign:HintAssist.Hint="Lisenziya açarı"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             FontFamily="{StaticResource Font.Mono}"
+                             Margin="0,0,0,8" />
+                    <Button Content="ABUNƏ YARAT"
+                            Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Command="{Binding CreateSubscriptionCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Margin="0,0,0,16"
+                            Height="{StaticResource TouchTarget.Min}" />
+
                     <TextBlock Text="Müştəri bazası"
                                Style="{StaticResource Text.SectionLabel}"
                                Foreground="{DynamicResource Text.Secondary}"

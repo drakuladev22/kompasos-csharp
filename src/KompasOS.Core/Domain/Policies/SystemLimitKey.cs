@@ -251,6 +251,10 @@ public enum SystemLimitKey
     FaceExemptionMaxDays,
     FaceVerificationLogRetentionMonths,
     FaceVerificationMaxSeconds,
+    /// <summary>Gün ərzində icazə verilən uğursuz üz yoxlaması (FACE_DAILY_FAIL_LIMIT).</summary>
+    FaceDailyFailLimit,
+    /// <summary>Anti-spoofing minimum canlılıq balı (FACE_MIN_LIVENESS_SCORE).</summary>
+    FaceMinLivenessScore,
     CameraQueueStoreFilterThreshold,
     DashboardGridColumns,
     AdminPanelSessionIdleTimeoutMinutes,
@@ -508,6 +512,8 @@ public static class SystemLimitKeys
         [SystemLimitKey.FaceExemptionMaxDays] = "FACE_EXEMPTION_MAX_DAYS",
         [SystemLimitKey.FaceVerificationLogRetentionMonths] = "FACE_VERIFICATION_LOG_RETENTION_MONTHS",
         [SystemLimitKey.FaceVerificationMaxSeconds] = "FACE_VERIFICATION_MAX_SECONDS",
+        [SystemLimitKey.FaceDailyFailLimit] = "FACE_DAILY_FAIL_LIMIT",
+        [SystemLimitKey.FaceMinLivenessScore] = "FACE_MIN_LIVENESS_SCORE",
         [SystemLimitKey.CameraQueueStoreFilterThreshold] = "CAMERA_QUEUE_STORE_FILTER_THRESHOLD",
         [SystemLimitKey.DashboardGridColumns] = "DASHBOARD_GRID_COLUMNS",
         [SystemLimitKey.AdminPanelSessionIdleTimeoutMinutes] = "ADMIN_PANEL_SESSION_IDLE_TIMEOUT_MINUTES",

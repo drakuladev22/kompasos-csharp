@@ -49,6 +49,12 @@ public partial class TenantSubscriptionListViewModel : ObservableObject
     /// </summary>
     [ObservableProperty] private string _endpointDsnInput = string.Empty;
 
+    /// <summary>Yeni abunə üçün şirkət kimliyi (UUID) — provisioning nəticəsindən götürülür.</summary>
+    [ObservableProperty] private string _newTenantIdInput = string.Empty;
+
+    /// <summary>Yeni abunənin lisenziya açarı.</summary>
+    [ObservableProperty] private string _newLicenseKeyInput = string.Empty;
+
     /// <summary>Son çatdırılma cəhdlərinin qısa xülasəsi (paneldə «həqiqətən çatdımı?»).</summary>
     [ObservableProperty] private string? _deliveryMessage;
 
@@ -119,9 +125,54 @@ public partial class TenantSubscriptionListViewModel : ObservableObject
     private Task DeactivateAsync() =>
         ChangeStatusAsync(TenantSubscriptionStatus.Blocked, "Tenant bloklanır");
 
+    /// <summary>Güzəşt günləri qədər uzadır — status DA, TARİX də dəyişir (#46).</summary>
     [RelayCommand]
     private Task ExtendGraceAsync() =>
-        ChangeStatusAsync(TenantSubscriptionStatus.Grace, "Güzəşt pəncərəsi uzadılır");
+        ExtendAsync(ExtendGraceDays, TenantSubscriptionStatus.Grace, "Güzəşt pəncərəsi uzadılır");
+
+    /// <summary>Ödəniş gəldi — bir ay uzadır və statusu AKTİV edir (#9, #34).</summary>
+    [RelayCommand]
+    private Task RenewAsync() =>
+        ExtendAsync(RenewDays, TenantSubscriptionStatus.Active, "Ödəniş qəbul edildi — abunə uzadılır");
+
+    /// <summary>Standart güzəşt uzatması (gün). Panel düyməsinin mənası sabit olmalıdır.</summary>
+    private const int ExtendGraceDays = 7;
+
+    /// <summary>Ödənişdən sonrakı standart uzatma — bir aylıq abunə.</summary>
+    private const int RenewDays = 30;
+
+    private async Task ExtendAsync(int days, TenantSubscriptionStatus target, string title)
+    {
+        if (Selected is null) { StatusMessage = "Əvvəlcə bir tenant seçin."; return; }
+        if (_session.MasterActorId is not { } actor) { StatusMessage = "Master sessiyası bitib."; return; }
+
+        var reason = ReasonInputWindow.Prompt(
+            title,
+            $"«{Selected.TenantId:N}» — {days} gün uzadılır. Səbəb yazın (min 10 simvol). " +
+            "Bu mətn həm yerli, həm uzaq vendor auditinə düşür.",
+            TenantSubscription.MinReasonLength);
+        if (reason is null) { StatusMessage = "Ləğv edildi."; return; }
+
+        try
+        {
+            IsBusy = true;
+            var result = await _useCase
+                .ExtendSubscriptionAsync(actor, Selected.TenantId, days, target, reason)
+                .ConfigureAwait(true);
+
+            StatusMessage = result.Outcome == MasterOperationOutcome.Ok
+                ? $"Uzadıldı: +{days} gün → {result.Subscription!.NextCheckAt.LocalDateTime:yyyy-MM-dd}"
+                : $"Alınmadı: {result.Outcome}";
+            DeliveryMessage = DescribePush(result.TenantPush);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "ExtendSubscription xətası");
+            StatusMessage = "Uzatma alınmadı — audit yolu uğursuz oldu.";
+        }
+        finally { IsBusy = false; }
+    }
 
     private async Task ChangeStatusAsync(TenantSubscriptionStatus target, string title)
     {
@@ -206,6 +257,52 @@ public partial class TenantSubscriptionListViewModel : ObservableObject
         {
             _log.LogWarning(ex, "RegisterEndpoint xətası");
             StatusMessage = "Ünvan qeyd olunmadı — vendor bazasına yazmaq mümkün olmadı.";
+        }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Mövcud şirkət üçün abunə sətri yaradır (#16).
+    ///
+    /// <para>
+    /// Provisioning tenant/mağaza/CEO yaradır, lakin abunə sətrini YARATMIRDI — yeni
+    /// satılan müştəri bu siyahıda heç vaxt görünmürdü. İndi operator kimliyi və açarı
+    /// yazıb siyahıya əlavə edə bilir.
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    private async Task CreateSubscriptionAsync()
+    {
+        if (_session.MasterActorId is not { } actor) { StatusMessage = "Master sessiyası bitib."; return; }
+        if (!Guid.TryParse(NewTenantIdInput.Trim(), out var tenantId) || tenantId == Guid.Empty)
+        {
+            StatusMessage = "Şirkət kimliyi UUID formatında deyil.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(NewLicenseKeyInput))
+        {
+            StatusMessage = "Lisenziya açarı boşdur.";
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            var r = await _useCase
+                .CreateSubscriptionAsync(actor, tenantId, NewLicenseKeyInput.Trim(), RenewDays)
+                .ConfigureAwait(true);
+
+            StatusMessage = r.Outcome == MasterOperationOutcome.Ok
+                ? "Abunə yaradıldı (və ya artıq mövcud idi)."
+                : $"Alınmadı: {r.Outcome}";
+            DeliveryMessage = DescribePush(r.TenantPush);
+            NewLicenseKeyInput = string.Empty;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "CreateSubscription xətası");
+            StatusMessage = "Abunə yaradılmadı — audit yolu uğursuz oldu.";
         }
         finally { IsBusy = false; }
     }
