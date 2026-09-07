@@ -57,7 +57,17 @@ public partial class AttendanceApprovalQueueViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private PendingCheckInRow? _selected;
-    [ObservableProperty] private string _rejectReason = string.Empty;
+
+    /// <summary>
+    /// Rədd səbəbini soruşan modal. Test seam-dir — `ShowDialog()` başsız test prosesində
+    /// asılı qalardı. Defolt implementasiya `LeaveVerificationQueueViewModel` ilə eyni
+    /// paylaşılan pəncərəni işlədir ki, iki təsdiq ekranı eyni davranışı versin.
+    /// </summary>
+    internal Func<string, string, int, string?> PromptForReason { get; set; } =
+        (title, message, min) => KompasOS.UI.Views.Shared.ReasonInputWindow.Prompt(
+            title, message, min,
+            hint: "Məsələn: kamerada üz görünmür, işçi təkrar giriş etməlidir",
+            multiline: true);
 
     /// <summary>«Görmək = səlahiyyət» — düymələr icazəsiz istifadəçidə RENDER OLUNMUR.</summary>
     public bool CanDecide => _actor.HasPermission(Permission.CanVerifyReturns);
@@ -154,13 +164,13 @@ public partial class AttendanceApprovalQueueViewModel : ObservableObject
     {
         if (row is null) return;
 
-        var reason = RejectReason?.Trim() ?? string.Empty;
-        if (reason.Length < MinReasonLength)
-        {
-            StatusMessage =
-                $"Rədd səbəbi ən azı {MinReasonLength} simvol olmalıdır — işçi səbəbi görəcək.";
-            return;
-        }
+        var reason = PromptForReason(
+            "Gəlişi rədd et",
+            $"{row.EmployeeName} — səbəb işçiyə göstəriləcək, ona görə konkret yazın.",
+            MinReasonLength)?.Trim();
+
+        // Ləğv edildi — status mesajı YAZMIRIQ: istifadəçi özü imtina etdi, bu, xəta deyil.
+        if (string.IsNullOrEmpty(reason)) return;
 
         try
         {
@@ -171,7 +181,6 @@ public partial class AttendanceApprovalQueueViewModel : ObservableObject
             StatusMessage = result.IsOk
                 ? $"{row.EmployeeName} — gəliş rədd edildi."
                 : result.ErrorMessage ?? "Rədd alınmadı.";
-            if (result.IsOk) RejectReason = string.Empty;
             await LoadAsync();
         }
         catch (Exception ex)

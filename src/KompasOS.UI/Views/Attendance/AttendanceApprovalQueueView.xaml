@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
              Background="{DynamicResource Bg.Content}">
     <!--
       STEP C — Kamera Operatorunun səhər check-in təsdiq növbəsi.
@@ -43,8 +44,18 @@
                    Foreground="{DynamicResource Text.Secondary}"
                    TextWrapping="Wrap" Margin="0,0,0,12" />
 
-        <!-- Növbə -->
-        <materialDesign:Card Grid.Row="2" Padding="0">
+        <!-- Növbə. Boş halda cədvəl deyil, `EmptyState` göstərilir — boş başlıq sətri
+             «yükləndi, amma nəsə səhvdir» kimi oxunur, aydın mesaj isə operatoru
+             sakitləşdirir (`LeaveVerificationQueueView` ilə eyni naxış). -->
+        <shared:EmptyState Grid.Row="2"
+                           IconKind="AccountClockOutline"
+                           Title="Təsdiq gözləyən gəliş yoxdur"
+                           Message="İşçi kioskda PIN ilə daxil olanda gəlişi burada görünəcək."
+                           Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
+
+        <materialDesign:Card Grid.Row="2" Padding="0"
+                             Visibility="{Binding Rows.Count, Converter={StaticResource IntCompareToVisibility},
+                                          ConverterParameter=gt:0}">
             <DataGrid ItemsSource="{Binding Rows}"
                       SelectedItem="{Binding Selected}"
                       AutoGenerateColumns="False"
@@ -81,17 +92,13 @@
             </DataGrid>
         </materialDesign:Card>
 
-        <!-- Rədd səbəbi: rədd düyməsindən ƏVVƏL doldurulur. Ayrı dialoq açmırıq —
-             operator gün ərzində eyni səbəbi bir neçə dəfə işlədə bilər. -->
-        <StackPanel Grid.Row="3" Margin="0,12,0,0"
-                    Visibility="{Binding CanDecide, Converter={StaticResource BoolToVisibility}}">
-            <TextBlock Text="Rədd səbəbi (ən azı 10 simvol — işçi bu mətni görəcək)"
-                       Style="{StaticResource Text.Caption}"
-                       Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,4" />
-            <TextBox Text="{Binding RejectReason, UpdateSourceTrigger=PropertyChanged}"
-                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                     materialDesign:HintAssist.Hint="Məsələn: kamerada üz görünmür, təkrar giriş tələb olunur"
-                     MinHeight="40" />
-        </StackPanel>
+        <!-- Rədd səbəbi ayrıca modalda soruşulur (`ReasonInputWindow`) — ekranda daimi
+             mətn sahəsi saxlamırıq: o, doldurulmuş qaldıqda növbəti rəddə səhvən
+             ötürülərdi. Eyni naxış `LeaveVerificationQueueView`-dədir. -->
+        <TextBlock Grid.Row="3" Margin="0,12,0,0"
+                   Text="Rədd edərkən səbəb soruşulacaq (ən azı 10 simvol — işçi görəcək)."
+                   Style="{StaticResource Text.Caption}"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   Visibility="{Binding CanDecide, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

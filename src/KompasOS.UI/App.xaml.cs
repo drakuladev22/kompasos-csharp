@@ -162,6 +162,22 @@ public partial class App : Application
             return;
         }
 
+        // Operator: `--apply-migrations` — `migrations\` qovluğundakı SQL fayllarını SIRA ilə
+        // tətbiq edir və `kompasos.schema_migrations` reyestrində qeyd edir.
+        //
+        // NİYƏ: bu addım satış yolunun ƏN BÖYÜK maneəsi idi — müştəri beş faylı əl ilə,
+        // düzgün sıra ilə Supabase SQL Editor-dan icra etməli idi. Bir addım buraxılsa
+        // proqram açılır, lakin heç kim daxil ola bilmir və səbəb görünmür.
+        //
+        // Qovluq `--migrations-dir <yol>` ilə verilə bilər; verilməsə `.exe`-nin yanındakı
+        // `migrations\` işlədilir (quraşdırıcı onu məhz ora qoyur).
+        if (Array.IndexOf(e.Args, "--apply-migrations") >= 0)
+        {
+            RunApplyMigrationsMode(configPath, e.Args).GetAwaiter().GetResult();
+            Shutdown(0);
+            return;
+        }
+
         // Diaq: `--dump-employees` employees cədvəlindəki cari sətirləri log-a yazır.
         // Sirlər buraya düşmür — pin_hash `<redacted>` kimi göstərilir, yalnız metadata.
         if (Array.IndexOf(e.Args, "--dump-employees") >= 0)
@@ -1864,6 +1880,68 @@ public partial class App : Application
     /// <summary>
     /// `--dump-schema` rejimi: config-dan DSN oxu, DB-dən metadata çıxar, JSON-a yaz.
     /// </summary>
+    /// <summary>
+    /// `--apply-migrations` — paketlə gələn SQL miqrasiyalarını sıra ilə tətbiq edir.
+    ///
+    /// <para>
+    /// <b>WinExe olduğu üçün konsola yazmır</b> (bax faylın digər CLI rejimləri) — nəticə
+    /// <c>%PROGRAMDATA%\KompasOS\apply-migrations.log</c> faylına yazılır. Operator
+    /// «nə oldu?» sualına məhz oradan cavab alır.
+    /// </para>
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunApplyMigrationsMode(string configPath, string[] args)
+    {
+        var dir = Path.GetDirectoryName(configPath) ?? ".";
+        var logPath = Path.Combine(dir, "apply-migrations.log");
+        var diag = new System.Collections.Generic.List<string>
+        {
+            $"[apply-migrations {DateTime.UtcNow:o}] başladı",
+        };
+
+        try
+        {
+            // Qovluq: açıq verilən > `.exe`-nin yanındakı `migrations\`.
+            var idx = Array.IndexOf(args, "--migrations-dir");
+            var migrationsDir = idx >= 0 && idx + 1 < args.Length
+                ? args[idx + 1]
+                : Path.Combine(AppContext.BaseDirectory, "migrations");
+
+            diag.Add($"Miqrasiya qovluğu: {migrationsDir}");
+
+            var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+            var runner = new Infrastructure.Database.SqlMigrationRunner(
+                mgr, NullLogger<Infrastructure.Database.SqlMigrationRunner>.Instance);
+
+            var results = await runner.ApplyAllAsync(migrationsDir).ConfigureAwait(false);
+
+            var appliedCount = 0;
+            var failed = false;
+            foreach (var r in results)
+            {
+                if (r.Applied) { appliedCount++; diag.Add($"  TƏTBİQ OLUNDU  {r.FileName}"); }
+                else if (r.Skipped) diag.Add($"  artıq var       {r.FileName}");
+                else { failed = true; diag.Add($"  XƏTA            {r.FileName}: {r.Error}"); }
+
+                if (r.Warning is not null) diag.Add($"                  DİQQƏT: {r.Warning}");
+            }
+
+            diag.Add(failed
+                ? $"NƏTİCƏ: DAYANDI — {appliedCount} tətbiq olundu, sonrakılar icra EDİLMƏDİ. " +
+                  "Xətanı düzəldib əmri təkrarlayın (tətbiq olunanlar atlanacaq)."
+                : $"NƏTİCƏ: OK — {appliedCount} yeni miqrasiya tətbiq olundu, " +
+                  $"{results.Count - appliedCount} artıq mövcud idi.");
+        }
+        catch (Exception ex)
+        {
+            diag.Add("XƏTA: " + ex);
+        }
+        finally
+        {
+            try { File.WriteAllLines(logPath, diag); }
+            catch (Exception ioEx) { System.Diagnostics.Trace.WriteLine($"[apply-migrations] {ioEx}"); }
+        }
+    }
+
     private static async System.Threading.Tasks.Task RunDumpSchemaMode(string configPath)
     {
         var outPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "schema-snapshot.json");
@@ -2965,6 +3043,10 @@ public partial class App : Application
             // Wave 4
             "audit", "support-inbox", "dev-console", "dashboard-builder", "digest-config", "benchmark", "plugin-wizard",
             "monthly-reports", "leave-verification", "daily-attendance",
+            // STEP C təsdiq növbəsi + lisenziya bloklaması. Siyahı natamam qaldıqda
+            // skrinşot aləti həmin ekranları HEÇ VAXT render etmir — yəni orada gizlənən
+            // runtime qüsuru (məs. təyin olunmamış XAML resurs açarı) görünmür.
+            "attendance-approval", "license-blocked",
             // Kiosk (MainWindow-un daxilində — ayrı KioskWindow deyil)
             "kiosk", "camera-picker",
         };

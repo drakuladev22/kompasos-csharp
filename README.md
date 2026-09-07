@@ -38,7 +38,7 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 ```
 ┌─ 1. Quraşdır ────────── KompasOS-Setup-1.0.0.exe   (admin hüququ ilə)
 │
-├─ 2. Baza sxemi ──────── Supabase SQL Editor → migrations 000 → 001 → 002 → 003 → 004
+├─ 2. Baza sxemi ──────── --apply-migrations         (və ya SQL Editor: 000→004, §4)
 │                          SIRA MƏCBURİDİR (§4)
 │
 ├─ 3. Config ──────────── --onboard-config           (DSN + TenantId; pepper burada yaranır)
@@ -116,7 +116,8 @@ C:\ProgramData\KompasOS\logs\                    jurnallar
 
 ## 4. Verilənlər bazası — miqrasiyalar
 
-Hamısı **Supabase Dashboard → SQL Editor**-dan icra olunur. **Sıra məcburidir:**
+İki yol var: **`--apply-migrations`** (aşağıda, tövsiyə edilən) və ya
+**Supabase Dashboard → SQL Editor**-dan əl ilə. Hər iki halda **sıra məcburidir:**
 
 | № | Fayl | Nə gətirir |
 |---|---|---|
@@ -126,7 +127,29 @@ Hamısı **Supabase Dashboard → SQL Editor**-dan icra olunur. **Sıra məcburi
 | 3 | `installer/migrations/003-db-switch-and-reminders.sql` | `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` |
 | 4 | `installer/migrations/004-attendance-events.sql` | `attendance_events` — **kiosk davamiyyət hadisələrinin hədəf cədvəli** |
 
+### Bir əmrlə tətbiq et (tövsiyə edilən)
+
+```powershell
+& "C:\Program Files\KompasOS\KompasOS.UI.exe" --apply-migrations
+```
+
+Bütün faylları **düzgün sıra ilə** tətbiq edir və `kompasos.schema_migrations`
+reyestrində qeyd edir. Təkrar çağırış artıq tətbiq olunanları **atlayır** — əmr
+istənilən sayda təhlükəsiz təkrarlana bilər. Nəticə:
+
+```
+%ProgramData%\KompasOS\apply-migrations.log
+```
+
+Şərt: `kompasos.config` artıq qurulmuş olmalıdır (§5) — DSN oradan oxunur.
+Başqa qovluqdan işlətmək üçün: `--apply-migrations --migrations-dir "D:\yol"`.
+
+> `001` iki hissədir və icraçı onu `-- @@KOMPASOS-SPLIT@@` markerinə görə avtomatik
+> ayırır (`ALTER TYPE … ADD VALUE` ilə əlavə edilən enum dəyəri eyni transaksiyada
+> istifadə edilə bilmir). Əl ilə icra edəndə marker sadəcə şərhdir.
+
 Köməkçi: `003-diagnose.sql` — 003-ün tətbiq olunub-olunmadığını yoxlayır (DDL yazmır).
+İcraçı onu **qəsdən atlayır** (adında `-diagnose` var) — diaqnostikadır, miqrasiya deyil.
 
 > **`004` buraxılmamalıdır.** Bu cədvəl olmadan kiosk hadisələri (giriş/fasilə/çıxış)
 > bazaya **düşmür** — lokal offline buferdə qalır və heç vaxt sinxronlaşmır. Proqram
@@ -388,6 +411,7 @@ Hamısı `KompasOS.UI.exe` ilə çağırılır, nəticə `%ProgramData%\KompasOS
 | Əmr | Nə edir | Jurnal |
 |---|---|---|
 | `--onboard-config` | Config yazır/yeniləyir; **HashPepper yaradır** | `onboard.log` |
+| `--apply-migrations` | `migrations\*.sql`-i sıra ilə tətbiq edir (idempotent) | `apply-migrations.log` |
 | `--seed-root` | Root yaradır / PIN-parol yeniləyir (UPSERT) | `seed-root.log` |
 | `--seed-password` | İstənilən istifadəçinin parolunu sıfırlayır | `seed-password.log` |
 | `--provision-tenant` | Tam tenant provisioning | `provision-tenant.log` |

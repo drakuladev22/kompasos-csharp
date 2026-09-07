@@ -80,6 +80,13 @@ SELECT e.enumlabel
  ORDER BY e.enumsortorder;
 
 
+-- @@KOMPASOS-SPLIT@@
+-- ↑ Bu marker `--apply-migrations` avtomatik icraçısı üçündür (`SqlMigrationRunner`):
+--   faylı burada İKİ AYRI çağırışa bölür. Səbəb HİSSƏ 2-nin başlığında izah olunub —
+--   `ALTER TYPE … ADD VALUE` ilə əlavə edilən enum dəyəri EYNİ transaksiyada
+--   İSTİFADƏ EDİLƏ BİLMİR. SQL Editor-dan əl ilə icra edəndə marker sadəcə şərhdir;
+--   siz onsuz da iki hissəni ayrı-ayrı işlədirsiniz.
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- HİSSƏ 2 — SÜTUN + CHECK + İNDEKS  (HİSSƏ 1 UĞURLA BİTDİKDƏN SONRA icra et)
 -- ═══════════════════════════════════════════════════════════════════════════
