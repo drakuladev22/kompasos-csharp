@@ -41,7 +41,7 @@ namespace KompasOS.Infrastructure.Vendor;
 /// </para>
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class SupabaseTenantLicenseWriter : ITenantLicenseWriter
+public sealed class SupabaseTenantLicenseWriter : ITenantLicenseWriter, ITenantUpdatePublisher
 {
     /// <summary>
     /// Müştəri bazasına bağlantı taymautu. Panel istifadəçisi bunu GÖZLƏYİR — uzun taymaut
@@ -55,6 +55,10 @@ public sealed class SupabaseTenantLicenseWriter : ITenantLicenseWriter
     /// dəqiqələrlə tutar və yeni əməliyyatlar gecikərdi.
     /// </summary>
     private const int DrainBatchSize = 25;
+
+    /// <summary>Müştəri bazasındakı `app_releases_sha256_check` ilə EYNİ qayda.</summary>
+    private static readonly System.Text.RegularExpressions.Regex Sha256Pattern =
+        new("^[0-9a-f]{64}$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     private readonly VendorDataSource _vendorDb;
     private readonly SecretCipher _cipher;
@@ -253,6 +257,154 @@ public sealed class SupabaseTenantLicenseWriter : ITenantLicenseWriter
         return list;
     }
 
+    // ─────────────────────────── BURAXILIŞ YAYIMI ─────────────────────────── //
+
+    /// <summary>
+    /// <inheritdoc cref="ITenantUpdatePublisher.PublishAsync"/>
+    ///
+    /// <para>
+    /// Eyni ünvan reyestrini işlədir: müştərinin DSN-i onsuz da burada, şifrəli saxlanılır.
+    /// Ayrı port, EYNİ implementasiya — iki fərqli məsuliyyət (lisenziya / buraxılış), bir
+    /// bağlantı infrastrukturu.
+    /// </para>
+    /// </summary>
+    public async Task<TenantUpdatePublishResult> PublishAsync(
+        TenantUpdatePublication publication, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(publication);
+
+        // Format səhvi DB-yə çatmadan tutulur: müştəri bazasındakı CHECK məhdudiyyəti
+        // eyni qaydanı tələb edir, lakin onun mesajı operator üçün oxunmazdır.
+        if (!Sha256Pattern.IsMatch(publication.Sha256))
+        {
+            return new TenantUpdatePublishResult(TenantLicensePushOutcome.Rejected,
+                "SHA-256 formatı yanlışdır — 64 simvol kiçik hex gözlənilir.");
+        }
+
+        if (!publication.DownloadUrl.IsAbsoluteUri ||
+            !string.Equals(publication.DownloadUrl.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            // `AutoUpdateService` onsuz da http:// ünvanını rədd edir — səhvi YAYIM anında
+            // tutmaq operatoru «niyə heç bir maşın yenilənmir?» axtarışından xilas edir.
+            return new TenantUpdatePublishResult(TenantLicensePushOutcome.Rejected,
+                "Endirmə ünvanı HTTPS olmalıdır — müştəri tərəfi http:// linkini qəbul etmir.");
+        }
+
+        var src = await _vendorDb.GetAsync(ct).ConfigureAwait(false);
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+
+        var endpoint = await ReadEndpointAsync(conn, publication.TenantId, ct).ConfigureAwait(false);
+        if (endpoint is null)
+        {
+            return new TenantUpdatePublishResult(TenantLicensePushOutcome.NoEndpoint,
+                "Bu müştəri üçün baza ünvanı qeyd olunmayıb — yayım göndərilə bilmədi.");
+        }
+
+        var attempt = await TryPublishAsync(publication, endpoint.Value.Dsn, ct).ConfigureAwait(false);
+        await RecordAttemptOnEndpointAsync(conn, endpoint.Value.EndpointId, attempt, ct).ConfigureAwait(false);
+
+        return attempt.Outcome switch
+        {
+            TenantLicensePushOutcome.Delivered => new TenantUpdatePublishResult(
+                TenantLicensePushOutcome.Delivered,
+                $"Versiya {publication.Version} müştəri bazasına yazıldı ({endpoint.Value.HostHint})."),
+            TenantLicensePushOutcome.Rejected => new TenantUpdatePublishResult(
+                TenantLicensePushOutcome.Rejected, attempt.MessageAz),
+            _ => new TenantUpdatePublishResult(TenantLicensePushOutcome.Queued,
+                $"Müştəri əlçatan deyil ({endpoint.Value.HostHint}) — yayım GETMƏDİ, "
+                + "sonra yenidən cəhd edin. Səbəb: " + attempt.MessageAz),
+        };
+    }
+
+    /// <summary>Müştəri bazasında manifest sətrini yaradır və tenant-i ona hədəfləyir.</summary>
+    private async Task<DeliveryAttempt> TryPublishAsync(
+        TenantUpdatePublication publication, string dsn, CancellationToken ct)
+    {
+        NpgsqlConnectionStringBuilder builder;
+        try
+        {
+            builder = new NpgsqlConnectionStringBuilder(DsnConverter.ToNpgsql(dsn))
+            {
+                Timeout = CustomerTimeoutSeconds,
+                CommandTimeout = CustomerTimeoutSeconds,
+            };
+        }
+        catch (Exception ex)
+        {
+            return new DeliveryAttempt(TenantLicensePushOutcome.Rejected,
+                $"Qeyd olunmuş DSN oxunmur ({ex.GetType().Name}) — ünvanı yenidən qeyd edin.");
+        }
+
+        try
+        {
+            await using var conn = new NpgsqlConnection(builder.ConnectionString);
+            await conn.OpenAsync(ct).ConfigureAwait(false);
+
+            // İKİ yazı BİR tranzaksiyada: manifest sətri yaranıb hədəf sətri yaranmasa,
+            // müştəri versiyanı GÖRMƏZDİ, panel isə «yayıldı» deyərdi.
+            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+            Guid versionId;
+            await using (var cmd = new NpgsqlCommand(@"
+                INSERT INTO kompasos.app_versions
+                    (version_number, channel, storage_path, sha256_hash, published_at, is_mandatory)
+                VALUES (@v, 'STABLE', @url, @sha, now(), @mandatory)
+                ON CONFLICT (version_number, channel) DO UPDATE SET
+                    storage_path = EXCLUDED.storage_path,
+                    sha256_hash  = EXCLUDED.sha256_hash,
+                    published_at = EXCLUDED.published_at,
+                    is_mandatory = EXCLUDED.is_mandatory
+                RETURNING id", conn, tx))
+            {
+                cmd.Parameters.Add("@v", NpgsqlDbType.Text).Value = publication.Version;
+                cmd.Parameters.Add("@url", NpgsqlDbType.Text).Value = publication.DownloadUrl.ToString();
+                cmd.Parameters.Add("@sha", NpgsqlDbType.Text).Value = publication.Sha256;
+                cmd.Parameters.Add("@mandatory", NpgsqlDbType.Boolean).Value = publication.Mandatory;
+                versionId = (Guid)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+            }
+
+            await using (var cmd = new NpgsqlCommand(@"
+                INSERT INTO kompasos.app_version_tenant_targets
+                    (tenant_id, target_version_id, reason, set_by)
+                VALUES (@t, @vid, @reason, @by)", conn, tx))
+            {
+                cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = publication.TenantId;
+                cmd.Parameters.Add("@vid", NpgsqlDbType.Uuid).Value = versionId;
+                cmd.Parameters.Add("@reason", NpgsqlDbType.Text).Value = publication.Reason;
+                cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = publication.ActorId;
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            _log.LogInformation("UPDATE_PUBLISHED tenant={Tenant} version={Version}",
+                publication.TenantId, publication.Version);
+            return new DeliveryAttempt(TenantLicensePushOutcome.Delivered, string.Empty);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (PostgresException ex)
+        {
+            var hint = ex.SqlState switch
+            {
+                "42P01" => "Müştəri bazasında `kompasos.app_versions` yoxdur — miqrasiyalar tətbiq olunmayıb.",
+                "42501" => "Qeyd olunmuş rolun bu cədvələ yazma icazəsi yoxdur.",
+                "23514" => "Müştəri bazası dəyəri rədd etdi (SHA-256 və ya kanal formatı).",
+                _ => $"Postgres xətası (SQLSTATE {ex.SqlState}).",
+            };
+            _log.LogWarning("UPDATE_PUBLISH_PG_ERROR tenant={Tenant} sqlstate={SqlState}",
+                publication.TenantId, ex.SqlState);
+            return new DeliveryAttempt(TenantLicensePushOutcome.Rejected, hint);
+        }
+        catch (Exception ex)
+        {
+            _log.LogInformation("UPDATE_PUBLISH_UNREACHABLE tenant={Tenant} type={Type}",
+                publication.TenantId, ex.GetType().Name);
+            return new DeliveryAttempt(TenantLicensePushOutcome.Queued, ex.GetType().Name);
+        }
+    }
+
     // ─────────────────────────── daxili ─────────────────────────── //
 
     private readonly record struct Endpoint(Guid EndpointId, string Dsn, string HostHint);
@@ -310,19 +462,28 @@ public sealed class SupabaseTenantLicenseWriter : ITenantLicenseWriter
         }
 
         if (endpointId is null) return;
+        await RecordAttemptOnEndpointAsync(conn, endpointId.Value, attempt, ct).ConfigureAwait(false);
+    }
 
-        await using (var cmd = new NpgsqlCommand(@"
+    /// <summary>
+    /// Ünvan sətrinin son cəhd/uğur izini yeniləyir. Lisenziya yazısı da, buraxılış yayımı
+    /// da eyni ünvandan keçir — «bu müştəriyə ən son nə vaxt çata bildik?» sualının cavabı
+    /// BİR yerdə olmalıdır.
+    /// </summary>
+    private static async Task RecordAttemptOnEndpointAsync(
+        NpgsqlConnection conn, Guid endpointId, DeliveryAttempt attempt, CancellationToken ct)
+    {
+        var ok = attempt.Outcome == TenantLicensePushOutcome.Delivered;
+        await using var cmd = new NpgsqlCommand(@"
             UPDATE vendor.tenant_endpoints
                SET last_attempt_at = now(),
                    last_success_at = CASE WHEN @ok THEN now() ELSE last_success_at END,
                    last_error      = @err
-             WHERE id = @id", conn))
-        {
-            cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = endpointId.Value;
-            cmd.Parameters.Add("@ok", NpgsqlDbType.Boolean).Value = ok;
-            cmd.Parameters.Add("@err", NpgsqlDbType.Text).Value = ok ? DBNull.Value : attempt.MessageAz;
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
+             WHERE id = @id", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = endpointId;
+        cmd.Parameters.Add("@ok", NpgsqlDbType.Boolean).Value = ok;
+        cmd.Parameters.Add("@err", NpgsqlDbType.Text).Value = ok ? DBNull.Value : attempt.MessageAz;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     private readonly record struct DeliveryAttempt(TenantLicensePushOutcome Outcome, string MessageAz);

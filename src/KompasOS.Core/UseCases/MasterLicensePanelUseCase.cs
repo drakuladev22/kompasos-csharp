@@ -35,6 +35,7 @@ public sealed class MasterLicensePanelUseCase
     private readonly IAuditLog _localAudit;
     private readonly IVendorAuditLog _vendorAudit;
     private readonly ITenantLicenseWriter? _licenseWriter;
+    private readonly ITenantUpdatePublisher? _updatePublisher;
 
     /// <param name="licenseWriter">
     /// Müştərinin ÖZ bazasına yazan port. <c>null</c> ötürülə bilər — testlər və
@@ -49,7 +50,8 @@ public sealed class MasterLicensePanelUseCase
         IDomainEventDispatcher events,
         IAuditLog localAudit,
         IVendorAuditLog vendorAudit,
-        ITenantLicenseWriter? licenseWriter = null)
+        ITenantLicenseWriter? licenseWriter = null,
+        ITenantUpdatePublisher? updatePublisher = null)
     {
         _repo = repo;
         _masterAuth = masterAuth;
@@ -58,6 +60,7 @@ public sealed class MasterLicensePanelUseCase
         _localAudit = localAudit;
         _vendorAudit = vendorAudit;
         _licenseWriter = licenseWriter;
+        _updatePublisher = updatePublisher;
     }
 
     // ─────────────────────────── LIST ─────────────────────────── //
@@ -113,9 +116,26 @@ public sealed class MasterLicensePanelUseCase
 
     // ─────────────────────────── FORCED UPDATE ─────────────────────────── //
 
-    /// <summary>Verilmiş tenant-a məcburi versiya yeniləməsi əmri yayır.</summary>
+    /// <summary>
+    /// Verilmiş tenant-a məcburi versiya yeniləməsi əmri yayır <b>və manifesti müştərinin
+    /// öz bazasına yazır</b>.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> əmr yalnız <c>vendor.update_broadcasts</c>-a yazılırdı, müştəri
+    /// isə oranı HEÇ VAXT oxumur — o, manifesti öz bazasındakı <c>kompasos.app_versions</c>
+    /// cədvəlindən oxuyur və həmin cədvələ yazan yeganə tip in-memory stub idi. Yəni
+    /// «məcburi yeniləmə» düyməsi vendor tərəfdə sətir yaradır, müştəri maşınında isə
+    /// heç nə dəyişmirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <paramref name="downloadUrl"/> və <paramref name="sha256"/> verilməsə yalnız vendor
+    /// tərəfli əmr qeyd olunur və nəticədə bu, AÇIQ bildirilir — müştəri versiyanı görməyəcək.
+    /// </para>
+    /// </summary>
     public async Task<MasterOperationResult> TriggerForcedUpdateAsync(
         Guid masterActorId, Guid tenantId, string targetVersion, DateTimeOffset forceRestartAt,
+        string? downloadUrl = null, string? sha256 = null, bool mandatory = true,
         CancellationToken ct = default)
     {
         await EnsureMasterAsync(masterActorId, ct).ConfigureAwait(false);
@@ -142,7 +162,12 @@ public sealed class MasterLicensePanelUseCase
         await _events.DispatchAllAsync(broadcast.CollectEvents(), ct).ConfigureAwait(false);
         await WriteDualAuditAsync($"master.forced_update:{targetVersion}:{tenantId}", masterActorId, ct)
             .ConfigureAwait(false);
-        return new MasterOperationResult(MasterOperationOutcome.Ok, subscription);
+
+        // ZƏNCİRİN İKİNCİ HALQASI — manifest müştərinin ÖZ bazasına.
+        var publish = await PublishManifestAsync(
+            tenantId, targetVersion, downloadUrl, sha256, mandatory, masterActorId, ct)
+            .ConfigureAwait(false);
+        return new MasterOperationResult(MasterOperationOutcome.Ok, subscription, publish);
     }
 
     // ─────────────────────────── KILL-SWITCH ─────────────────────────── //
@@ -290,6 +315,46 @@ public sealed class MasterLicensePanelUseCase
         // bloklanmış müştərini işlək saxlayardı.
         _ => TenantLicenseState.Deactivated,
     };
+
+    /// <summary>
+    /// Manifesti müştəri bazasına yayır. Nəticə <see cref="TenantLicensePushResult"/> kimi
+    /// qaytarılır ki, çağıran onu lisenziya yazısı ilə EYNİ cür göstərə bilsin — operator
+    /// üçün hər ikisi «müştəridə qüvvəyə mindimi?» sualının cavabıdır.
+    /// </summary>
+    private async Task<TenantLicensePushResult> PublishManifestAsync(
+        Guid tenantId, string version, string? downloadUrl, string? sha256, bool mandatory,
+        Guid actorId, CancellationToken ct)
+    {
+        if (_updatePublisher is null)
+        {
+            return new TenantLicensePushResult(TenantLicensePushOutcome.NoEndpoint,
+                "Yayım portu qurulmayıb — müştəri bu versiyanı GÖRMƏYƏCƏK.");
+        }
+
+        if (string.IsNullOrWhiteSpace(downloadUrl) || string.IsNullOrWhiteSpace(sha256))
+        {
+            return new TenantLicensePushResult(TenantLicensePushOutcome.Rejected,
+                "Endirmə ünvanı və ya SHA-256 verilmədi — yalnız vendor tərəfli əmr qeyd olundu, "
+                + "müştəri versiyanı GÖRMƏYƏCƏK.");
+        }
+
+        if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri))
+        {
+            return new TenantLicensePushResult(TenantLicensePushOutcome.Rejected,
+                "Endirmə ünvanı düzgün URL deyil.");
+        }
+
+        var result = await _updatePublisher.PublishAsync(
+            new TenantUpdatePublication(tenantId, version, uri, sha256.Trim().ToLowerInvariant(),
+                                        mandatory, $"master.forced_update:{version}", actorId), ct)
+            .ConfigureAwait(false);
+
+        await _localAudit.WriteAsync(
+            $"master.update.published:{tenantId}:{version}:{result.Outcome}", actorId, TenantScope.Root, ct)
+            .ConfigureAwait(false);
+
+        return new TenantLicensePushResult(result.Outcome, result.MessageAz);
+    }
 
     private async Task EnsureMasterAsync(Guid actorId, CancellationToken ct)
     {

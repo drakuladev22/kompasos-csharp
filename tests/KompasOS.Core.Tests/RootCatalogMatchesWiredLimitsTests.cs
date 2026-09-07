@@ -46,14 +46,17 @@ public class RootCatalogMatchesWiredLimitsTests
     /// <summary>
     /// <c>IRootControlService</c> ilə birbaşa mətn açarı kimi oxunanlar — <c>SystemLimitKey</c>
     /// enum-unda yoxdurlar, ona görə <c>Wired</c> siyahısı onları daşıya bilmir.
-    /// <para>Yeni belə açar əlavə edən kod bu siyahını da yeniləməlidir.</para>
+    ///
+    /// <para>
+    /// <b>Siyahı BURADA TƏKRARLANMIR.</b> Əvvəl testin öz nüsxəsi vardı və o, mənbədəki
+    /// <see cref="RootControlCatalog.ReadViaRootControlService"/> ilə asanlıqla
+    /// fərqlənə bilərdi: yeni açar mənbəyə əlavə olunanda test onu «saxta düymə» sayıb
+    /// build-i sındırırdı, tərsinə halda isə saxta düyməni buraxardı. İki siyahını
+    /// sinxron saxlamaq insan yaddaşına söykənirdi — indi mənbə TƏKDİR.
+    /// </para>
     /// </summary>
-    private static readonly HashSet<string> ReadViaRootControlService =
-        new(StringComparer.OrdinalIgnoreCase)
-        {
-            // DeviceRegistrationUseCase.cs — `_root.GetAsync(TenantScope.Root, "max_devices_per_tenant")`
-            "max_devices_per_tenant",
-        };
+    private static IReadOnlySet<string> ReadViaRootControlService =>
+        RootControlCatalog.ReadViaRootControlService;
 
     /// <summary>
     /// HƏR panel düyməsi kodun HƏQİQƏTƏN oxuduğu açara yazmalıdır — saxta düymə olmamalıdır.

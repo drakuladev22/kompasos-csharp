@@ -1115,6 +1115,10 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Branding.TenantBrandingViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Onboarding.FirstRunSetupWizardViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Staffing.StaffingPatternViewModel>();
+                // Növbə matrisi (blocker #8): use-case və REAL repozitoriya onsuz da
+                // qeydiyyatdaydı, YALNIZ ekran yox idi.
+                services.AddSingleton<KompasOS.UI.ViewModels.Shifts.ShiftMatrixViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Shifts.ShiftMatrixView>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Compliance.DocumentComplianceViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Overtime.OvertimeTrackingViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.PosThresholds.PosThresholdViewModel>();
@@ -1176,6 +1180,18 @@ public partial class App : Application
                         // düzəltdiyimiz Y-41 səssizcə geri dönər. `GetRequiredService` isə
                         // həmin an, konteyner qurulanda partlayır.
                         sp.GetRequiredService<KompasOS.Core.Domain.Policies.ISystemLimits>()));
+
+                // ─────────────────────────────────────────────────────────────────────
+                // TETİKLƏYİCİ (blocker #5/#14). Yuxarıdakı servis TAM yazılmışdı — imza,
+                // SHA-256, downgrade qorunması, staging, rollback — lakin bütün repoda onu
+                // ÇAĞIRAN heç nə yox idi: nə worker, nə ViewModel, nə düymə. Yəni yeni
+                // versiya müştəri maşınına HEÇ VAXT çatmırdı və hər buraxılışda hər mağazaya
+                // əl ilə Setup.exe aparmaq lazım idi.
+                //
+                // Worker özü heç nə tətbiq etmir: `auto_update_enabled` söndürülü olduqda
+                // (defolt) hər tur «disabled_by_root_toggle» səbəbi ilə dərhal qayıdır.
+                // ─────────────────────────────────────────────────────────────────────
+                services.AddHostedService<KompasOS.Infrastructure.Updates.AutoUpdateWorker>();
 
                 // Wave 4 — qalan UI stub-lar (yalnız ui-remaining LocalAdapters — data agent yazmadı)
                 services.AddSingleton<KompasOS.UI.LocalAdapters.ISupportInboxSource, KompasOS.UI.LocalAdapters.InMemorySupportInboxSource>();
@@ -1291,8 +1307,13 @@ public partial class App : Application
                 // Müştəri maşınında vendor DSN-i yoxdur: `VendorDataSource` istisna atır,
                 // işçi bunu görüb SAKİTCƏ dayanır (jurnalda bir sətir qalır).
                 // ─────────────────────────────────────────────────────────────────────
-                services.AddSingleton<KompasOS.Core.Interfaces.ITenantLicenseWriter,
-                    KompasOS.Infrastructure.Vendor.SupabaseTenantLicenseWriter>();
+                services.AddSingleton<KompasOS.Infrastructure.Vendor.SupabaseTenantLicenseWriter>();
+                services.AddSingleton<KompasOS.Core.Interfaces.ITenantLicenseWriter>(sp =>
+                    sp.GetRequiredService<KompasOS.Infrastructure.Vendor.SupabaseTenantLicenseWriter>());
+                // Buraxılış yayımı EYNİ ünvan reyestrini işlədir — iki port, bir nüsxə.
+                // Ayrı nüsxə qursaydıq, «son cəhd» izi iki yerə bölünərdi.
+                services.AddSingleton<KompasOS.Core.Interfaces.ITenantUpdatePublisher>(sp =>
+                    sp.GetRequiredService<KompasOS.Infrastructure.Vendor.SupabaseTenantLicenseWriter>());
                 services.AddHostedService<KompasOS.Infrastructure.Vendor.TenantLicenseOutboxWorker>();
                 // Sertifikatdan Master kimliyini oxuyan port + panelin giriş nöqtəsi.
                 services.AddSingleton<KompasOS.Core.Interfaces.IVendorClientCertificate,
@@ -3050,6 +3071,7 @@ public partial class App : Application
             "erp", "telegram", "webhooks", "plugins", "db-switch",
             // Wave 3
             "branding", "staffing", "compliance", "overtime", "pos-thresholds",
+            "shift-matrix",
             // Wave 4
             "audit", "support-inbox", "dev-console", "dashboard-builder", "digest-config", "benchmark", "plugin-wizard",
             "monthly-reports", "leave-verification", "daily-attendance",

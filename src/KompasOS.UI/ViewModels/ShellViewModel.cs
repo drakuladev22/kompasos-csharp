@@ -383,8 +383,18 @@ public partial class ShellViewModel : ObservableObject
             system.Add(new NavItem("camera-picker", "Kamera Seçimi", "CameraSwitchOutline"));
         if (Has(Permission.CanManageEmployeeDocuments))
             people.Add(new NavItem("compliance", "Sənəd Uyğunluğu", "FileCheckOutline"));
+        // Blocker #8: `CanManageShifts` menyusunda yeganə element «Kadr Şablonu» idi
+        // və o, ANALİTİK təklif ekranını açırdı — növbə təyinatını yox. Matris ekranı
+        // heç bir menyuda yox idi, yəni plan yalnız SQL ilə qurula bilirdi.
+        //
+        // MÖTƏRİZƏ MƏCBURİDİR: bu `if` mötərizəsiz idi və ikinci sətir əlavə edilsə
+        // «Kadr Şablonu» ŞƏRTDƏN ÇIXIR — menyuda hamıya görünür, açılanda isə rədd olunur.
+        // `MenuRouteParityTests` məhz bunu tutdu.
         if (Has(Permission.CanManageShifts))
+        {
+            people.Add(new NavItem("shift-matrix", "Növbə Matrisi", "CalendarMonthOutline"));
             people.Add(new NavItem("staffing", "Kadr Şablonu", "AccountMultipleCheckOutline"));
+        }
         if (Has(Permission.CanFillDailyAttendance))
             daily.Add(new NavItem("overtime", "Overtime", "ClockAlertOutline"));
         if (Has(Permission.CanManagePosThresholds))

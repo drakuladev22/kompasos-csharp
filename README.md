@@ -603,8 +603,8 @@ src/
   KompasOS.UI/              WPF — ekranlar, ViewModel-lər, naviqasiya
 tests/
   KompasOS.Core.Tests/            1818 test
-  KompasOS.Infrastructure.Tests/   912 test
-  KompasOS.UI.Tests/               467 test
+  KompasOS.Infrastructure.Tests/   920 test
+  KompasOS.UI.Tests/               476 test
 installer/                  quraşdırıcı, miqrasiyalar, provisioning skriptləri
 docs/                       spesifikasiya, RLS quraşdırması, təhlükəsizlik modeli
 ```

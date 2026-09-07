@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3197 test yaşıl, 0 skip**
-(1818 Core + 912 Infrastructure + 467 UI).
+Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3214 test yaşıl, 0 skip**
+(1818 Core + 920 Infrastructure + 476 UI).
 
 **WDAC qeyd (bu maşın):** Windows Application Control kod dəyişikliyindən sonra
 fresh-build DLL-ləri `0x800711C7` ilə bloklaya bilər. Semptom: `dotnet test`
@@ -497,6 +497,9 @@ Bunlar səhv deyil — sənədləşdirilmiş qərarlardır:
 Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
 
 1. **Real Face Control impl-i** — ONNX model faylları + preprocessing pipeline
+   (Avtomatik yeniləmə ARTIQ işləyir: `AutoUpdateWorker` + Root açarları
+   `auto_update_enabled` / `auto_update_tenant_id` / `auto_update_check_interval_hours`;
+   manifest vendor panelindən müştəri bazasına `ITenantUpdatePublisher` ilə yazılır.)
 2. **CameraManager** — real `VideoCapture.Read` OpenCvSharp ilə
 3. **Sxema-adaptive digər sorğular** — bəzi query-lər hələ hardcoded sütun adlarına bağlıdır
 4. **PDF payslip (QuestPDF)** — struktur hazırdır, template lazımdır

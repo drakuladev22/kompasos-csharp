@@ -147,6 +147,11 @@ public static class ProductionRoutePolicies
         // ── Wave 3 ───────────────────────────────────────────────────────────
         new("staffing", typeof(Views.Staffing.StaffingPatternView),
             RouteAccessPolicy.AnyOf(Permission.CanManageEmployees, Permission.CanViewEmployeeReports)),
+        // Növbə matrisi — `ShiftPlanningUseCase`-in ekranı (blocker #8). Oxu hüququ
+        // GENİŞDİR (Store Manager öz filialını görür, işçi öz təqvimini), yazma isə
+        // use-case-də `CanManageShifts` tələb edir — «görmək = edə bilmək» DEYİL.
+        new("shift-matrix", typeof(Views.Shifts.ShiftMatrixView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageShifts, Permission.CanFillDailyAttendance)),
         new("compliance", typeof(Views.Compliance.DocumentComplianceView),
             RouteAccessPolicy.AnyOf(Permission.CanManageEmployeeDocuments)),
         new("overtime", typeof(Views.Overtime.OvertimeTrackingView),

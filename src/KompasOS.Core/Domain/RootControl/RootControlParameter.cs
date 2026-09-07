@@ -397,6 +397,24 @@ public static class RootControlCatalog
             RootParamCategory.SystemAndLicense, RootParamType.Int, "10", "1", "500",
             HelpAz: "Bu tenant üçün qeydiyyatdan keçə bilən terminal sayı."),
 
+        // ── Avtomatik yeniləmə (blocker #5/#14) ──
+        // `AutoUpdateService` bu İKİ açarı oxuyur və hər ikisi olmadan SÜKUTLA dayanır.
+        // Kataloqda olmadıqları üçün onları yalnız DB-yə əl ilə SQL yazmaqla qoymaq olardı —
+        // yəni imza yoxlaması, SHA-256, downgrade qorunması yazılıb, lakin ~250 sətirlik
+        // servis HEÇ VAXT icra olunmurdu.
+        new("auto_update_enabled", "Avtomatik yeniləmə aktivdir",
+            RootParamCategory.SystemAndLicense, RootParamType.Bool, "false",
+            HelpAz: "Söndürülü olduqda proqram yeni versiyanı ARAŞDIRMIR (VDI/kiosk mühitləri "
+                  + "üçün). Yandırmaq üçün aşağıdakı tenant kimliyi də doldurulmalıdır."),
+        new("auto_update_tenant_id", "Avtomatik yeniləmə — tenant kimliyi",
+            RootParamCategory.SystemAndLicense, RootParamType.String, "",
+            HelpAz: "Yeniləmə manifestinin hansı şirkət üçün oxunacağını göstərir (UUID). "
+                  + "Boş qalsa yoxlama «tenant_id_missing» ilə dayanır."),
+        new("auto_update_check_interval_hours", "Avtomatik yeniləmə — yoxlama tezliyi (saat)",
+            RootParamCategory.SystemAndLicense, RootParamType.Decimal, "6", "0.25", "168",
+            HelpAz: "Ölçülü kanalda işləyən müştəri üçün seyrəkləşdirilə bilər. "
+                  + "Söndürmək üçün yuxarıdakı açar istifadə olunur — interval deyil."),
+
         // ══════════════════ TEXNİKİ (inteqrasiya, planlayıcı) ══════════════════
         new("NTP_POLL_INTERVAL_SECONDS", "NTP — sorğu intervalı (san)",
             RootParamCategory.Advanced, RootParamType.Int, "300", "30", "86400",
@@ -500,6 +518,13 @@ public static class RootControlCatalog
         {
             // DeviceRegistrationUseCase.cs → _root.GetAsync(TenantScope.Root, "max_devices_per_tenant")
             "max_devices_per_tenant",
+
+            // AutoUpdateService.cs → _limits.GetAsync(TenantScope.Root, "auto_update_enabled")
+            "auto_update_enabled",
+            // AutoUpdateService.cs → _limits.GetAsync(TenantScope.Root, "auto_update_tenant_id")
+            "auto_update_tenant_id",
+            // AutoUpdateWorker.cs → _limits.GetAsync(TenantScope.Root, "auto_update_check_interval_hours")
+            "auto_update_check_interval_hours",
         };
 
     /// <summary>

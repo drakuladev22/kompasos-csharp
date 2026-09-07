@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Application.Vendor;
 using KompasOS.Core.Domain.Vendor;
+using KompasOS.Core.Interfaces;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
 
@@ -33,6 +34,15 @@ public partial class UpdateBroadcastViewModel : ObservableObject
     [ObservableProperty] private TenantChoice? _selectedTenant;
     [ObservableProperty] private bool _sendToAllActive;
     [ObservableProperty] private string _targetVersion = "";
+
+    /// <summary>
+    /// Paketin endirmə ünvanı. <b>HTTPS məcburidir</b> — müştəri tərəfi http:// linkini
+    /// rədd edir (kompromis olunmuş manifest MITM üçün vektor olardı).
+    /// </summary>
+    [ObservableProperty] private string _downloadUrl = "";
+
+    /// <summary>Paketin SHA-256 hash-i (64 simvol hex). `build-setup.ps1` onu çap edir.</summary>
+    [ObservableProperty] private string _sha256 = "";
     [ObservableProperty] private DateTime _forceRestartDate = DateTime.Today;
     [ObservableProperty] private string _forceRestartTime = DateTime.Now.AddHours(1).ToString("HH:mm");
     [ObservableProperty] private bool _isBusy;
@@ -77,6 +87,11 @@ public partial class UpdateBroadcastViewModel : ObservableObject
     {
         if (IsBusy) return false;
         if (string.IsNullOrWhiteSpace(TargetVersion)) return false;
+        // Bunlarsız yayım MÜŞTƏRİYƏ ÇATMIR: manifest sətri onun bazasında yaradıla
+        // bilmir və `AutoUpdateService` heç nə görmür. Düyməni açıq saxlamaq operatora
+        // «yayıldı» illüziyası verərdi.
+        if (string.IsNullOrWhiteSpace(DownloadUrl)) return false;
+        if (string.IsNullOrWhiteSpace(Sha256)) return false;
         if (!SendToAllActive && (SelectedTenant is null || SelectedTenant.Id == Guid.Empty)) return false;
         if (!TryBuildForceMoment(out _)) return false;
         return true;
@@ -105,9 +120,15 @@ public partial class UpdateBroadcastViewModel : ObservableObject
                 try
                 {
                     var res = await _useCase.TriggerForcedUpdateAsync(
-                        actor, tenantId, TargetVersion.Trim(), when).ConfigureAwait(true);
-                    Results.Add(new BroadcastResultRow(tenantId, res.Outcome, DescribeOutcome(res.Outcome)));
-                    if (res.Outcome == MasterOperationOutcome.Ok) ok++;
+                        actor, tenantId, TargetVersion.Trim(), when,
+                        DownloadUrl.Trim(), Sha256.Trim()).ConfigureAwait(true);
+
+                    // «Vendor tərəfdə əmr yazıldı» ilə «müştəri versiyanı görür» EYNİ
+                    // ŞEY DEYİL — nəticə hər müştəri üçün ayrıca göstərilir.
+                    Results.Add(new BroadcastResultRow(
+                        tenantId, res.Outcome, DescribeOutcome(res.Outcome, res.TenantPush)));
+                    if (res.Outcome == MasterOperationOutcome.Ok
+                        && res.TenantPush?.Outcome == TenantLicensePushOutcome.Delivered) ok++;
                 }
                 catch (Exception ex)
                 {
@@ -115,7 +136,8 @@ public partial class UpdateBroadcastViewModel : ObservableObject
                     Results.Add(new BroadcastResultRow(tenantId, MasterOperationOutcome.InvalidState, $"Xəta: {ex.GetType().Name}"));
                 }
             }
-            StatusMessage = $"{ok}/{targets.Count} tenant üçün əmr uğurlu.";
+            StatusMessage = $"{ok}/{targets.Count} müştəri bazasına yazıldı " +
+                            "(qalanlarında versiya GÖRÜNMÜR — sətirlərə baxın).";
         }
         finally
         {
@@ -124,14 +146,33 @@ public partial class UpdateBroadcastViewModel : ObservableObject
         }
     }
 
-    private static string DescribeOutcome(MasterOperationOutcome o) => o switch
+    /// <summary>
+    /// Nəticəni İKİ mərhələ kimi göstərir: vendor tərəfli əmr və müştəri bazasına yazı.
+    /// Əvvəl yalnız birincisi göstərilirdi və «OK — broadcast yayıldı» yazısı operatoru
+    /// yanıldırdı: sətir vendor bazasında yaranırdı, müştəri isə heç nə görmürdü.
+    /// </summary>
+    internal static string DescribeOutcome(MasterOperationOutcome o, TenantLicensePushResult? push)
     {
-        MasterOperationOutcome.Ok => "OK — broadcast yayıldı",
-        MasterOperationOutcome.UntrustedClock => "Server saatı etibarsızdır",
-        MasterOperationOutcome.NotFound => "Tenant tapılmadı",
-        MasterOperationOutcome.InvalidState => "Aqreqat rədd etdi (bax audit)",
-        _ => "Naməlum",
-    };
+        if (o != MasterOperationOutcome.Ok)
+        {
+            return o switch
+            {
+                MasterOperationOutcome.UntrustedClock => "Server saatı etibarsızdır",
+                MasterOperationOutcome.NotFound => "Tenant tapılmadı",
+                MasterOperationOutcome.InvalidState => "Aqreqat rədd etdi (bax audit)",
+                _ => "Naməlum",
+            };
+        }
+
+        return push?.Outcome switch
+        {
+            TenantLicensePushOutcome.Delivered => "✓ Müştəri bazasına yazıldı",
+            TenantLicensePushOutcome.Queued => "⏳ Müştəri əlçatan deyil — YAYIM GETMƏDİ, yenidən cəhd edin",
+            TenantLicensePushOutcome.NoEndpoint => "✗ Müştəri bazasının ünvanı qeyd olunmayıb",
+            TenantLicensePushOutcome.Rejected => "✗ " + (push.MessageAz ?? "Müştəri bazası rədd etdi"),
+            _ => "Yalnız vendor tərəfli əmr yazıldı — müştəri versiyanı görmür",
+        };
+    }
 
     private bool TryBuildForceMoment(out DateTimeOffset when)
     {

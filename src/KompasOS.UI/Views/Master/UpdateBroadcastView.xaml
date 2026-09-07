@@ -44,10 +44,24 @@
                           IsChecked="{Binding SendToAllActive}"
                           Margin="0,0,0,12" />
 
-                <TextBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,0,0,12"
-                         materialDesign:HintAssist.Hint="Hədəf versiya (məs. 1.4.0)"
-                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                         Text="{Binding TargetVersion, UpdateSourceTrigger=PropertyChanged}" />
+                <!-- Üç sahə də MƏCBURİDİR: manifest müştərinin ÖZ bazasına yazılır və
+                     `AutoUpdateService` endirmədən əvvəl SHA-256-nı yoxlayır. Ünvan/hash
+                     olmadan yayım vendor tərəfdə qalır, müştəri isə heç nə görmür. -->
+                <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,0,0,12">
+                    <TextBox materialDesign:HintAssist.Hint="Hədəf versiya (məs. 1.4.0)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding TargetVersion, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox Margin="0,12,0,0"
+                             materialDesign:HintAssist.Hint="Endirmə ünvanı (HTTPS məcburidir)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             FontFamily="{StaticResource Font.Mono}"
+                             Text="{Binding DownloadUrl, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox Margin="0,12,0,0"
+                             materialDesign:HintAssist.Hint="SHA-256 (64 simvol hex — build-setup.ps1 çap edir)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             FontFamily="{StaticResource Font.Mono}"
+                             Text="{Binding Sha256, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
 
                 <Grid Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2">
                     <Grid.ColumnDefinitions>
