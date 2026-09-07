@@ -652,7 +652,9 @@ public partial class App : Application
                 // SWAP: Morning Check-in (`attendance_records`) — davamiyyət audit-kritikdir,
                 // RAM-da saxlanması gün ərzindəki bütün təsdiqlərin restartda itməsi idi.
                 services.AddSingleton<KompasOS.Core.UseCases.IAttendanceStore, KompasOS.Infrastructure.Database.SupabaseAttendanceStore>();
-                services.AddSingleton<KompasOS.Core.UseCases.IPermissionFlowStore, KompasOS.Infrastructure.Database.InMemoryPermissionFlowStore>();
+                // #26 — `IPermissionFlowStore` + `PermissionRequestUseCase` üçlüyü QEYDİYYATDAN
+                // ÇIXARILDI. Yeganə implementasiya yaddaşdadır (proses bağlananda itir) və axın
+                // `LeaveVerificationUseCase` ilə əvəzlənib — bax həmin sinifin başlığı.
                 // InMemory QALIR: `IShiftStore` (növbə başlat/bitir + handoff qeydi) üçün canlı
                 // sxemada UYĞUN CƏDVƏL YOXDUR — `shift_assignments` PLAN cədvəlidir və
                 // `chk_shift_mode` iş rejimi olmadan sətir yazmağa icazə vermir. Bax hesabat.
@@ -920,7 +922,6 @@ public partial class App : Application
                 // Use-case-lər
                 services.AddSingleton<KompasOS.Core.UseCases.MorningCheckInUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.AttendanceApprovalUseCase>();
-                services.AddSingleton<KompasOS.Core.UseCases.PermissionRequestUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.PermissionApprovalUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.ReturnConfirmationUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.ShiftUseCase>();
@@ -1194,6 +1195,14 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Staffing.StaffingPatternViewModel>();
                 // Növbə matrisi (blocker #8): use-case və REAL repozitoriya onsuz da
                 // qeydiyyatdaydı, YALNIZ ekran yox idi.
+                // #61 — Break-Glass ekranı.
+                services.AddSingleton<KompasOS.UI.ViewModels.Security.BreakGlassViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Security.BreakGlassView>();
+
+                // #61 — Break-Glass ekranı.
+                services.AddSingleton<KompasOS.UI.ViewModels.Security.BreakGlassViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Security.BreakGlassView>();
+
                 // #29 — filial köçürmə təsdiq ekranı.
                 services.AddSingleton<KompasOS.UI.ViewModels.Employees.TransferApprovalViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Employees.TransferApprovalView>();

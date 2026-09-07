@@ -171,7 +171,7 @@ public class BreakGlassUseCaseTests
     {
         return new BreakGlassUseCase(repo,
             new QueueClock(times ?? new[] { T0 }, trust),
-            new NoopDispatcher(), new NoopAudit());
+            new NoopDispatcher(), new NoopAudit(), AlwaysAllowPermissions.Instance);
     }
 
     private sealed class Repo : IBreakGlassRepository

@@ -1,0 +1,118 @@
+<UserControl x:Class="KompasOS.UI.Views.Security.BreakGlassView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+            <materialDesign:PackIcon Kind="ShieldKeyOutline" Width="28" Height="28"
+                                     Foreground="{DynamicResource Accent.Primary}"
+                                     VerticalAlignment="Center" />
+            <TextBlock Text="Fövqəladə Giriş (Break-Glass)" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}"
+                       VerticalAlignment="Center" Margin="12,0,0,0" />
+        </StackPanel>
+
+        <materialDesign:Card Grid.Row="1" Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}" Margin="0,0,0,12">
+            <WrapPanel>
+                <TextBox Width="120" Margin="0,0,8,8"
+                         materialDesign:HintAssist.Hint="Müddət (dəq)"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         Text="{Binding DurationMinutes, UpdateSourceTrigger=PropertyChanged}" />
+
+                <Button Content="TƏSDİQLƏ" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                        Command="{Binding ApproveCommand}"
+                        ToolTip="Fövqəladə girişi açır — vaxt təsdiq anından başlayır" />
+
+                <TextBox Width="260" Margin="0,0,8,8"
+                         materialDesign:HintAssist.Hint="Səbəb (rədd/ləğv üçün, ən azı 10 simvol)"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         Text="{Binding DecisionReason, UpdateSourceTrigger=PropertyChanged}" />
+
+                <Button Content="RƏDD ET" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                        Command="{Binding RejectCommand}" />
+
+                <Button Content="LƏĞV ET" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                        Command="{Binding RevokeCommand}"
+                        ToolTip="Aktiv səlahiyyəti vaxtından əvvəl dayandırır" />
+
+                <Button Content="BAĞLANMIŞLARI GÖSTƏR" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                        Command="{Binding ToggleClosedCommand}" />
+
+                <Button Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"
+                        Command="{Binding LoadCommand}" ToolTip="Yenilə">
+                    <materialDesign:PackIcon Kind="Refresh" />
+                </Button>
+            </WrapPanel>
+        </materialDesign:Card>
+
+        <materialDesign:Card Grid.Row="2" Padding="0"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}">
+            <DataGrid ItemsSource="{Binding Grants}"
+                      SelectedItem="{Binding SelectedGrant}"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal"
+                      CanUserAddRows="False"
+                      Background="Transparent"
+                      Foreground="{DynamicResource Text.Primary}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Sorğu sahibi" Binding="{Binding RequesterName}" Width="*" />
+                    <DataGridTextColumn Header="Səbəb" Binding="{Binding Reason}" Width="2*" />
+                    <DataGridTextColumn Header="Status" Binding="{Binding StatusAz}" Width="110" />
+                    <DataGridTextColumn Header="Sorğu vaxtı" Binding="{Binding RequestedText}" Width="130" />
+                    <DataGridTextColumn Header="Təsdiq pəncərəsi" Binding="{Binding ApprovalDeadlineText}" Width="140" />
+                    <DataGridTextColumn Header="Bitmə" Binding="{Binding ExpiresText}" Width="130" />
+                    <DataGridTextColumn Header="Təsdiqləyən" Binding="{Binding ApproverName}" Width="140" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </materialDesign:Card>
+
+        <!-- Etibarlı şəxslər — yalnız idarəçi üçün dolur (icazə yoxdursa boş qalır). -->
+        <materialDesign:Card Grid.Row="3" Padding="{StaticResource Padding.Sm}" Margin="0,12,0,0"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}">
+            <StackPanel>
+                <TextBlock Text="Etibarlı şəxslər" FontWeight="Bold" Margin="4,0,0,6"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <ItemsControl ItemsSource="{Binding Trustees}" MaxHeight="120">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Margin="4,2">
+                                <TextBlock Text="{Binding EmployeeName}" Width="220"
+                                           Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock Text="{Binding StatusAz}" Width="110"
+                                           Foreground="{DynamicResource Text.Secondary}" />
+                                <TextBlock Text="{Binding DesignatedText}" Width="110"
+                                           Foreground="{DynamicResource Text.Secondary}" />
+                                <TextBlock Text="{Binding DesignatedByName}"
+                                           Foreground="{DynamicResource Text.Secondary}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,12,0,0">
+            <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                         IsIndeterminate="True" Width="18" Height="18" Margin="0,0,10,0"
+                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Text="{Binding StatusMessage}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+    </Grid>
+</UserControl>

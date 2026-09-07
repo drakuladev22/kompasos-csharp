@@ -160,6 +160,57 @@ public sealed class SupabaseBreakGlassRepository : IBreakGlassRepository
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false));
     }
 
+    /// <summary>
+    /// #61 — ekran siyahısı. <c>openOnly</c> süzgəci STATUSA görədir; müddəti keçmiş, lakin
+    /// planlayıcı hələ <c>EXPIRED</c>-ə çevirməmiş sətir də «açıq» görünür — bu QƏSDƏNdir:
+    /// admin məhz belə ilişmiş sətri görüb ləğv etməlidir.
+    /// </summary>
+    public async Task<IReadOnlyList<BreakGlassGrant>> ListGrantsAsync(
+        Guid tenantId, bool openOnly = true, int limit = 100, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return Array.Empty<BreakGlassGrant>();
+
+        // Limit sərhədi SQL-ə deyil, koda qoyulur: mənfi/nəhəng dəyər sorğunu sındırardı.
+        var safeLimit = limit is > 0 and <= 500 ? limit : 100;
+
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            GrantColumns +
+            @" WHERE g.tenant_id = @tenantId
+                 AND (@openOnly = false OR g.status IN ('PENDING_APPROVAL', 'ACTIVE'))
+               ORDER BY g.requested_at DESC
+               LIMIT " + safeLimit.ToString(System.Globalization.CultureInfo.InvariantCulture), conn);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@openOnly", NpgsqlDbType.Boolean).Value = openOnly;
+
+        var rows = new List<BreakGlassGrant>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false)) rows.Add(ReadGrant(reader));
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<BreakGlassTrustee>> ListTrusteesAsync(
+        Guid tenantId, bool activeOnly = true, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return Array.Empty<BreakGlassTrustee>();
+
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            TrusteeColumns +
+            @" WHERE t.tenant_id = @tenantId
+                 AND (@activeOnly = false OR t.is_active)
+               ORDER BY t.designated_at DESC", conn);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@activeOnly", NpgsqlDbType.Boolean).Value = activeOnly;
+
+        var rows = new List<BreakGlassTrustee>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false)) rows.Add(ReadTrustee(reader));
+        return rows;
+    }
+
     public async Task<BreakGlassGrant?> GetGrantAsync(Guid tenantId, Guid grantId, CancellationToken ct = default)
     {
         var src = await GetSourceAsync(ct).ConfigureAwait(false);

@@ -35,4 +35,35 @@ public interface IBreakGlassRepository
     Task SaveGrantAsync(BreakGlassGrant grant, CancellationToken ct = default);
     /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveTrusteeAsync(BreakGlassTrustee trustee, CancellationToken ct = default);
+
+    /// <summary>
+    /// #61 — Break-Glass ekranının siyahısı: bütün səlahiyyət sətirləri, ən yenisi əvvəldə.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> portda YALNIZ tək sətir oxuyan metodlar vardı, yəni «kim fövqəladə
+    /// giriş istəyib?» sualının cavabı heç bir yerdən görünmürdü. Fövqəladə giriş
+    /// təsdiq-pəncərəsi ilə məhdud olduğuna görə (adətən dəqiqələr) görünməyən sorğu
+    /// PRAKTİKADA rədd edilmiş sorğudur.
+    /// </para>
+    ///
+    /// <para>
+    /// Defolt implementasiya AÇIQ istisna atır — boş siyahı «sorğu yoxdur» kimi oxunardı.
+    /// </para>
+    /// </summary>
+    /// <param name="openOnly">
+    /// <c>true</c> → yalnız <c>PENDING_APPROVAL</c> və <c>ACTIVE</c>. Bağlanmış sətirlər
+    /// tarixçədir; təsdiqçinin ekranını doldurub təcili sorğunu gizlədərdi.
+    /// </param>
+    Task<IReadOnlyList<BreakGlassGrant>> ListGrantsAsync(
+        Guid tenantId, bool openOnly = true, int limit = 100, CancellationToken ct = default) =>
+        throw new NotSupportedException(
+            "Bu anbar Break-Glass siyahısını dəstəkləmir — `IBreakGlassRepository.ListGrantsAsync` " +
+            "implementasiya olunmayıb.");
+
+    /// <summary>Etibarlı şəxslər reyestri — ekranın «kim istəyə bilər» sütunu.</summary>
+    Task<IReadOnlyList<BreakGlassTrustee>> ListTrusteesAsync(
+        Guid tenantId, bool activeOnly = true, CancellationToken ct = default) =>
+        throw new NotSupportedException(
+            "Bu anbar etibarlı şəxs siyahısını dəstəkləmir — " +
+            "`IBreakGlassRepository.ListTrusteesAsync` implementasiya olunmayıb.");
 }

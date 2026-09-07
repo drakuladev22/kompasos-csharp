@@ -20,6 +20,37 @@ namespace KompasOS.Core.UseCases;
 /// <see cref="StoreScopeViolationException"/> fail-closed atılır və repo çağırılmır.
 /// </para>
 /// </summary>
+/// <summary>
+/// <b>ƏVƏZLƏNİB (#26) — İSTEHSALAT KONTEYNERİNDƏ QEYDİYYATLI DEYİL.</b>
+///
+/// <para>
+/// Bu üçlük (<see cref="PermissionRequestUseCase"/>, <see cref="PermissionApprovalUseCase"/>,
+/// <see cref="ReturnConfirmationUseCase"/>) Python <c>permission_flow.py</c>-nin birbaşa
+/// köçürməsidir. EYNİ üç pilləli icazə axını sonradan
+/// <c>KompasOS.Core.Application.Leaves.LeaveVerificationUseCase</c> kimi yenidən yazıldı və
+/// MƏHZ o, canlı axındır: onun Postgres anbarı, kiosk düymələri («İcazə istəyirəm» /
+/// «Mən Qayıtdım») və təsdiq növbəsi (<c>leave-verification</c> marşrutu) var.
+/// </para>
+///
+/// <para>
+/// <b>Niyə buna ekran YAZILMADI:</b> ikinci, paralel icazə axını yaratmaq — eyni işçinin iki
+/// fərqli yerdə icazə istəməsi deməkdir; hansının cərimə hesablamasına təsir etdiyi isə
+/// bilinməz olardı. «Ölü use-case»in düzgün həlli həmişə ekran deyil.
+/// </para>
+///
+/// <para>
+/// <b>Niyə silinmədi:</b> <see cref="StoreScope"/> zəmanətlərinin reqressiya testləri
+/// (<c>PermissionRequestStoreScopeTests</c> və s.) buradadır və Python-la paritetin
+/// sənədidir — sinifləri silmək o sənədi də silərdi.
+/// </para>
+///
+/// <para>
+/// <b>Niyə DI qeydiyyatı GÖTÜRÜLDÜ:</b> yeganə anbar implementasiyası
+/// <c>InMemoryPermissionFlowStore</c>-dur, yəni məlumat proses bağlananda İTİR. Belə bir
+/// qoşqunun istehsalat konteynerində qalması gələcəkdə hansısa ekranın ona bağlanması riskini
+/// yaradırdı: icazə sorğuları sükutla yox olardı və səbəbini heç kim tapmazdı.
+/// </para>
+/// </summary>
 public sealed class PermissionRequestUseCase
 {
     private readonly IPermissionFlowStore _store;

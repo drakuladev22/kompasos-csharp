@@ -26,14 +26,79 @@ public sealed class BreakGlassUseCase
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _audit;
 
+    /// <summary>
+    /// #61 — Break-Glass icazə qapıları.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>can_manage_break_glass</c> və <c>can_approve_break_glass</c>
+    /// kataloqda VARDI, lakin bütün kod bazasında onlara BİR DƏFƏ də baxılmırdı — yeganə qapı
+    /// <see cref="StoreScope.AssertAllStores"/> idi. Yəni «bütün adminlər kilidlənəndə
+    /// fövqəladə giriş» mexanizminin təsdiq pilləsini AllStores scope-lu istənilən aktor
+    /// keçə bilərdi; iki nəfərlik nəzarət (dual control) struktur olaraq yox idi.
+    /// </para>
+    /// </summary>
+    private readonly IPermissionService _permissions;
+
     public BreakGlassUseCase(
         IBreakGlassRepository repo, IServerClock clock,
-        IDomainEventDispatcher events, IAuditLog audit)
+        IDomainEventDispatcher events, IAuditLog audit,
+        IPermissionService permissions)
     {
         _repo = repo;
         _clock = clock;
         _events = events;
         _audit = audit;
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
+    }
+
+    /// <summary>
+    /// Ekran siyahısı. Qapı İKİ bayraqdan BİRİdir: idarə edən (Root) də, təsdiqləyən
+    /// (etibarlı şəxs) də eyni siyahıya baxmalıdır — əks halda təsdiqçi öz növbəsini görməzdi.
+    /// </summary>
+    public async Task<IReadOnlyList<BreakGlassGrant>> ListGrantsAsync(
+        TenantScope scope, Guid actorId, bool openOnly = true, CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+
+        var manage = await _permissions
+            .HasPermissionAsync(scope, actorId, Permission.CanManageBreakGlass, ct).ConfigureAwait(false);
+        var approve = manage || await _permissions
+            .HasPermissionAsync(scope, actorId, Permission.CanApproveBreakGlass, ct).ConfigureAwait(false);
+
+        if (!approve)
+        {
+            await _audit.WriteAsync("bg.list.denied", actorId, scope, ct).ConfigureAwait(false);
+            throw new UnauthorizedAccessException(
+                "Break-Glass siyahısı üçün `can_manage_break_glass` və ya `can_approve_break_glass` " +
+                "icazəsi tələb olunur.");
+        }
+
+        return await _repo.ListGrantsAsync(scope.TenantId, openOnly, ct: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Etibarlı şəxslər — yalnız idarəçi görür (kimin fövqəladə açarı var siyahısıdır).</summary>
+    public async Task<IReadOnlyList<BreakGlassTrustee>> ListTrusteesAsync(
+        TenantScope scope, Guid actorId, CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+        await RequireAsync(scope, actorId, Permission.CanManageBreakGlass, "bg.trustees", ct)
+            .ConfigureAwait(false);
+        return await _repo.ListTrusteesAsync(scope.TenantId, ct: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Fail-closed icazə qapısı. Rədd edilən cəhd audit-ə yazılır: fövqəladə giriş cəhdi
+    /// təhlükəsizlik hadisəsidir və sükutla itməməlidir.
+    /// </summary>
+    private async Task RequireAsync(
+        TenantScope scope, Guid actorId, Permission permission, string operation, CancellationToken ct)
+    {
+        if (await _permissions.HasPermissionAsync(scope, actorId, permission, ct).ConfigureAwait(false))
+            return;
+
+        await _audit.WriteAsync($"{operation}.denied", actorId, scope, ct).ConfigureAwait(false);
+        throw new UnauthorizedAccessException(
+            $"Bu əməliyyat üçün `{PermissionCatalog.DbKey(permission)}` icazəsi tələb olunur.");
     }
 
     // ─────────────────────────── SORĞU ─────────────────────────── //
@@ -131,6 +196,8 @@ public sealed class BreakGlassUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
         actorStoreScope.AssertAllStores("bg.approve");
+        await RequireAsync(TenantScope.Create(tenantId), approverId,
+                           Permission.CanApproveBreakGlass, "bg.approve", ct).ConfigureAwait(false);
         return await ApproveGrantInternalAsync(tenantId, grantId, approverId, durationMinutes, ct).ConfigureAwait(false);
     }
 
@@ -198,6 +265,8 @@ public sealed class BreakGlassUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
         actorStoreScope.AssertAllStores("bg.reject");
+        await RequireAsync(TenantScope.Create(tenantId), approverId,
+                           Permission.CanApproveBreakGlass, "bg.reject", ct).ConfigureAwait(false);
         return await RejectGrantInternalAsync(tenantId, grantId, approverId, reason, ct).ConfigureAwait(false);
     }
 
@@ -245,6 +314,8 @@ public sealed class BreakGlassUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
         actorStoreScope.AssertAllStores("bg.revoke");
+        await RequireAsync(TenantScope.Create(tenantId), rootId,
+                           Permission.CanManageBreakGlass, "bg.revoke", ct).ConfigureAwait(false);
         return await RevokeGrantInternalAsync(tenantId, grantId, rootId, reason, ct).ConfigureAwait(false);
     }
 

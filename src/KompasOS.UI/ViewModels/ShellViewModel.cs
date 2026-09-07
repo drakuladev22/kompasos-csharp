@@ -275,6 +275,10 @@ public partial class ShellViewModel : ObservableObject
             org.Add(new NavItem("devices", "Cihazlar", "MonitorMultiple"));
         }
 
+        // #61 — fövqəladə giriş. Marşrutla EYNİ şərt: iki bayraqdan biri kifayətdir.
+        if (Has(Permission.CanManageBreakGlass) || Has(Permission.CanApproveBreakGlass))
+            system.Add(new NavItem("break-glass", "Fövqəladə Giriş", "ShieldKeyOutline"));
+
         // Qayıdış təsdiqi — kamera operatorunun əsas iş yeri. Cərimə icmalından AYRI
         // səlahiyyətdir: operator təsdiq verir, cəriməyə isə HR/CEO baxır (vəzifə ayrılığı).
         //

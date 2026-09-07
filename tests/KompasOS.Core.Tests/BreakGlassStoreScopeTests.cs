@@ -73,7 +73,7 @@ public class BreakGlassStoreScopeTests
     }
 
     private static BreakGlassUseCase MakeUc() =>
-        new(new StubRepo(), new FakeClock(), new NoopEvents(), new NoopAudit());
+        new(new StubRepo(), new FakeClock(), new NoopEvents(), new NoopAudit(), AlwaysAllowPermissions.Instance);
 
     private sealed class StubRepo : IBreakGlassRepository
     {
