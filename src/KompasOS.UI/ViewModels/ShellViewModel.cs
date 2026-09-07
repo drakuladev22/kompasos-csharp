@@ -239,11 +239,16 @@ public partial class ShellViewModel : ObservableObject
         NavItems.Add(new NavItem("profile", "Profil", "AccountBoxOutline"));
 
         // HR/Users bölməsi
-        if (Has(Permission.CanManageEmployees))
-        {
+        //
+        // #60/#62 — MENYU MARŞRUTDAN DAR İDİ. Hər ikisi `can_manage_employees` tələb
+        // edirdi, marşrut isə `AnyOf(CanManageEmployees, CanViewEmployeeReports)` və
+        // `AnyOf(CanManageEmployees, CanControlUserPermissions)` qəbul edir. Nəticədə
+        // Mağaza Meneceri «İşçilər» ekranına icazəli idi, menyuda isə görmürdü — və
+        // Root paneldən fərdi GRANT versən belə element yaranmırdı.
+        if (Has(Permission.CanManageEmployees) || Has(Permission.CanViewEmployeeReports))
             people.Add(new NavItem("employees", "İşçilər", "AccountGroupOutline"));
+        if (Has(Permission.CanManageEmployees) || Has(Permission.CanControlUserPermissions))
             people.Add(new NavItem("users", "İstifadəçi İdarəetməsi", "AccountEditOutline"));
-        }
         // Y-53: «Sənədlər» ƏVVƏL `can_manage_employees` blokunda idi, marşrut isə
         // `can_manage_employee_documents` tələb edir → HR menyuda görür, klikləyir, izahsız
         // rədd alırdı. Menyu ilə marşrut EYNİ bayrağa baxmalıdır.
@@ -313,7 +318,9 @@ public partial class ShellViewModel : ObservableObject
         // HR_Admin etirazlara baxa bilməzdi (ekran mövcud, yol yox).
         if (Has(Permission.CanPublishFines) || Has(Permission.CanApproveLeaveAppeal))
             money.Add(new NavItem("fines-review", "Cərimə İcmalı", "CashMultiple"));
-        if (Has(Permission.CanPublishFines))
+        // #62 — marşrut `AnyOf(CanManageFineTypes, CanPublishFines)` qəbul edir;
+        // menyu isə yalnız ikincisini tanıyırdı.
+        if (Has(Permission.CanPublishFines) || Has(Permission.CanManageFineTypes))
             money.Add(new NavItem("fine-management", "Aylıq İcmal", "CashSync"));
 
         // Aylıq Excel ixracı — «görmək = səlahiyyət»: flag yoxdursa element ümumiyyətlə
@@ -357,7 +364,8 @@ public partial class ShellViewModel : ObservableObject
             org.Add(new NavItem("face-enrollment", "Üz Qeydiyyatı", "FaceRecognition"));
 
         // İnteqrasiya / Konfiqurasiya
-        if (Has(Permission.CanManageErpServers))
+        // #62 — marşrut `AnyOf(CanManageErpConnections, CanManageErpServers)` qəbul edir.
+        if (Has(Permission.CanManageErpServers) || Has(Permission.CanManageErpConnections))
             integration.Add(new NavItem("erp", "1C Serverlər", "ServerNetwork"));
         if (Has(Permission.CanManageTelegramConfig))
             integration.Add(new NavItem("telegram", "Telegram Bot", "SendCircleOutline"));
@@ -395,7 +403,12 @@ public partial class ShellViewModel : ObservableObject
             people.Add(new NavItem("shift-matrix", "Növbə Matrisi", "CalendarMonthOutline"));
             people.Add(new NavItem("staffing", "Kadr Şablonu", "AccountMultipleCheckOutline"));
         }
-        if (Has(Permission.CanFillDailyAttendance))
+        // #59 — MENYU QAPISI MARŞRUTDAN FƏRQLİ İDİ: marşrut
+        // `AnyOf(CanManageShifts, CanViewEmployeeReports)` qəbul edir, menyu isə tamam
+        // başqa flag-i (`CanFillDailyAttendance`) tələb edirdi. Admin və HR Admin ekrana
+        // icazəli idi, menyuda isə element YOX idi.
+        if (Has(Permission.CanManageShifts) || Has(Permission.CanViewEmployeeReports)
+            || Has(Permission.CanFillDailyAttendance))
             daily.Add(new NavItem("overtime", "Overtime", "ClockAlertOutline"));
         if (Has(Permission.CanManagePosThresholds))
             money.Add(new NavItem("pos-thresholds", "POS Hədləri", "GateAnd"));
@@ -420,7 +433,9 @@ public partial class ShellViewModel : ObservableObject
             reports.Add(new NavItem("dashboard-builder", "Panel Qurucusu", "ViewGridPlus"));
         if (Has(Permission.CanConfigureExecutiveDigest))
             reports.Add(new NavItem("digest-config", "İcra Xülasəsi", "EmailMultipleOutline"));
-        if (Has(Permission.CanExportReports))
+        // #60 — marşrut `AnyOf(CanViewEmployeeReports, CanExportReports)` qəbul edir;
+        // menyu yalnız ikincisini tanıyırdı və Mağaza Meneceri ekranı görmürdü.
+        if (Has(Permission.CanExportReports) || Has(Permission.CanViewEmployeeReports))
             reports.Add(new NavItem("benchmark", "Benchmark", "ChartLineVariant"));
 
         // Y-53: «Analitika» da şərtsiz əlavə olunurdu.

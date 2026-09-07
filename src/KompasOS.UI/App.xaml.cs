@@ -1122,7 +1122,52 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.PairCorrelationUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.DashboardLayoutUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.ReportingUseCase>();
-                services.AddSingleton<KompasOS.Core.UseCases.JobRunnerUseCase>();
+                // ─────────────────────────────────────────────────────────────────────
+                // #22 — GECƏ İŞLƏRİ HEÇ VAXT İŞLƏMİRDİ. İki qüsur birləşmişdi:
+                //   (a) konstruktor `string instanceId` tələb edir, konteynerdə isə `string`
+                //       qeydiyyatı yoxdur — resolve anında istisna atılırdı;
+                //   (b) `RunDueAsync` heç yerdən çağırılmırdı və reyestr BOŞ idi.
+                // İndi kimlik açıq verilir, işlər qeydiyyatdan keçir, `NightlyJobWorker`
+                // isə onları vaxtında çağırır (lease ilə — iki maşın eyni işi iki dəfə
+                // icra etmir).
+                // ─────────────────────────────────────────────────────────────────────
+                services.AddSingleton(sp =>
+                {
+                    var runner = new KompasOS.Core.UseCases.JobRunnerUseCase(
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IScheduledJobRepository>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IJobRunnerLimits>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IAuditLog>(),
+                        KompasOS.Infrastructure.Persistence.NightlyJobWorker.BuildInstanceId());
+
+                    // Gecə işləri: hər biri ARTIQ yazılmış, lakin heç vaxt çağırılmayan
+                    // use-case-dir (#26). Ağır olanlar `Heavy` işarələnir ki, GUI axını
+                    // onları təsadüfən icra etməsin.
+                    runner.Register(new KompasOS.Core.Domain.Jobs.ScheduledJob(
+                        "attrition_risk.recalculate",
+                        async (ctx, ct) =>
+                        {
+                            var r = await sp.GetRequiredService<KompasOS.Core.UseCases.AttritionRiskUseCase>()
+                                .RecalculateAllAsync(ctx.TenantId, ct).ConfigureAwait(false);
+                            return $"updated={r.EmployeesUpdated} highRisk={r.HighRiskCount}";
+                        },
+                        KompasOS.Core.Domain.Jobs.JobCadence.Daily,
+                        KompasOS.Core.Domain.Jobs.JobWeight.Heavy));
+
+                    runner.Register(new KompasOS.Core.Domain.Jobs.ScheduledJob(
+                        "fraud.pair_correlation",
+                        async (ctx, ct) =>
+                        {
+                            var findings = await sp.GetRequiredService<KompasOS.Core.UseCases.PairCorrelationUseCase>()
+                                .EvaluateAsync(ctx.TenantId, ct).ConfigureAwait(false);
+                            return $"findings={findings.Count}";
+                        },
+                        KompasOS.Core.Domain.Jobs.JobCadence.Daily,
+                        KompasOS.Core.Domain.Jobs.JobWeight.Heavy));
+
+                    return runner;
+                });
+                services.AddHostedService<KompasOS.Infrastructure.Persistence.NightlyJobWorker>();
                 services.AddSingleton<KompasOS.Core.UseCases.AuditQueryUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.DeveloperConsoleUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.SupportChatUseCase>();

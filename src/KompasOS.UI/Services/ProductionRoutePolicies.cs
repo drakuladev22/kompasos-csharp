@@ -209,9 +209,14 @@ public static class ProductionRoutePolicies
         new("stores", typeof(Views.Stores.StoreManagementView),
             RouteAccessPolicy.AnyOf(Permission.CanManagePositions)),
 
-        // ── Faza 8 dizayn demo-ları — yalnız Root (son istifadəçiyə görünməməlidir) ──
-        new("bento-demo", typeof(Views.Shared.BentoDemoView), RouteAccessPolicy.RootOnly()),
-        new("glass-demo", typeof(Views.Shared.GlassDemoView), RouteAccessPolicy.RootOnly()),
-        new("haulix-demo", typeof(Views.Shared.HaulixDemoView), RouteAccessPolicy.RootOnly()),
+        // ── Faza 8 dizayn demo-ları — İSTEHSALAT SİYAHISINDAN ÇIXARILDI (#83).
+        //
+        // Üç ekran qeydiyyatda qalırdı, lakin heç bir menyuda görünmürdü və heç bir
+        // `NavigateTo` onlara aparmırdı — yəni Root belə çata bilmirdi. Ölü səth
+        // müştəri buraxılışında qalmamalıdır: hər qeydiyyatlı marşrut ya çatılan
+        // olmalıdır, ya da olmamalıdır.
+        //
+        // Fayllar SİLİNMİR — dizayn istinadı kimi repo-da qalır və lazım olsa bu üç
+        // sətir geri qaytarılır.
     };
 }

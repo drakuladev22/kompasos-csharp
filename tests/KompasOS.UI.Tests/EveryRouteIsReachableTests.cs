@@ -40,9 +40,6 @@ public class EveryRouteIsReachableTests
             ["license-blocked"] = "Lisenziya qapısı avtomatik yönləndirir; menyudan açılan 'bloklandı' ekranı mənasızdır.",
             ["kiosk"] = "İşçi terminalı — öz shell-i var, admin menyusuna aid deyil.",
             ["camera-picker"] = "Kiosk axınının içindən modal kimi açılır.",
-            ["bento-demo"] = "Dizayn nümunəsi — istehsalat funksiyası deyil.",
-            ["glass-demo"] = "Dizayn nümunəsi — istehsalat funksiyası deyil.",
-            ["haulix-demo"] = "Dizayn nümunəsi — istehsalat funksiyası deyil.",
         };
 
     /// <summary>

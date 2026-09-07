@@ -81,7 +81,13 @@ public class PermissionOverrideSweepTests
     public void Sidebar_Hides_A_Section_Whose_Permission_Was_Individually_Revoked() => Sta.Run(() =>
     {
         var withDefault = BuildShell(Actor(SystemRole.HrAdmin));
-        var revoked = BuildShell(Actor(SystemRole.HrAdmin, denied: Permission.CanManageEmployees));
+
+        // «İşçilər» İKİ flag-dən BİRİNİ tələb edir (marşrutla eyni:
+        // `AnyOf(CanManageEmployees, CanViewEmployeeReports)`), ona görə elementi
+        // gizlətmək üçün HƏR İKİSİ geri alınmalıdır. Yalnız birini almaq elementi
+        // gizlətsəydi, istifadəçinin İCAZƏSİ OLAN ekran menyudan itərdi — #60-ın özü.
+        var revoked = BuildShell(Actor(SystemRole.HrAdmin,
+            denied: Permission.CanManageEmployees, denied2: Permission.CanViewEmployeeReports));
 
         // Rol-defoltu HrAdmin üçün TRUE-dur — köhnə kod hər iki halda elementi göstərirdi.
         Assert.Contains(Permission.CanManageEmployees, PermissionCatalog.DefaultsByRole[SystemRole.HrAdmin]);
@@ -117,14 +123,24 @@ public class PermissionOverrideSweepTests
             Path.Combine(dir.FullName, "src", "KompasOS.UI", "ViewModels"), "*.cs", SearchOption.AllDirectories);
     }
 
+    /// <param name="denied2">
+    /// İkinci geri alınan flag — bəzi menyu elementləri İKİ flag-dən birini qəbul edir
+    /// (marşrutla eyni), ona görə onları gizlətmək üçün hər ikisi alınmalıdır.
+    /// </param>
     private static CurrentActorContext Actor(
-        SystemRole role, Permission? granted = null, Permission? denied = null)
+        SystemRole role, Permission? granted = null, Permission? denied = null,
+        Permission? denied2 = null)
     {
         var actor = new CurrentActorContext();
         actor.SetAuthenticatedActor(Guid.NewGuid(), role, actor.CurrentScope, actor.CurrentStoreScope);
+
+        var deniedSet = new HashSet<Permission>();
+        if (denied is Permission d) deniedSet.Add(d);
+        if (denied2 is Permission d2) deniedSet.Add(d2);
+
         actor.SetOverrides(
             granted is Permission g ? new HashSet<Permission> { g } : new HashSet<Permission>(),
-            denied is Permission d ? new HashSet<Permission> { d } : new HashSet<Permission>());
+            deniedSet);
         return actor;
     }
 
