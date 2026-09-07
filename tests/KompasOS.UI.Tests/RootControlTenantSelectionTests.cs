@@ -43,7 +43,8 @@ public class RootControlTenantSelectionTests
         Assert.False(vm.SaveAllCommand.CanExecute(null));
 
         // Dəyişiklik olsa belə yazı getmir.
-        vm.Fines.First().PendingValue = "999";
+        // Dəyər ETİBARLIDIR — test şirkət qapısını yoxlayır, validasiyanı yox.
+        FirstFineRow(vm).PendingValue = "1.50";
         await vm.SaveAllCommand.ExecuteAsync(null);
 
         Assert.Empty(service.Writes);
@@ -61,8 +62,10 @@ public class RootControlTenantSelectionTests
         await vm.LoadAsync();
         Assert.NotNull(vm.SelectedTenant);
 
-        var row = vm.Fines.First();
-        row.PendingValue = row.CurrentValue + "-yeni";
+        var row = FirstFineRow(vm);
+        // Dəyər öz hüdudundan KEÇMƏLİDİR, əks halda yazma validasiyada dayanar və test
+        // scope-u deyil, validasiyanı yoxlamış olardı.
+        row.PendingValue = "2.75";
         await vm.SaveAllCommand.ExecuteAsync(null);
 
         var write = Assert.Single(service.Writes);
@@ -119,13 +122,13 @@ public class RootControlTenantSelectionTests
 
         vm.SelectedTenant = vm.Tenants.Single(t => t.TenantId == TenantA);
         await vm.PendingReload;
-        vm.Fines.First().PendingValue = "saxlanılmamış";
-        Assert.True(vm.Fines.First().IsDirty);
+        FirstFineRow(vm).PendingValue = "3.25";
+        Assert.True(FirstFineRow(vm).IsDirty);
 
         vm.SelectedTenant = vm.Tenants.Single(t => t.TenantId == TenantB);
         await vm.PendingReload;
 
-        Assert.False(vm.Fines.First().IsDirty);
+        Assert.False(FirstFineRow(vm).IsDirty);
         // Xəbərdarlıq StatusMessage-də OLSAYDI, dərhal sonrakı «… yükləndi» mesajı onu
         // üzərinə yazardı və istifadəçi dəyişikliklərini itirdiyini görməzdi.
         Assert.Contains("ləğv edildi", vm.DiscardedEditsNotice, StringComparison.OrdinalIgnoreCase);
@@ -182,7 +185,14 @@ public class RootControlTenantSelectionTests
     // ── köməkçilər ──────────────────────────────────────────────────────────
 
     private static RootParamRowViewModel RowFor(RootControlViewModel vm, string key) =>
-        vm.TimeAccess.Concat(vm.Fines).Concat(vm.Face).Concat(vm.System).Single(r => r.Key == key);
+        vm.Groups.SelectMany(g => g.Rows).Single(r => r.Key == key);
+
+    /// <summary>
+    /// «Cərimə» bölməsinin ilk sətri. Əvvəl <c>vm.Fines</c> idi — qruplar kataloqdan
+    /// hesablandığı üçün indi kateqoriya ilə soruşulur.
+    /// </summary>
+    private static RootParamRowViewModel FirstFineRow(RootControlViewModel vm) =>
+        vm.RowsOf(RootParamCategory.Fines).First();
 
     private static CurrentActorContext Actor()
     {

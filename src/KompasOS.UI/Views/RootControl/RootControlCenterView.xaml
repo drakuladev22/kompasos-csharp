@@ -14,7 +14,8 @@
             <materialDesign:Card Padding="{StaticResource Padding.Md}"
                                  UniformCornerRadius="{StaticResource Radius.Control.Value}"
                                  Background="{DynamicResource Bg.Card}"
-                                 Margin="0,0,0,8">
+                                 Margin="0,0,0,8"
+                                 Visibility="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -47,6 +48,13 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Key}" FontFamily="{StaticResource Font.Mono}" FontSize="11"
                                    Foreground="{DynamicResource Text.Secondary}" Opacity="0.75" Margin="0,2,0,0" />
+
+                        <!-- Parametrin NƏYƏ təsir etdiyi. Başlıq tək başına bunu demir:
+                             «Gec-gəlmə həddi» operatora hansı hesablamanın dəyişdiyini
+                             izah etmir, o isə real pul deməkdir. -->
+                        <TextBlock Text="{Binding HelpAz}" TextWrapping="Wrap" FontSize="11"
+                                   Foreground="{DynamicResource Text.Secondary}" Margin="0,4,12,0"
+                                   Visibility="{Binding HelpAz, Converter={StaticResource StringNotEmptyToVisibility}}" />
                     </StackPanel>
 
                     <ContentControl Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
@@ -80,6 +88,18 @@
                             </Style>
                         </ContentControl.Style>
                     </ContentControl>
+
+                    <!-- İcazə verilən aralıq + səhv mətni. Səhv YAZARKƏN görünür:
+                         yadda saxla düyməsinə basıb geri qayıtmaq artıq lazım deyil. -->
+                    <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Margin="12,0,0,-18">
+                        <TextBlock Text="{Binding RangeAz}" FontSize="10"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   Visibility="{Binding RangeAz, Converter={StaticResource StringNotEmptyToVisibility}}" />
+                        <TextBlock Text="{Binding ValidationErrorAz}" FontSize="11" TextWrapping="Wrap"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource State.Danger}"
+                                   Visibility="{Binding HasValidationError, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
 
                     <!-- Status badge: dirty=Diqqət, temiz=Aktiv -->
                     <haulix:StatusBadge Grid.Column="2"
@@ -214,108 +234,116 @@
                          Margin="{StaticResource Padding.Md}"
                          bento:BentoAnimations.Attach="True">
             <bento:BentoCard bento:BentoGrid.CardSize="Small"
-                             Title="Vaxt &amp; Giriş"
-                             Icon="ClockOutline">
+                             Title="İdarə olunan parametr"
+                             Icon="TuneVariant">
                 <StackPanel>
-                    <TextBlock Text="{Binding TimeAccess.Count, FallbackValue=0}"
+                    <TextBlock Text="{Binding TotalParameterCount, FallbackValue=0}"
                                FontSize="26" FontWeight="Bold"
                                Foreground="{DynamicResource Text.Primary}" />
-                    <haulix:StatusBadge Kind="Aktiv" Label="Konfiqurasiya" HorizontalAlignment="Left" />
+                    <haulix:StatusBadge Kind="Aktiv" Label="Hamısı qoşulu" HorizontalAlignment="Left" />
                 </StackPanel>
             </bento:BentoCard>
             <bento:BentoCard bento:BentoGrid.CardSize="Small"
-                             Title="Cərimə"
-                             Icon="CashMultiple">
+                             Title="Bölmə"
+                             Icon="ViewGridOutline">
                 <StackPanel>
-                    <TextBlock Text="{Binding Fines.Count, FallbackValue=0}"
+                    <TextBlock Text="{Binding GroupCount, FallbackValue=0}"
                                FontSize="26" FontWeight="Bold"
                                Foreground="{DynamicResource Text.Primary}" />
-                    <haulix:StatusBadge Kind="Diqqət" Label="Kritik" HorizontalAlignment="Left" />
+                    <haulix:StatusBadge Kind="Məlumat" Label="Kateqoriya" HorizontalAlignment="Left" />
                 </StackPanel>
             </bento:BentoCard>
             <bento:BentoCard bento:BentoGrid.CardSize="Small"
-                             Title="Üz-tanıma"
-                             Icon="FaceRecognition">
+                             Title="Yazılmamış dəyişiklik"
+                             Icon="ContentSaveAlert">
                 <StackPanel>
-                    <TextBlock Text="{Binding Face.Count, FallbackValue=0}"
+                    <TextBlock Text="{Binding DirtyCount, FallbackValue=0}"
                                FontSize="26" FontWeight="Bold"
                                Foreground="{DynamicResource Text.Primary}" />
-                    <haulix:StatusBadge Kind="Aktiv" Label="Aktiv" HorizontalAlignment="Left" />
+                    <haulix:StatusBadge Kind="Diqqət" Label="Gözləyir" HorizontalAlignment="Left" />
                 </StackPanel>
             </bento:BentoCard>
             <bento:BentoCard bento:BentoGrid.CardSize="Small"
-                             Title="Sistem &amp; Lisenziya"
-                             Icon="ServerNetwork">
+                             Title="Səhv dəyər"
+                             Icon="AlertCircleOutline">
                 <StackPanel>
-                    <TextBlock Text="{Binding System.Count, FallbackValue=0}"
+                    <TextBlock Text="{Binding InvalidCount, FallbackValue=0}"
                                FontSize="26" FontWeight="Bold"
                                Foreground="{DynamicResource Text.Primary}" />
-                    <haulix:StatusBadge Kind="Məlumat" Label="Root-only" HorizontalAlignment="Left" />
+                    <haulix:StatusBadge Kind="Diqqət" Label="Yazıla bilməz" HorizontalAlignment="Left" />
                 </StackPanel>
             </bento:BentoCard>
         </bento:BentoGrid>
 
-        <!-- HAULIX audit-cədvəl tərzli parametr siyahıları (4 tab) — virtualized. -->
-        <TabControl Grid.Row="3"
-                    Style="{StaticResource MaterialDesignTabControl}"
-                    Background="Transparent">
-            <TabItem Header="Vaxt &amp; Giriş">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-                    <ItemsControl ItemsSource="{Binding TimeAccess}"
-                                  ItemTemplate="{StaticResource ParamRowTemplate}"
-                                  VirtualizingPanel.IsVirtualizing="True"
-                                  VirtualizingPanel.VirtualizationMode="Recycling">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <VirtualizingStackPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
-                </ScrollViewer>
-            </TabItem>
-            <TabItem Header="Cərimə">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-                    <ItemsControl ItemsSource="{Binding Fines}"
-                                  ItemTemplate="{StaticResource ParamRowTemplate}"
-                                  VirtualizingPanel.IsVirtualizing="True"
-                                  VirtualizingPanel.VirtualizationMode="Recycling">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <VirtualizingStackPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
-                </ScrollViewer>
-            </TabItem>
-            <TabItem Header="Üz-tanıma">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-                    <ItemsControl ItemsSource="{Binding Face}"
-                                  ItemTemplate="{StaticResource ParamRowTemplate}"
-                                  VirtualizingPanel.IsVirtualizing="True"
-                                  VirtualizingPanel.VirtualizationMode="Recycling">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <VirtualizingStackPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
-                </ScrollViewer>
-            </TabItem>
-            <TabItem Header="Sistem &amp; Lisenziya">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-                    <ItemsControl ItemsSource="{Binding System}"
-                                  ItemTemplate="{StaticResource ParamRowTemplate}"
-                                  VirtualizingPanel.IsVirtualizing="True"
-                                  VirtualizingPanel.VirtualizationMode="Recycling">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <VirtualizingStackPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
-                </ScrollViewer>
-            </TabItem>
-        </TabControl>
+        <!--
+          AXTARIŞ — 86 parametr arasında lazım olanı tapmaq üçün. Başlıqda VƏ açar adında
+          axtarır: sahibkar «cərimə» yazır, texniki istifadəçi isə birbaşa açarı.
+        -->
+        <TextBox Grid.Row="3"
+                 VerticalAlignment="Top"
+                 Margin="{StaticResource Padding.Md}"
+                 Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                 materialDesign:HintAssist.Hint="Parametr axtar (ad və ya açar)"
+                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                 AutomationProperties.Name="Parametr axtarışı" />
+
+        <!--
+          PARAMETR SİYAHILARI — bölmə siyahısı (sol) + sətirlər (sağ).
+
+          <b>Niyə TabControl DEYİL:</b> əvvəl 9 bölmə TabControl-un başlıq sətrində idi və
+          bir sətrə sığmırdı — Material şablonundakı `TabPanel` artıqlarını sadəcə KƏSİRDİ.
+          Nəticədə «Analitika» və «Texniki» bölmələri ekranda ƏLÇATMAZ qalırdı, yəni
+          «hər şey paneldən idarə olunur» iddiası məhz həmin bölmələr üçün pozulurdu.
+          `ItemsPanel` ilə sətirlərə bölmək də mümkün olmadı: TabControl şablonu elementləri
+          `ItemsPresenter` ilə deyil, birbaşa `TabPanel` ilə yerləşdirir.
+
+          Sol siyahı bölmə sayından ASILI DEYİL — 9 da, 20 da eyni cür sığır (sürüşür).
+        -->
+        <Grid Grid.Row="3" Margin="0,64,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="240" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <ListBox x:Name="GroupList"
+                     Grid.Column="0"
+                     Margin="{StaticResource Padding.Md}"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     ItemsSource="{Binding Groups}"
+                     SelectedIndex="0"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     AutomationProperties.Name="Parametr bölmələri">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                        <!-- Axtarışa uyğun sətri olmayan bölmə gizlənir. -->
+                        <Setter Property="Visibility"
+                                Value="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}" />
+                        <Setter Property="Padding" Value="12,10" />
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding HeaderAz}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <ScrollViewer Grid.Column="1"
+                          VerticalScrollBarVisibility="Auto"
+                          Padding="{StaticResource Padding.Md}">
+                <ItemsControl ItemsSource="{Binding ElementName=GroupList, Path=SelectedItem.Rows}"
+                              ItemTemplate="{StaticResource ParamRowTemplate}"
+                              VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
 
         <!-- Alt panel: status + Save -->
         <Border Grid.Row="4"

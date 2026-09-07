@@ -7,11 +7,22 @@ namespace KompasOS.Core.Tests;
 /// <summary>SPEC Faza 6 — Root Control kataloq bütövlüyü.</summary>
 public class RootControlCatalogTests
 {
+    /// <summary>
+    /// Kataloqun ölçüsü artıq SABİT DEYİL — o, «kodun oxuduğu parametrlər» çoxluğuna
+    /// bərabərdir və həmin bərabərlik <c>RootCatalogMatchesWiredLimitsTests</c>-də
+    /// hər iki istiqamətdə yoxlanılır.
+    ///
+    /// <para>
+    /// <b>Nə dəyişdi:</b> əvvəl bu test «kataloq 20–30 parametr olmalıdır» deyirdi, çünki
+    /// dizayn niyyəti «~23 Root parametri» idi. Praktikada isə kod 84 parametr oxuyurdu və
+    /// onların 78-i paneldə YOX idi — yəni sabit say testi məhz həmin boşluğu QORUYURDU.
+    /// İndi yeganə meyar budur: kataloq boş deyil, qalanını qapı testi zorlayır.
+    /// </para>
+    /// </summary>
     [Fact]
-    public void All23ParametersAreDefined()
+    public void Catalog_is_not_empty()
     {
-        // Prompt yeniləməsində ~25 parametr göstərilib; hazırkı kataloq 23 (subscription_start_date + 22)
-        Assert.InRange(RootControlCatalog.All.Count, 20, 30);
+        Assert.NotEmpty(RootControlCatalog.All);
     }
 
     [Fact]

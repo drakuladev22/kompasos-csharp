@@ -44,19 +44,50 @@ public class SystemLimitUsageTests
         return Path.Combine(dir!.FullName, "src");
     }
 
-    /// <summary>Mənbə ağacında HƏQİQƏTƏN istifadə olunan açarlar.</summary>
+    /// <summary>
+    /// Mənbə ağacında HƏQİQƏTƏN istifadə olunan açarlar.
+    ///
+    /// <para>
+    /// <b>İKİ mexanizm axtarılır.</b> Əksər açarlar C#-da <c>SystemLimitKey.X</c> kimi
+    /// oxunur, LAKİN bəziləri xam SQL-in içində MƏTN açarı kimi işlədilir — məsələn
+    /// <c>SupabaseAttendanceStores.VerifyAsync</c> tolerantlığı
+    /// <c>sl.limit_key = 'LATE_TOLERANCE_MINUTES'</c> ilə oxuyur. Yalnız enum axtarsaydıq,
+    /// belə açar «artıq oxunmur» kimi görünərdi və siyahıdan silinməyə məcbur edilərdi —
+    /// nəticədə Root panelindən də düşərdi, halbuki o, real işləyən parametrdir.
+    /// </para>
+    /// <para>
+    /// Sual «kod bunu oxuyurmu», «NECƏ oxuyur» deyil.
+    /// </para>
+    /// </summary>
     private static HashSet<SystemLimitKey> ScanActualUsage()
     {
         var used = new HashSet<SystemLimitKey>();
         var pattern = new Regex(@"SystemLimitKey\.(?<key>[A-Za-z][A-Za-z0-9]*)", RegexOptions.Compiled);
 
+        // DB mətn açarı → enum. Xam SQL/mətn istifadəsini tutmaq üçün.
+        var textToKey = Enum.GetValues<SystemLimitKey>()
+            .ToDictionary(k => k.ToDbKey(), k => k, StringComparer.Ordinal);
+
         foreach (var path in Directory.EnumerateFiles(SourceRoot(), "*.cs", SearchOption.AllDirectories))
         {
             if (DefinitionFiles.Contains(Path.GetFileName(path), StringComparer.Ordinal)) continue;
 
-            foreach (Match m in pattern.Matches(File.ReadAllText(path)))
+            var text = File.ReadAllText(path);
+
+            foreach (Match m in pattern.Matches(text))
             {
                 if (Enum.TryParse<SystemLimitKey>(m.Groups["key"].Value, out var key))
+                    used.Add(key);
+            }
+
+            // Mətn açarı: `'LATE_TOLERANCE_MINUTES'` və ya `"LATE_TOLERANCE_MINUTES"`.
+            // Sadə `Contains` kifayətdir — açarlar SCREAMING_SNAKE_CASE-dir və başqa
+            // kontekstdə təsadüfən rast gəlinməsi praktiki olaraq mümkün deyil.
+            foreach (var (dbKey, key) in textToKey)
+            {
+                if (used.Contains(key)) continue;
+                if (text.Contains($"'{dbKey}'", StringComparison.Ordinal)
+                    || text.Contains($"\"{dbKey}\"", StringComparison.Ordinal))
                     used.Add(key);
             }
         }

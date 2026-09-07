@@ -52,6 +52,10 @@ public static class SystemLimitUsage
         SystemLimitKey.FaceEnrollmentGraceDays,
         SystemLimitKey.AnnouncementVisibilityDays,
         SystemLimitKey.AnnualLeaveCountsAsWorkedDay,
+        // XAM SQL-dən oxunur (SupabaseAttendanceStores.VerifyAsync → `tolerance` CTE),
+        // ona görə `ISystemLimits` üzərindən grep ilə görünmür. Qeydiyyat siyahısı
+        // MEXANİZMDƏN asılı olmamalıdır — sual «kod bunu oxuyurmu», «necə oxuyur» deyil.
+        SystemLimitKey.LateToleranceMinutes,
         // #14 — LeaveVerificationEscalationWorker: STEP 2 taymaut eskalasiyası.
         // Parametr əvvəl HEÇ YERDƏ oxunmurdu, çünki eskalasiyanı çağıran kod yox idi.
         SystemLimitKey.VerificationTimeoutMinutes,

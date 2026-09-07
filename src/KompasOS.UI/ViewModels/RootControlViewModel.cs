@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -45,10 +45,18 @@ public partial class RootControlViewModel : ObservableObject
     /// <summary>Vendor-un idarə etdiyi şirkətlər (ComboBox mənbəyi).</summary>
     public ObservableCollection<TenantOptionViewModel> Tenants { get; } = new();
 
-    public ObservableCollection<RootParamRowViewModel> TimeAccess { get; } = new();
-    public ObservableCollection<RootParamRowViewModel> Fines { get; } = new();
-    public ObservableCollection<RootParamRowViewModel> Face { get; } = new();
-    public ObservableCollection<RootParamRowViewModel> System { get; } = new();
+    /// <summary>
+    /// Parametr QRUPLARI — ekran birbaşa buradan qurulur.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> əvvəl dörd SABİT kolleksiya (<c>TimeAccess</c>, <c>Fines</c>,
+    /// <c>Face</c>, <c>System</c>) və XAML-də dörd əl ilə yazılmış <c>TabItem</c> var idi.
+    /// Kataloqa yeni qrup əlavə etmək hər dəfə həm ViewModel-i, həm XAML-i redaktə etməyi
+    /// tələb edirdi — yəni «yeni parametr» işi KOD dəyişikliyinə çevrilirdi. İndi qruplar
+    /// kataloqdan hesablanır və ekran onları avtomatik göstərir.
+    /// </para>
+    /// </summary>
+    public ObservableCollection<RootParamGroupViewModel> Groups { get; } = new();
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveAllCommand))]
@@ -129,19 +137,76 @@ public partial class RootControlViewModel : ObservableObject
         Populate();
     }
 
+    /// <summary>
+    /// Qrupları KATALOQDAN qurur. Boş qrup göstərilmir — istifadəçiyə boş tab vermək
+    /// «burada nəsə itib» təəssüratı yaradır.
+    /// </summary>
     private void Populate()
     {
-        Fill(TimeAccess, RootParamCategory.TimeAndAccess);
-        Fill(Fines, RootParamCategory.Fines);
-        Fill(Face, RootParamCategory.FaceRecognition);
-        Fill(System, RootParamCategory.SystemAndLicense);
+        Groups.Clear();
+        foreach (RootParamCategory cat in Enum.GetValues<RootParamCategory>())
+        {
+            var descriptors = RootControlCatalog.ByCategory(cat);
+            if (descriptors.Count == 0) continue;
+
+            var group = new RootParamGroupViewModel(cat, TitleFor(cat));
+            foreach (var d in descriptors)
+            {
+                var row = new RootParamRowViewModel(d);
+                // Sətir dəyişəndə üst kartlar dərhal yenilənir — «3 dəyişiklik gözləyir»
+                // yazısı yalnız yadda saxlayandan sonra görünsəydi, faydası olmazdı.
+                row.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName is nameof(RootParamRowViewModel.IsDirty)
+                        or nameof(RootParamRowViewModel.HasValidationError))
+                        RefreshCounters();
+                };
+                group.Rows.Add(row);
+            }
+            Groups.Add(group);
+        }
     }
 
-    private void Fill(ObservableCollection<RootParamRowViewModel> dest, RootParamCategory cat)
+    /// <summary>Qrupun ekran başlığı. Enum adı istifadəçiyə göstərilməz.</summary>
+    private static string TitleFor(RootParamCategory cat) => cat switch
     {
-        dest.Clear();
-        foreach (var d in RootControlCatalog.ByCategory(cat))
-            dest.Add(new RootParamRowViewModel(d));
+        RootParamCategory.TimeAndAccess => "Vaxt & Giriş",
+        RootParamCategory.Fines => "Cərimə",
+        RootParamCategory.LeavesAndBreaks => "İcazə & Fasilə",
+        RootParamCategory.AnnualLeave => "İllik məzuniyyət",
+        RootParamCategory.ShiftsAndLabor => "Növbə & Əmək normaları",
+        RootParamCategory.FaceRecognition => "Üz tanıma",
+        RootParamCategory.Analytics => "Analitika & Hesabat",
+        RootParamCategory.SystemAndLicense => "Sistem & Lisenziya",
+        RootParamCategory.Advanced => "Texniki",
+        _ => cat.ToString(),
+    };
+
+    /// <summary>
+    /// Axtarış mətni — 86 parametr arasında lazım olanı tapmaq üçün. Başlıqda VƏ açarda
+    /// axtarır: operator «cərimə» yazır, developer isə birbaşa açar adını.
+    /// </summary>
+    [ObservableProperty] private string? _searchText;
+
+    partial void OnSearchTextChanged(string? value) => ApplyFilter(value);
+
+    private void ApplyFilter(string? text)
+    {
+        var q = (text ?? string.Empty).Trim();
+        foreach (var g in Groups)
+        {
+            var visible = 0;
+            foreach (var row in g.Rows)
+            {
+                row.IsVisible = q.Length == 0
+                    || row.TitleAz.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || row.Key.Contains(q, StringComparison.OrdinalIgnoreCase);
+                if (row.IsVisible) visible++;
+            }
+            // Uyğun sətri olmayan qrup gizlənir — boş tab-lar arasında gəzmək mənasızdır.
+            g.IsVisible = visible > 0;
+            g.MatchCount = visible;
+        }
     }
 
     /// <summary>
@@ -345,6 +410,37 @@ public partial class RootControlViewModel : ObservableObject
                 return;
             }
 
+            // ── VALİDASİYA — YAZMADAN ƏVVƏL, HAMISI BİRDƏN ───────────────────────
+            //
+            // <b>Nə sınmışdı:</b> kataloq hər parametr üçün Min/Max daşıyırdı, lakin onları
+            // HEÇ KİM yoxlamırdı — nə bu ekran, nə `SupabaseRootControlService.SetAsync`.
+            // Yəni Root `PIN_MAX_FAILED_ATTEMPTS = 0` yaza bilirdi və bundan sonra HEÇ KİM
+            // giriş edə bilmirdi; səhv isə yalnız istifadəçi şikayət edəndə üzə çıxırdı.
+            //
+            // <b>Niyə hamısı birdən yoxlanılır:</b> ilk səhvdə dayansaydıq, operator
+            // düzəldib yenidən basar, ikinci səhvi görər — 5 səhv = 5 dövr. İndi hamısı
+            // bir dəfəyə göstərilir.
+            //
+            // <b>Niyə heç biri yazılmır:</b> yarısı yazılıb yarısı yazılmasa, sistem
+            // bir-birinə zidd konfiqurasiya ilə qalardı (məs. min > max).
+            var invalid = dirty
+                .Select(r => (Row: r, Error: r.Descriptor.Validate(r.PendingValue)))
+                .Where(x => x.Error is not null)
+                .ToList();
+
+            if (invalid.Count > 0)
+            {
+                var detail = string.Join(
+                    Environment.NewLine,
+                    invalid.Select(x => $"  • {x.Row.TitleAz}: {x.Error}"));
+
+                StatusMessage = $"{invalid.Count} dəyər düzgün deyil — heç nə yazılmadı.";
+                ErrorDialog(
+                    $"Aşağıdakı dəyərlər qəbul edilmədi. HEÇ BİR parametr yazılmadı:{Environment.NewLine}{Environment.NewLine}{detail}",
+                    "Dəyərləri yoxlayın");
+                return;
+            }
+
             // Kritik: sistem-səviyyəli parametr dəyişikliyi üçün təsdiq tələb olunur.
             // Təsdiq mətnində ŞİRKƏT ADI var — səhv şirkətə yazmağın son qoruyucusu.
             var preview = string.Join("\n", dirty.Take(6).Select(r => $"  • {r.TitleAz} ({r.Key})"));
@@ -403,10 +499,47 @@ public partial class RootControlViewModel : ObservableObject
 
     private IEnumerable<RootParamRowViewModel> AllRows()
     {
-        foreach (var r in TimeAccess) yield return r;
-        foreach (var r in Fines) yield return r;
-        foreach (var r in Face) yield return r;
-        foreach (var r in System) yield return r;
+        foreach (var g in Groups)
+            foreach (var r in g.Rows)
+                yield return r;
+    }
+
+    /// <summary>
+    /// Bir qrupun sətirləri — testlər və diaqnostika üçün. Ekran <see cref="Groups"/>-dan
+    /// istifadə edir.
+    /// </summary>
+    public IEnumerable<RootParamRowViewModel> RowsOf(RootParamCategory category)
+        => Groups.Where(g => g.Category == category).SelectMany(g => g.Rows);
+
+    // ───────────────── üst kartlardakı sayğaclar ─────────────────
+    //
+    // Əvvəl kartlar dörd SABİT kateqoriyanın sətir sayını göstərirdi («Cərimə: 6») —
+    // bu, operatora heç nə demirdi, çünki rəqəm heç vaxt dəyişmirdi. İndi kartlar
+    // VƏZİYYƏTİ göstərir: nə qədər parametr idarə olunur, neçəsi yazılmamışdır,
+    // neçəsi səhvdir.
+
+    /// <summary>Paneldən idarə oluna bilən parametrlərin ÜMUMİ sayı.</summary>
+    public int TotalParameterCount => Groups.Sum(g => g.Rows.Count);
+
+    /// <summary>Bölmə (tab) sayı.</summary>
+    public int GroupCount => Groups.Count;
+
+    /// <summary>Dəyişdirilmiş, lakin hələ yazılmamış sətir sayı.</summary>
+    public int DirtyCount => AllRows().Count(r => r.IsDirty);
+
+    /// <summary>Hazırda səhv dəyər daşıyan sətir sayı — yazma bloklanır.</summary>
+    public int InvalidCount => AllRows().Count(r => r.HasValidationError);
+
+    /// <summary>
+    /// Sayğacları yeniləyir. Sətir dəyişikliyi <see cref="RootParamRowViewModel"/>-dən
+    /// gəldiyi üçün mərkəzi bir nöqtədən xəbər verilir.
+    /// </summary>
+    private void RefreshCounters()
+    {
+        OnPropertyChanged(nameof(TotalParameterCount));
+        OnPropertyChanged(nameof(GroupCount));
+        OnPropertyChanged(nameof(DirtyCount));
+        OnPropertyChanged(nameof(InvalidCount));
     }
 }
 
@@ -477,25 +610,51 @@ public partial class RootParamRowViewModel : ObservableObject
 
     /// <summary>
     /// K-21 — bu parametrin dəyişdirilməsi HƏQİQƏTƏN nəticə verirmi?
+    ///
     /// <para>
-    /// 235 Root parametrindən yalnız 43-ü kod tərəfindən oxunur. Qalanları burada görünür,
-    /// dəyişdirilir, bazaya yazılır — və heç nə baş vermir, heç bir xəta da verilmir.
-    /// İstifadəçi «gecikmə tolerantlığını 5 dəqiqə etdim» deyə bilər, halbuki həmin dəyər
-    /// heç yerdə oxunmur. Ona görə vəziyyət GİZLƏDİLMİR, ekranda AÇIQ göstərilir.
+    /// <b>Nə dəyişdi:</b> əvvəl kataloqda kodun oxumadığı açarlar var idi və bu bayraq
+    /// onları ekranda işarələyirdi. İndi <c>RootCatalogMatchesWiredLimitsTests</c> qapısı
+    /// belə açarın kataloqa DÜŞMƏSİNƏ imkan vermir — yəni bayraq normal halda HƏMİŞƏ
+    /// <c>true</c> olmalıdır. Saxlanılır, çünki o, qapının ikinci qatıdır: qapı testi
+    /// nədənsə söndürülsə, səhv ən azı ekranda görünəcək.
     /// </para>
     /// <para>
-    /// Sətir gizlədilmir, çünki dəyər bazada real olaraq saxlanılır və gələcək versiyada
-    /// qoşulanda qüvvəyə minəcək — istifadəçi onu indidən qura bilər, sadəcə nə vaxt
-    /// işləyəcəyini bilməlidir.
+    /// <b>İki oxu mexanizmi:</b> parametrlərin əksəriyyəti <c>ISystemLimits</c>-dən,
+    /// bir neçəsi isə birbaşa <c>IRootControlService</c>-dən oxunur (bax
+    /// <see cref="RootControlCatalog.ReadViaRootControlService"/>). Yalnız birincisinə
+    /// baxsaydıq, ikinci qrupa YANLIŞ «qoşulmayıb» xəbərdarlığı yazardıq.
     /// </para>
     /// </summary>
-    public bool IsWired => SystemLimitUsage.IsWired(Descriptor.Key);
+    public bool IsWired => RootControlCatalog.IsReadByCode(Descriptor.Key);
 
     /// <summary>Qoşulu olmayan parametr üçün izah — ToolTip-də göstərilir.</summary>
     public string? NotWiredNoticeAz => IsWired
         ? null
         : "Bu parametr hələ heç bir funksiyaya qoşulmayıb — dəyər saxlanılır, lakin " +
           "hazırda təsir göstərmir.";
+
+    /// <summary>Parametrin nəyə təsir etdiyi — dəyərin altında göstərilir.</summary>
+    public string? HelpAz => Descriptor.HelpAz;
+
+    /// <summary>İcazə verilən aralıq — «3–20» kimi; hüdud yoxdursa boş.</summary>
+    public string? RangeAz => (Descriptor.MinValue, Descriptor.MaxValue) switch
+    {
+        (null, null) => null,
+        (var min, null) => $"min {min}",
+        (null, var max) => $"maks {max}",
+        var (min, max) => $"{min} – {max}",
+    };
+
+    /// <summary>
+    /// Axtarış süzgəcindən keçirmi. Sətir SİLİNMİR, yalnız gizlədilir — silinsəydi,
+    /// yazılmamış dəyişikliklər süzgəc dəyişəndə itərdi.
+    /// </summary>
+    [ObservableProperty] private bool _isVisible = true;
+
+    /// <summary>Daxil edilmiş dəyərin səhvi (yoxdursa <c>null</c>) — sətrin altında qırmızı.</summary>
+    public string? ValidationErrorAz => Descriptor.Validate(PendingValue);
+
+    public bool HasValidationError => ValidationErrorAz is not null;
 
     /// <summary>Enum tipi üçün seçim variantları (CSV-dən split olunur).</summary>
     public IReadOnlyList<string>? EnumOptions => Descriptor.EnumOptionsCsv?.Split(',', StringSplitOptions.RemoveEmptyEntries);
@@ -511,5 +670,44 @@ public partial class RootParamRowViewModel : ObservableObject
         PendingValue = d.DefaultRaw;
     }
 
-    partial void OnPendingValueChanged(string? value) => IsDirty = value != CurrentValue;
+    partial void OnPendingValueChanged(string? value)
+    {
+        IsDirty = value != CurrentValue;
+        // Səhv YAZMA anında deyil, YAZARKƏN görünür — operator düyməyə basıb geri
+        // qayıtmaqdansa dərhal düzəldir.
+        OnPropertyChanged(nameof(ValidationErrorAz));
+        OnPropertyChanged(nameof(HasValidationError));
+    }
+}
+
+/// <summary>
+/// Bir parametr QRUPU (ekranda bir tab).
+/// <para>
+/// Qruplar kataloqdan hesablanır — bax <c>RootControlViewModel.Populate</c>. Ayrıca sinif
+/// olması ekranın <c>TabControl.ItemsSource</c> ilə data-driven qurulmasına imkan verir,
+/// yəni yeni qrup XAML dəyişikliyi tələb etmir.
+/// </para>
+/// </summary>
+public partial class RootParamGroupViewModel : ObservableObject
+{
+    public RootParamGroupViewModel(RootParamCategory category, string titleAz)
+    {
+        Category = category;
+        TitleAz = titleAz;
+    }
+
+    public RootParamCategory Category { get; }
+    public string TitleAz { get; }
+    public ObservableCollection<RootParamRowViewModel> Rows { get; } = new();
+
+    /// <summary>Axtarışda uyğun sətri olmayan qrup gizlənir.</summary>
+    [ObservableProperty] private bool _isVisible = true;
+
+    /// <summary>Axtarışa uyğun sətir sayı — tab başlığında göstərilir.</summary>
+    [ObservableProperty] private int _matchCount;
+
+    /// <summary>Tab başlığı: «Cərimə (6)».</summary>
+    public string HeaderAz => $"{TitleAz} ({(MatchCount > 0 ? MatchCount : Rows.Count)})";
+
+    partial void OnMatchCountChanged(int value) => OnPropertyChanged(nameof(HeaderAz));
 }
