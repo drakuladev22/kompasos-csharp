@@ -1277,6 +1277,23 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Infrastructure.Vendor.VendorDataSource>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IMasterAuthGuard,
                     KompasOS.Infrastructure.Vendor.CertificateMasterAuthGuard>();
+
+                // ─────────────────────────────────────────────────────────────────────
+                // LİSENZİYA ZƏNCİRİNİN SON HALQASI — panel MÜŞTƏRİ bazasına yazır.
+                //
+                // Əvvəl Master paneli statusu yalnız VENDOR bazasında dəyişirdi. Müştəri
+                // tətbiqi isə lisenziyanı ÖZ bazasından (`kompasos.license_tenants`)
+                // oxuyur — yəni «bloklandı» yalnız panelin ekranında görünürdü, müştəri
+                // işləməyə davam edirdi. İndi panel müştərinin bazasına qısa ömürlü
+                // bağlantı açıb sətri yeniləyir; müştəri oflayndırsa sifariş növbədə
+                // qalır və aşağıdakı işçi onu təkrar cəhd edir.
+                //
+                // Müştəri maşınında vendor DSN-i yoxdur: `VendorDataSource` istisna atır,
+                // işçi bunu görüb SAKİTCƏ dayanır (jurnalda bir sətir qalır).
+                // ─────────────────────────────────────────────────────────────────────
+                services.AddSingleton<KompasOS.Core.Interfaces.ITenantLicenseWriter,
+                    KompasOS.Infrastructure.Vendor.SupabaseTenantLicenseWriter>();
+                services.AddHostedService<KompasOS.Infrastructure.Vendor.TenantLicenseOutboxWorker>();
                 // Sertifikatdan Master kimliyini oxuyan port + panelin giriş nöqtəsi.
                 services.AddSingleton<KompasOS.Core.Interfaces.IVendorClientCertificate,
                     KompasOS.Infrastructure.Vendor.DpapiVendorClientCertificate>();

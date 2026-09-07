@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Application.Vendor;
 using KompasOS.Core.Domain.Vendor;
+using KompasOS.Core.Interfaces;
 using KompasOS.UI.Services;
 using KompasOS.UI.Views.Shared;
 using Microsoft.Extensions.Logging;
@@ -25,6 +26,7 @@ public partial class TenantSubscriptionListViewModel : ObservableObject
 {
     private readonly MasterLicensePanelUseCase _useCase;
     private readonly IMasterSession _session;
+    private readonly ITenantLicenseWriter _licenseWriter;
     private readonly ILogger<TenantSubscriptionListViewModel> _log;
 
     public ObservableCollection<TenantRowViewModel> All { get; } = new();
@@ -40,13 +42,25 @@ public partial class TenantSubscriptionListViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
+    /// <summary>
+    /// Seçilmiş müştərinin baza DSN-i. Operator onu bura yazır, panel isə şifrələyib
+    /// vendor bazasında saxlayır. <b>Ekranda maskalanmır</b> — istifadəçi onu özü yazır,
+    /// maskalamaq yazı səhvini tapılmaz edərdi; yazıldıqdan sonra sahə TƏMİZLƏNİR.
+    /// </summary>
+    [ObservableProperty] private string _endpointDsnInput = string.Empty;
+
+    /// <summary>Son çatdırılma cəhdlərinin qısa xülasəsi (paneldə «həqiqətən çatdımı?»).</summary>
+    [ObservableProperty] private string? _deliveryMessage;
+
     public TenantSubscriptionListViewModel(
         MasterLicensePanelUseCase useCase,
         IMasterSession session,
+        ITenantLicenseWriter licenseWriter,
         ILogger<TenantSubscriptionListViewModel> log)
     {
         _useCase = useCase;
         _session = session;
+        _licenseWriter = licenseWriter;
         _log = log;
     }
 
@@ -138,6 +152,13 @@ public partial class TenantSubscriptionListViewModel : ObservableObject
                 MasterOperationOutcome.InvalidState => "Aqreqat bu keçidi qəbul etmədi (bax audit).",
                 _ => "Naməlum nəticə.",
             };
+
+            // DÜRÜSTLÜK: «vendor tərəfdə yazıldı» ilə «müştəridə qüvvəyə mindi» EYNİ ŞEY
+            // DEYİL. Əvvəl panel yalnız birincini bilirdi və ikincini olmuş kimi göstərirdi.
+            DeliveryMessage = DescribePush(result.TenantPush);
+            if (result.TenantPush is { Outcome: not TenantLicensePushOutcome.Delivered })
+                StatusMessage += "  ⚠ müştəri bazasında HƏLƏ qüvvədə deyil.";
+
             await LoadAsync();
         }
         catch (Exception ex)
@@ -147,6 +168,90 @@ public partial class TenantSubscriptionListViewModel : ObservableObject
         }
         finally { IsBusy = false; }
     }
+
+    /// <summary>
+    /// Seçilmiş müştərinin baza ünvanını qeyd edir.
+    ///
+    /// <para>
+    /// <b>Bu addım olmadan lisenziya idarəsi işləmir:</b> panel müştərinin bazasına
+    /// yazmalıdır, ünvan isə heç yerdə saxlanılmırdı. DSN <b>SAHİB</b> rolu ilə
+    /// olmalıdır — `license_tenants` üzərində UPDATE siyasəti QƏSDƏN yoxdur ki,
+    /// müştəri özünü aça bilməsin.
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    private async Task RegisterEndpointAsync()
+    {
+        if (Selected is null) { StatusMessage = "Əvvəlcə bir tenant seçin."; return; }
+        if (_session.MasterActorId is not { } actor) { StatusMessage = "Master sessiyası bitib."; return; }
+        if (string.IsNullOrWhiteSpace(EndpointDsnInput))
+        {
+            StatusMessage = "Müştəri bazasının DSN-i boşdur.";
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            var reg = await _licenseWriter
+                .RegisterEndpointAsync(Selected.TenantId, EndpointDsnInput.Trim(), actor)
+                .ConfigureAwait(true);
+
+            EndpointDsnInput = string.Empty;   // sirr ekranda qalmasın
+            StatusMessage = reg.ReplacedPrevious
+                ? $"Ünvan yeniləndi: {reg.HostHint} (köhnəsi arxivə keçdi)."
+                : $"Ünvan qeyd olundu: {reg.HostHint}.";
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "RegisterEndpoint xətası");
+            StatusMessage = "Ünvan qeyd olunmadı — vendor bazasına yazmaq mümkün olmadı.";
+        }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>Seçilmiş müştəri üçün son çatdırılma cəhdlərini göstərir.</summary>
+    [RelayCommand]
+    private async Task ShowDeliveriesAsync()
+    {
+        if (Selected is null) { StatusMessage = "Əvvəlcə bir tenant seçin."; return; }
+
+        try
+        {
+            IsBusy = true;
+            var rows = await _licenseWriter.ListDeliveriesAsync(Selected.TenantId, 5).ConfigureAwait(true);
+            if (rows.Count == 0)
+            {
+                DeliveryMessage = "Bu müştəri üçün heç bir çatdırılma cəhdi yoxdur.";
+                return;
+            }
+
+            DeliveryMessage = string.Join("  ·  ", rows.Select(d =>
+                d.DeliveredAt is { } at
+                    ? $"{d.DesiredStatus} ✓ {at.LocalDateTime:MM-dd HH:mm}"
+                    : $"{d.DesiredStatus} ⏳ {d.Attempts} cəhd — {d.LastError ?? "səbəb yoxdur"}"));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "ListDeliveries xətası");
+            DeliveryMessage = "Çatdırılma tarixçəsi oxunmadı.";
+        }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Çatdırılma nəticəsini istifadəçi cümləsinə çevirir. <c>null</c> — bu əməliyyat
+    /// müştəri bazasına toxunmur.
+    /// </summary>
+    internal static string? DescribePush(TenantLicensePushResult? push) => push?.Outcome switch
+    {
+        null => null,
+        TenantLicensePushOutcome.Delivered => "✓ Müştəri bazasında qüvvəyə mindi.",
+        TenantLicensePushOutcome.Queued => "⏳ Müştəri əlçatan deyil — NÖVBƏDƏDİR, fon işçisi təkrar cəhd edir. " + push.MessageAz,
+        TenantLicensePushOutcome.NoEndpoint => "✗ Müştəri bazasının ünvanı qeyd olunmayıb — aşağıdakı sahəni doldurun.",
+        TenantLicensePushOutcome.Rejected => "✗ Müştəri bazası yazını RƏDD ETDİ. " + push.MessageAz,
+        _ => push.MessageAz,
+    };
 }
 
 public partial class TenantRowViewModel : ObservableObject

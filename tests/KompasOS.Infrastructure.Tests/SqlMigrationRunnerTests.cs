@@ -115,6 +115,9 @@ public class SqlMigrationRunnerTests
                 "002-announcement-date-range.sql",
                 "003-db-switch-and-reminders.sql",
                 "004-attendance-events.sql",
+                // Lisenziya zənciri (vendor cədvəlləri) — baza sxemindəki
+                // `vendor.enforce_vendor_append_only()`-dən asılıdır, ona görə SONDA.
+                "005-vendor-license-chain.sql",
             },
             names);
 

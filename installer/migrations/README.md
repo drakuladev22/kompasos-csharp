@@ -19,7 +19,8 @@ Supabase Dashboard → **SQL Editor**-dan icra olunur.
    ├─ 002-announcement-date-range  elan tarix aralığı
    ├─ 003-db-switch-and-reminders  db_endpoints, read_only_flags, offline_buffer,
    │                               payment_reminders_log, public_holidays
-   └─ 004-attendance-events.sql    attendance_events (kiosk hadisələri)
+   ├─ 004-attendance-events.sql    attendance_events (kiosk hadisələri)
+   └─ 005-vendor-license-chain     9 vendor cədvəli — lisenziya zəncirinin özəyi
 ```
 
 **`00-` (bir sıfır) QƏSDƏN `000-`-dan əvvəldir.** `SqlMigrationRunner` faylları
@@ -40,6 +41,7 @@ psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 001-late-arrival-fine.sql
 psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 002-announcement-date-range.sql
 psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 003-db-switch-and-reminders.sql
 psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 004-attendance-events.sql
+psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 005-vendor-license-chain.sql
 
 # 2) Tətbiq rolunun PAROLU — fayllarda YOXDUR (sirr mənbəyə yazılmır)
 psql "$OWNER_DSN" -c "ALTER ROLE kompasos_app WITH PASSWORD '…'"
@@ -80,7 +82,15 @@ FROM (VALUES ('db_endpoints'), ('read_only_flags'), ('offline_buffer'),
              ('attendance_events')) AS t(name)
 ORDER BY 1;
 
--- 4) RLS köməkçiləri (000) — gözlənilən: 2 sətir
+-- 4) Lisenziya zənciri (005). Gözlənilən: 9 sətir, hamısında mövcud = true
+SELECT t.name, to_regclass('vendor.' || t.name) IS NOT NULL AS mövcud
+FROM (VALUES ('tenant_subscriptions'), ('kill_switch_orders'), ('update_broadcasts'),
+             ('tenant_telemetry'), ('master_actors'), ('master_certificates'),
+             ('master_auth_events'), ('tenant_endpoints'),
+             ('tenant_license_outbox')) AS t(name)
+ORDER BY 1;
+
+-- 5) RLS köməkçiləri (000) — gözlənilən: 2 sətir
 SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'public' AND p.proname IN ('current_tenant_id','current_is_master')
 ORDER BY 1;
@@ -104,6 +114,7 @@ Tətbiqin özündən də: `KompasOS.UI.exe --dump-schema` → `%PROGRAMDATA%\Kom
 | `002-announcement-date-range.sql` | Elan tarix aralığı | ✅ tətbiq olunub |
 | `003-db-switch-and-reminders.sql` | 5 cədvəl: `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` | ⏳ **gözləyir** |
 | `004-attendance-events.sql` | `attendance_events` — kiosk davamiyyət hadisələrinin hədəf cədvəli | ⏳ **gözləyir** |
+| `005-vendor-license-chain.sql` | 9 vendor cədvəli: abunəlik, kill-switch, məcburi yeniləmə, telemetriya, Master kimliyi + **`tenant_endpoints`** (müştəri bazasının şifrəli ünvanı) və **`tenant_license_outbox`** (çatdırılma növbəsi) | ⏳ **gözləyir** |
 
 > **004 niyə ən vacibidir.** Bu cədvəl olmadan kiosk hadisələri (giriş / fasilə / çıxış)
 > bazaya **ümumiyyətlə düşmür** — `PostgresAttendanceEventLogger` `to_regclass` probu ilə
@@ -157,6 +168,72 @@ Eyni yoxlama üç köhnə faylda da qüsur tapdı:
 **Faylda NƏ YOXDUR:** istifadəçi məlumatı (işçilər, cərimələr, davamiyyət) və **parollar**
 (CLAUDE.md §5 — sirr mənbə koduna yazılmır). `system_limits` sətirləri də yaradılmır:
 defoltlar koddadır (`DefaultLimits`), Root paneli yalnız fərqi yazır.
+
+---
+
+## `005-vendor-license-chain.sql` — lisenziya zənciri
+
+**Niyə lazım oldu.** Master License Panel-in kodu tam yazılmışdı, lakin altındakı yeddi
+vendor cədvəli heç bir yerdə yaradılmırdı. Repozitoriyalar fail-closed işləyir — cədvəl
+yoxdursa `NotSupportedException` atırlar — yəni panel açılırdı, sonra **hər əməliyyat**
+istisna ilə dayanırdı. Müştərini bloklamaq/açmaq üçün baza sətrini əl ilə redaktə etmək
+lazım idi.
+
+### Arxitektura — «panel müştəri bazasına yazır»
+
+```
+   VENDOR bazası                          MÜŞTƏRİ bazası
+   ─────────────                          ──────────────
+   tenant_subscriptions   ── panel ──▶    kompasos.license_tenants
+   tenant_endpoints  (DSN, şifrəli)             ▲
+   tenant_license_outbox (növbə)                │
+                                         tətbiq buradan OXUYUR
+                                         (oflayn işləyir, vendora çıxmır)
+```
+
+Müştəri tətbiqi lisenziyanı **öz** bazasından oxuyur — bu yol qəsdən oflayndır və
+dəyişmir. Panel isə müştərinin bazasına qısa ömürlü bağlantı açıb sətri yeniləyir.
+
+### Operator axını
+
+1. **Ünvanı qeyd et.** Master paneldə müştərini seç → «Müştəri bazası» → DSN yaz →
+   «ÜNVANI QEYD ET». DSN **şifrələnib** (`AES-256-GCM`) `vendor.tenant_endpoints`-ə düşür;
+   paneldə yalnız `host:port` görünür.
+2. **Statusu dəyiş.** «AKTIVLƏŞDIR» / «GRACE UZAT» / «DEAKTIVLƏŞDIR».
+3. **Nəticəni oxu.** Panel iki fərqli şeyi ayırır:
+   - `✓ Müştəri bazasında qüvvəyə mindi` — yazı çatdı;
+   - `⏳ NÖVBƏDƏDİR` — müştəri əlçatan deyil, fon işçisi 2 dəqiqədən bir təkrar cəhd edir;
+   - `✗ RƏDD ETDİ` — bağlantı açıldı, yazı keçmədi (sxem yoxdur, rol sahib deyil).
+
+> **DSN SAHİB rolu ilə olmalıdır.** `kompasos.license_tenants` üzərində RLS aktivdir və
+> **UPDATE siyasəti qəsdən yoxdur** — müştərinin öz rolu (`kompasos_app`) lisenziyanı
+> dəyişə bilməməlidir, əks halda bloklanan müştəri özünü açardı. Yoxlanılıb: həmin rol
+> üçün `UPDATE` ümumiyyətlə qrant almayıb (`permission denied`), sətri isə yalnız öz
+> tenant GUC-u ilə OXUYA bilir.
+
+### Niyə outbox var
+
+Müştəri serveri hər an sönülü ola bilər. Növbə olmasa panel «bloklandı» deyər, müştəri isə
+işləməyə davam edərdi — yəni panel **yalan danışardı**. İndi sifariş
+`vendor.tenant_license_outbox`-da qalır, `TenantLicenseOutboxWorker` onu geometrik gecikmə
+ilə təkrar cəhd edir (`attempts` artdıqca interval böyüyür) və nəticə paneldə görünür.
+
+İşçi **yalnız vendor maşınında** işləyir: müştəri maşınında vendor DSN-i yoxdur, işçi bunu
+görüb bir sətir jurnal yazıb sakitcə dayanır.
+
+### Vendor DB-nin özü
+
+`VENDOR_DB_DSN` mühit dəyişəni və ya `%PROGRAMDATA%\KompasOS\vendor.dsn` (DPAPI ilə
+qorunmuş fayl). Heç biri yoxdursa vendor ekranları açıq xəta ilə dayanır — sükutla
+RAM-a düşmək kill-switch mexanizmini zərərsizləşdirərdi.
+
+Master aktoru və sertifikat barmaq izi əl ilə əlavə olunur:
+
+```sql
+INSERT INTO vendor.master_actors (id, display_name) VALUES (gen_random_uuid(), 'Vendor Root');
+INSERT INTO vendor.master_certificates (actor_id, thumbprint, subject)
+VALUES ('<actor-id>', '<SHA1-thumbprint>', 'CN=KompasOS Vendor');
+```
 
 ---
 

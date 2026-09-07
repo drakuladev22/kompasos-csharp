@@ -34,14 +34,22 @@ public sealed class MasterLicensePanelUseCase
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _localAudit;
     private readonly IVendorAuditLog _vendorAudit;
+    private readonly ITenantLicenseWriter? _licenseWriter;
 
+    /// <param name="licenseWriter">
+    /// Müştərinin ÖZ bazasına yazan port. <c>null</c> ötürülə bilər — testlər və
+    /// vendor DB-si qurulmamış mühitlər üçün. <b>Lakin null olduqda əməliyyat
+    /// «yayımlanmadı» kimi qaytarılır</b>, sükutla «oldu» sayılmır: müştəri tərəfi
+    /// lisenziyanı öz bazasından oxuyur və vendor sətri onun üçün görünmür.
+    /// </param>
     public MasterLicensePanelUseCase(
         IVendorSubscriptionRepository repo,
         IMasterAuthGuard masterAuth,
         IServerClock clock,
         IDomainEventDispatcher events,
         IAuditLog localAudit,
-        IVendorAuditLog vendorAudit)
+        IVendorAuditLog vendorAudit,
+        ITenantLicenseWriter? licenseWriter = null)
     {
         _repo = repo;
         _masterAuth = masterAuth;
@@ -49,6 +57,7 @@ public sealed class MasterLicensePanelUseCase
         _events = events;
         _localAudit = localAudit;
         _vendorAudit = vendorAudit;
+        _licenseWriter = licenseWriter;
     }
 
     // ─────────────────────────── LIST ─────────────────────────── //
@@ -93,7 +102,13 @@ public sealed class MasterLicensePanelUseCase
         await _events.DispatchAllAsync(subscription.CollectEvents(), ct).ConfigureAwait(false);
         await WriteDualAuditAsync($"master.status.changed:{newStatus}:{tenantId}", masterActorId, ct)
             .ConfigureAwait(false);
-        return new MasterOperationResult(MasterOperationOutcome.Ok, subscription);
+
+        // ZƏNCİRİN SON HALQASI. Vendor sətrini dəyişmək TƏK BAŞINA heç nə etmir —
+        // müştəri tətbiqi lisenziyanı ÖZ bazasından (`kompasos.license_tenants`)
+        // oxuyur. Bu addım olmadan paneldə «bloklandı» yazılır, müştəri isə
+        // işləməyə davam edirdi.
+        var push = await PushToTenantAsync(subscription, reason, masterActorId, ct).ConfigureAwait(false);
+        return new MasterOperationResult(MasterOperationOutcome.Ok, subscription, push);
     }
 
     // ─────────────────────────── FORCED UPDATE ─────────────────────────── //
@@ -212,10 +227,69 @@ public sealed class MasterLicensePanelUseCase
         await _events.DispatchAllAsync(events, ct).ConfigureAwait(false);
         await WriteDualAuditAsync($"master.kill_switch.executed:{order.TenantId}", masterActorId, ct)
             .ConfigureAwait(false);
-        return new KillSwitchIssueResult(MasterOperationOutcome.Ok, order);
+
+        // Kill-switch İCRASI müştəri tərəfində görünməlidir — əks halda «icra olundu»
+        // yalnız vendor bazasında qalar və müştəri normal işləməyə davam edərdi.
+        var push = await PushToTenantAsync(subscription, order.Reason, masterActorId, ct)
+            .ConfigureAwait(false);
+        return new KillSwitchIssueResult(MasterOperationOutcome.Ok, order, push);
     }
 
     // ─────────────────────────── köməkçilər ─────────────────────────── //
+
+    /// <summary>
+    /// Abunəlik vəziyyətini müştərinin öz bazasına yayır.
+    ///
+    /// <para>
+    /// <b>İstisna udulmur, lakin əməliyyatı da dağıtmır:</b> port özü şəbəkə xətasını
+    /// <c>Queued</c> kimi qaytarır (əlçatmaz müştəri gözlənilən haldır). Buraya
+    /// çatan istisna isə real proqram xətasıdır və yuxarıya buraxılır — sükutla
+    /// udmaq panelin «oldu» deməsi ilə eyni yalan olardı.
+    /// </para>
+    /// </summary>
+    private async Task<TenantLicensePushResult> PushToTenantAsync(
+        TenantSubscription subscription, string reason, Guid actorId, CancellationToken ct)
+    {
+        if (_licenseWriter is null)
+        {
+            return new TenantLicensePushResult(
+                TenantLicensePushOutcome.NoEndpoint,
+                "Müştəri bazasına yazma qurulmayıb — vendor DB-si konfiqurasiya olunmalıdır.");
+        }
+
+        var state = MapToTenantState(subscription.Status);
+        var push = new TenantLicensePush(
+            subscription.TenantId, state, subscription.NextCheckAt,
+            subscription.GraceDays, reason, actorId);
+
+        var result = await _licenseWriter.PushAsync(push, ct).ConfigureAwait(false);
+        await _localAudit.WriteAsync(
+            $"master.license.push:{subscription.TenantId}:{result.Outcome}", actorId, TenantScope.Root, ct)
+            .ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>
+    /// Vendor abunəliyinin BEŞ vəziyyəti → müştəri bazasının ÜÇ enum dəyəri.
+    ///
+    /// <para>
+    /// <b>Niyə <c>Expired</c> «deaktiv» DEYİL:</b> müddəti bitmiş lisenziya güzəşt
+    /// pəncərəsi ilə birlikdə işləyir — müştəri tərəfi <c>expires_at</c> +
+    /// <c>grace_period_days</c> hesabını özü aparır. <c>DEAKTIV</c> yazsaydıq güzəşt
+    /// pəncərəsi HEÇ VAXT işləməzdi və ödəniş gecikən müştəri dərhal bağlanardı.
+    /// </para>
+    /// </summary>
+    internal static TenantLicenseState MapToTenantState(TenantSubscriptionStatus status) => status switch
+    {
+        TenantSubscriptionStatus.Active => TenantLicenseState.Active,
+        TenantSubscriptionStatus.Grace => TenantLicenseState.PaymentPending,
+        TenantSubscriptionStatus.Expired => TenantLicenseState.PaymentPending,
+        TenantSubscriptionStatus.Blocked => TenantLicenseState.Deactivated,
+        TenantSubscriptionStatus.KillSwitched => TenantLicenseState.Deactivated,
+        // Yeni vəziyyət əlavə olunsa FAIL-CLOSED: naməlum statusu «aktiv» saymaq
+        // bloklanmış müştərini işlək saxlayardı.
+        _ => TenantLicenseState.Deactivated,
+    };
 
     private async Task EnsureMasterAsync(Guid actorId, CancellationToken ct)
     {
@@ -241,11 +315,23 @@ public enum MasterOperationOutcome
     InvalidState = 3,
 }
 
+/// <param name="Outcome">Vendor tərəfindəki əməliyyatın nəticəsi.</param>
+/// <param name="Subscription">Dəyişikliyi əks etdirən abunəlik.</param>
+/// <param name="TenantPush">
+/// Müştərinin ÖZ bazasına yazının nəticəsi. <c>null</c> — bu əməliyyat müştəri
+/// bazasına toxunmur (məs. siyahı, məcburi yeniləmə). Dolu olduqda çağıran onu
+/// istifadəçiyə GÖSTƏRMƏLİDİR: «vendor tərəfdə yazıldı» ilə «müştəridə qüvvəyə
+/// mindi» eyni şey deyil.
+/// </param>
 public sealed record MasterOperationResult(
-    MasterOperationOutcome Outcome, TenantSubscription? Subscription);
+    MasterOperationOutcome Outcome,
+    TenantSubscription? Subscription,
+    TenantLicensePushResult? TenantPush = null);
 
 public sealed record KillSwitchIssueResult(
-    MasterOperationOutcome Outcome, KillSwitchOrder? Order);
+    MasterOperationOutcome Outcome,
+    KillSwitchOrder? Order,
+    TenantLicensePushResult? TenantPush = null);
 
 /// <summary>
 /// SPEC bölmə 8 — Uzaq vendor DB-də immutable audit sətri portu.

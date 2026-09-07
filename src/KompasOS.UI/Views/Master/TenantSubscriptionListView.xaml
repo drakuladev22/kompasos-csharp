@@ -171,6 +171,49 @@
                                Foreground="{DynamicResource Text.Secondary}"
                                TextWrapping="Wrap"
                                Margin="0,8,0,0" />
+
+                    <Separator Margin="0,16" Background="{DynamicResource Bg.Surface}" />
+
+                    <!-- Lisenziya zəncirinin son halqası: status dəyişikliyi MÜŞTƏRİNİN öz
+                         bazasına yazılmalıdır, çünki müştəri tətbiqi lisenziyanı oradan oxuyur.
+                         Ünvan qeyd olunmayıbsa əməliyyat yalnız vendor tərəfdə qalır. -->
+                    <TextBlock Text="Müştəri bazası"
+                               Style="{StaticResource Text.SectionLabel}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,8"
+                               Text="DSN SAHİB rolu ilə olmalıdır: license_tenants üzərində UPDATE siyasəti qəsdən yoxdur ki, müştəri özünü aça bilməsin. Sətir şifrələnib saxlanılır." />
+                    <TextBox Text="{Binding EndpointDsnInput, UpdateSourceTrigger=PropertyChanged}"
+                             materialDesign:HintAssist.Hint="postgresql://postgres:parol@host:5432/postgres"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             FontFamily="{StaticResource Font.Mono}"
+                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                             Margin="0,0,0,8" />
+                    <Button Content="ÜNVANI QEYD ET"
+                            Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Command="{Binding RegisterEndpointCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Margin="0,0,0,8"
+                            Height="{StaticResource TouchTarget.Min}" />
+                    <Button Content="ÇATDIRILMA TARİXÇƏSİ"
+                            Style="{StaticResource Button.Ghost}"
+                            Command="{Binding ShowDeliveriesCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                            Height="{StaticResource TouchTarget.Min}" />
+
+                    <Border Background="{DynamicResource Bg.Surface}"
+                            CornerRadius="{StaticResource Radius.Md}"
+                            Padding="10" Margin="0,12,0,0"
+                            Visibility="{Binding DeliveryMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
+                        <TextBlock Text="{Binding DeliveryMessage}"
+                                   FontFamily="{StaticResource Font.Mono}"
+                                   FontSize="{StaticResource Font.Size.Sm}"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </Border>
                 </StackPanel>
             </materialDesign:Card>
         </Grid>

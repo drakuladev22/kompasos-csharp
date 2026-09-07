@@ -38,7 +38,7 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 ```
 ┌─ 1. Quraşdır ────────── KompasOS-Setup-1.0.0.exe   (admin hüququ ilə)
 │
-├─ 2. Baza sxemi ──────── --apply-migrations         (və ya SQL Editor: 00→004, §4)
+├─ 2. Baza sxemi ──────── --apply-migrations         (və ya SQL Editor: 00→005, §4)
 │                          SIRA MƏCBURİDİR (§4)
 │
 ├─ 3. Config ──────────── --onboard-config           (DSN + TenantId; pepper burada yaranır)
@@ -136,6 +136,7 @@ C:\ProgramData\KompasOS\logs\                    jurnallar
 | 2 | `installer/migrations/002-announcement-date-range.sql` | Elan tarix aralığı |
 | 3 | `installer/migrations/003-db-switch-and-reminders.sql` | `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` |
 | 4 | `installer/migrations/004-attendance-events.sql` | `attendance_events` — **kiosk davamiyyət hadisələrinin hədəf cədvəli** |
+| 5 | `installer/migrations/005-vendor-license-chain.sql` | **Lisenziya zənciri** — 9 vendor cədvəli (abunəlik, kill-switch, telemetriya, Master kimliyi) + müştəri bazasının şifrəli ünvanı və çatdırılma növbəsi |
 
 ### Bir əmrlə tətbiq et (tövsiyə edilən)
 
@@ -580,7 +581,7 @@ dotnet publish src\KompasOS.UI -c Release -r win-x64 --self-contained -o dist\Ko
 
 ### Quraşdırıcı nə daşıyır
 
-`.exe`-dən başqa: `migrations\` (00→004 + README + `tools/`), `docs\`
+`.exe`-dən başqa: `migrations\` (00→005 + README + `tools/`), `docs\`
 (FIRST_RUN_GUIDE, README, DATABASE_RLS_SETUP) və `scripts\`
 (provision-tenant, refresh-schema-contract, reset-user-data).
 Bunlarsız müştəri bazanı qura bilmirdi — fayllar yalnız git repo-da idi.
@@ -601,8 +602,8 @@ src/
   KompasOS.Infrastructure/  repozitoriyalar, Supabase/Postgres, 1C, təhlükəsizlik
   KompasOS.UI/              WPF — ekranlar, ViewModel-lər, naviqasiya
 tests/
-  KompasOS.Core.Tests/            1805 test
-  KompasOS.Infrastructure.Tests/   898 test
+  KompasOS.Core.Tests/            1818 test
+  KompasOS.Infrastructure.Tests/   912 test
   KompasOS.UI.Tests/               467 test
 installer/                  quraşdırıcı, miqrasiyalar, provisioning skriptləri
 docs/                       spesifikasiya, RLS quraşdırması, təhlükəsizlik modeli
