@@ -25,14 +25,82 @@ public sealed class FieldReportUseCase
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _audit;
 
+    /// <summary>
+    /// #61 — sahə hesabatının icazə qapıları.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>can_report_incident</c> və <c>can_conduct_store_audit</c>
+    /// kataloqda vardı, lakin bütün kod bazasında onlara bir dəfə də baxılmırdı. Use-case-in
+    /// yeganə qapısı <see cref="StoreScope"/> idi — yəni öz mağazasına çıxışı olan İSTƏNİLƏN
+    /// işçi audit hesabatını BAĞLAYA da bilərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>İki bayraq, iki fərqli iş:</b> bildirmək (satıcı da bacarır) ilə hesabatı
+    /// QƏRARA BAĞLAMAQ (yalnız idarəçi) eyni hüquq deyil. Ona görə təqdim iki bayraqdan
+    /// birini, icra/bağlama isə YALNIZ <c>can_conduct_store_audit</c>-i tələb edir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Şablon fərqi qapıda YOXDUR:</b> aqreqatın başlığındakı qayda («kod içində
+    /// <c>if report_type == "STORE_AUDIT"</c> olmamalıdır») burada da qorunur — icazə
+    /// hesabatın NÖVÜNƏ görə deyil, ƏMƏLİYYATA görə seçilir.
+    /// </para>
+    /// </summary>
+    private readonly IPermissionService _permissions;
+
+    /// <summary>
+    /// Ekran siyahısı. Qapı «bağlama» bayrağıdır: təqdim edən işçi öz hesabatını kioskda
+    /// görür, idarəetmə növbəsi isə audit aparana aiddir.
+    /// </summary>
+    public async Task<IReadOnlyList<FieldReport>> ListAsync(
+        StoreScope actorStoreScope, Guid tenantId, Guid actorId,
+        Guid? storeId = null, bool openOnly = true, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        if (storeId is Guid sid) actorStoreScope.Assert(sid, "field_report.list");
+
+        await RequireAsync(TenantScope.Create(tenantId), actorId,
+                           Permission.CanConductStoreAudit, "field_report.list", ct).ConfigureAwait(false);
+        return await _repo.ListAsync(tenantId, storeId, openOnly, ct: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Fail-closed qapı; rədd edilən cəhd audit-ə yazılır.</summary>
+    private async Task RequireAsync(
+        TenantScope scope, Guid actorId, Permission permission, string operation, CancellationToken ct)
+    {
+        if (await _permissions.HasPermissionAsync(scope, actorId, permission, ct).ConfigureAwait(false))
+            return;
+
+        await _audit.WriteAsync($"{operation}.denied", actorId, scope, ct).ConfigureAwait(false);
+        throw new UnauthorizedAccessException(
+            $"Bu əməliyyat üçün `{PermissionCatalog.DbKey(permission)}` icazəsi tələb olunur.");
+    }
+
+    /// <summary>Təqdim üçün İKİ bayraqdan biri kifayətdir — bax sinif daxilindəki əsaslandırma.</summary>
+    private async Task RequireReporterAsync(TenantScope scope, Guid actorId, CancellationToken ct)
+    {
+        if (await _permissions
+                .HasPermissionAsync(scope, actorId, Permission.CanReportIncident, ct).ConfigureAwait(false)
+            || await _permissions
+                .HasPermissionAsync(scope, actorId, Permission.CanConductStoreAudit, ct).ConfigureAwait(false))
+            return;
+
+        await _audit.WriteAsync("field_report.submit.denied", actorId, scope, ct).ConfigureAwait(false);
+        throw new UnauthorizedAccessException(
+            "Sahə hesabatı üçün `can_report_incident` və ya `can_conduct_store_audit` icazəsi tələb olunur.");
+    }
+
     public FieldReportUseCase(
         IFieldReportRepository repo, IServerClock clock,
-        IDomainEventDispatcher events, IAuditLog audit)
+        IDomainEventDispatcher events, IAuditLog audit,
+        IPermissionService permissions)
     {
         _repo = repo;
         _clock = clock;
         _events = events;
         _audit = audit;
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
     }
 
     // ─────────────────────────── SUBMIT ─────────────────────────── //
@@ -51,6 +119,7 @@ public sealed class FieldReportUseCase
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
         actorStoreScope.Assert(storeId, "field_report.submit");
+        await RequireReporterAsync(TenantScope.Create(tenantId), reportedBy, ct).ConfigureAwait(false);
         return await SubmitInternalAsync(tenantId, reportType, category, storeId, reportedBy, detail, items, photoRefs, minDetailLength, ct).ConfigureAwait(false);
     }
 
@@ -163,6 +232,8 @@ public sealed class FieldReportUseCase
         var loaded = await _repo.GetByIdAsync(tenantId, reportId, ct).ConfigureAwait(false);
         if (loaded is null) return new FieldReportResult(FieldReportOutcome.NotFound, null);
         actorStoreScope.Assert(loaded.StoreId, "field_report.close");
+        await RequireAsync(TenantScope.Create(tenantId), closedBy,
+                           Permission.CanConductStoreAudit, "field_report.close", ct).ConfigureAwait(false);
         return await CloseInternalAsync(tenantId, reportId, status, closedBy, note, minNoteLength, ct).ConfigureAwait(false);
     }
 

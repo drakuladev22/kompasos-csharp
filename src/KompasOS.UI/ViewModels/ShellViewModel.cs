@@ -275,6 +275,10 @@ public partial class ShellViewModel : ObservableObject
             org.Add(new NavItem("devices", "Cihazlar", "MonitorMultiple"));
         }
 
+        // #61 — sahə hesabatları (mağaza auditi + insident). Gündəlik əməliyyat işidir.
+        if (Has(Permission.CanConductStoreAudit))
+            daily.Add(new NavItem("field-reports", "Sahə Hesabatları", "ClipboardAlertOutline"));
+
         // #61 — performans qiymətləndirməsi.
         if (Has(Permission.CanConductPerformanceReview))
             people.Add(new NavItem("performance-reviews", "Performans", "StarCheckOutline"));

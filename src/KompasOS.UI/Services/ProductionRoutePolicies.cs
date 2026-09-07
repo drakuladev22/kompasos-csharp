@@ -201,6 +201,11 @@ public static class ProductionRoutePolicies
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
 
+        // #61 — sahə hesabatları. Qapı «bağlama» bayrağıdır (`can_conduct_store_audit`):
+        // bildirmək (satıcı da bacarır) ilə hesabatı QƏRARA BAĞLAMAQ eyni hüquq deyil.
+        new("field-reports", typeof(Views.FieldReports.FieldReportView),
+            RouteAccessPolicy.AnyOf(Permission.CanConductStoreAudit)),
+
         // #61 — performans qiymətləndirməsi. Bayraq «kim apara bilər», Strict Hierarchy
         // Guard isə «kimi» sualına cavab verir — hər iki qat use-case-dədir.
         new("performance-reviews", typeof(Views.Performance.PerformanceReviewView),

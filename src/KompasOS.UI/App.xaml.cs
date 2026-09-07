@@ -1195,6 +1195,13 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Staffing.StaffingPatternViewModel>();
                 // Növbə matrisi (blocker #8): use-case və REAL repozitoriya onsuz da
                 // qeydiyyatdaydı, YALNIZ ekran yox idi.
+                // #61 — sahə hesabatları: anbar + use-case + ekran (heç biri yox idi).
+                services.AddSingleton<KompasOS.Core.Interfaces.IFieldReportRepository,
+                                      KompasOS.Infrastructure.Database.SupabaseFieldReportRepository>();
+                services.AddSingleton<KompasOS.Core.Application.FieldReports.FieldReportUseCase>();
+                services.AddSingleton<KompasOS.UI.ViewModels.FieldReports.FieldReportViewModel>();
+                services.AddTransient<KompasOS.UI.Views.FieldReports.FieldReportView>();
+
                 // #61 — performans qiymətləndirmə ekranı.
                 services.AddSingleton<KompasOS.UI.ViewModels.Performance.PerformanceReviewViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Performance.PerformanceReviewView>();
