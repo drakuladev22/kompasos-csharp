@@ -268,6 +268,13 @@ public partial class ShellViewModel : ObservableObject
             org.Add(new NavItem("stores", "Filiallar", "StoreOutline"));
         }
 
+        // #43 — cihaz reyestri. Ayrıca `if`-dədir, çünki `can_manage_devices` filial/vəzifə
+        // reyestrindən FƏRQLİ bayraqdır: IT admini cihazları idarə edir, təşkilat skeletini yox.
+        if (Has(Permission.CanManageDevices))
+        {
+            org.Add(new NavItem("devices", "Cihazlar", "MonitorMultiple"));
+        }
+
         // Qayıdış təsdiqi — kamera operatorunun əsas iş yeri. Cərimə icmalından AYRI
         // səlahiyyətdir: operator təsdiq verir, cəriməyə isə HR/CEO baxır (vəzifə ayrılığı).
         //
@@ -403,6 +410,16 @@ public partial class ShellViewModel : ObservableObject
             people.Add(new NavItem("shift-matrix", "Növbə Matrisi", "CalendarMonthOutline"));
             people.Add(new NavItem("staffing", "Kadr Şablonu", "AccountMultipleCheckOutline"));
         }
+
+        // #23 — növbə dəyişmə təsdiq növbəsi. `CanApproveShiftSwap` AYRI bayraqdır:
+        // növbə planını quran adamla dəyişməni təsdiqləyən adam eyni olmaya bilər.
+        if (Has(Permission.CanApproveShiftSwap))
+            daily.Add(new NavItem("shift-swap-approvals", "Növbə Dəyişmə", "SwapHorizontalBold"));
+
+        // #29 — filial köçürmə təsdiqi. HR/CEO işidir, gündəlik mağaza işi deyil, ona görə
+        // «İnsanlar» qrupundadır.
+        if (Has(Permission.CanApproveTransferRequest))
+            people.Add(new NavItem("transfer-approvals", "Filial Köçürməsi", "AccountArrowRightOutline"));
         // #59 — MENYU QAPISI MARŞRUTDAN FƏRQLİ İDİ: marşrut
         // `AnyOf(CanManageShifts, CanViewEmployeeReports)` qəbul edir, menyu isə tamam
         // başqa flag-i (`CanFillDailyAttendance`) tələb edirdi. Admin və HR Admin ekrana

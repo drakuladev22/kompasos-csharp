@@ -1,0 +1,97 @@
+<UserControl x:Class="KompasOS.UI.Views.Shifts.ShiftSwapApprovalView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+            <materialDesign:PackIcon Kind="SwapHorizontalBold" Width="28" Height="28"
+                                     Foreground="{DynamicResource Accent.Primary}"
+                                     VerticalAlignment="Center" />
+            <TextBlock Text="Növbə Dəyişmə Təsdiqi" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}"
+                       VerticalAlignment="Center" Margin="12,0,0,0" />
+        </StackPanel>
+
+        <!-- İdarəetmə paneli -->
+        <materialDesign:Card Grid.Row="1" Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}" Margin="0,0,0,12">
+            <WrapPanel>
+                <ComboBox Width="200" Margin="0,0,12,8"
+                          materialDesign:HintAssist.Hint="Filial"
+                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                          ItemsSource="{Binding Stores}"
+                          SelectedItem="{Binding SelectedStore}"
+                          DisplayMemberPath="Name" />
+
+                <Button Content="TƏSDİQLƏ" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                        Command="{Binding ApproveCommand}" />
+
+                <TextBox Width="240" Margin="0,0,8,8"
+                         materialDesign:HintAssist.Hint="Rədd səbəbi (ən azı 10 simvol)"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         Text="{Binding DecisionReason, UpdateSourceTrigger=PropertyChanged}" />
+
+                <Button Content="RƏDD ET" Style="{StaticResource Button.Ghost}" Margin="0,0,12,8"
+                        Command="{Binding RejectCommand}" />
+
+                <TextBox Width="220" Margin="0,0,8,8"
+                         materialDesign:HintAssist.Hint="Menecer qeydi (təsdiq DEYİL)"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         Text="{Binding ManagerNote, UpdateSourceTrigger=PropertyChanged}" />
+
+                <Button Content="QEYD ƏLAVƏ ET" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                        Command="{Binding AttachNoteCommand}"
+                        ToolTip="Tövsiyə yazır — sorğunun statusunu DƏYİŞMİR" />
+
+                <Button Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"
+                        Command="{Binding LoadCommand}" ToolTip="Yenilə">
+                    <materialDesign:PackIcon Kind="Refresh" />
+                </Button>
+            </WrapPanel>
+        </materialDesign:Card>
+
+        <!-- Növbə -->
+        <materialDesign:Card Grid.Row="2" Padding="0"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}">
+            <DataGrid ItemsSource="{Binding Requests}"
+                      SelectedItem="{Binding SelectedRequest}"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal"
+                      CanUserAddRows="False"
+                      Background="Transparent"
+                      Foreground="{DynamicResource Text.Primary}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="*" />
+                    <DataGridTextColumn Header="Hədəf tarix" Binding="{Binding TargetDateText}" Width="110" />
+                    <DataGridTextColumn Header="Səbəb" Binding="{Binding Reason}" Width="2*" />
+                    <DataGridTextColumn Header="Menecer qeydi" Binding="{Binding ManagerNote}" Width="2*" />
+                    <DataGridTextColumn Header="Göndərilib" Binding="{Binding CreatedText}" Width="130" />
+                    <DataGridTextColumn Header="Gözləyir (gün)" Binding="{Binding WaitingDays}" Width="110" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </materialDesign:Card>
+
+        <!-- Vəziyyət sətri -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
+            <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                         IsIndeterminate="True" Width="18" Height="18" Margin="0,0,10,0"
+                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Text="{Binding StatusMessage}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+    </Grid>
+</UserControl>

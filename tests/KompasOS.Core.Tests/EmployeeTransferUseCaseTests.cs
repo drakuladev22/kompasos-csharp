@@ -99,7 +99,7 @@ public class EmployeeTransferUseCaseTests
         TimeTrustLevel trust = TimeTrustLevel.ServerVerified)
     {
         return new EmployeeTransferUseCase(repo,
-            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit());
+            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit(), AlwaysAllowPermissions.Instance);
     }
 
     private sealed class Repo : IEmployeeTransferRepository

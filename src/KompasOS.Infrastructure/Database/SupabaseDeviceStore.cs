@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -188,6 +189,162 @@ public sealed class SupabaseDeviceStore : TenantScopedRepositoryBase, IDeviceSto
         var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         if (affected == 0)
             _log.LogWarning("DEVICE_APPROVE_NOOP id={Id} — cihaz yoxdur və ya artıq təsdiqlənib/bloklanıb.", deviceId);
+        return affected > 0;
+    }
+
+    // ══════════════════ #43 — idarəetmə səthi ══════════════════
+    //
+    // Hər üç yazma əməliyyatı EYNİ naxışdadır: tenant süzgəci SQL-dədir (RLS-ə ƏLAVƏ qat),
+    // dəyişmiş sətir sayı sıfırdırsa açıq `false` qaytarılır və səbəb loglanır. Səssiz `true`
+    // qaytarmaq ekranda «bloklandı» yazardı, cihaz isə işləməyə davam edərdi.
+
+    /// <summary>
+    /// Kirayəçinin cihaz reyestri. <c>ORDER BY</c> status prioriteti ilədir: təsdiq gözləyənlər
+    /// ƏN ÜSTDƏ — ekranın yeganə TƏCİLİ işi odur; siyahının dibində qalsaydı yeni kassa PC-si
+    /// günlərlə gözləyə bilərdi.
+    /// </summary>
+    public async Task<IReadOnlyList<DeviceListRow>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) return Array.Empty<DeviceListRow>();   // oxu yolu — DSN yoxdursa boş normaldır.
+
+        var tenantId = await GetConfiguredTenantAsync(cancellationToken).ConfigureAwait(false);
+        var scope = tenantId is Guid t ? TenantScope.Create(t) : TenantScope.Root;
+
+        await using var session = await src.OpenScopedAsync(scope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT id, short_code, machine_name, device_name, device_type, status,
+                   store_id, registered_at, last_seen_at, block_reason,
+                   (pending_fingerprint IS NOT NULL AND pending_fingerprint <> '') AS has_pending
+              FROM kompasos.registered_devices
+             WHERE (@t::uuid IS NULL OR tenant_id = @t)
+             ORDER BY CASE status
+                        WHEN 'PENDING_APPROVAL' THEN 0
+                        WHEN 'BLOCKED'          THEN 1
+                        ELSE 2
+                      END,
+                      registered_at DESC", session.Connection);
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = (object?)tenantId ?? DBNull.Value;
+
+        var rows = new List<DeviceListRow>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(new DeviceListRow(
+                Id: reader.GetGuid(0),
+                ShortCode: reader.IsDBNull(1) ? string.Empty : reader.GetString(1),
+                MachineName: reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+                DeviceName: reader.IsDBNull(3) ? string.Empty : reader.GetString(3),
+                DeviceType: reader.IsDBNull(4) ? string.Empty : reader.GetString(4),
+                Status: reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
+                StoreId: reader.IsDBNull(6) ? null : reader.GetGuid(6),
+                RegisteredAt: reader.GetFieldValue<DateTimeOffset>(7),
+                LastSeenAt: reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8),
+                BlockReason: reader.IsDBNull(9) ? string.Empty : reader.GetString(9),
+                HasPendingFingerprint: !reader.IsDBNull(10) && reader.GetBoolean(10)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Bloklama. <c>store_id</c> QƏSDƏN saxlanılır: cihaz bərpa olunanda hansı filiala aid
+    /// olduğu bilinməlidir, əks halda admin onu yenidən əl ilə tapmalı olardı.
+    /// </summary>
+    public async Task<bool> BlockAsync(
+        Guid deviceId, string reason, CancellationToken cancellationToken = default)
+    {
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — cihaz bloklaması yazıla bilmədi.");
+
+        var tenantId = await GetConfiguredTenantAsync(cancellationToken).ConfigureAwait(false);
+        var scope = tenantId is Guid t ? TenantScope.Create(t) : TenantScope.Root;
+
+        await using var session = await src.OpenScopedAsync(scope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.registered_devices
+               SET status       = 'BLOCKED',
+                   block_reason = @reason,
+                   updated_at   = now()
+             WHERE id      = @id
+               AND status <> 'BLOCKED'
+               AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = deviceId;
+        cmd.Parameters.Add("@reason", NpgsqlDbType.Text).Value = reason ?? string.Empty;
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = (object?)tenantId ?? DBNull.Value;
+
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (affected == 0)
+            _log.LogWarning("DEVICE_BLOCK_NOOP id={Id} — cihaz yoxdur və ya artıq bloklanıb.", deviceId);
+        return affected > 0;
+    }
+
+    /// <summary>
+    /// Bərpa. Hədəf status <b>şərtlidir</b>: filialı olan cihaz <c>ACTIVE</c>, olmayan isə
+    /// <c>PENDING_APPROVAL</c> olur — DB CHECK-i (<c>status &lt;&gt; 'ACTIVE' OR store_id IS NOT NULL</c>)
+    /// əks halda UPDATE-i rədd edərdi və admin izahsız xəta görərdi.
+    /// </summary>
+    public async Task<bool> ReactivateAsync(Guid deviceId, CancellationToken cancellationToken = default)
+    {
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — cihaz bərpası yazıla bilmədi.");
+
+        var tenantId = await GetConfiguredTenantAsync(cancellationToken).ConfigureAwait(false);
+        var scope = tenantId is Guid t ? TenantScope.Create(t) : TenantScope.Root;
+
+        await using var session = await src.OpenScopedAsync(scope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.registered_devices
+               SET status       = CASE WHEN store_id IS NULL THEN 'PENDING_APPROVAL' ELSE 'ACTIVE' END,
+                   block_reason = '',
+                   updated_at   = now()
+             WHERE id     = @id
+               AND status = 'BLOCKED'
+               AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = deviceId;
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = (object?)tenantId ?? DBNull.Value;
+
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (affected == 0)
+            _log.LogWarning("DEVICE_REACTIVATE_NOOP id={Id} — cihaz yoxdur və ya bloklanmayıb.", deviceId);
+        return affected > 0;
+    }
+
+    /// <summary>
+    /// DEVICE-1 — müşahidə olunan yeni aparat izini əsas izə köçürür. Cihaz bu axında
+    /// BLOKLANMIR (bax <c>RegisteredDevice</c> başlığı): yanlış xəbərdarlıq əbədi qalmasın deyə
+    /// qərarı admin verir.
+    /// </summary>
+    public async Task<bool> AcceptFingerprintAsync(Guid deviceId, CancellationToken cancellationToken = default)
+    {
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — aparat izi qəbulu yazıla bilmədi.");
+
+        var tenantId = await GetConfiguredTenantAsync(cancellationToken).ConfigureAwait(false);
+        var scope = tenantId is Guid t ? TenantScope.Create(t) : TenantScope.Root;
+
+        await using var session = await src.OpenScopedAsync(scope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.registered_devices
+               SET hardware_fingerprint = pending_fingerprint,
+                   pending_fingerprint  = NULL,
+                   updated_at           = now()
+             WHERE id = @id
+               AND pending_fingerprint IS NOT NULL
+               AND pending_fingerprint <> ''
+               AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = deviceId;
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = (object?)tenantId ?? DBNull.Value;
+
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (affected == 0)
+            _log.LogWarning("DEVICE_FINGERPRINT_ACCEPT_NOOP id={Id} — gözləyən iz yoxdur.", deviceId);
         return affected > 0;
     }
 

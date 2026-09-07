@@ -77,7 +77,7 @@ public class EmployeeTransferStoreScopeTests
     }
 
     private static EmployeeTransferUseCase MakeUc() =>
-        new(new InMemoryRepo(), new FakeClock(), new NoopEvents(), new NoopAudit());
+        new(new InMemoryRepo(), new FakeClock(), new NoopEvents(), new NoopAudit(), AlwaysAllowPermissions.Instance);
 
     private sealed class InMemoryRepo : IEmployeeTransferRepository
     {

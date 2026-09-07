@@ -67,7 +67,7 @@ public class DeviceRegistrationStoreScopeTests
     }
 
     private static DeviceRegistrationUseCase MakeUc() =>
-        new(new FakeDevices(), new FakeRoot(), new NoopAudit());
+        new(new FakeDevices(), new FakeRoot(), new NoopAudit(), AlwaysAllowPermissions.Instance);
 
     private sealed class FakeDevices : IDeviceStore
     {

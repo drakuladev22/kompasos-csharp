@@ -1194,6 +1194,17 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Staffing.StaffingPatternViewModel>();
                 // Növbə matrisi (blocker #8): use-case və REAL repozitoriya onsuz da
                 // qeydiyyatdaydı, YALNIZ ekran yox idi.
+                // #29 — filial köçürmə təsdiq ekranı.
+                services.AddSingleton<KompasOS.UI.ViewModels.Employees.TransferApprovalViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Employees.TransferApprovalView>();
+
+                // #23 — növbə dəyişmə təsdiq ekranı.
+                services.AddSingleton<KompasOS.UI.ViewModels.Shifts.ShiftSwapApprovalViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Shifts.ShiftSwapApprovalView>();
+
+                // #43 — cihaz reyestri ekranı.
+                services.AddSingleton<KompasOS.UI.ViewModels.Devices.DeviceManagementViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Devices.DeviceManagementView>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Shifts.ShiftMatrixViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Shifts.ShiftMatrixView>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Compliance.DocumentComplianceViewModel>();

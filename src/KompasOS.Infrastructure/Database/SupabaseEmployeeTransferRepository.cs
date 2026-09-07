@@ -67,6 +67,42 @@ public sealed class SupabaseEmployeeTransferRepository : TenantScopedRepositoryB
         ORDER BY r.created_at DESC
         LIMIT 1";
 
+    /// <summary>
+    /// #29 təsdiq növbəsi. Süzgəc <b>hər iki</b> filiala baxır (<c>from</c> VƏ <c>to</c>) —
+    /// yalnız mənbəyə baxsaydıq, işçini QƏBUL EDƏN filialın meneceri sorğunu görməzdi.
+    /// </summary>
+    internal static readonly string ListPendingSql = SelectColumns + @"
+        WHERE r.status::text = 'PENDING_APPROVAL'
+          AND (@t::uuid IS NULL OR r.tenant_id = @t)
+          AND (@s::uuid IS NULL OR r.from_store_id = @s OR r.to_store_id = @s)
+        ORDER BY r.created_at";
+
+    public async Task<IReadOnlyList<EmployeeTransferRequest>> ListPendingAsync(
+        Guid tenantId, Guid? storeId = null, CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+        {
+            // Oxu yolu — DSN yoxdursa boş siyahı normaldır, lakin SƏSSİZ deyil: təsdiqçi
+            // «sorğu yoxdur» görəndə səbəbin konfiqurasiya olduğunu jurnaldan tapa bilməlidir.
+            _log.LogWarning("TRANSFER_INBOX_NO_DSN — Postgres bağlantısı konfiqurasiya olunmayıb.");
+            return Array.Empty<EmployeeTransferRequest>();
+        }
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(ListPendingSql, session.Connection);
+        AddTenant(cmd, scope);
+        cmd.Parameters.Add("@s", NpgsqlDbType.Uuid).Value = (object?)storeId ?? DBNull.Value;
+
+        var rows = new List<EmployeeTransferRequest>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false)) rows.Add(ReadRequest(reader));
+        return rows;
+    }
+
     public async Task<EmployeeTransferRequest?> GetByIdAsync(
         Guid tenantId, Guid requestId, CancellationToken ct = default)
     {

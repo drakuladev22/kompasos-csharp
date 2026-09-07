@@ -201,6 +201,20 @@ public static class ProductionRoutePolicies
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
 
+        // #29 — filial köçürmə təsdiq növbəsi.
+        new("transfer-approvals", typeof(Views.Employees.TransferApprovalView),
+            RouteAccessPolicy.AnyOf(Permission.CanApproveTransferRequest)),
+
+        // #23 — növbə dəyişmə təsdiq növbəsi. Qapı use-case ilə EYNİ bayraqdadır
+        // (`can_approve_shift_swap`): menyuda görünən element həmişə açıla bilməlidir.
+        new("shift-swap-approvals", typeof(Views.Shifts.ShiftSwapApprovalView),
+            RouteAccessPolicy.AnyOf(Permission.CanApproveShiftSwap)),
+
+        // #43 — cihaz reyestri. `can_manage_devices` MƏHZ bu ekranın bayrağıdır; use-case
+        // siyahını da onunla qoruyur, yəni «görmək = səlahiyyət» hər iki qatda eynidir.
+        new("devices", typeof(Views.Devices.DeviceManagementView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageDevices)),
+
         // Filial reyestri. Kataloqda mağaza üçün ayrıca flag YOXDUR; `can_manage_positions`
         // seçilib — o, təşkilat skeletini quran ROOT_CEO hardlock-lu flag-dir, yəni HR_Admin
         // və ya Mağaza Menecerinə deleqasiya oluna bilmir (menecer öz filialının qurşağını

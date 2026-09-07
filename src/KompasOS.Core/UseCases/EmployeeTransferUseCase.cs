@@ -24,14 +24,60 @@ public sealed class EmployeeTransferUseCase
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _audit;
 
+    /// <summary>
+    /// #29 — <c>can_approve_transfer_request</c> qapısı.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> təsdiq/rədd yolu YALNIZ <see cref="StoreScope"/> yoxlayırdı, yəni
+    /// hər iki filiala çıxışı olan İSTƏNİLƏN aktor (məsələn <c>AllStores</c> scope-lu bir
+    /// hesab) köçürməni təsdiqləyə bilərdi — flag kataloqda vardı, kod isə ona heç vaxt
+    /// baxmırdı. Ekran əlavə edildiyi anda bu, real istismar səthinə çevrilərdi.
+    /// </para>
+    /// </summary>
+    private readonly IPermissionService _permissions;
+
     public EmployeeTransferUseCase(
         IEmployeeTransferRepository repo, IServerClock clock,
-        IDomainEventDispatcher events, IAuditLog audit)
+        IDomainEventDispatcher events, IAuditLog audit,
+        IPermissionService permissions)
     {
         _repo = repo;
         _clock = clock;
         _events = events;
         _audit = audit;
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
+    }
+
+    /// <summary>
+    /// Təsdiq gözləyən köçürmə sorğuları. Səlahiyyət yoxdursa AÇIQ istisna atılır (fail-closed) —
+    /// boş siyahı «sorğu yoxdur» kimi oxunardı və təsdiqçi gözləməyə davam edərdi.
+    /// </summary>
+    public async Task<IReadOnlyList<EmployeeTransferRequest>> PendingInboxAsync(
+        StoreScope actorStoreScope, Guid tenantId, Guid actorId, Guid? storeId = null,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        if (storeId is Guid sid) actorStoreScope.Assert(sid, "transfer.inbox");
+
+        await RequireApproverAsync(TenantScope.Create(tenantId), actorId, "transfer.inbox", ct)
+            .ConfigureAwait(false);
+        return await _repo.ListPendingAsync(tenantId, storeId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Təsdiq səlahiyyəti qapısı. Rədd edilən cəhd audit-ə yazılır: səlahiyyətsiz təsdiq
+    /// cəhdi anti-fraud siqnalıdır və sükutla itməməlidir.
+    /// </summary>
+    private async Task RequireApproverAsync(
+        TenantScope scope, Guid actorId, string operation, CancellationToken ct)
+    {
+        if (await _permissions
+            .HasPermissionAsync(scope, actorId, Permission.CanApproveTransferRequest, ct)
+            .ConfigureAwait(false)) return;
+
+        await _audit.WriteAsync($"{operation}.denied", actorId, scope, ct).ConfigureAwait(false);
+        throw new UnauthorizedAccessException(
+            "Filial köçürməsi üçün `can_approve_transfer_request` icazəsi tələb olunur.");
     }
 
     /// <summary>
@@ -171,6 +217,8 @@ public sealed class EmployeeTransferUseCase
         if (loaded is null) return new TransferResult(TransferOutcome.NotFound, null);
         actorStoreScope.Assert(loaded.FromStoreId, "transfer.approve");
         actorStoreScope.Assert(loaded.ToStoreId, "transfer.approve");
+        await RequireApproverAsync(TenantScope.Create(tenantId), approverId, "transfer.approve", ct)
+            .ConfigureAwait(false);
         return await ApproveInternalAsync(tenantId, requestId, approverId, ct).ConfigureAwait(false);
     }
 
@@ -216,6 +264,8 @@ public sealed class EmployeeTransferUseCase
         if (loaded is null) return new TransferResult(TransferOutcome.NotFound, null);
         actorStoreScope.Assert(loaded.FromStoreId, "transfer.reject");
         actorStoreScope.Assert(loaded.ToStoreId, "transfer.reject");
+        await RequireApproverAsync(TenantScope.Create(tenantId), approverId, "transfer.reject", ct)
+            .ConfigureAwait(false);
         return await RejectInternalAsync(tenantId, requestId, approverId, reason, ct).ConfigureAwait(false);
     }
 
