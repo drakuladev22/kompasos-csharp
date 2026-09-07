@@ -51,6 +51,22 @@ public sealed class LeaveRequest : AggregateRoot
     public static int NormalizeDualControlThreshold(int thresholdMinutes) =>
         thresholdMinutes > 0 ? thresholdMinutes : DefaultDualControlThresholdMinutes;
 
+    /// <summary>
+    /// İkinci təsdiqin gözləmə taymautu (<c>DUAL_CONTROL_APPROVAL_TIMEOUT_MINUTES</c>)
+    /// üçün SPEC defoltu — <see cref="Domain.Policies.DefaultLimits"/> ilə eyni rəqəm.
+    /// </summary>
+    public const int DefaultDualControlApprovalTimeoutMinutes = 480;
+
+    /// <summary>Ötürülmüş taymautu normallaşdırır — qüsurlu (≤0) dəyər SPEC defoltuna düşür.
+    /// <para>
+    /// Sıfır taymaut «gözləmə müddəti bitib» mənasına gəlirdi: <c>WaitingMinutes</c> həmişə
+    /// ≥ 0 olduğu üçün <c>waiting &lt; 0</c> heç vaxt doğru olmur və HƏR gözləyən düzəliş
+    /// təsdiq anında ləğv edilirdi. Root parametri boş/qüsurlu qalanda (oxucu parse
+    /// xətasında 0 qaytarır) vaxt düzəlişi yolu tamamilə ölürdü.
+    /// </para></summary>
+    public static int NormalizeDualControlApprovalTimeout(int timeoutMinutes) =>
+        timeoutMinutes > 0 ? timeoutMinutes : DefaultDualControlApprovalTimeoutMinutes;
+
     private LeaveRequest(
         Guid id, Guid tenantId, Guid employeeId, Guid storeId,
         DateTimeOffset requestedTime, Guid? leaveTypeId, int allowanceMinutes, bool ntpVerified)
@@ -393,6 +409,10 @@ public sealed class LeaveRequest : AggregateRoot
     public bool ExpireOverride(DateTimeOffset now, int timeoutMinutes)
     {
         RequireUtc(now, nameof(now));
+        // Sıfır/mənfi hədd «dərhal ləğv et» YOX, «ləğv etmə» deməlidir: `WaitingMinutes`
+        // həmişə ≥ 0 olduğu üçün 0 taymaut hər gözləyən düzəlişi məhv edərdi. Çağıran
+        // tərəf onsuz da normallaşdırır — bu, ikinci qatdır (CLAUDE.md «qayda İKİ yerdə»).
+        if (timeoutMinutes <= 0) return false;
         if (Override is not { IsPendingApproval: true } over) return false;
         var waiting = over.WaitingMinutes(now);
         if (waiting < timeoutMinutes) return false;

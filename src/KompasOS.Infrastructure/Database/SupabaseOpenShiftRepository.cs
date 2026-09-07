@@ -175,6 +175,11 @@ public sealed class SupabaseOpenShiftRepository : TenantScopedRepositoryBase, IO
                 "Postgres bağlantısı konfiqurasiya olunmayıb — açıq növbə tutula bilmədi.");
 
         await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+
+        // `posted_by <> @e` — «elanı açan onu özü tuta bilməz» qaydasının İKİNCİ qatı
+        // (CLAUDE.md §5: hər qayda iki yerdə). ƏSAS qapı use-case-dədir və orada rədd
+        // ayrıca `SelfClaimForbidden` kodu ilə izah olunur; burada rowcount=0 «başqası
+        // qabaqladı» ilə qarışardı, ona görə bu sətir yalnız yarış müdafiəsidir.
         await using var cmd = new NpgsqlCommand(@"
             UPDATE kompasos.open_shift_postings
                SET status     = 'CLAIMED',
@@ -183,6 +188,7 @@ public sealed class SupabaseOpenShiftRepository : TenantScopedRepositoryBase, IO
                    updated_at = now()
              WHERE id = @id
                AND status = 'OPEN'
+               AND (posted_by IS NULL OR posted_by <> @e)
                AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = postingId;
         cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;

@@ -303,6 +303,18 @@ public sealed class ShiftSwapUseCase
             return new ShiftSwapResult(ShiftSwapOutcome.PermissionDenied, request);
         }
 
+        // KÖHNƏLMİŞ SORĞU QAPISI. Göndərmə yolunda (`SubmitInternalAsync`) keçmiş tarix
+        // rədd edilir, qərar yolunda isə yoxlama YOX idi: bir həftə növbədə qalmış sorğu
+        // təsdiqlənəndə `ApplyAssignmentAsync` ARTIQ İŞLƏNMİŞ günü istirahət gününə
+        // çevirirdi. Bu, sadəcə təqvim səhvi deyil — həmin günün gecikmə hesablamasının
+        // istinad nöqtəsi (planlaşdırılmış başlanğıc) itir və cərimə səhv hesablanır.
+        // Sərhəd `<`-dir (`<=` DEYİL): hədəf günün ÖZÜ hələ qanuni təsdiq günüdür.
+        if (request.TargetDate < DateOnly.FromDateTime(now.UtcDateTime))
+        {
+            await _audit.WriteAsync("swap.approve.past_date", approverId, scope, ct).ConfigureAwait(false);
+            return new ShiftSwapResult(ShiftSwapOutcome.PastDate, request);
+        }
+
         try { request.Approve(approverId, now); }
         catch (InvalidOperationException)
         {

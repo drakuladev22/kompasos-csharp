@@ -78,8 +78,14 @@ public class OpenShiftMarketUseCaseTests
     {
         var uc = MakeUc(new Repo());
         var r = await uc.ClaimAsync(Tenant, Guid.NewGuid(), EmpA);
-        // Repo TryClaim false, sonra GetById null → RaceLost + null Posting
-        Assert.Equal(OpenShiftOutcome.RaceLost, r.Outcome);
+
+        // Əvvəl bu hal `RaceLost` qaytarırdı: elan oxunmadan birbaşa şərti UPDATE gedirdi,
+        // rowcount=0 isə «başqası qabaqladı» kimi izah olunurdu. İndi elan tutma
+        // yoxlamasından ƏVVƏL oxunur (vəzifə ayrılığı qapısı üçün), ona görə mövcud
+        // olmayan elan öz adı ilə — `NotFound` — qaytarılır. Bu, istifadəçiyə verilən
+        // izahın düzəlişidir: yoxa çıxmış elanı təkrar-təkrar tutmağa çalışmaq mənasızdır.
+        Assert.Equal(OpenShiftOutcome.NotFound, r.Outcome);
+        Assert.Null(r.Posting);
     }
 
     // ─────────────────────────── RELEASE ─────────────────────────── //
@@ -133,11 +139,106 @@ public class OpenShiftMarketUseCaseTests
 
     // ─────────────────────────── köməkçilər ─────────────────────────── //
 
+    // ─────────────── auditin tapdıqları ─────────────── //
+
+    /// <summary>
+    /// TAPINTI #28 — <b>elanı açan onu ÖZÜ tuta bilməz</b>, və bu qayda REAL yolda işləyir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> qayda yalnız <c>OpenShiftPosting.Claim</c> aqreqat metodunda var
+    /// idi, tutma yolu isə həmin metodu HEÇ VAXT çağırmır (şərti UPDATE ilə edilir). Yəni
+    /// istehsalda qayda ümumiyyətlə işə düşmürdü. Test isə yaşıl qalırdı, çünki sahtə repo
+    /// aqreqatdan keçirdi — yaşıl test məhz sınıq istehsalı GİZLƏDİRDİ.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Poster_Cannot_Claim_Their_Own_Posting_Through_The_Real_Path()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var posted = await uc.PostAsync(Tenant, Slot, Poster);
+
+        var claimed = await uc.ClaimAsync(Tenant, posted.Posting!.Id, Poster);
+
+        // «Başqası qabaqladı» DEYİL — ayrıca, izah edilə bilən kod.
+        Assert.Equal(OpenShiftOutcome.SelfClaimForbidden, claimed.Outcome);
+        Assert.Equal(OpenShiftStatus.Open, repo.All[posted.Posting.Id].Status);
+    }
+
+    /// <summary>Başqa işçi eyni elanı YENƏ tuta bilir — qapı yalnız elan sahibinə qarşıdır.</summary>
+    [Fact]
+    public async Task Another_Employee_Can_Still_Claim_The_Posting()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var posted = await uc.PostAsync(Tenant, Slot, Poster);
+
+        var claimed = await uc.ClaimAsync(Tenant, posted.Posting!.Id, EmpA);
+
+        Assert.Equal(OpenShiftOutcome.Ok, claimed.Outcome);
+    }
+
+    /// <summary>
+    /// TAPINTI #26 — geri buraxmada NƏ sahiblik, NƏ səlahiyyət yoxlanılırdı.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>releasedBy</c> heç yerdə <c>ClaimedBy</c> ilə tutuşdurulmurdu
+    /// və sinifdə icazə portu ümumiyyətlə yox idi. Ekranda hər işçi hər açıq növbə sətrində
+    /// «Burax» düyməsini görür — yəni istənilən satıcı başqasının növbəsini bazara qaytara
+    /// bilirdi. Aqreqatın öz sənədi (OP-4) bu qaydanı VƏD EDİRDİ, kod isə yerinə yetirmirdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task A_Stranger_Cannot_Release_Someone_Elses_Claimed_Shift()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, permissions: TestPermissions.DenyAll());
+        var posted = await uc.PostAsync(Tenant, Slot, Poster);
+        await uc.ClaimAsync(Tenant, posted.Posting!.Id, EmpA);
+
+        var released = await uc.ReleaseAsync(Tenant, posted.Posting.Id, EmpB, "İstəmirəm");
+
+        Assert.Equal(OpenShiftOutcome.PermissionDenied, released.Outcome);
+        Assert.Equal(OpenShiftStatus.Claimed, repo.All[posted.Posting.Id].Status);
+    }
+
+    /// <summary>Növbəni TUTAN işçi onu özü qaytara bilir (OP-4).</summary>
+    [Fact]
+    public async Task The_Claimant_Can_Release_Their_Own_Shift()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, permissions: TestPermissions.DenyAll());
+        var posted = await uc.PostAsync(Tenant, Slot, Poster);
+        await uc.ClaimAsync(Tenant, posted.Posting!.Id, EmpA);
+
+        var released = await uc.ReleaseAsync(Tenant, posted.Posting.Id, EmpA, "Xəstələndim");
+
+        Assert.Equal(OpenShiftOutcome.Ok, released.Outcome);
+        Assert.Equal(OpenShiftStatus.Open, repo.All[posted.Posting.Id].Status);
+    }
+
+    /// <summary><c>can_manage_shifts</c> daşıyan admin başqasının növbəsini qaytara bilir.</summary>
+    [Fact]
+    public async Task An_Admin_With_CanManageShifts_Can_Release_Any_Shift()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, permissions: TestPermissions.Only(KompasOS.Core.Domain.Auth.Permission.CanManageShifts));
+        var posted = await uc.PostAsync(Tenant, Slot, Poster);
+        await uc.ClaimAsync(Tenant, posted.Posting!.Id, EmpA);
+
+        var released = await uc.ReleaseAsync(Tenant, posted.Posting.Id, Admin, "Növbə yenidən planlanır");
+
+        Assert.Equal(OpenShiftOutcome.Ok, released.Outcome);
+    }
+
+
     private static OpenShiftMarketUseCase MakeUc(Repo repo,
-        TimeTrustLevel trust = TimeTrustLevel.ServerVerified)
+        TimeTrustLevel trust = TimeTrustLevel.ServerVerified,
+        IPermissionService? permissions = null)
     {
         return new OpenShiftMarketUseCase(repo,
-            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit());
+            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit(),
+            permissions ?? TestPermissions.AllowAll());
     }
 
     private sealed class Repo : IOpenShiftRepository

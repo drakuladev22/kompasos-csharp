@@ -156,7 +156,8 @@ public class FineManagementStoreScopeTests
 
     private static FineManagementUseCase MakeUc(InMemoryRepo repo) =>
         new(repo, new StubQueries(), new AllowingPermissions(),
-            new FakeClock(), new NoopDispatcher(), new NoopAudit());
+            new FakeClock(), new NoopDispatcher(), new NoopAudit(),
+            new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits());
 
     private sealed class InMemoryRepo : IFineRepository
     {

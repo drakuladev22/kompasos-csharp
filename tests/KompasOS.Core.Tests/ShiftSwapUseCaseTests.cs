@@ -90,6 +90,50 @@ public class ShiftSwapUseCaseTests
         Assert.Equal(ShiftSwapOutcome.InvalidState, r.Outcome);
     }
 
+    /// <summary>
+    /// TAPINTI #27 — <b>köhnəlmiş sorğu təsdiqlənə bilməz.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> keçmiş tarix qapısı YALNIZ göndərmə yolunda idi. Növbədə bir
+    /// həftə qalmış sorğu təsdiqlənəndə <c>ApplyAssignmentAsync</c> ARTIQ İŞLƏNMİŞ günü
+    /// istirahət gününə çevirirdi. Bu, sadəcə təqvim səhvi deyil: həmin günün gecikmə
+    /// hesablamasının istinad nöqtəsi (planlaşdırılmış başlanğıc) itir və cərimə səhv
+    /// hesablanır — kodun öz şərhi bu zərəri artıq təsvir edirdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task A_Stale_Request_Cannot_Be_Approved_After_Its_Target_Date()
+    {
+        var repo = new Repo();
+        var submitted = await MakeUc(repo).SubmitAsync(Tenant, Emp, Day, "səbəb yazıram burada");
+
+        // Saat hədəf tarixdən SONRAYA irəliləyir — sorğu növbədə qalıb.
+        var later = new ShiftSwapUseCase(repo,
+            new StaticClock(new DateTimeOffset(2026, 3, 6, 9, 0, 0, TimeSpan.Zero), TimeTrustLevel.ServerVerified),
+            new NoopDispatcher(), new NoopAudit(), new AllowAllPermissions());
+
+        var r = await later.ApproveAsync(Tenant, submitted.Request!.Id, Approver);
+
+        Assert.Equal(ShiftSwapOutcome.PastDate, r.Outcome);
+        Assert.Equal(SwapStatus.PendingApproval, repo.All[submitted.Request.Id].Status);
+    }
+
+    /// <summary>Hədəf günün ÖZÜ hələ qanuni təsdiq günüdür — sərhəd `&lt;`, `&lt;=` DEYİL.</summary>
+    [Fact]
+    public async Task Approval_On_The_Target_Day_Itself_Is_Still_Allowed()
+    {
+        var repo = new Repo();
+        var submitted = await MakeUc(repo).SubmitAsync(Tenant, Emp, Day, "səbəb yazıram burada");
+
+        var sameDay = new ShiftSwapUseCase(repo,
+            new StaticClock(new DateTimeOffset(2026, 3, 5, 7, 0, 0, TimeSpan.Zero), TimeTrustLevel.ServerVerified),
+            new NoopDispatcher(), new NoopAudit(), new AllowAllPermissions());
+
+        var r = await sameDay.ApproveAsync(Tenant, submitted.Request!.Id, Approver);
+
+        Assert.Equal(ShiftSwapOutcome.Ok, r.Outcome);
+    }
+
     // ─────────────────────────── köməkçilər ─────────────────────────── //
 
     private static ShiftSwapUseCase MakeUc(Repo repo,

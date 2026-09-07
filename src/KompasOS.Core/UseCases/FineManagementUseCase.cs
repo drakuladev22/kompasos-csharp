@@ -49,13 +49,44 @@ public sealed class FineManagementUseCase
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _audit;
 
+    /// <summary>
+    /// <c>FINE_APPEAL_WINDOW_HOURS</c> mənbəyi. <b>MƏCBURİDİR</b> — opsional olsaydı,
+    /// limit qoşulmayan qurulma işçinin etiraz hüququnu sükutla 72 saata sabitləyərdi
+    /// (bax <see cref="ResolveAppealWindowHoursAsync"/>).
+    /// </summary>
+    private readonly Domain.Policies.ISystemLimits _limits;
+
     public FineManagementUseCase(
         IFineRepository repo, IFineBatchQueries queries,
         IPermissionService permissions, IServerClock clock,
-        IDomainEventDispatcher events, IAuditLog audit)
+        IDomainEventDispatcher events, IAuditLog audit,
+        Domain.Policies.ISystemLimits limits)
     {
         _repo = repo; _queries = queries; _permissions = permissions;
         _clock = clock; _events = events; _audit = audit;
+        _limits = limits ?? throw new ArgumentNullException(nameof(limits));
+    }
+
+    /// <summary>
+    /// Tenant-ın etiraz pəncərəsi (saat). Qüsurlu (≤0) dəyər SPEC defoltuna düşür: sıfır
+    /// pəncərə işçinin etiraz hüququnu tamamilə silərdi.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>PublishBatchAsync</c> limiti HEÇ VAXT oxumurdu — ekran
+    /// (<c>FineManagementViewModel</c>) parametri ötürmür, <c>Fine.Publish</c> isə
+    /// <c>null</c> gələndə obyektin öz dəyərini saxlayır, o dəyər isə
+    /// <c>Fine.Reconstitute</c>-dan gələn sabit 72-dir. Nəticədə
+    /// <c>FINE_APPEAL_WINDOW_HOURS = 120</c> təyin etmiş tenant-ın işçisi 48 saatını
+    /// itirirdi və heç bir xəbərdarlıq yox idi. Eyni normallaşdırma
+    /// <see cref="FineReviewUseCase"/>-də artıq var idi — bu, ikinci ucdur.
+    /// </para>
+    /// </summary>
+    private async Task<int> ResolveAppealWindowHoursAsync(TenantScope scope, CancellationToken ct)
+    {
+        var hours = await _limits
+            .GetIntAsync(scope, Domain.Policies.SystemLimitKey.FineAppealWindowHours, ct)
+            .ConfigureAwait(false);
+        return hours > 0 ? hours : Fine.DefaultAppealWindowHours;
     }
 
     /// <summary>«Bütün Filiallara Göndər» — bir mağazanın gözləyən icmalını toplu nəşr edir.
@@ -78,12 +109,18 @@ public sealed class FineManagementUseCase
         var now = await RequireTrustedNowAsync(scope, actorId, "fine.publish_batch", ct).ConfigureAwait(false);
         var batchId = Guid.NewGuid();
 
+        // Limit döngədən ƏVVƏL BİR DƏFƏ oxunur: eyni batch-in cərimələri fərqli pəncərə
+        // almamalıdır (Root parametri nəşr ortasında dəyişsə də).
+        var resolvedWindow = appealWindowHours is int explicitHours && explicitHours > 0
+            ? explicitHours
+            : await ResolveAppealWindowHoursAsync(scope, ct).ConfigureAwait(false);
+
         var pending = await _repo.ListPendingReviewAsync(scope, storeId, ct).ConfigureAwait(false);
         var applied = new List<Guid>();
         foreach (var fine in pending)
         {
             if (fine.TenantId != tenantId) continue;
-            fine.Publish(actorId, now, appealWindowHours, batchId);
+            fine.Publish(actorId, now, resolvedWindow, batchId);
             await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
             await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
             applied.Add(fine.Id);

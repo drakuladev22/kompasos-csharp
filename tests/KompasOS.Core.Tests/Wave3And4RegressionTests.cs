@@ -299,7 +299,7 @@ public class Wave3And4RegressionTests
         var uc = new FineManagementUseCase(
             repo, new NoopFineBatchQueries(), perms,
             new FixedClock(T0, TimeTrustLevel.Untrusted),
-            new NoopDispatcher(), audit);
+            new NoopDispatcher(), audit, new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits());
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             uc.PublishBatchAsync(Tenant, Guid.NewGuid(), Store));
         Assert.Contains(audit.Actions, a => a.Contains("untrusted_clock"));

@@ -140,6 +140,58 @@ public class FineManagementUseCaseTests
         return f;
     }
 
+    /// <summary>
+    /// TAPINTI #2 — toplu nəşr <c>FINE_APPEAL_WINDOW_HOURS</c> parametrini oxuyur.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>PublishBatchAsync</c> limiti HEÇ VAXT oxumurdu. Ekran
+    /// parametri ötürmür, <c>Fine.Publish</c> isə <c>null</c> gələndə obyektin öz dəyərini
+    /// saxlayır, o dəyər isə <c>Fine.Reconstitute</c>-un qoyduğu sabit 72-dir. Nəticədə
+    /// <c>FINE_APPEAL_WINDOW_HOURS = 120</c> təyin etmiş tenant-ın işçisi 48 saatını
+    /// SÜKUTLA itirirdi. Tək sətir yolu (<c>FineReviewUseCase</c>) onsuz da düzgün idi —
+    /// yəni eyni cərimə hansı ekrandan nəşr olunduğuna görə fərqli hüquq alırdı.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task PublishBatch_Uses_The_Tenant_Appeal_Window_Not_The_Hardcoded_72h()
+    {
+        var repo = new InMemoryRepo();
+        repo.SeedPending(MakePendingAutoDelay(1));
+
+        var uc = new FineManagementUseCase(
+            repo, new StubQueries(), FakePerms.WithFlag(Permission.CanPublishFines),
+            new FakeClock(), new NoopDispatcher(), new NoopAudit(),
+            new TestAnnualLeave.OverrideLimits(
+                (KompasOS.Core.Domain.Policies.SystemLimitKey.FineAppealWindowHours, "120")));
+
+        var result = await uc.PublishBatchAsync(
+            StoreScope.AllStores(TenantScope.Create(Tenant)), Tenant, Guid.NewGuid(), Store);
+
+        var published = repo.Saved[Assert.Single(result.AppliedFineIds)];
+        Assert.Equal(120, published.AppealWindowHours);
+    }
+
+    /// <summary>Qüsurlu (≤0) limit SPEC defoltuna düşür — etiraz hüququ sıfırlanmır.</summary>
+    [Fact]
+    public async Task A_zero_appeal_window_limit_falls_back_to_the_spec_default()
+    {
+        var repo = new InMemoryRepo();
+        repo.SeedPending(MakePendingAutoDelay(1));
+
+        var uc = new FineManagementUseCase(
+            repo, new StubQueries(), FakePerms.WithFlag(Permission.CanPublishFines),
+            new FakeClock(), new NoopDispatcher(), new NoopAudit(),
+            new TestAnnualLeave.OverrideLimits(
+                (KompasOS.Core.Domain.Policies.SystemLimitKey.FineAppealWindowHours, "0")));
+
+        var result = await uc.PublishBatchAsync(
+            StoreScope.AllStores(TenantScope.Create(Tenant)), Tenant, Guid.NewGuid(), Store);
+
+        var published = repo.Saved[Assert.Single(result.AppliedFineIds)];
+        Assert.Equal(Fine.DefaultAppealWindowHours, published.AppealWindowHours);
+    }
+
+
     private static FineManagementUseCase MakeUc(bool canPublish, InMemoryRepo? repo = null)
     {
         var perms = canPublish ? FakePerms.WithFlag(Permission.CanPublishFines) : FakePerms.None();
@@ -149,7 +201,7 @@ public class FineManagementUseCaseTests
             perms,
             new FakeClock(),
             new NoopDispatcher(),
-            new NoopAudit());
+            new NoopAudit(), new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits());
     }
 
     private sealed class InMemoryRepo : IFineRepository

@@ -102,7 +102,10 @@ public sealed class DailyAttendanceSheetUseCase
         sheet.Annotate(employeeId, note);
         await _sheets.SaveAsync(tenantScope, sheet, ct).ConfigureAwait(false);
 
-        await _audit.WriteAsync("attendance_sheet.annotate", employeeId, tenantScope, ct).ConfigureAwait(false);
+        // Aktor `actor_id`-yə, HƏDƏF isə action açarına gedir. Əvvəl aktor kimi İŞÇİ
+        // yazılırdı: audit «kim etdi» sualına səhv cavab verirdi və qeydi yazan menecer
+        // izdən tamamilə çıxırdı. Qonşu `SetManagerNoteAsync` onsuz da bu naxışdadır.
+        await _audit.WriteAsync($"attendance_sheet.annotate:{employeeId}", actorId, tenantScope, ct).ConfigureAwait(false);
         return sheet;
     }
 

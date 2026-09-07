@@ -818,9 +818,14 @@ public sealed class LeaveVerificationUseCase
             // M-5: TIMEOUT ƏVVƏLCƏ yoxlanılır — planlaşdırılmış iş saatda bir dəfə işləyir,
             // təsdiqçi isə düyməni istənilən an basa bilər. Yalnız iş vaxtı yoxlansaydı,
             // iki icra arasındakı pəncərədə müddəti bitmiş override təsdiqlənərdi.
-            var timeout = await _limits
-                .GetIntAsync(scope, SystemLimitKey.DualControlApprovalTimeoutMinutes, ct)
-                .ConfigureAwait(false);
+            // Normallaşdırma MƏCBURİDİR: `SupabaseSystemLimits` parse xətasında 0 qaytarır,
+            // 0 taymaut isə hər gözləyən düzəlişi təsdiq anında «müddəti bitdi» kimi ləğv
+            // edərdi — yəni bir korlanmış konfiqurasiya sətri dual-control yolunu tamamilə
+            // öldürərdi. Eyni naxış: `NormalizeDualControlThreshold`, `FINE_APPEAL_WINDOW_HOURS`.
+            var timeout = Domain.Leaves.LeaveRequest.NormalizeDualControlApprovalTimeout(
+                await _limits
+                    .GetIntAsync(scope, SystemLimitKey.DualControlApprovalTimeoutMinutes, ct)
+                    .ConfigureAwait(false));
             if (request.ExpireOverride(now, timeout))
             {
                 await _repo.SaveAsync(request, ct).ConfigureAwait(false);

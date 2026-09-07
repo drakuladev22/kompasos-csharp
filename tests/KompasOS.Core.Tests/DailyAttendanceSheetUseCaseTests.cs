@@ -375,13 +375,45 @@ public class DailyAttendanceSheetUseCaseTests
             Task.FromResult((Now, TimeTrustLevel.ServerVerified));
     }
 
+    /// <summary>
+    /// TAPINTI #20 — tabel qeydinin auditində aktor QEYDİ YAZAN olmalıdır, işçi yox.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>AnnotateAsync</c> audit sətrinin aktor sahəsinə
+    /// <c>employeeId</c> yazırdı. Audit «kim etdi» sualına səhv cavab verirdi: qeydi yazan
+    /// menecer izdən tamamilə çıxırdı, işçi isə özünün yazmadığı qeydin müəllifi kimi
+    /// görünürdü. Qonşu <c>SetManagerNoteAsync</c> onsuz da düzgün idi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Annotate_Writes_The_Manager_As_The_Audit_Actor_Not_The_Employee()
+    {
+        var f = new Fixture();
+
+        await f.UseCase.AnnotateAsync(Scope, ManagerId, StoreId, Day, WorkerA, "Həkim arayışı gətirib");
+
+        var entry = Assert.Single(f.Audit.Entries, e => e.Action.StartsWith("attendance_sheet.annotate", StringComparison.Ordinal));
+        Assert.Equal(ManagerId, entry.Actor);
+        Assert.NotEqual(WorkerA, entry.Actor);
+
+        // Hədəf itmir — action açarında qalır (port `entity_id`-ni QƏSDƏN NULL saxlayır).
+        Assert.Contains(WorkerA.ToString(), entry.Action, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class FakeAuditLog : IAuditLog
     {
         public List<string> Actions { get; } = new();
 
+        /// <summary>
+        /// Aktor da SAXLANILIR. Əvvəl bu qoşqu <c>subjectId</c>-ni atırdı və məhz buna görə
+        /// «auditdə aktor kimi işçi yazılır» qüsuru testlərdə heç vaxt görünmürdü.
+        /// </summary>
+        public List<(string Action, Guid? Actor)> Entries { get; } = new();
+
         public Task WriteAsync(string action, Guid? subjectId, CancellationToken ct = default)
         {
             Actions.Add(action);
+            Entries.Add((action, subjectId));
             return Task.CompletedTask;
         }
     }

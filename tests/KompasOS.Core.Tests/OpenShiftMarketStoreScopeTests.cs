@@ -82,7 +82,8 @@ public class OpenShiftMarketStoreScopeTests
     }
 
     private static OpenShiftMarketUseCase MakeUc() =>
-        new(new InMemoryRepo(), new FakeClock(), new NoopEvents(), new NoopAudit());
+        new(new InMemoryRepo(), new FakeClock(), new NoopEvents(), new NoopAudit(),
+            TestPermissions.AllowAll());
 
     private sealed class InMemoryRepo : IOpenShiftRepository
     {
