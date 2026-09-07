@@ -296,9 +296,14 @@ public partial class App : Application
                 // FAZA 6 / K-07: `machineKey` ARTIQ ŞİFRƏLƏMƏ AÇARI DEYİL — yalnız köhnə (v1)
                 // faylı bir dəfə açıb DPAPI-əsaslı v2 formatına köçürmək üçün ötürülür.
                 // Bax `ConfigManager` və `ConfigMasterKey` sənədləri.
-                services.AddSingleton<IConfigManager>(sp => new ConfigManager(
+                // KONKRET tip də qeyd olunur: `IConfigManager` portunda QƏSDƏN `SaveAsync`
+                // yoxdur (o, demək olar yalnız-oxudur), onboarding servisi isə məhz sirr
+                // yazır. İki qeydiyyat EYNİ nüsxəni qaytarır — `NpgsqlDataSourceProvider.For`
+                // hovuzu obyekt kimliyinə görə keşləyir, iki ayrı nüsxə iki ayrı hovuz demək olardı.
+                services.AddSingleton<ConfigManager>(sp => new ConfigManager(
                     configPath, machineKey, keyFilePath: null,
                     log: sp.GetService<Microsoft.Extensions.Logging.ILogger<ConfigManager>>()));
+                services.AddSingleton<IConfigManager>(sp => sp.GetRequiredService<ConfigManager>());
 
                 // ═══ Y-15 / Y-20 — MƏRKƏZİ POSTGRES HOVUZU ═══
                 // Əvvəl hər repozitoriya ÖZ `NpgsqlDataSource`-unu qururdu: 91 nöqtə / 55 fayl,
@@ -314,6 +319,15 @@ public partial class App : Application
                     KompasOS.Infrastructure.Database.NpgsqlDataSourceProvider.For(
                         sp.GetRequiredService<IConfigManager>(),
                         sp.GetRequiredService<ILoggerFactory>()));
+
+                // Blocker #13 — bağlantı quraşdırması artıq YALNIZ CLI-dən deyil.
+                // Bərpa ekranı (Ctrl+Shift+K) eyni servisi çağırır; hovuz ötürülür ki,
+                // yeni DSN restart gözləmədən qüvvəyə minsin.
+                services.AddSingleton<Core.Interfaces.IOnboardingConfigService>(sp =>
+                    new KompasOS.Infrastructure.Security.OnboardingConfigService(
+                        sp.GetRequiredService<ConfigManager>(),
+                        sp.GetRequiredService<KompasOS.Infrastructure.Database.INpgsqlDataSourceProvider>(),
+                        sp.GetService<Microsoft.Extensions.Logging.ILogger<KompasOS.Infrastructure.Security.OnboardingConfigService>>()));
 
                 // Xarici sistemlər — CSHARP-1 baseline stub-ları. Real impl-lər sonrakı fazalarda əvəz olunur.
                 services.AddSingleton<ISupabaseService, SupabaseService>();
@@ -1483,12 +1497,18 @@ public partial class App : Application
                             break;
                         case StartupRoute.SchemaMissing:
                             // Cədvəllər yoxdur (42P01) — sihirbaz da işləyə bilməz.
-                            // İstifadəçi Recovery-yə keçib DSN-i yoxlaya bilər.
-                            snackbar.Enqueue("Baza sxemi tətbiq olunmayıb — quraşdırıcı ilə əlaqə saxla. Ctrl+Shift+K bərpa üçün.");
+                            //
+                            // Blocker #13: əvvəl BURADA yalnız snackbar çıxırdı və istifadəçi
+                            // «Ctrl+Shift+K» klaviatura kombinasiyasını YADDA SAXLAMALI idi.
+                            // Mesaj 4 saniyəyə itirdi, ekranda isə boş Login qalırdı — yəni
+                            // yeganə davam yolu görünmür olurdu. İndi ekran özü açılır.
+                            snackbar.Enqueue("Baza sxemi tətbiq olunmayıb — bərpa ekranı açılır.");
                             _logger.LogError("Startup: SCHEMA_MISSING — recovery-ə düşür.");
+                            nav.NavigateTo("recovery");
                             break;
                         case StartupRoute.ConfigMissing:
-                            snackbar.Enqueue("Konfiqurasiya faylı yoxdur — Ctrl+Shift+K ilə bərpa ekranını aç.");
+                            snackbar.Enqueue("Konfiqurasiya yoxdur — bağlantı quraşdırması açılır.");
+                            nav.NavigateTo("recovery");
                             break;
                     }
                 });
@@ -1763,17 +1783,33 @@ public partial class App : Application
     /// <summary>
     /// `--onboard-config` rejimi: env-dən DSN + Supabase açarları oxuyub şifrəli config yazır.
     /// Env dəyişənləri:
-    ///   KOMPASOS_ONBOARD_PG_DSN         — Postgres pooler DSN (məcburi olmasa da, biri olmalıdır)
+    ///   KOMPASOS_ONBOARD_PG_DSN         — Postgres pooler DSN
+    ///   KOMPASOS_ONBOARD_TENANT_ID      — bu quraşdırmanın şirkət kimliyi
     ///   KOMPASOS_ONBOARD_SUPABASE_URL   — Supabase REST URL (istəyə bağlı)
     ///   KOMPASOS_ONBOARD_SUPABASE_ANON  — anon açar (istəyə bağlı)
     ///   KOMPASOS_ONBOARD_DEVICE_UUID    — cihaz UUID (yoxdursa yeni yaradılır)
+    ///
+    /// <para>
+    /// <b>Məntiq artıq burada DEYİL.</b> Yoxlama + yazma
+    /// <see cref="Infrastructure.Security.OnboardingConfigService"/>-dədir, çünki EYNİ
+    /// əməliyyat Bərpa ekranındakı «Bağlantı Quraşdırması» panelindən də çağırılır —
+    /// müştəri terminal açmadan bazaya qoşula bilsin. Bu metod indi yalnız üç iş görür:
+    /// env oxumaq, servisi çağırmaq, nəticəni <c>onboard.log</c>-a yazmaq.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>DSN əvvəlcə YOXLANILIR.</b> Əvvəl verilən sətir olduğu kimi yazılırdı; bir hərf
+    /// səhv olsa fayl yenə «uğurla» yazılır, səhv isə növbəti açılışda tamam başqa mesajla
+    /// üzə çıxırdı. İndi probe uğursuz olsa da yazı DAVAM EDİR (operator şəbəkəsiz maşında
+    /// config hazırlaya bilər), lakin nəticə log-da AÇIQ xəbərdarlıq kimi görünür.
+    /// </para>
     /// </summary>
     private static void RunOnboardMode(string configPath)
     {
         var diagPath = Path.Combine(Path.GetDirectoryName(configPath) ?? ".", "onboard.log");
         var lines = new System.Collections.Generic.List<string>
         {
-            $"[onboard {DateTime.UtcNow:o}] başladı"
+            $"[onboard {DateTime.UtcNow:o}] başladı",
         };
         try
         {
@@ -1784,102 +1820,43 @@ public partial class App : Application
             var supaUrl = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_SUPABASE_URL");
             var supaAnon = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_SUPABASE_ANON");
             var deviceUuid = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_DEVICE_UUID");
-            if (string.IsNullOrWhiteSpace(deviceUuid)) deviceUuid = Guid.NewGuid().ToString();
 
             lines.Add($"PG_DSN qeyd olunub: {!string.IsNullOrWhiteSpace(pgDsn)}");
+            lines.Add($"TENANT_ID qeyd olunub: {tenantId is not null}");
             lines.Add($"SUPABASE_URL qeyd olunub: {!string.IsNullOrWhiteSpace(supaUrl)}");
             lines.Add($"SUPABASE_ANON qeyd olunub: {!string.IsNullOrWhiteSpace(supaAnon)}");
 
             var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
 
-            // `Exists` MÜTLƏQ `SaveAsync`-dan əvvəl oxunur. Bu bayraq pepper qərarına girir:
-            // fayl artıq var idisə, DB-də pepper-siz dövrdən qalma hash-lar ola bilər və
-            // onlar üçün geriyə uyğunluq saxlanmalıdır. `existing is not null` bu suala
-            // düzgün cavab vermir — zədəli/köhnə formatlı fayl da `null` qaytarır, halbuki
-            // həmin quraşdırmanın DB-sində hesablar mövcuddur.
-            var configAlreadyExisted = mgr.Exists;
+            // Hovuz ötürülmür: proses bu rejimdən sonra onsuz da bitir, hovuzu qurmaq
+            // isə yalnız artıq bağlantı açardı.
+            var svc = new Infrastructure.Security.OnboardingConfigService(mgr);
 
-            // Mövcud config varsa TenantId/HashPepper kimi əlavə sahələri qoruyaq —
-            // yalnız DSN + Supabase açarları yenilənsin. Bu, tenant re-onboarding-in
-            // istənilməyən yerlərdə tenant kilidini itirməsinin qarşısını alır.
-            Core.Interfaces.KompasConfig? existing = null;
-            try { existing = mgr.LoadAsync().GetAwaiter().GetResult(); }
-            catch { /* köhnə format və ya zədəli — sıfırdan yazacağıq */ }
-
-            // ─────────────────────────────────────────────────────────────────────
-            // BUG FIX: bu yoxlama MÖVCUD config-i nəzərə almırdı və `mgr.LoadAsync()`-dan
-            // ƏVVƏL işləyirdi. Nəticədə «config artıq var, mən yalnız TenantId-i təyin
-            // etmək istəyirəm» ssenarisi MÜMKÜNSÜZ idi: əmr «heç bir açar dəsti təqdim
-            // olunmayıb» deyib dayanırdı, halbuki aşağıdakı kod DSN-i onsuz da
-            // `existing?.PostgresDsn`-dən götürür. Yəni rejim öz sənədləşdirdiyi
-            // «mövcudu qoru» davranışına çata bilmirdi.
-            //
-            // İndi qapı YALNIZ həqiqətən heç nə olmayanda bağlanır: nə yeni açar, nə də
-            // istifadəyə yararlı köhnə config.
-            // ─────────────────────────────────────────────────────────────────────
-            var hasNewKeys = !string.IsNullOrWhiteSpace(pgDsn)
-                             || (!string.IsNullOrWhiteSpace(supaUrl) && !string.IsNullOrWhiteSpace(supaAnon));
-            var hasUsableExisting = !string.IsNullOrWhiteSpace(existing?.PostgresDsn)
-                                    || (!string.IsNullOrWhiteSpace(existing?.TenantSupabaseUrl)
-                                        && !string.IsNullOrWhiteSpace(existing?.TenantSupabaseAnonKey));
-
-            if (!hasNewKeys && !hasUsableExisting)
+            if (!string.IsNullOrWhiteSpace(pgDsn))
             {
-                lines.Add("XETA: heç bir açar dəsti təqdim olunmayıb və mövcud config-də də yararlı açar yoxdur.");
-                return;
+                var probe = svc.ProbeAsync(pgDsn).GetAwaiter().GetResult();
+                lines.Add($"Yoxlama: {probe.MessageAz}");
+                foreach (var d in probe.Details) lines.Add($"  {d}");
+                if (!probe.CanConnect)
+                    lines.Add("XƏBƏRDARLIQ: bağlantı qurulmadı — config yenə də yazılır, " +
+                              "lakin proqram açılanda eyni səhvi verəcək.");
             }
 
-            if (!hasNewKeys)
-                lines.Add("Yeni açar verilmədi — mövcud config-in DSN/Supabase dəyərləri SAXLANILIR, " +
-                          "yalnız verilmiş sahələr (məs. TenantId) yenilənir.");
+            var result = svc.ApplyAsync(new Core.Interfaces.OnboardingRequest(
+                PostgresDsn: pgDsn,
+                TenantId: tenantId,
+                SupabaseUrl: supaUrl,
+                SupabaseAnonKey: supaAnon,
+                DeviceUuid: deviceUuid)).GetAwaiter().GetResult();
 
-            // SEC-005: pepper-i BU quraşdırma törədir. Əvvəllər `HashPepper` yalnız mövcud
-            // config-dən köçürülürdü, lakin onu YARADAN heç bir kod yox idi — nəticədə təmiz
-            // maşında sahə həmişə boş qalırdı və `Argon2PinHasher.PreloadAsync` açılışda
-            // fail edirdi (PIN girişi və Kiosk rejimi tamamilə işləmirdi).
-            var pepperDecision = Infrastructure.Security.HashPepperFactory.Decide(
-                existing?.HashPepper, existing?.HashPepperPrevious, configAlreadyExisted);
+            lines.Add(result.Saved ? $"NƏTİCƏ: {result.MessageAz}" : $"XETA: {result.MessageAz}");
+            foreach (var d in result.Details) lines.Add($"  {d}");
 
-            // Yalnız FAKT loglanır, DƏYƏR yox (kompasos-security §2 — sirrlər loglara yazılmır).
-            if (pepperDecision.Generated)
+            if (result.Saved && result.TenantIdMissing)
             {
-                lines.Add($"HashPepper YARADILDI ({Infrastructure.Security.HashPepperFactory.PepperByteLength} bayt, CSPRNG). Dəyər loglanmır.");
-                if (pepperDecision.Previous is not null)
-                    lines.Add("  Bu config əvvəlcədən mövcud idi → HashPepperPrevious=\"\" yazıldı ki, " +
-                              "pepper-siz dövrdə yaradılmış mövcud parol/PIN hash-ları işləməyə davam etsin.");
-            }
-            else
-            {
-                lines.Add("HashPepper artıq mövcuddur — TOXUNULMADI (sükutlu rotasiya bütün hash-ları etibarsız edərdi).");
-            }
-
-            var config = new Core.Interfaces.KompasConfig(
-                PostgresDsn: string.IsNullOrWhiteSpace(pgDsn) ? existing?.PostgresDsn : pgDsn,
-                TenantSupabaseUrl: string.IsNullOrWhiteSpace(supaUrl) ? existing?.TenantSupabaseUrl : supaUrl,
-                TenantSupabaseAnonKey: string.IsNullOrWhiteSpace(supaAnon) ? existing?.TenantSupabaseAnonKey : supaAnon,
-                VendorSupabaseUrl: existing?.VendorSupabaseUrl,
-                VendorSupabaseAnonKey: existing?.VendorSupabaseAnonKey,
-                DeviceUuid: !string.IsNullOrWhiteSpace(deviceUuid) ? deviceUuid : (existing?.DeviceUuid ?? System.Guid.NewGuid().ToString()),
-                HashPepper: pepperDecision.Pepper,
-                HashPepperPrevious: pepperDecision.Previous,
-                TenantId: tenantId ?? existing?.TenantId);
-            mgr.SaveAsync(config).GetAwaiter().GetResult();
-            lines.Add($"Config yazıldı: {configPath} (TenantId={(config.TenantId?.ToString() ?? "yox")})");
-
-            // TenantId olmadan yazılmış config TEXNİKİ olaraq etibarlıdır (DSN var, DB açılır),
-            // LAKİN bu quraşdırmada HEÇ KİM login edə bilmir: `Argon2PasswordAuthenticator`
-            // tenant təyin edilməyibsə cross-tenant giriş riskinə görə hər girişi fail-closed
-            // rədd edir. Bu, əvvəl heç yerdə deyilmirdi və istifadəçi «parolum düz idi, niyə
-            // girmir?» sualı ilə qalırdı. İndi log-da AÇIQ yazılır.
-            if (config.TenantId is null)
-            {
-                lines.Add("XƏBƏRDARLIQ: TenantId TƏYİN EDİLMƏYİB — bu config ilə HEÇ BİR hesab login ola bilməz.");
-                lines.Add("  Səbəb: login sorğusu `WHERE tenant_id = @t` şəklindədir; @t boş olduqda giriş rədd edilir.");
                 lines.Add("  Düzəliş: KOMPASOS_ONBOARD_TENANT_ID mühit dəyişəni ilə yenidən işə salın, məsələn:");
                 lines.Add("    $env:KOMPASOS_ONBOARD_TENANT_ID = \"<tenant-uuid>\"");
                 lines.Add("    & KompasOS.UI.exe --onboard-config");
-                lines.Add("  Mövcud tenant-ları görmək üçün: KompasOS.UI.exe --dump-employees");
-                lines.Add("  (Proqram bu halda Login əvəzinə Sazlama Sihirbazına yönləndirir.)");
             }
         }
         catch (Exception ex)

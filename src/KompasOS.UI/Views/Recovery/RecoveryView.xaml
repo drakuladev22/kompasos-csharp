@@ -70,6 +70,87 @@
                 </StackPanel>
             </materialDesign:Card>
 
+            <!-- Bölmə 3: bağlantı quraşdırması (blocker #13).
+                 Bu kart olmadan DSN-i yazmağın YEGANƏ yolu «onboard-config» CLI rejimi idi:
+                 terminal + dörd mühit dəyişəni + log faylı. Qeyri-texniki müştəri üçün bu,
+                 praktiki olaraq keçilməz addım idi. -->
+            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                                 Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="DatabaseCog" Width="20" Height="20"
+                                                 Foreground="{DynamicResource Brand.Amber}" VerticalAlignment="Center" />
+                        <TextBlock Text="Bağlantı quraşdırması" Style="{StaticResource Text.SectionLabel}"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+
+                    <!-- BAĞLI hal: sistem sağlamdır, dəyişiklik autentifikasiya tələb edir. -->
+                    <Border Background="{DynamicResource Bg.Surface}"
+                            CornerRadius="{StaticResource Radius.Md}"
+                            Padding="12" Margin="0,12,0,0"
+                            Visibility="{Binding SetupLockReason, Converter={StaticResource StringNotEmptyToVisibility}}">
+                        <TextBlock Text="{Binding SetupLockReason}"
+                                   Style="{StaticResource Text.Body}"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                    </Border>
+
+                    <!-- AÇIQ hal -->
+                    <StackPanel Visibility="{Binding IsSetupAllowed, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Style="{StaticResource Text.Caption}"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   Margin="0,12,0,0"
+                                   Text="Postgres bağlantı sətrini yazın, «Yoxla» ilə sınayın, sonra saxlayın. Yoxlanılmamış sətir yazılmır." />
+
+                        <TextBox Text="{Binding DsnInput, UpdateSourceTrigger=PropertyChanged}"
+                                 materialDesign:HintAssist.Hint="postgresql://istifadəçi:parol@host:5432/postgres"
+                                 Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                 FontFamily="{StaticResource Font.Mono}"
+                                 IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                                 Margin="0,12,0,0" />
+
+                        <TextBox Text="{Binding TenantIdInput, UpdateSourceTrigger=PropertyChanged}"
+                                 materialDesign:HintAssist.Hint="Şirkət kimliyi (UUID) — boş buraxsanız sihirbaz yaradacaq"
+                                 Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                 FontFamily="{StaticResource Font.Mono}"
+                                 IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                                 Margin="0,12,0,0" />
+
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Content="Yoxla"
+                                    Command="{Binding ProbeCommand}"
+                                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                                    Margin="0,0,8,0" />
+                            <Button Style="{StaticResource Button.Primary}"
+                                    Content="Saxla və davam et"
+                                    Command="{Binding SaveConnectionCommand}"
+                                    IsEnabled="{Binding ProbeSucceeded}" />
+                        </WrapPanel>
+
+                        <Border Background="{DynamicResource Bg.Surface}"
+                                CornerRadius="{StaticResource Radius.Md}"
+                                Padding="12" Margin="0,12,0,0"
+                                Visibility="{Binding ProbeMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
+                            <TextBlock Text="{Binding ProbeMessage}"
+                                       FontFamily="{StaticResource Font.Mono}"
+                                       FontSize="{StaticResource Font.Size.Sm}"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Text.Primary}" />
+                        </Border>
+
+                        <!-- Sxem yoxdursa səbəb DSN DEYİL — miqrasiyalar tətbiq olunmayıb. -->
+                        <TextBlock Style="{StaticResource Text.Caption}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,8,0,0"
+                                   Foreground="{DynamicResource Brand.Amber}"
+                                   Visibility="{Binding SchemaMissing, Converter={StaticResource BoolToVisibility}}"
+                                   Text="Bağlantı işləyir, lakin baza sxemi yoxdur. `migrations` qovluğundakı SQL fayllarını sıra ilə icra edin — 00-base-schema.sql birinci." />
+                    </StackPanel>
+                </StackPanel>
+            </materialDesign:Card>
             <!-- Bölmə 2: Root diaqnostikası -->
             <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">

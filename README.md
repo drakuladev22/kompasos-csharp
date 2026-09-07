@@ -203,8 +203,25 @@ qalır və artıq mövcud cədvəl əbədi «yoxdur» kimi sənədlənmiş olur.
 
 ## 5. Konfiqurasiya — `kompasos.config`
 
-Bu fayl olmadan proqram heç nə edə bilmir. Yazılması üçün yeganə yol
-`--onboard-config` rejimidir.
+Bu fayl olmadan proqram heç nə edə bilmir. **İki yol var:**
+
+### A) Proqramın içindən — Bərpa ekranı (tövsiyə edilən)
+
+Proqramı aç → <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> (config yoxdursa ekran
+AVTOMATİK açılır) → **«Bağlantı quraşdırması»** kartı:
+
+1. Postgres bağlantı sətrini yaz.
+2. **«Yoxla»** — bağlantı, sxem və seed sınanılır. Yoxlanılmamış sətir YAZILMIR.
+3. **«Saxla və davam et»** — config yazılır, hovuz yenilənir, növbəti ekran açılır
+   (tenant yoxdursa sihirbaz, varsa Login).
+
+> **Panel yalnız sistem sınıq olanda açılır** — config yoxdur, DSN yoxdur, bağlantı
+> alınmır və ya TenantId təyin edilməyib. Sağlam quraşdırmada bağlıdır və səbəbi
+> yazılır: Bərpa ekranı giriş TƏLƏB ETMİR, ona görə işləyən sistemdə DSN-i pre-auth
+> dəyişməyə icazə vermək maşına fiziki çıxışı olan şəxsə tətbiqi öz bazasına
+> yönləndirmə imkanı verərdi. İşləyən sistemdə baza «DB Keçidi» ekranından dəyişilir.
+
+### B) Terminaldan — `--onboard-config` (vendor/skript üçün)
 
 ```powershell
 # MƏCBURİ
@@ -224,9 +241,15 @@ Remove-Item Env:KOMPASOS_ONBOARD_*
 Nəticə jurnalı: `%ProgramData%\KompasOS\onboard.log`
 
 **Rejim nə edir:**
+- DSN verilibsə **əvvəlcə YOXLAYIR** (bağlantı + sxem + seed) və nəticəni jurnala yazır.
+  Yoxlama uğursuz olsa da yazı davam edir — operator şəbəkəsiz maşında config hazırlaya
+  bilər — lakin jurnalda açıq xəbərdarlıq qalır.
 - Mövcud config varsa oxuyur və **verilməyən sahələri saxlayır** — yəni yalnız
-  `TenantId` dəyişmək üçün də çağırıla bilər.
+  `TenantId` dəyişmək üçün də çağırıla bilər. `DeviceUuid` də saxlanılır (əvvəl hər
+  çağırışda yenisi yazılırdı və maşın DB-də yeni cihaz kimi görünürdü).
 - Nə yeni açar, nə yararlı köhnə config varsa açıq xəta ilə dayanır.
+
+Hər iki yol EYNİ kodu işlədir (`OnboardingConfigService`) — davranış fərqi yoxdur.
 
 ### HashPepper — burada yaranır
 
@@ -259,9 +282,9 @@ Açılışda qərar **sıra ilə** verilir — ilk uyğun gələn qazanır:
 
 | # | Vəziyyət | Nəticə |
 |---|---|---|
-| 1 | Config yoxdur / `PostgresDsn` boşdur | `ConfigMissing` — <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> ilə Bərpa |
+| 1 | Config yoxdur / `PostgresDsn` boşdur | `ConfigMissing` — **Bərpa ekranı avtomatik açılır** (bağlantı quraşdırması) |
 | 2 | Config-də **`TenantId` yoxdur** | **`SetupWizard`** |
-| 3 | Cədvəl yoxdur (`42P01`) | `SchemaMissing` — miqrasiyalar tətbiq olunmayıb |
+| 3 | Cədvəl yoxdur (`42P01`) | `SchemaMissing` — miqrasiyalar tətbiq olunmayıb; **Bərpa ekranı avtomatik açılır** |
 | 4 | DB bağlantı xətası (`08xxx`) | `ConfigMissing` — Bərpa ekranı |
 | 5 | **Aktiv ROOT/CEO sayı = 0** | **`SetupWizard`** |
 | 6 | Əks halda | `Login` |
@@ -579,8 +602,8 @@ src/
   KompasOS.UI/              WPF — ekranlar, ViewModel-lər, naviqasiya
 tests/
   KompasOS.Core.Tests/            1805 test
-  KompasOS.Infrastructure.Tests/   889 test
-  KompasOS.UI.Tests/               454 test
+  KompasOS.Infrastructure.Tests/   898 test
+  KompasOS.UI.Tests/               467 test
 installer/                  quraşdırıcı, miqrasiyalar, provisioning skriptləri
 docs/                       spesifikasiya, RLS quraşdırması, təhlükəsizlik modeli
 ```

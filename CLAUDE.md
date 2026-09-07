@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3148 test yaşıl, 0 skip**
-(1805 Core + 889 Infrastructure + 454 UI).
+Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3170 test yaşıl, 0 skip**
+(1805 Core + 898 Infrastructure + 467 UI).
 
 **WDAC qeyd (bu maşın):** Windows Application Control kod dəyişikliyindən sonra
 fresh-build DLL-ləri `0x800711C7` ilə bloklaya bilər. Semptom: `dotnet test`
@@ -433,7 +433,9 @@ istifadəçi sertifikatı olduqda `SignTool` sətrini uncomment et.
 **Config yolları:**
 - Şifrəli config: `%PROGRAMDATA%\KompasOS\kompasos.config` (AES-256-GCM)
 - Loglar: `%PROGRAMDATA%\KompasOS\logs\kompasos-YYYY-MM-DD.log` (30 gün)
-- Bootstrap: `KompasOS.UI.exe --onboard-config` env var-la
+- Bootstrap: `KompasOS.UI.exe --onboard-config` env var-la — VƏ YA proqramın içindən
+  Bərpa ekranındakı «Bağlantı quraşdırması» paneli (Ctrl+Shift+K). Hər ikisi eyni
+  `IOnboardingConfigService`-i çağırır; DSN yazılmadan ƏVVƏL yoxlanılır.
 - Diaqnostik dump: `KompasOS.UI.exe --dump-schema` → `schema-snapshot.json`
 
 ---
