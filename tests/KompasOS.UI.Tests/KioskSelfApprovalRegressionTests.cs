@@ -164,14 +164,65 @@ public class KioskSelfApprovalRegressionTests
         var f = new Fixture();
         await f.StartShift();
 
-        f.Vm.PromptText = (_, _, _) => "30";
+        // Kataloqda 15 və 30 dəq var; ekran BİRİNCİNİ seçir.
         f.Vm.RequestLeaveCommand.Execute(null);
         await f.Drain();
 
         var created = Assert.Single(f.Repo.All.Values);
         Assert.Equal(LeaveStatus.Outside, created.Status);
-        Assert.Equal(30, created.AllowanceMinutes);
+        Assert.Equal(15, created.AllowanceMinutes);
         Assert.Equal(WorkerState.OnLeave, f.Vm.State);
+    }
+
+    /// <summary>
+    /// ANTİ-FRAUD (tapıntı #21) — <b>işçi öz cərimə güzəştini ÖZÜ təyin edə bilməz.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> bu ekranda aktor işçinin ÖZÜDÜR, və o, «Neçə dəqiqəlik icazə
+    /// istəyirsiniz? (rəqəm)» dialoquna istədiyi ədədi yazırdı. Həmin ədəd birbaşa
+    /// <c>allowanceMinutes</c> kimi domenə gedirdi, yəni cərimə düsturunun
+    /// («max(0, gecikmə) × 2 + istənilən») «istənilən» hissəsini işçi seçirdi: 300 yazan
+    /// adam 5 saat cəriməsiz gəzirdi və audit sətri tamamilə normal görünürdü.
+    /// </para>
+    /// <para>
+    /// <b>Bu test niyə vacibdir:</b> əvvəlki test məhz SƏHV davranışı kilidləyirdi
+    /// (<c>PromptText → "30"</c> → <c>Assert.Equal(30, …)</c>) — yaşıl test qüsuru QORUYURDU.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Worker_Cannot_Choose_Their_Own_Fine_Grace_Minutes()
+    {
+        var f = new Fixture();
+        await f.StartShift();
+
+        // İşçi 300 dəqiqə «istəsə» belə: sərbəst mətn dialoqu artıq YOXDUR, seçim isə
+        // yalnız kataloq sətirləri üzərindədir. İkinci növ (30 dəq) seçilir.
+        f.Vm.PromptText = (_, _, _) => "300";
+        f.Vm.PickChoice = (_, _, options) => options[1].Key;
+        f.Vm.RequestLeaveCommand.Execute(null);
+        await f.Drain();
+
+        var created = Assert.Single(f.Repo.All.Values);
+        Assert.Equal(30, created.AllowanceMinutes);
+        Assert.NotEqual(300, created.AllowanceMinutes);
+    }
+
+    /// <summary>
+    /// Kataloq boşdursa icazə AÇILMIR və səbəb ekranda görünür — «uydurma güzəşt» yolu
+    /// bağlıdır (fail-loud, sükutla 0 və ya təsadüfi rəqəm DEYİL).
+    /// </summary>
+    [Fact]
+    public async Task Empty_Leave_Type_Catalog_Blocks_The_Request_With_A_Visible_Reason()
+    {
+        var f = new Fixture();
+        await f.StartShift();
+        f.Catalog.SelectableMinutes = System.Array.Empty<int>();
+
+        f.Vm.RequestLeaveCommand.Execute(null);
+        await f.Drain();
+
+        Assert.Empty(f.Repo.All);
+        Assert.Contains("kataloqu boşdur", f.Vm.StatusMessage ?? string.Empty, System.StringComparison.OrdinalIgnoreCase);
     }
 
     // ═══════════════════════════ qoşqu ═══════════════════════════
@@ -207,11 +258,12 @@ public class KioskSelfApprovalRegressionTests
         public Fixture()
         {
             var clock = new FixedClock(T0);
+            Catalog = new StubLeaveTypeCatalog();
             Leaves = new LeaveVerificationUseCase(
                 Repo, clock, new NoopDispatcher(), new NoopAudit(),
                 new FineIssuanceUseCase(new StubFineRepo(), new NoopDispatcher(), clock, new NoopAudit(), new AllowAllPermissions()),
                 new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
-                new AllowAllPermissions(), TestLeaveQuotas.Unlimited);
+                new AllowAllPermissions(), TestLeaveQuotas.Unlimited, Catalog);
 
             var appeals = new FineAppealUseCase(
                 new StubFineRepo(), new StubAppealRepo(), new AllowAllPermissions(),
@@ -227,14 +279,19 @@ public class KioskSelfApprovalRegressionTests
 
             Vm = new KioskViewModel(
                 Attendance, Leaves, Repo, new StubFineRepo(), appeals, new FakeDirectory(),
-                new FakeConfig(), Actor, NullLogger<KioskViewModel>.Instance)
+                new FakeConfig(), Actor,
+                new CatalogManagementUseCase(Catalog, new AllowAllPermissions(), new NoopAudit()),
+                NullLogger<KioskViewModel>.Instance)
             {
-                // Pəncərəsiz mühitdə modal açıla bilmir — YALNIZ dialoq nöqtəsi əvəzlənir.
+                // Pəncərəsiz mühitdə modal açıla bilmir — YALNIZ dialoq nöqtələri əvəzlənir.
                 PromptText = (_, _, _) => null,
+                // Defolt: siyahıdakı BİRİNCİ növü seçir (kataloqda 15 dəq).
+                PickChoice = (_, _, options) => options.Count > 0 ? options[0].Key : null,
                 ConfirmEndShift = () => true,
             };
         }
 
+        public StubLeaveTypeCatalog Catalog { get; }
         public InMemoryLeaveRepo Repo { get; } = new();
         public FakeAttendance Attendance { get; } = new();
         public LeaveVerificationUseCase Leaves { get; }

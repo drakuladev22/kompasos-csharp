@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain;
@@ -56,6 +56,7 @@ public sealed class LeaveVerificationUseCase
     /// <param name="limits">Gecikmə dərəcəsi (BR-002) və etiraz pəncərəsi Root parametrləri.</param>
     private readonly IPermissionService _permissions;
     private readonly ILeaveQuotaReader _quotas;
+    private readonly ICatalogRepository _catalog;
 
     /// <param name="quotas">
     /// Y-24/Y-25 — gündəlik fasilə sayğacı, aylıq icazə cəmi və filialın saat qurşağı.
@@ -67,7 +68,8 @@ public sealed class LeaveVerificationUseCase
         IDomainEventDispatcher events, IAuditLog audit,
         FineIssuanceUseCase fines, ISystemLimits limits,
         IPermissionService permissions,
-        ILeaveQuotaReader quotas)
+        ILeaveQuotaReader quotas,
+        ICatalogRepository catalog)
     {
         _repo = repo;
         _clock = clock;
@@ -79,6 +81,10 @@ public sealed class LeaveVerificationUseCase
         // fail-open olardı — yəni icazəsiz operator PUL kəsintisi yarada bilərdi.
         _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
         _quotas = quotas ?? throw new ArgumentNullException(nameof(quotas));
+        // Eyni səbəb: güzəşt müddəti KATALOQDAN oxunur. Opsional olsaydı, kataloq
+        // qoşulmayan qurulma yenidən çağıranın verdiyi rəqəmə qayıdardı — yəni
+        // işçi öz cərimə güzəştini özü təyin edərdi (aşağıdakı `OpenLeaveAsync` şərhi).
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     }
 
     /// <summary>
@@ -136,6 +142,44 @@ public sealed class LeaveVerificationUseCase
     }
 
     /// <summary>
+    /// Seçilmiş İcazə Növünün SERVER tərəfdən oxunan müddəti — <see cref="LeaveAllowancePolicy.Resolve"/>-un
+    /// <c>leaveTypeMinutes</c> arqumenti məhz bu olmalıdır.
+    ///
+    /// <para>
+    /// <b>Niyə burada oxunur, çağıranda yox:</b> çağıran kiosk ekranıdır və orada aktor
+    /// işçinin ÖZÜDÜR. İşçinin göndərdiyi hər hansı rəqəmə etibar etmək «güzəşti özün seç»
+    /// deməkdir. Növ id-si də işçidən gəlir, LAKİN o, yalnız KATALOQ sətrini seçir —
+    /// müddəti kataloq deyir.
+    /// </para>
+    /// <para>
+    /// <b>Növ yoxdursa/deaktivdirsə nə olur:</b> güzəşt SIFIRLANMIR, tenant-ın
+    /// <c>LUNCH_BREAK_DURATION_MINUTES</c> ROOT parametrinə düşür. Sıfır qaytarmaq
+    /// kataloqu doldurmayan HR-in səhvini İŞÇİNİN cəriməsinə çevirərdi; Root parametri isə
+    /// yenə də SERVER tərəfdədir, yəni «çağırana etibar etmə» zəmanəti pozulmur.
+    /// Hər iki hal audit-ə yazılır, sükutla udulmur.
+    /// </para>
+    /// </summary>
+    private async Task<int?> ResolveLeaveTypeMinutesAsync(
+        TenantScope scope, Guid employeeId, Guid? leaveTypeId, CancellationToken ct)
+    {
+        if (leaveTypeId is Guid typeId)
+        {
+            var type = await _catalog.GetLeaveTypeAsync(scope, typeId, ct).ConfigureAwait(false);
+
+            // Tenant sərhədi: başqa tenant-ın kataloq sətri ilə güzəşt alınmır.
+            if (type is not null && type.IsActive && type.TenantId == scope.TenantId)
+                return type.DefaultDurationMinutes;
+
+            await _audit.WriteAsync("leave.step1.leave_type_unavailable", employeeId, scope, ct)
+                .ConfigureAwait(false);
+        }
+
+        return await _limits
+            .GetIntAsync(scope, SystemLimitKey.LunchBreakDurationMinutes, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Y-23 — tenant-ın cüt-nəzarət həddi. <b>TƏK oxu nöqtəsi:</b> həm
     /// <see cref="VerifyReturnInternalAsync"/> (təsdiq ekranındakı açıq-vaxt qısayolu), həm
     /// <see cref="ApplyOverrideAsync"/> («Vaxtı Əllə Təyin Et») buradan keçir.
@@ -156,10 +200,27 @@ public sealed class LeaveVerificationUseCase
 
     // ─────────────────────────── STEP 1 ─────────────────────────── //
 
-    /// <summary>STEP 1 — [İcazə İstəyirəm]. Yalnız 🟢 Mağazada statusundan; işçinin AÇIQ icazəsi olmamalıdır.</summary>
+    /// <summary>
+    /// STEP 1 — [İcazə İstəyirəm]. Yalnız 🟢 Mağazada statusundan; işçinin AÇIQ icazəsi olmamalıdır.
+    ///
+    /// <para>
+    /// <b>Güzəşt müddəti çağırandan QƏBUL EDİLMİR (anti-fraud).</b> Əvvəl imzada
+    /// <c>int allowanceMinutes</c> var idi və kiosk ekranı onu işçinin ÖZÜNÜN yazdığı
+    /// rəqəmlə doldururdu: «Neçə dəqiqəlik icazə istəyirsiniz?». Güzəşt isə cərimə
+    /// düsturunun («max(0, gecikmə) × 2 + istənilən») birbaşa pul komponentidir — yəni
+    /// işçi 300 yazmaqla özünü 5 saatlıq cəriməsizlik zolağına salırdı və audit sətri
+    /// tamamilə normal görünürdü. İndi mənbə YALNIZ İcazə Növünün kataloq sətridir;
+    /// növü isə HR_Admin idarə edir.
+    /// </para>
+    /// <para>
+    /// <b>Növ seçilməyibsə güzəşt 0-dır</b> (<c>LEAVE_TYPE</c> mənbəyi altında): «növün
+    /// müddəti» yoxdursa uydurulmur. Bu, fail-closed qərardır — əks halda hər növsüz
+    /// sorğu yenidən çağıranın rəqəminə qayıdardı.
+    /// </para>
+    /// </summary>
     public async Task<LeaveOpenResult> OpenLeaveAsync(
         Guid tenantId, Guid employeeId, Guid storeId, bool employeeIsInStore,
-        Guid? leaveTypeId = null, int allowanceMinutes = 0,
+        Guid? leaveTypeId = null,
         CancellationToken ct = default)
     {
         // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
@@ -186,7 +247,9 @@ public sealed class LeaveVerificationUseCase
         // oxunmurdu — sahibkar «güzəşt yoxdur» seçsə belə İcazə Növünün müddəti tətbiq
         // olunurdu. Bu, cərimə düsturundakı «istənilən» həddidir, yəni birbaşa pul məsələsi.
         var allowancePolicy = await ResolveAllowancePolicyAsync(scope, ct).ConfigureAwait(false);
-        var effectiveAllowance = allowancePolicy.Resolve(allowanceMinutes);
+        var catalogMinutes = await ResolveLeaveTypeMinutesAsync(scope, employeeId, leaveTypeId, ct)
+            .ConfigureAwait(false);
+        var effectiveAllowance = allowancePolicy.Resolve(catalogMinutes);
 
         // ── Y-24 / Y-25 — KVOTA QAPISI ────────────────────────────────────────
         // Yoxlama aqreqat yaradılmazdan ƏVVƏLdir: sətri yaradıb sonra rədd etsək,

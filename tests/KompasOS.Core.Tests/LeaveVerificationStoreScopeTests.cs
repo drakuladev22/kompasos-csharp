@@ -36,7 +36,7 @@ public class LeaveVerificationStoreScopeTests
         var repo = new Repo();
         var uc = MakeUc(repo, new[] { T0, T0.AddMinutes(30), T0.AddMinutes(45) });
         var openScope = StoreScope.AllStores(TenantScope.ForTests(Tenant));
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, KioskStore, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, KioskStore, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var verifyScope = StoreScope.SingleStore(TenantScope.ForTests(Tenant), KioskStore);
@@ -71,7 +71,7 @@ public class LeaveVerificationStoreScopeTests
             T0.AddMinutes(60)
         });
         var openScope = StoreScope.AllStores(TenantScope.ForTests(Tenant));
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, KioskStore, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, KioskStore, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var hrScope = StoreScope.AllStores(TenantScope.ForTests(Tenant));
@@ -99,7 +99,7 @@ public class LeaveVerificationStoreScopeTests
     {
         var repo = new Repo();
         var uc = MakeUc(repo, new[] { T0, T0.AddMinutes(30), T0.AddMinutes(45) });
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, KioskStore, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, KioskStore, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var r = await uc.VerifyReturnAsync(Tenant, opened.Request!.Id, Op);
@@ -119,7 +119,7 @@ public class LeaveVerificationStoreScopeTests
             // Bu sinif MAĞAZA sərhədini yoxlayır — səlahiyyət qapısı qəsdən açıqdır ki,
             // scope pozuntusunun icazə yoxlamasından ƏVVƏL atıldığı görünsün.
             TestPermissions.AllowAll(),
-            TestLeaveQuotas.Unlimited);
+            TestLeaveQuotas.Unlimited, new StubLeaveTypeCatalog());
     }
 
     private sealed class StubFineRepo : IFineRepository

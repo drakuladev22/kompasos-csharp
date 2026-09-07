@@ -594,8 +594,11 @@ public partial class KioskShellViewModel : ObservableObject
             var opened = await leaves.OpenLeaveAsync(
                 session.TenantId, session.EmployeeId, storeId,
                 employeeIsInStore: true,
-                leaveTypeId: typeId,
-                allowanceMinutes: allowance);
+                leaveTypeId: typeId);
+
+            // Güzəşt SERVER tərəfdən həll olunur (anti-fraud) — ekranda görünən rəqəm də
+            // faktiki yazılan dəyər olmalıdır, PickLeaveTypeAsync-in təxmini yox.
+            allowance = opened.Request?.AllowanceMinutes ?? allowance;
 
             return opened.Outcome switch
             {

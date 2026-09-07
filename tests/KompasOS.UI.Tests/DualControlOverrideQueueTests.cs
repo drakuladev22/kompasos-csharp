@@ -178,7 +178,7 @@ public class DualControlOverrideQueueTests
                 Repo, clock, new NoopDispatcher(), new NoopAudit(),
                 new FineIssuanceUseCase(new StubFineRepo(), new NoopDispatcher(), clock, new NoopAudit(), new AllowAllPermissions()),
                 new KompasOS.Core.Domain.Policies.DefaultOnlySystemLimits(),
-                new AllowAllPermissions(), TestLeaveQuotas.Unlimited);
+                new AllowAllPermissions(), TestLeaveQuotas.Unlimited, new StubLeaveTypeCatalog());
 
             // ROLLAR REAL KATALOQA GÖRƏ SEÇİLİB (PermissionCatalog):
             //   • `can_verify_returns` — KAMERA-ONLY (yalnız CameraOperator),
@@ -245,7 +245,7 @@ public class DualControlOverrideQueueTests
         public async Task OperatorAppliesAnOverBudgetOverride()
         {
             Clock.Now = T0;
-            await Leaves.OpenLeaveAsync(Tenant, Employee, Store, employeeIsInStore: true, allowanceMinutes: 30);
+            await Leaves.OpenLeaveAsync(Tenant, Employee, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(30));
 
             Clock.Now = T0.AddMinutes(45);
             await Leaves.ClaimReturnAsync(Tenant, Employee);

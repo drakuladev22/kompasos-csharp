@@ -49,7 +49,7 @@ public class LeaveVerificationUseCaseTests
     {
         var repo = new InMemoryRepo();
         var uc = MakeUc(repo: repo);
-        var r = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var r = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         Assert.Equal(LeaveVerificationOutcome.Ok, r.Outcome);
         Assert.Equal(LeaveStatus.Outside, r.Request!.Status);
         Assert.Single(repo.All);
@@ -99,7 +99,7 @@ public class LeaveVerificationUseCaseTests
         var repo = new InMemoryRepo();
         var uc = MakeUc(repo: repo,
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) });
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Tenant, opened.Request!.Id, Op);
 
@@ -126,7 +126,7 @@ public class LeaveVerificationUseCaseTests
         // Testin əsl mövzusu — «açıq vaxt zənciri əvəz edir» — dəyişmir.
         var uc = MakeUc(repo: repo,
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(60) });
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Tenant, opened.Request!.Id, Op,
             explicitActualReturnTime: T0.AddMinutes(45));
@@ -154,7 +154,7 @@ public class LeaveVerificationUseCaseTests
             // Səlahiyyət qapısı burada mövzu deyil — onun öz testləri
             // `LeaveVerificationPermissionGateTests`-dədir.
             TestPermissions.AllowAll(),
-            TestLeaveQuotas.Unlimited);
+            TestLeaveQuotas.Unlimited, new StubLeaveTypeCatalog());
     }
 
     private sealed class StubFineRepo : IFineRepository

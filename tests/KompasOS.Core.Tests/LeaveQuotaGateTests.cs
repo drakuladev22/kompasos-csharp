@@ -42,12 +42,17 @@ public class LeaveQuotaGateTests
             repo ?? new Repo(), clock, new NoopDispatcher(), new NoopAudit(),
             new FineIssuanceUseCase(new StubFineRepo(), new NoopDispatcher(), clock, new NoopAudit(),
                 TestPermissions.AllowAll()),
-            limits, TestPermissions.AllowAll(), quotas);
+            limits, TestPermissions.AllowAll(), quotas, new StubLeaveTypeCatalog());
     }
 
+    /// <summary>
+    /// Güzəşt artıq imzadan gəlmir — o, <c>leaveTypeId</c> üzrə KATALOQDAN oxunur
+    /// (anti-fraud). Test istənilən müddəti <see cref="StubLeaveTypeCatalog.OfMinutes"/>
+    /// ilə növ id-sinə çevirir; növ açıq verilibsə onun öz müddəti işləyir.
+    /// </summary>
     private static Task<LeaveOpenResult> Open(LeaveVerificationUseCase uc, Guid? leaveTypeId, int allowance = 0) =>
         uc.OpenLeaveAsync(Tenant, Employee, Store, employeeIsInStore: true,
-            leaveTypeId: leaveTypeId, allowanceMinutes: allowance);
+            leaveTypeId: leaveTypeId ?? StubLeaveTypeCatalog.OfMinutes(allowance));
 
     // ─────────────── Y-24: gündəlik fasilə həddi ───────────────
 

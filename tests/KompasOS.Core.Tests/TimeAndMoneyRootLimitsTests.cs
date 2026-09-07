@@ -196,7 +196,7 @@ public class TimeAndMoneyRootLimitsTests
         var limits = new TunableSystemLimits().Set(SystemLimitKey.DualControlThresholdMinutes, 10);
         var (uc, fines, leaves) = MakeLeaveUc(limits, new[] { T0, T0.AddMinutes(60), T0.AddMinutes(60) });
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 30);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(30));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var r = await uc.VerifyReturnAsync(
@@ -216,7 +216,7 @@ public class TimeAndMoneyRootLimitsTests
         var limits = new TunableSystemLimits();   // DefaultLimits → 30
         var (uc, _, leaves) = MakeLeaveUc(limits, new[] { T0, T0.AddMinutes(60), T0.AddMinutes(60) });
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 30);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(30));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var r = await uc.VerifyReturnAsync(
@@ -563,7 +563,7 @@ public class TimeAndMoneyRootLimitsTests
         var uc = new LeaveVerificationUseCase(
             leaves, clock, new NoopDispatcher(), audit,
             new FineIssuanceUseCase(fines, new NoopDispatcher(), clock, audit, AlwaysAllowPermissions.Instance),
-            limits, TestPermissions.AllowAll(), TestLeaveQuotas.Unlimited);
+            limits, TestPermissions.AllowAll(), TestLeaveQuotas.Unlimited, new StubLeaveTypeCatalog());
         return (uc, fines, leaves);
     }
 

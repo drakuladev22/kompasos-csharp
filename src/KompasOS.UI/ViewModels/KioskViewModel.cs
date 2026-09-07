@@ -75,6 +75,7 @@ public partial class KioskViewModel : ObservableObject
     private readonly IEmployeeDirectory _employees;
     private readonly IConfigManager _config;
     private readonly ICurrentActorContext _actor;
+    private readonly CatalogManagementUseCase _catalog;
     private readonly ILogger<KioskViewModel> _log;
 
     [ObservableProperty] private WorkerState _state = WorkerState.Available;
@@ -115,6 +116,14 @@ public partial class KioskViewModel : ObservableObject
     internal Func<string, string, int, string?> PromptText { get; set; } =
         (title, message, minLength) => ReasonInputWindow.Prompt(title, message, minLength);
 
+    /// <summary>
+    /// Test seam — İCAZƏ NÖVÜ seçimi (bax <see cref="PromptText"/>). Sərbəst mətn DEYİL,
+    /// QAPALI siyahıdır: işçi yalnız HR_Admin-in kataloqa yazdığı sətirlərdən birini seçir,
+    /// güzəşt müddətini isə server həmin sətirdən oxuyur.
+    /// </summary>
+    internal Func<string, string, IReadOnlyList<(Guid Key, string Label)>, Guid?> PickChoice { get; set; } =
+        (title, message, options) => ChoiceInputWindow.Prompt(title, message, options);
+
     /// <summary>Test seam — şift bağlamanın geri qaytarılmayan təsdiqi (bax <see cref="PromptText"/>).</summary>
     internal Func<bool> ConfirmEndShift { get; set; } = () =>
         MessageBox.Show(
@@ -133,6 +142,7 @@ public partial class KioskViewModel : ObservableObject
         IEmployeeDirectory employees,
         IConfigManager config,
         ICurrentActorContext actor,
+        CatalogManagementUseCase catalog,
         ILogger<KioskViewModel> log)
     {
         _attendance = attendance;
@@ -143,6 +153,7 @@ public partial class KioskViewModel : ObservableObject
         _employees = employees;
         _config = config;
         _actor = actor;
+        _catalog = catalog;
         _log = log;
     }
 
@@ -375,25 +386,43 @@ public partial class KioskViewModel : ObservableObject
         }
         var storeId = _actor.CurrentStoreScope.StoreIds.First();
 
-        var minutes = PromptText(
-            "İcazə istəyi",
-            "Neçə dəqiqəlik icazə istəyirsiniz? (rəqəm)\n\n" +
-            "Gecikməniz bu güzəştdən artıq olarsa cərimə hesablanır — cərimə operatorun " +
-            "klik anına görə YOX, təsdiqlənmiş faktiki qayıdış vaxtına görə hesablanır.",
-            1);
-        if (minutes is null) return;
-
-        if (!int.TryParse(minutes.Trim(), out var allowance) || allowance < 0)
+        // ANTİ-FRAUD: burada aktor işçinin ÖZÜDÜR. Əvvəl bu ekran «Neçə dəqiqəlik icazə
+        // istəyirsiniz?» deyə SƏRBƏST rəqəm soruşurdu və həmin rəqəm birbaşa güzəşt kimi
+        // işlənirdi — yəni işçi cərimə düsturunun («max(0, gecikmə) × 2 + istənilən»)
+        // «istənilən» hissəsini ÖZÜ təyin edirdi. İndi yalnız KATALOQ sətri seçilir;
+        // müddəti server həmin sətirdən oxuyur (LeaveVerificationUseCase.OpenLeaveAsync).
+        IReadOnlyList<KompasOS.Core.Domain.Catalog.LeaveTypeCatalogItem> types;
+        try
         {
-            StatusMessage = "Dəqiqə sayı düzgün deyil — müsbət tam rəqəm gözlənilir.";
+            types = await _catalog.ListLeaveTypesForSelectionAsync(_actor.CurrentScope.TenantId);
+        }
+        catch (Exception ex)
+        {
+            // Fail-loud: kataloq oxunmadıqda UYDURMA güzəştlə icazə açmırıq — səbəb görünür.
+            _log.LogWarning(ex, "KIOSK_LEAVE_TYPES_UNAVAILABLE tenant={Tenant}", _actor.CurrentScope.TenantId);
+            StatusMessage = "İcazə növləri oxunmadı — icazə açıla bilmir. Rəhbərinizə bildirin.";
             return;
         }
+
+        if (types.Count == 0)
+        {
+            StatusMessage =
+                "İcazə növü kataloqu boşdur — HR_Admin ən azı bir növ əlavə etməlidir. İcazə açılmadı.";
+            return;
+        }
+
+        var chosen = PickChoice(
+            "İcazə növü",
+            "İcazənin növünü seçin — müddət növün kataloq sətrindən götürülür.\n\n" +
+            "Gecikməniz bu güzəştdən artıq olarsa cərimə hesablanır — cərimə operatorun " +
+            "klik anına görə YOX, təsdiqlənmiş faktiki qayıdış vaxtına görə hesablanır.",
+            types.Select(t => ((Guid)t.Id, $"{t.Name} — {t.DefaultDurationMinutes} dəq")).ToList());
+        if (chosen is not Guid leaveTypeId) return;
 
         var result = await _leaves.OpenLeaveAsync(
             _actor.CurrentScope.TenantId, _actor.ActorId, storeId,
             employeeIsInStore: true,
-            leaveTypeId: null,
-            allowanceMinutes: allowance);
+            leaveTypeId: leaveTypeId);
 
         StatusMessage = result.Outcome switch
         {

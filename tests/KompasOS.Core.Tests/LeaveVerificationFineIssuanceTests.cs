@@ -57,7 +57,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) },
             ratePerMinute: 2.50m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
 
@@ -92,7 +92,7 @@ public class LeaveVerificationFineIssuanceTests
             ratePerMinute: 2.50m,
             maxPerIncident: 100.00m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
 
@@ -113,7 +113,7 @@ public class LeaveVerificationFineIssuanceTests
             ratePerMinute: 2.50m,
             maxPerIncident: 0m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
 
@@ -129,7 +129,7 @@ public class LeaveVerificationFineIssuanceTests
             ratePerMinute: 2.50m,
             maxPerIncident: 1000.00m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
 
@@ -146,7 +146,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(240) },
             ratePerMinute: 2.50m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
 
@@ -166,7 +166,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(45), T0.AddMinutes(50) },
             ratePerMinute: 2.50m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
 
@@ -183,7 +183,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(10), T0.AddMinutes(12) },
             ratePerMinute: 2.50m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
 
@@ -203,7 +203,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) },
             ratePerMinute: 0m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
 
@@ -220,7 +220,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) },
             ratePerMinute: -5m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         var r = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
 
@@ -240,7 +240,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120), T0.AddMinutes(121) },
             ratePerMinute: 2.50m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var first = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
@@ -279,7 +279,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) },
             ratePerMinute: 2.50m, fineRepo: fines);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         // Əvvəlki icranın "qalıq" cəriməsini eyni determinist açarla əvvəlcədən yaz.
@@ -306,7 +306,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) },
             ratePerMinute: 2.50m, fineRepo: new ExplodingFineRepo(), audit: audit);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -327,7 +327,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) },
             ratePerMinute: 2.50m, fineRepo: new ExplodingFineRepo());
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -351,7 +351,7 @@ public class LeaveVerificationFineIssuanceTests
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120), T0.AddMinutes(130) },
             ratePerMinute: 2.50m, fineRepo: fines);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -375,7 +375,7 @@ public class LeaveVerificationFineIssuanceTests
         var uc = Build(leaves, new QueueClock(new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) }),
             audit, new ExplodingFineRepo(), rate: 2.50m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
         leaves.FailOnRevert = true;   // STEP 1/2 yazıları keçdi; yalnız kompensasiya çökür
 
@@ -397,7 +397,7 @@ public class LeaveVerificationFineIssuanceTests
         var (uc, fines, leaves) = MakeUc(
             times: new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) }, ratePerMinute: 2.50m);
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, otherStore, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, otherStore, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var kioskScope = StoreScope.SingleStore(TenantScope.Create(Tenant), Store);
@@ -421,7 +421,7 @@ public class LeaveVerificationFineIssuanceTests
             new[] { T0, T0.AddMinutes(90), T0.AddMinutes(95) }, ratePerMinute: 2.50m,
             permissions: TestPermissions.DenyAll());
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var r = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
@@ -439,7 +439,7 @@ public class LeaveVerificationFineIssuanceTests
             new[] { T0, T0.AddMinutes(90), T0.AddMinutes(95) }, ratePerMinute: 2.50m,
             permissions: TestPermissions.Only(Permission.CanVerifyReturns));
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var r = await uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op);
@@ -457,7 +457,7 @@ public class LeaveVerificationFineIssuanceTests
             new[] { T0, T0.AddMinutes(120), T0.AddMinutes(125) }, ratePerMinute: 2.50m,
             permissions: TestPermissions.Only(Permission.CanVerifyReturns));
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var r = await uc.VerifyReturnAsync(
@@ -479,7 +479,7 @@ public class LeaveVerificationFineIssuanceTests
             permissions: TestPermissions.Only(
                 Permission.CanVerifyReturns, Permission.CanOverrideReturnTime));
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var r = await uc.VerifyReturnAsync(
@@ -503,7 +503,7 @@ public class LeaveVerificationFineIssuanceTests
             permissions: TestPermissions.Only(
                 Permission.CanVerifyReturns, Permission.CanOverrideReturnTime));
 
-        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, allowanceMinutes: 60);
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true, leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
         await uc.ClaimReturnAsync(Tenant, Emp);
 
         var r = await uc.VerifyReturnAsync(
@@ -543,7 +543,7 @@ public class LeaveVerificationFineIssuanceTests
             leaves, clock, new NoopDispatcher(), audit,
             new FineIssuanceUseCase(fines, new NoopDispatcher(), clock, audit, AlwaysAllowPermissions.Instance),
             new StubLimits(ratePerMinute),
-            permissions, TestLeaveQuotas.Unlimited);
+            permissions, TestLeaveQuotas.Unlimited, new StubLeaveTypeCatalog());
         return (uc, fines, leaves);
     }
 
@@ -556,7 +556,7 @@ public class LeaveVerificationFineIssuanceTests
             // Bu sinif cərimə/saga davranışını yoxlayır — səlahiyyət qapısı açıq saxlanılır;
             // qapının özü `LeaveVerificationPermissionGateTests`-də sınanır.
             TestPermissions.AllowAll(),
-            TestLeaveQuotas.Unlimited);
+            TestLeaveQuotas.Unlimited, new StubLeaveTypeCatalog());
 
     /// <summary>Root parametrlərini imitasiya edir: gecikmə dərəcəsi + hadisə tavanı + etiraz pəncərəsi.</summary>
     private sealed class StubLimits : ISystemLimits

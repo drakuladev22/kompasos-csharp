@@ -508,15 +508,34 @@ public partial class LeaveVerificationQueueViewModel : ObservableObject
     /// «HH:mm» mətnini icazənin GÜNÜNƏ bağlayır. Tarix seçimi qəsdən verilmir: qayıdış
     /// həmişə çıxış günündədir; ayrı tarix imkanı operatora keçmiş günü göstərmək yolu
     /// açardı. Gecə yarısını keçən növbə üçün vaxt sorğudan əvvələ düşərsə növbəti günə keçir.
+    ///
+    /// <para>
+    /// <b>Niyə YERLİ təqvim:</b> operator ekranda YERLİ saat görür
+    /// (<c>RequestedText</c>/<c>ClaimedText</c> hamısı <c>ToLocalTime()</c> ilə yazılır) və
+    /// «09:00» yazanda həmin yerli saatı nəzərdə tutur. Əvvəl giriş <c>UtcDateTime.Date</c> +
+    /// sıfır ofsetlə qurulurdu, yəni UTC+4 mağazada operatorun yazdığı 09:00 domenə 13:00
+    /// yerli (09:00Z) kimi gedirdi — cərimə 4 saat sürüşürdü. Göstərim və giriş İNDİ eyni
+    /// təqvimdədir.
+    /// </para>
+    /// <para>
+    /// <b>Niyə <c>GetUtcOffset(local)</c>:</b> ofset ilin gününə görə dəyişir (yay/qış saatı);
+    /// sabit ofset götürsək keçid gecəsi bir saatlıq səhv qalardı.
+    /// </para>
     /// </summary>
-    private static bool TryParseTimeToday(string raw, DateTimeOffset requestedTime, out DateTimeOffset result)
+    /// <param name="tz">
+    /// Təqvimin bağlandığı qurşaq — istehsalda maşının qurşağı, testdə isə determinizm üçün
+    /// açıq verilir (<c>DateTimeOffset.ToLocalTime</c> test maşınının qurşağından asılıdır).
+    /// </param>
+    internal static bool TryParseTimeToday(string raw, DateTimeOffset requestedTime, out DateTimeOffset result, TimeZoneInfo? tz = null)
     {
         result = default;
         if (!TimeSpan.TryParse(raw.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var time))
             return false;
 
-        var day = requestedTime.UtcDateTime.Date;
-        var candidate = new DateTimeOffset(day.Add(time), TimeSpan.Zero);
+        var zone = tz ?? TimeZoneInfo.Local;
+        var day = TimeZoneInfo.ConvertTime(requestedTime, zone).Date;
+        var local = day.Add(time);
+        var candidate = new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime();
         if (candidate < requestedTime) candidate = candidate.AddDays(1);
         result = candidate;
         return true;
