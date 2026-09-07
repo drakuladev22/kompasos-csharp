@@ -1,3 +1,8 @@
+-- UTF-8. psql on Windows defaults client_encoding to the console codepage (WIN1252)
+-- and then fails mid-file on the first non-convertible byte. This must be the FIRST
+-- statement, before any non-ASCII comment text reaches the server.
+SET client_encoding = 'UTF8';
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- KompasOS — 000-rls-helpers.sql
 -- TENANT İZOLYASİYASININ TƏMƏLİ: iki köməkçi funksiya
@@ -112,7 +117,12 @@ SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
-  RETURN current_setting('app.is_master', true) = 'true';
+  -- ⚠️ `coalesce` MƏCBURİDİR, bəzəkli deyil: GUC HEÇ VAXT qurulmayıbsa
+  --    `current_setting(..., true)` NULL qaytarır və `NULL = 'true'` NULL verir —
+  --    yəni funksiya `false` YOX, NULL qaytarardı. Bu, aşağıdakı öz-özünü yoxlamanı
+  --    sındırırdı və faylın boş bazada HEÇ VAXT tətbiq oluna bilməməsinin səbəbi idi
+  --    (istisna atılmadığı üçün EXCEPTION bloku da işə düşmürdü).
+  RETURN coalesce(current_setting('app.is_master', true), '') = 'true';
 EXCEPTION WHEN OTHERS THEN
   -- Oxuna bilmirsə master DEYİL — fail-closed.
   RETURN false;

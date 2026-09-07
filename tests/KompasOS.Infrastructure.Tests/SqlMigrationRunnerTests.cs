@@ -106,6 +106,10 @@ public class SqlMigrationRunnerTests
         Assert.Equal(
             new[]
             {
+                // `00-` (bir sıfır) QƏSDƏN `000-`-dan əvvəldir: ordinal sıralamada
+                // '-' (45) < '0' (48). Baza sxemi hamıdan əvvəl gəlməlidir — qalan
+                // fayllar mövcud cədvəllərə ALTER/policy yazır.
+                "00-base-schema.sql",
                 "000-rls-helpers.sql",
                 "001-late-arrival-fine.sql",
                 "002-announcement-date-range.sql",

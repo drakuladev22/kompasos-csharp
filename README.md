@@ -38,7 +38,7 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 ```
 ┌─ 1. Quraşdır ────────── KompasOS-Setup-1.0.0.exe   (admin hüququ ilə)
 │
-├─ 2. Baza sxemi ──────── --apply-migrations         (və ya SQL Editor: 000→004, §4)
+├─ 2. Baza sxemi ──────── --apply-migrations         (və ya SQL Editor: 00→004, §4)
 │                          SIRA MƏCBURİDİR (§4)
 │
 ├─ 3. Config ──────────── --onboard-config           (DSN + TenantId; pepper burada yaranır)
@@ -56,7 +56,7 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 Biri əskikdirsə **proqram açılır, amma heç kim daxil ola bilmir** — və səbəbi
 dərhal görünmür:
 
-1. Miqrasiyalar tətbiq olunub (`000` mütləq birinci)
+1. Miqrasiyalar tətbiq olunub (`00-base-schema.sql` mütləq birinci)
 2. `kompasos.config` → **PostgresDsn**
 3. `kompasos.config` → **TenantId** — bunsuz hər giriş fail-closed rədd edilir
 4. `kompasos.config` → **HashPepper** — bunsuz PIN girişi və Kiosk işləmir
@@ -119,8 +119,18 @@ C:\ProgramData\KompasOS\logs\                    jurnallar
 İki yol var: **`--apply-migrations`** (aşağıda, tövsiyə edilən) və ya
 **Supabase Dashboard → SQL Editor**-dan əl ilə. Hər iki halda **sıra məcburidir:**
 
+> **Boş bazada birinci fayl `00-base-schema.sql`-dir** — məhsulun bütün sxemini o yaradır.
+> Adı qəsdən bir sıfırla başlayır: ordinal sıralamada `'-'` (45) < `'0'` (48), yəni
+> `000-`-dan ƏVVƏL gəlir. O, həm də `kompasos_app` / `kompasos_vendor` rollarını yaradır —
+> **parolsuz**. Quraşdırandan sonra parolu siz təyin edirsiniz:
+> `ALTER ROLE kompasos_app WITH PASSWORD '…'` (sirr fayla yazılmır, CLAUDE.md §5).
+
+> Bütün zəncir təmiz PostgreSQL klasterində **iki dəfə** icra edilib yoxlanılıb —
+> hər ikisi uğurlu, seed dublikatsız. Detallar: `installer/migrations/README.md`.
+
 | № | Fayl | Nə gətirir |
 |---|---|---|
+| **00** | `installer/migrations/00-base-schema.sql` | **BÜTÜN sxem** — 105 cədvəl, 86 funksiya, 130 trigger, 104 RLS siyasəti, 7 görünüş + sistem seed-i (7 vəzifə, 64 icazə flag-i, 176 rol defoltu) + rol/qrant matrisi |
 | 0 | `installer/migrations/000-rls-helpers.sql` | `current_tenant_id()`, `current_is_master()` — **bütün RLS-in təməli** |
 | 1 | `installer/migrations/001-late-arrival-fine.sql` | İşə gecikmə cəriməsi |
 | 2 | `installer/migrations/002-announcement-date-range.sql` | Elan tarix aralığı |
@@ -158,7 +168,7 @@ Köməkçi: `003-diagnose.sql` — 003-ün tətbiq olunub-olunmadığını yoxla
 Quraşdırıcı bu faylları `{app}\migrations\` qovluğuna qoyur (Start menyusunda
 «Miqrasiyalar (SQL)» qısayolu) — Setup.exe alan müştəri onlara repo olmadan çatır.
 
-### Bilməli olduğunuz üç tələ
+### Bilməli olduğunuz dörd tələ
 
 **`001` iki hissədir və hissələr AYRI-AYRI icra olunur.** PostgreSQL yeni enum
 dəyərini onu əlavə edən transaksiyada işlətməyə imkan vermir.
@@ -171,6 +181,12 @@ tenant cədvəli bütün şirkətlərə açıq qalardı.
 **Hər miqrasiyadan sonra proqramı yenidən başladın.** Sxem yoxlaması proses
 ömrü boyu bir dəfə aparılıb yaddaşda saxlanılır — SQL-i proqram açıq ikən icra
 etsəniz funksiya yenidən başladana qədər aktivləşmir.
+
+**Windows-da `psql` ilə icra edirsinizsə kodlaşdırma.** `psql` client_encoding-i
+konsol kod səhifəsindən (WIN1252) götürür və faylın **ortasında**, ilk çevrilə
+bilməyən baytda düşür — göstərilən sətirdə isə tamamilə düzgün SQL olur. Hər fayl
+artıq ilk əməliyyat kimi `SET client_encoding = 'UTF8'` yazır, ona görə əlavə heç nə
+lazım deyil; köhnə nüsxə işlədirsinizsə `$env:PGCLIENTENCODING = "UTF8"` qoyun.
 
 ### Miqrasiyadan sonra (developer)
 
@@ -541,7 +557,7 @@ dotnet publish src\KompasOS.UI -c Release -r win-x64 --self-contained -o dist\Ko
 
 ### Quraşdırıcı nə daşıyır
 
-`.exe`-dən başqa: `migrations\` (000→003 + README), `docs\`
+`.exe`-dən başqa: `migrations\` (00→004 + README + `tools/`), `docs\`
 (FIRST_RUN_GUIDE, README, DATABASE_RLS_SETUP) və `scripts\`
 (provision-tenant, refresh-schema-contract, reset-user-data).
 Bunlarsız müştəri bazanı qura bilmirdi — fayllar yalnız git repo-da idi.
@@ -562,9 +578,9 @@ src/
   KompasOS.Infrastructure/  repozitoriyalar, Supabase/Postgres, 1C, təhlükəsizlik
   KompasOS.UI/              WPF — ekranlar, ViewModel-lər, naviqasiya
 tests/
-  KompasOS.Core.Tests/            1755 test
-  KompasOS.Infrastructure.Tests/   870 test
-  KompasOS.UI.Tests/               437 test
+  KompasOS.Core.Tests/            1805 test
+  KompasOS.Infrastructure.Tests/   889 test
+  KompasOS.UI.Tests/               454 test
 installer/                  quraşdırıcı, miqrasiyalar, provisioning skriptləri
 docs/                       spesifikasiya, RLS quraşdırması, təhlükəsizlik modeli
 ```

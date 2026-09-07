@@ -1,3 +1,8 @@
+-- UTF-8. psql on Windows defaults client_encoding to the console codepage (WIN1252)
+-- and then fails mid-file on the first non-convertible byte. This must be the FIRST
+-- statement, before any non-ASCII comment text reaches the server.
+SET client_encoding = 'UTF8';
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- KompasOS — 004-attendance-events.sql
 -- MƏHSULUN ƏSAS FUNKSİYASININ HƏDƏF CƏDVƏLİ
@@ -168,12 +173,16 @@ DO $$
 BEGIN
     IF EXISTS (
         SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-         WHERE p.proname = 'enforce_server_created_at')
+         WHERE n.nspname = 'kompasos' AND p.proname = 'enforce_server_created_at')
     THEN
         DROP TRIGGER IF EXISTS trg_attendance_events_created_at ON kompasos.attendance_events;
         CREATE TRIGGER trg_attendance_events_created_at
             BEFORE INSERT ON kompasos.attendance_events
-            FOR EACH ROW EXECUTE FUNCTION enforce_server_created_at();
+            -- Sxem prefiksi MƏCBURİDİR: funksiya `kompasos`-dadır, tətbiq rolunun
+            -- search_path-ı isə `"$user", public`. Prefikssiz variant yuxarıdakı
+            -- mövcudluq yoxlamasını KEÇİRDİ, sonra `CREATE TRIGGER` «function does
+            -- not exist» ilə düşürdü — bütün 004 miqrasiyası geri qayıdırdı.
+            FOR EACH ROW EXECUTE FUNCTION kompasos.enforce_server_created_at();
         RAISE NOTICE 'enforce_server_created_at trigger-i qoşuldu.';
     ELSE
         RAISE NOTICE 'enforce_server_created_at funksiyası yoxdur — DEFAULT now() qalır.';

@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3060 test yaşıl, 0 skip**
-(1755 Core + 870 Infrastructure + 435 UI).
+Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3148 test yaşıl, 0 skip**
+(1805 Core + 889 Infrastructure + 454 UI).
 
 **WDAC qeyd (bu maşın):** Windows Application Control kod dəyişikliyindən sonra
 fresh-build DLL-ləri `0x800711C7` ilə bloklaya bilər. Semptom: `dotnet test`
@@ -393,13 +393,21 @@ Kod-da `nav.NavigateTo("kiosk")`, XAML-də `Command="{Binding ...NavigateCommand
 
 ### Baza
 
-Bu port DB-ni idarə ETMİR — Python versiyası saxlayır. Bizim rolumuz:
+**YENİLƏNİB (2026-09-07): sxem ARTIQ bu repodadır.** Əvvəlki qayda «DB-ni Python
+quraşdırıcısı idarə edir» idi, lakin həmin Python layihəsi bu repoda YOXDUR — nəticədə
+Setup.exe alan müştərinin boş bazasında proqram ümumiyyətlə qurula bilmirdi. İndi
+`installer/migrations/00-base-schema.sql` bütün sxemi (105 cədvəl, 86 funksiya, 130
+trigger, 104 siyasət, 7 görünüş) + sistem seed-ini + rol/qrant matrisini yaradır.
 
-- **Yalnız oxu:** `information_schema` və `pg_catalog` üzərindən sxema kəşfi
+- **Yalnız oxu (runtime):** `information_schema` və `pg_catalog` üzərindən sxema kəşfi
 - **Sxema-adaptive query-lər** — RLS və mövcud sütunlara uyğunlaşır
 - **CRUD:** `kompasos.employees`, `kompasos.attendance_records`, `kompasos.system_limits`,
   `kompasos.audit_logs`, `kompasos.user_permission_overrides`, s.
-- **Miqrasiya YOX** — DB-nin özü Python quraşdırıcısı ilə idarə olunur
+- **DDL yalnız miqrasiya faylları ilə** — tətbiq öz-özünə DDL icra ETMİR; operator
+  `--apply-migrations` (və ya `psql`) çağırır. Sxem dəyişəndə fayl ƏL İLƏ redaktə
+  edilmir, `installer/migrations/tools/` generatorları ilə YENİDƏN QURULUR.
+- **Qapı:** `BaseSchemaMigrationContractTests` — kodun istinad etdiyi hər cədvəl,
+  7 sistem rolu, 64 icazə flag-i və hər funksiyanın `search_path` bəndi yoxlanılır
 
 ### Deployment
 

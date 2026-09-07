@@ -1,117 +1,214 @@
 # Miqrasiyalar
 
-DDL faylları. Hər biri Supabase Dashboard → **SQL Editor**-dan icra olunur.
+Bazanı **sıfırdan** quran DDL faylları. Hər biri ya `--apply-migrations` ilə, ya da
+Supabase Dashboard → **SQL Editor**-dan icra olunur.
 
-> **Bu fayllar artıq quraşdırıcıya daxildir.** Setup.exe ilə quraşdırandan sonra
+> **Bu fayllar quraşdırıcıya daxildir.** Setup.exe ilə quraşdırandan sonra
 > `C:\Program Files\KompasOS\migrations\` qovluğunda olurlar (Start menyusunda
-> «Miqrasiyalar (SQL)» qısayolu). Əvvəl yalnız git repo-da idilər və Setup.exe
-> alan müştəri bazanı ümumiyyətlə qura bilmirdi.
+> «Miqrasiyalar (SQL)» qısayolu).
+
+---
+
+## Sıra
+
+```
+00-base-schema.sql      ← BÜTÜN sxem: 105 cədvəl, 86 funksiya, 130 trigger, 104 siyasət,
+   │                       7 görünüş, 4 ardıcıllıq + sistem seed-i + rol icazələri
+   ├─ 000-rls-helpers.sql          public.current_tenant_id() / current_is_master()
+   ├─ 001-late-arrival-fine.sql    gecikmə cəriməsi sütunları
+   ├─ 002-announcement-date-range  elan tarix aralığı
+   ├─ 003-db-switch-and-reminders  db_endpoints, read_only_flags, offline_buffer,
+   │                               payment_reminders_log, public_holidays
+   └─ 004-attendance-events.sql    attendance_events (kiosk hadisələri)
+```
+
+**`00-` (bir sıfır) QƏSDƏN `000-`-dan əvvəldir.** `SqlMigrationRunner` faylları
+`StringComparer.Ordinal` ilə sıralayır və orada `'-'` (45) < `'0'` (48). Cədvəllər RLS
+köməkçilərindən əvvəl yaranmalıdır. Sıra `BaseSchemaMigrationContractTests` ilə qorunur.
+
+Hamısı **idempotentdir** — istənilən sayda təkrar icra oluna bilər, heç bir sətir silinmir.
+
+---
+
+## Yeni müştəri — boş bazada quraşdırma
+
+```powershell
+# 1) Sxem + seed + qrantlar (sahib rolu ilə: Supabase-də `postgres`)
+psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 00-base-schema.sql
+psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 000-rls-helpers.sql
+psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 001-late-arrival-fine.sql
+psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 002-announcement-date-range.sql
+psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 003-db-switch-and-reminders.sql
+psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 004-attendance-events.sql
+
+# 2) Tətbiq rolunun PAROLU — fayllarda YOXDUR (sirr mənbəyə yazılmır)
+psql "$OWNER_DSN" -c "ALTER ROLE kompasos_app WITH PASSWORD '…'"
+
+# 3) Yoxlama (aşağıdakı bölmə)
+# 4) --onboard-config → First-Run Wizard → --seed-root
+```
+
+`00-base-schema.sql` rolları da yaradır (`kompasos_app`, `kompasos_vendor`) və 394 qrant
+verir. **2-ci addım olmadan tətbiq bağlana bilmir** — rol parolsuz yaranır.
+
+Sahib DSN-i yoxdursa fayl Supabase SQL Editor-a da yapışdırıla bilər, lakin 619 KB-dır —
+`psql` daha etibarlıdır.
 
 ---
 
 ## İCRADAN SONRA — «işlədimi?» yoxlaması
 
-Miqrasiya icra edilib «uğurlu» yazsa belə, tranzaksiya geri qayıda bilər
-(məs. `000` buraxılıbsa `003` fail-closed dayanır və heç bir cədvəl yaranmır —
-aşağıdakı izaha bax). Ona görə **hər dəfə** bu sorğunu qaçırın:
+Miqrasiya «uğurlu» yazsa belə tranzaksiya geri qayıda bilər. Ona görə **hər dəfə**:
 
 ```sql
--- Gözlənilən: 6 sətir, hamısında mövcud = true
-SELECT t.name,
-       to_regclass('kompasos.' || t.name) IS NOT NULL AS mövcud
+-- 1) Baza sxemi. Gözlənilən: tables ≥ 111, functions = 86, policies ≥ 110
+SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relkind = 'r' AND n.nspname IN ('kompasos','vendor'))            AS tables,
+       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname IN ('kompasos','vendor'))                                 AS functions,
+       (SELECT count(*) FROM pg_policies WHERE schemaname IN ('kompasos','vendor')) AS policies;
+
+-- 2) Sistem seed-i. Gözlənilən: 7 | 64 | 176
+SELECT (SELECT count(*) FROM kompasos.positions WHERE tenant_id IS NULL) AS positions,
+       (SELECT count(*) FROM kompasos.permission_flags)                  AS flags,
+       (SELECT count(*) FROM kompasos.position_permissions)              AS defaults;
+
+-- 3) Əlavə miqrasiyaların cədvəlləri. Gözlənilən: 6 sətir, hamısında mövcud = true
+SELECT t.name, to_regclass('kompasos.' || t.name) IS NOT NULL AS mövcud
 FROM (VALUES ('db_endpoints'), ('read_only_flags'), ('offline_buffer'),
              ('payment_reminders_log'), ('public_holidays'),
              ('attendance_events')) AS t(name)
 ORDER BY 1;
 
--- RLS köməkçiləri (000) — gözlənilən: 2 sətir
-SELECT p.proname
-FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE p.proname IN ('current_tenant_id', 'current_is_master')
+-- 4) RLS köməkçiləri (000) — gözlənilən: 2 sətir
+SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' AND p.proname IN ('current_tenant_id','current_is_master')
 ORDER BY 1;
 ```
 
-`mövcud = false` görsəniz həmin miqrasiya **tətbiq olunmayıb** — proqramda
-uyğun ekran `NotSupportedException` ilə «cədvəl canlı sxemdə mövcud deyil»
-deyəcək. Sıranı əvvəldən təkrarlayın: `000` → `001` → `002` → `003`.
+`mövcud = false` görsəniz həmin miqrasiya **tətbiq olunmayıb** — proqramda uyğun ekran
+`NotSupportedException` ilə «cədvəl canlı sxemdə mövcud deyil» deyəcək. Sıranı əvvəldən
+təkrarlayın.
 
-Tətbiqin özündən də yoxlaya bilərsiniz:
-
-```powershell
-"C:\Program Files\KompasOS\KompasOS.UI.exe" --dump-schema
-# → C:\ProgramData\KompasOS\schema-snapshot.json  (`tables` massivinə baxın)
-```
+Tətbiqin özündən də: `KompasOS.UI.exe --dump-schema` → `%PROGRAMDATA%\KompasOS\schema-snapshot.json`.
 
 ---
 
-| Fayl | Nə gətirir | Canlı bazada |
+## Fayl-fayl
+
+| Fayl | Nə gətirir | Canlı dev bazasında |
 |---|---|---|
-| `000-rls-helpers.sql` | `current_tenant_id()` + `current_is_master()` — **bütün RLS-in təməli** | ⏳ **gözləyir** |
+| `00-base-schema.sql` | Bütün sxem + 7 vəzifə + 64 icazə flag-i + 176 rol defoltu + rol/qrant matrisi | ✅ mövcuddur (fayl ondan törədilib) |
+| `000-rls-helpers.sql` | `public.current_tenant_id()` + `public.current_is_master()` | ⏳ **gözləyir** |
 | `001-late-arrival-fine.sql` | Gecikmə cəriməsi sütunları | ✅ tətbiq olunub |
 | `002-announcement-date-range.sql` | Elan tarix aralığı | ✅ tətbiq olunub |
-| `003-db-switch-and-reminders.sql` | 5 cədvəl: `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` | ⏳ **gözləyir** (000-dən SONRA) |
-| `004-attendance-events.sql` | `attendance_events` — **kiosk davamiyyət hadisələrinin hədəf cədvəli** | ⏳ **gözləyir** (000-dən SONRA) |
+| `003-db-switch-and-reminders.sql` | 5 cədvəl: `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` | ⏳ **gözləyir** |
+| `004-attendance-events.sql` | `attendance_events` — kiosk davamiyyət hadisələrinin hədəf cədvəli | ⏳ **gözləyir** |
 
-> **004 niyə ən vacibidir.** Bu cədvəl olmadan kiosk hadisələri (giriş / fasilə /
-> çıxış) bazaya **ümumiyyətlə düşmür** — `PostgresAttendanceEventLogger`
-> `to_regclass` probu ilə hədəfi tapmayıb hadisəni lokal offline buferdə saxlayır,
-> drenaj isə hər turda eyni səbəblə uğursuz olur. Nəticə: işçilər hər gün işləyir,
-> ayın sonunda davamiyyət hesabatı **boş** çıxır. Cədvəl nə canlı sxemdə, nə də
-> 000–003-də var idi; onu yaradan heç nə yox idi.
-
-## ⚠️ 000 niyə sonradan yarandı
-
-`current_tenant_id()` / `current_is_master()` DDL-i `docs/DATABASE_RLS_SETUP.md`
-sənədinin İÇİNDƏ, nəsr arasında kod bloku kimi yazılmışdı — icra oluna bilən
-miqrasiya faylı kimi YOX. Ona görə bu qovluqda 001, 002, 003 vardı, təməl addım
-isə yox idi.
-
-Nəticə: `003` tətbiq ediləndə onun fail-closed ön şərti işə düşdü və **bütün
-transaksiya geri qayıtdı** — beş cədvəlin heç biri yaranmadı. Bu, faylın
-qəsdən belə yazılmasıdır: RLS-siz yaradılan tenant cədvəli bütün kirayəçilərə
-açıq qalardı.
+> **004 niyə ən vacibidir.** Bu cədvəl olmadan kiosk hadisələri (giriş / fasilə / çıxış)
+> bazaya **ümumiyyətlə düşmür** — `PostgresAttendanceEventLogger` `to_regclass` probu ilə
+> hədəfi tapmayıb hadisəni lokal offline buferdə saxlayır, drenaj isə hər turda eyni
+> səbəblə uğursuz olur. Nəticə: işçilər hər gün işləyir, ayın sonunda davamiyyət hesabatı
+> **boş** çıxır.
 
 ---
 
-## 003 — tətbiqdən SONRAKI addımlar
+## `00-base-schema.sql` — niyə və necə
 
-Cədvəli yaratmaq işin YARISIDIR. Qalan üç addım buraxılsa, test **yaşıl qalır**
-və artıq mövcud cədvəl əbədi «yoxdur» kimi sənədlənmiş qalır — növbəti oxucu
-kodun fail-closed dayandığına inanar.
+**Niyə lazım oldu.** Bu fayla qədər məhsulun əsas sxemi heç bir artefaktda yox idi. Repoda
+yalnız əlavə miqrasiyalar (000–004) vardı və onlar cəmi 6 köməkçi cədvəl yaradırdı;
+`employees`, `positions`, `stores`, `system_limits`, `audit_logs`, `license_tenants` və
+qalan ~100 cədvəl üçün heç bir `CREATE TABLE` yazılmamışdı. Setup.exe alan müştərinin boş
+Supabase layihəsində proqram **qurula bilmirdi**: First-Run sihirbazı «DB seed tam deyil»
+deyib dayanır, `--provision-tenant` isə «`positions`-da CEO kodu tapılmadı» ilə düşürdü.
+
+**Necə yaranıb.** Canlı bazanın `pg_catalog` məlumatından generasiya olunub
+(`pg_get_constraintdef` / `pg_get_indexdef` / `pg_get_functiondef` / `pg_get_triggerdef` /
+`pg_get_viewdef` / `pg_policies`). `pg_dump` işlədilməyib — o, bütün cədvəllərə
+`LOCK TABLE` tələb edir və tətbiq rolunda həmin icazə yoxdur.
+
+**Yenidən generasiya:** `tools/` qovluğu (aşağıda).
+
+**Boş bazada yoxlanılıb.** Təmiz PostgreSQL 17 klasterində bütün zəncir iki dəfə icra
+edilib: hər iki keçid uğurlu, obyekt sayları eyni, seed dublikatsız. Yoxlama zamanı dörd
+real qüsur tapılıb və düzəldilib:
+
+1. **Ardıcıllıqlar yox idi** — `bigint DEFAULT nextval('kompasos.audit_logs_id_seq')`
+   sütunu ardıcıllıq olmadan yaradıla bilmir.
+2. **`public.employee_transfer_status` enum-u buraxılmışdı** — o, `kompasos` sxemindən
+   KƏNARDA yaradılıb, sxem filtri onu görmürdü.
+3. **86 funksiyanın heç birində `SET search_path` yox idi**, gövdələr isə cədvəllərə
+   prefikssiz müraciət edirdi (`FROM permission_flags`). Tətbiq rolunun search_path-ı
+   `"$user", public`-dir — orada `kompasos` yoxdur, yəni həmin triggerlər runtime-da
+   «relation does not exist» ilə düşürdü. Fayl hər funksiyaya bəndi əlavə edir.
+4. **Görünüşlər (7) generasiyaya düşmürdü.**
+
+Eyni yoxlama üç köhnə faylda da qüsur tapdı:
+
+- `000-rls-helpers.sql` — `current_is_master()` GUC qurulmayanda `false` yox, **NULL**
+  qaytarırdı (`NULL = 'true'` → NULL). Faylın öz yoxlama bloku bunu tuturdu, yəni fayl
+  **heç vaxt tətbiq oluna bilməzdi** — 003 və 004 də ona görə bloklu qalmışdı.
+- `004-attendance-events.sql` — `EXECUTE FUNCTION enforce_server_created_at()` prefikssiz
+  yazılmışdı; mövcudluq yoxlamasını keçirdi, `CREATE TRIGGER` isə düşürdü.
+- **Hamısı** — Windows-da `psql` client_encoding-i konsol kod səhifəsindən (WIN1252)
+  götürür və faylın ortasında, ilk çevrilə bilməyən baytda düşür. İndi hər fayl ilk
+  əməliyyat kimi `SET client_encoding = 'UTF8'` yazır.
+
+**Faylda NƏ YOXDUR:** istifadəçi məlumatı (işçilər, cərimələr, davamiyyət) və **parollar**
+(CLAUDE.md §5 — sirr mənbə koduna yazılmır). `system_limits` sətirləri də yaradılmır:
+defoltlar koddadır (`DefaultLimits`), Root paneli yalnız fərqi yazır.
+
+---
+
+## `tools/` — sxemi yenidən generasiya etmək
+
+Sxem dəyişəndə (yeni cədvəl, yeni trigger) `00-base-schema.sql` **əl ilə redaktə
+edilmir** — yenidən generasiya olunur:
 
 ```powershell
-# 0) ƏVVƏLCƏ RLS köməkçiləri — 000-rls-helpers.sql
-#    Gözlənilən çıxış: "RLS köməkçiləri TAMAMLANDI".
-#    Bu addım buraxılsa 003 fail-closed dayanır (yuxarıdakı izaha bax).
+$env:PGCLIENTENCODING = "UTF8"
+$DSN = "postgresql://…"      # canlı/dev baza — YALNIZ OXU, kilid tələb etmir
 
-# 1) Sonra 003-db-switch-and-reminders.sql — Supabase SQL Editor
-#    Faylı olduğu kimi yapışdır (BEGIN…COMMIT daxildir).
-#    Gözlənilən çıxış: "Y-49 miqrasiyası TAMAMLANDI" + 5 cədvəl siyahısı.
+psql $DSN -f tools\gen-base-schema.sql -o tools\base-body.sql    # cədvəllər, indekslər
+psql $DSN -f tools\gen-base-logic.sql  -o tools\logic-body.sql   # funksiya, view, trigger, RLS
+psql $DSN -f tools\gen-seed.sql        -o tools\seed-body.sql    # vəzifə + icazə seed-i
+psql $DSN -f tools\gen-grants.sql      -o tools\grants-body.sql  # rol icazələri
 
-# 2) Sxem snapshot-unu yenilə
-.\KompasOS.exe --dump-schema
-#    Nəticə: C:\ProgramData\KompasOS\schema-snapshot.json
-#    Diaqnostika: C:\ProgramData\KompasOS\dump-schema.log
+python tools\assemble.py     # → installer/migrations/00-base-schema.sql
+```
 
-# 3) Test müqaviləsini yenilə (live-schema-tables.txt)
-pwsh installer\refresh-schema-contract.ps1
-#    Skript həm faylı yazır, HƏM DƏ 4-cü addımda nəyin siliniləcəyini sadalayır.
+Sonra **boş bazada yoxlayın** (lokal klaster kifayətdir):
 
-# 4) Skriptin sadaladığı sətirləri sil:
-#    tests\KompasOS.Infrastructure.Tests\LiveSchemaTableContractTests.cs
-#      → DocumentedMissingTables
+```powershell
+initdb -D $env:TEMP\pgverify -U verifier -A trust
+pg_ctl -D $env:TEMP\pgverify -o "-p 55433" start
+createdb -h 127.0.0.1 -p 55433 -U verifier kompasos_verify
+# bütün zənciri iki dəfə qaçırın — ikisi də ON_ERROR_STOP ilə uğurlu olmalıdır
+```
 
+`dotnet test` da qapı qoyur: `BaseSchemaMigrationContractTests` faylın sırasını, kodun
+istinad etdiyi hər cədvəli, 7 sistem rolunu, 64 icazə flag-ini, `IF NOT EXISTS`
+mühafizəsini, kodlaşdırma sətrini və hər funksiyanın `search_path` bəndini yoxlayır.
+
+---
+
+## Tətbiqdən SONRAKI addımlar (canlı baza)
+
+003/004 canlı bazaya tətbiq olunandan sonra test müqaviləsi də yenilənməlidir — əks halda
+artıq mövcud cədvəl əbədi «yoxdur» kimi sənədlənmiş qalar:
+
+```powershell
+KompasOS.UI.exe --dump-schema                     # 1) snapshot
+pwsh installer\refresh-schema-contract.ps1        # 2) live-schema-tables.txt
+#  3) skriptin sadaladığı sətirləri sil:
+#     tests\KompasOS.Infrastructure.Tests\LiveSchemaTableContractTests.cs
+#       → DocumentedMissingTables  (attendance_events, db_endpoints, read_only_flags,
+#         offline_buffer, public_holidays, payment_reminders_log)
 dotnet test tests\KompasOS.Infrastructure.Tests
 ```
 
-### Nə üçün 4-cü addım məcburidir
-
-`DocumentedMissingTables` — «bu ad canlı sxemdə yoxdur və kod bunu bilir»
-siyahısıdır. Cədvəl yaradıldıqdan sonra sətir orada qalsa:
-
-- `Documented_Exceptions_Are_Really_Absent_From_The_Live_Schema` testi **qırmızı olur**
-  (bu, qəsdən belədir — unudulmanı tutur);
-- sətir silinməsə siyahı zamanla «hər şeyə icazə verən» filtrə çevrilir.
+`Documented_Exceptions_Are_Really_Absent_From_The_Live_Schema` testi bu addım
+buraxılanda **qırmızı olur** — bu, qəsdən belədir: unudulmanı tutur.
 
 ### 003-ün tətbiqi nəyi dəyişir
 
@@ -119,14 +216,17 @@ siyahısıdır. Cədvəl yaradıldıqdan sonra sətir orada qalsa:
 |---|---|
 | `db_endpoints`, `read_only_flags`, `offline_buffer` | DB keçidi (Cloud ↔ Özəl Server) və read-only rejim artıq `NotSupportedException` atmır. Axın **operator tərəfindən başladılır**, avtomatik deyil. |
 | `payment_reminders_log` | Davranış dəyişmir: `PaymentRemindersUseCase.RunAsync`-in hazırda **çağıranı yoxdur** (planlayıcı yazılmayıb). Cədvəl gələcək planlayıcı üçün idempotentlik bazasıdır. |
-| `public_holidays` | Boş yaradılır → gün sayımı dəyişmir. Doldurulandan sonra illik məzuniyyət `WORKING_DAYS` rejimi bayram gününü balansdan çıxarmır. Doldurma **«Bayram Təqvimi» ekranından** (`can_manage_leave_balances`) və ya 003-ün sonundakı SQL şablonu ilə edilir. |
+| `public_holidays` | Boş yaradılır → gün sayımı dəyişmir. Doldurulandan sonra illik məzuniyyət `WORKING_DAYS` rejimi bayram gününü balansdan çıxarır. Doldurma «Bayram Təqvimi» ekranından (`can_manage_leave_balances`) və ya 003-ün sonundakı SQL şablonu ilə edilir. |
 
-`PostgresOfflineBufferWorker` (hər 2 dəqiqə) `offline_buffer`-i boşaltmağa
-başlayacaq. C# tətbiqi həmin cədvələ **yazmır** (lokal SQLite buferi ayrıdır),
-ona görə worker 0 sətir tapacaq — bu, gözlənilən haldır.
+`PostgresOfflineBufferWorker` (hər 2 dəqiqə) `offline_buffer`-i boşaltmağa başlayacaq. C#
+tətbiqi həmin cədvələ **yazmır** (lokal SQLite buferi ayrıdır), ona görə worker 0 sətir
+tapacaq — bu, gözlənilən haldır.
 
 ### Geri qaytarma
 
-`003-…sql` faylının sonundakı ROLLBACK bloku. **Silməzdən əvvəl** məzmunu
-yoxlayın: `offline_buffer`-də sinxronlaşmamış sətir varsa, cədvəli silmək
-həmin yazıları itirir.
+`003-…sql` faylının sonundakı ROLLBACK bloku. **Silməzdən əvvəl** məzmunu yoxlayın:
+`offline_buffer`-də sinxronlaşmamış sətir varsa, cədvəli silmək həmin yazıları itirir.
+
+`00-base-schema.sql` üçün geri qaytarma bloku **qəsdən yoxdur** — o, bütün məhsulu
+yaradır; geri qaytarma `DROP SCHEMA kompasos CASCADE` deməkdir və bütün müştəri
+məlumatını silərdi.

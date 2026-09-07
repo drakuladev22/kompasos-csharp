@@ -1,3 +1,8 @@
+-- UTF-8. psql on Windows defaults client_encoding to the console codepage (WIN1252)
+-- and then fails mid-file on the first non-convertible byte. This must be the FIRST
+-- statement, before any non-ASCII comment text reaches the server.
+SET client_encoding = 'UTF8';
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 003 DİAQNOSTİKA — «tətbiq etdim, amma cədvəllər görünmür»
 -- ─────────────────────────────────────────────────────────────────────────────
