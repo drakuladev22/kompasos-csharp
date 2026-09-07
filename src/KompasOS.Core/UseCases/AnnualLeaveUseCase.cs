@@ -221,7 +221,7 @@ public sealed class AnnualLeaveUseCase
         // hesablanır; əl ilə verilmiş dəyər yalnız ondan ƏSKİK ola bilər (yarım gün,
         // qismən istifadə). Çox olsa səssiz kiçiltmə ƏVƏZİNƏ rədd edilir.
         var maxDeductible = await _entitlements
-            .CountDeductibleDaysAsync(scope, request.StartDate, request.EndDate, ct)
+            .CountDeductibleDaysAsync(scope, request.EmployeeId, request.StartDate, request.EndDate, ct)
             .ConfigureAwait(false);
 
         decimal effectiveDays;

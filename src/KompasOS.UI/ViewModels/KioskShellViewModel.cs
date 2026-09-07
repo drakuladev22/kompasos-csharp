@@ -602,8 +602,17 @@ public partial class KioskShellViewModel : ObservableObject
 
             return opened.Outcome switch
             {
+                // Hədd aşılması BLOKLAMIR (SPEC) — sətir yaradılır, xəbərdarlıq GÖRÜNÜR.
                 LeaveVerificationOutcome.Ok =>
-                    $"\n\n«{label}» icazəsi açıldı ({allowance} dəq). Qayıdanda PIN daxil edin.",
+                    $"\n\n«{label}» icazəsi açıldı ({allowance} dəq). Qayıdanda PIN daxil edin."
+                    + (opened.Warning switch
+                    {
+                        LeaveQuotaWarning.BreakLimitExceeded =>
+                            "\n⚠️ Bu gün üçün fasilə sayı həddi aşıldı — rəhbərinizə bildirilir.",
+                        LeaveQuotaWarning.MonthlyLimitExceeded =>
+                            "\n⚠️ Aylıq icazə həddiniz aşıldı — rəhbərinizə bildirilir.",
+                        _ => string.Empty,
+                    }),
 
                 // Açıq icazə varsa bu, SƏHV deyil: işçi əvvəlki fasiləni bağlamayıb.
                 // Axın davam edir və qayıdış həmin sətri bağlayacaq.

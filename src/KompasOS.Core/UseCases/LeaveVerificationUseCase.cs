@@ -257,6 +257,11 @@ public sealed class LeaveVerificationUseCase
         var quota = await CheckQuotaAsync(
             scope, employeeId, storeId, leaveTypeId, effectiveAllowance, serverTime, ct)
             .ConfigureAwait(false);
+
+        // Yalnız «kvota FAKTI oxunmadı» halı bloklayır (fail-closed). Gündəlik/aylıq
+        // HƏDD aşılması isə SPEC-ə görə (10843 / 10908 / 11530) BLOKLAMIR — xəbərdarlıq
+        // edir və STEP 1 davam edir. Əvvəl hər ikisi sətri tamamilə rədd edirdi; nəticədə
+        // sayğac da artmırdı, yəni hədd bir dəfə dolandan sonra ölçmə tamamilə dayanırdı.
         if (quota.Outcome != LeaveVerificationOutcome.Ok)
             return new LeaveOpenResult(quota.Outcome, null);
 
@@ -301,7 +306,7 @@ public sealed class LeaveVerificationUseCase
 
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync("leave.step1.opened", employeeId, scope, ct).ConfigureAwait(false);
-        return new LeaveOpenResult(LeaveVerificationOutcome.Ok, request);
+        return new LeaveOpenResult(LeaveVerificationOutcome.Ok, request, quota.Warning);
     }
 
     /// <summary>
@@ -317,6 +322,13 @@ public sealed class LeaveVerificationUseCase
     /// <b>Hədd TƏYİN EDİLMƏYİBSƏ (0) yoxlama YOXDUR</b> — bax
     /// <see cref="Domain.Leaves.LeaveQuotaPolicy"/>: sıfır «qadağan» deyil, «hədd yoxdur».
     /// </para>
+    /// <para>
+    /// <b>Hədd aşılması BLOKLAMIR (SPEC 10843 / 10908 / 11530).</b> Parametr sətirlərində
+    /// açıq yazılıb: «aşılma BLOKLAMIR, xəbərdarlıq edir». Əvvəl hər iki hədd sorğunu
+    /// tamamilə rədd edirdi — və rədd sayğacın artmasının da qarşısını alırdı, yəni hədd
+    /// bir dəfə dolandan sonra sistem daha heç nə saymırdı. İndi sətir HƏR HALDA yaradılır,
+    /// sayğac artır, çağıran isə xəbərdarlığı <see cref="LeaveOpenResult.Warning"/>-dən görür.
+    /// </para>
     /// </summary>
     private async Task<QuotaDecision> CheckQuotaAsync(
         TenantScope scope, Guid employeeId, Guid storeId, Guid? leaveTypeId,
@@ -330,7 +342,9 @@ public sealed class LeaveVerificationUseCase
             var tz = Domain.Attendance.WorkDateResolver.TimeZoneFor(tzId ?? string.Empty);
             var usageDate = Domain.Attendance.WorkDateResolver.Resolve(serverTime, tz);
 
-            // ── Y-25: aylıq dəqiqə həddi ──
+            var warning = LeaveQuotaWarning.None;
+
+            // ── Y-25: aylıq dəqiqə həddi (XƏBƏRDARLIQ) ──
             var monthlyLimit = await _limits
                 .GetIntAsync(scope, SystemLimitKey.MonthlyLeaveMinutesLimit, ct).ConfigureAwait(false);
             if (monthlyLimit > 0)
@@ -340,15 +354,13 @@ public sealed class LeaveVerificationUseCase
                     .ConfigureAwait(false);
                 if (Domain.Leaves.LeaveQuotaPolicy.WouldExceedMonthlyLimit(monthlyLimit, used, requestedMinutes))
                 {
-                    await _audit.WriteAsync("leave.step1.monthly_limit_reached", employeeId, scope, ct)
+                    await _audit.WriteAsync("leave.step1.monthly_limit_exceeded", employeeId, scope, ct)
                         .ConfigureAwait(false);
-                    return new QuotaDecision(
-                        LeaveVerificationOutcome.MonthlyLimitReached,
-                        Domain.Leaves.BreakKind.None, usageDate);
+                    warning = LeaveQuotaWarning.MonthlyLimitExceeded;
                 }
             }
 
-            // ── Y-24: gündəlik fasilə sayı ──
+            // ── Y-24: gündəlik fasilə sayı (XƏBƏRDARLIQ) ──
             var kind = leaveTypeId is Guid typeId
                 ? await _quotas.GetBreakKindAsync(scope, typeId, ct).ConfigureAwait(false)
                 : Domain.Leaves.BreakKind.None;
@@ -362,15 +374,16 @@ public sealed class LeaveVerificationUseCase
                         .GetBreaksStartedAsync(scope, employeeId, usageDate, kind, ct).ConfigureAwait(false);
                     if (Domain.Leaves.LeaveQuotaPolicy.IsDailyBreakLimitReached(dailyLimit, usedToday))
                     {
-                        await _audit.WriteAsync("leave.step1.break_limit_reached", employeeId, scope, ct)
+                        await _audit.WriteAsync("leave.step1.break_limit_exceeded", employeeId, scope, ct)
                             .ConfigureAwait(false);
-                        return new QuotaDecision(
-                            LeaveVerificationOutcome.BreakLimitReached, kind, usageDate);
+                        // Gündəlik hədd aylıq həddi ÜSTƏLƏYİR: ikisi eyni anda aşılsa da
+                        // işçiyə daha konkret olan gündəlik xəbərdarlıq göstərilir.
+                        warning = LeaveQuotaWarning.BreakLimitExceeded;
                     }
                 }
             }
 
-            return new QuotaDecision(LeaveVerificationOutcome.Ok, kind, usageDate);
+            return new QuotaDecision(LeaveVerificationOutcome.Ok, kind, usageDate, warning);
         }
         catch (Exception)
         {
@@ -379,7 +392,8 @@ public sealed class LeaveVerificationUseCase
             return new QuotaDecision(
                 LeaveVerificationOutcome.QuotaUnavailable,
                 Domain.Leaves.BreakKind.None,
-                DateOnly.FromDateTime(serverTime.UtcDateTime));
+                DateOnly.FromDateTime(serverTime.UtcDateTime),
+                LeaveQuotaWarning.None);
         }
     }
 
@@ -390,11 +404,12 @@ public sealed class LeaveVerificationUseCase
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Fasilə növü deyil."),
     };
 
-    /// <summary>Kvota qərarı + sayğac üçün lazım olan kontekst (növ, yerli gün).</summary>
+    /// <summary>Kvota qərarı + sayğac üçün kontekst (növ, yerli gün) + xəbərdarlıq.</summary>
     private readonly record struct QuotaDecision(
         LeaveVerificationOutcome Outcome,
         Domain.Leaves.BreakKind BreakKind,
-        DateOnly UsageDate);
+        DateOnly UsageDate,
+        LeaveQuotaWarning Warning);
 
     // ─────────────────────────── STEP 2 ─────────────────────────── //
 
@@ -844,17 +859,10 @@ public enum LeaveVerificationOutcome
     /// </summary>
     PermissionDenied = 6,
 
-    /// <summary>
-    /// Y-24 — həmin gün üçün fasilə həddi (<c>LUNCH_BREAK_DAILY_COUNT</c> /
-    /// <c>TEA_BREAK_DAILY_COUNT</c>) doldurulub. Heç bir sətir yaradılmayıb.
-    /// </summary>
-    BreakLimitReached = 7,
-
-    /// <summary>
-    /// Y-25 — aylıq icazə dəqiqələri həddi (<c>MONTHLY_LEAVE_MINUTES_LIMIT</c>) bu icazə ilə
-    /// aşılardı. Yoxlama TƏLƏB OLUNAN müddəti nəzərə alır, yəni hədd geriyə dönük deyil.
-    /// </summary>
-    MonthlyLimitReached = 8,
+    // 7 və 8 nömrələri QƏSDƏN boşdur: `BreakLimitReached` və `MonthlyLimitReached` burada
+    // BLOKLAYICI nəticə kimi mövcud idi və SPEC-in «aşılma bloklamır» qaydasını pozurdu.
+    // Eyni hallar indi `LeaveQuotaWarning`-dədir. Nömrələr təkrar işlədilmir ki, köhnə
+    // log/telemetriya sətirləri yeni məna ilə qarışmasın.
 
     /// <summary>
     /// Kvota faktları (sayğac / aylıq cəm / filial qurşağı) OXUNA BİLMƏDİ — icazə
@@ -864,9 +872,37 @@ public enum LeaveVerificationOutcome
     QuotaUnavailable = 9,
 }
 
+/// <summary>STEP 1-in nəticəsi.</summary>
+/// <param name="Warning">
+/// Kvota XƏBƏRDARLIĞI — icazə AÇILIB, lakin hədd aşılıb. Bloklayıcı hal deyil
+/// (<see cref="LeaveVerificationOutcome.Ok"/> qaytarılır); ekran bunu işçiyə göstərir,
+/// HR_Admin isə audit sətrindən (<c>leave.step1.*_exceeded</c>) görür.
+/// </param>
 public sealed record LeaveOpenResult(
     LeaveVerificationOutcome Outcome,
-    KompasOS.Core.Domain.Leaves.LeaveRequest? Request);
+    KompasOS.Core.Domain.Leaves.LeaveRequest? Request,
+    LeaveQuotaWarning Warning = LeaveQuotaWarning.None);
+
+/// <summary>
+/// Kvota xəbərdarlığı — SPEC-in «aşılma BLOKLAMIR, xəbərdarlıq edir» qaydasının kod
+/// qarşılığı.
+///
+/// <para>
+/// <b>Niyə ayrı tipdir:</b> <see cref="LeaveVerificationOutcome"/> «əməliyyat baş tutdumu»
+/// sualına cavab verir, bu isə «baş tutdu, AMMA diqqət» deməkdir. İkisi bir enum-da
+/// olanda məhz köhnə səhv yaranmışdı: xəbərdarlıq nəticə kimi oxunub axını bloklayırdı.
+/// </para>
+/// </summary>
+public enum LeaveQuotaWarning
+{
+    None = 0,
+
+    /// <summary>Gündəlik fasilə sayı (<c>LUNCH_BREAK_DAILY_COUNT</c> / <c>TEA_BREAK_DAILY_COUNT</c>) aşılıb.</summary>
+    BreakLimitExceeded = 1,
+
+    /// <summary>Aylıq icazə dəqiqələri həddi (<c>MONTHLY_LEAVE_MINUTES_LIMIT</c>) aşılıb.</summary>
+    MonthlyLimitExceeded = 2,
+}
 
 /// <param name="Fine">STEP 3-də yaradılmış AUTO_DELAY cəriməsi. <c>null</c> iki HALDA olur və
 /// ikisi də normaldır: (a) gecikmə yoxdur, (b) Root gecikmə dərəcəsini təyin etməyib

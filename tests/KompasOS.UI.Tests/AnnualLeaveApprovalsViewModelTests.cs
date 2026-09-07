@@ -59,7 +59,7 @@ public class AnnualLeaveApprovalsViewModelTests
         employees.Add(Tenant, Emp, new DateOnly(2020, 1, 1), Store);
 
         var entitlements = new AnnualLeaveEntitlementService(
-            new DefaultOnlySystemLimits(), employees, repo);
+            new DefaultOnlySystemLimits(), employees, repo, new StubShiftMatrix());
         var useCase = new AnnualLeaveUseCase(
             repo, new FixedClock(), new NoopEvents(), new NoopAudit(), entitlements);
 

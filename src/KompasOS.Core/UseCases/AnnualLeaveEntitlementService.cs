@@ -6,6 +6,7 @@ using KompasOS.Core.Domain.AnnualLeave;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Interfaces;
+using KompasOS.Core.Application.Shifts;   // IShiftPlanningRepository — Shift Matrix portu
 
 namespace KompasOS.Core.Application.AnnualLeave;
 
@@ -34,6 +35,7 @@ public sealed class AnnualLeaveEntitlementService
     private readonly ISystemLimits _limits;
     private readonly IEmployeeRepository _employees;
     private readonly IAnnualLeaveRepository _repo;
+    private readonly IShiftPlanningRepository _shifts;
     private readonly IHolidayCalendar? _holidays;
 
     /// <param name="holidays">
@@ -43,13 +45,22 @@ public sealed class AnnualLeaveEntitlementService
     /// Məcburi etsəydik, təqvim portu olmayan hər quraşdırmada məzuniyyət təsdiqi TAM
     /// dayanardı — qoruma öz istifadəçisini cəzalandırardı.
     /// </param>
+    /// <param name="shifts">
+    /// Shift Matrix — <c>WORKING_DAYS</c> rejimində istirahət günlərinin YEGANƏ mənbəyi.
+    /// <b>Bayram təqvimindən fərqli olaraq MƏCBURİDİR:</b> təqvimin yoxluğu sayı yalnız bir
+    /// az dəqiqsizləşdirir, matrisin yoxluğu isə onu tamamilə səhv edir (hər gün iş günü
+    /// sayılardı). Səssiz şənbə/bazar fərziyyəsi qəsdən BURAXILMIR — pərakəndədə həftəsonu
+    /// iş günüdür.
+    /// </param>
     public AnnualLeaveEntitlementService(
         ISystemLimits limits, IEmployeeRepository employees, IAnnualLeaveRepository repo,
+        IShiftPlanningRepository shifts,
         IHolidayCalendar? holidays = null)
     {
         _limits = limits ?? throw new ArgumentNullException(nameof(limits));
         _employees = employees ?? throw new ArgumentNullException(nameof(employees));
         _repo = repo ?? throw new ArgumentNullException(nameof(repo));
+        _shifts = shifts ?? throw new ArgumentNullException(nameof(shifts));
         _holidays = holidays;
     }
 
@@ -191,9 +202,21 @@ public sealed class AnnualLeaveEntitlementService
     /// <summary>
     /// Sorğu aralığının balansdan ÇIXILACAQ gün sayı — <c>ANNUAL_LEAVE_DAY_COUNT_MODE</c>-a görə.
     /// <see cref="AnnualLeaveUseCase"/> təsdiq anında bunu istifadə edir.
+    ///
+    /// <para>
+    /// <b>Niyə <paramref name="employeeId"/> lazımdır:</b> <c>WORKING_DAYS</c> rejimində
+    /// istirahət günləri HƏMİN İŞÇİNİN Shift Matrix sətirlərindən gəlir — mağazada hər
+    /// kəsin istirahət günü fərqlidir. Əvvəl bu parametr yox idi və metod şənbə/bazarı
+    /// sabit kodla istirahət sayırdı.
+    /// </para>
+    /// <para>
+    /// <b>Matris BİR sorğuda oxunur</b> (<c>ListRangeAsync</c>), gün-gün yox: 21 günlük
+    /// məzuniyyət 21 ayrı sorğu deməkdir və təsdiq ekranı hər sətir üçün bunu çağırır.
+    /// </para>
     /// </summary>
     public async Task<decimal> CountDeductibleDaysAsync(
-        TenantScope scope, DateOnly startDate, DateOnly endDate, CancellationToken ct = default)
+        TenantScope scope, Guid employeeId, DateOnly startDate, DateOnly endDate,
+        CancellationToken ct = default)
     {
         if (scope is null) throw new ArgumentNullException(nameof(scope));
 
@@ -201,9 +224,13 @@ public sealed class AnnualLeaveEntitlementService
             .ConfigureAwait(false);
         var mode = AnnualLeavePolicy.ParseDayCountMode(raw);
 
-        // Təqvim rejimində bayram sorğusu ARTIQDIR — hər gün onsuz da sayılır.
+        // Təqvim rejimində nə bayram, nə matris sorğusu lazımdır — hər gün onsuz da sayılır.
+        if (mode == LeaveDayCountMode.CalendarDays)
+            return AnnualLeavePolicy.CountLeaveDays(
+                startDate, endDate, mode, null, EmptyDays);
+
         IReadOnlySet<DateOnly>? holidays = null;
-        if (mode == LeaveDayCountMode.WorkingDays && _holidays is not null)
+        if (_holidays is not null)
         {
             try
             {
@@ -218,8 +245,22 @@ public sealed class AnnualLeaveEntitlementService
             }
         }
 
-        return AnnualLeavePolicy.CountLeaveDays(startDate, endDate, mode, holidays);
+        // Matris oxunuşu isə UDULMUR: istisna yuxarı buraxılır. «Boş dəst» fərz etsək hər
+        // gün iş günü sayılar və işçinin balansından səssizcə artıq gün silinərdi —
+        // audit-kritik rəqəmi təxminlə doldurmuruq.
+        var assignments = await _shifts
+            .ListRangeAsync(scope, startDate, endDate, null, new[] { employeeId }, ct)
+            .ConfigureAwait(false);
+
+        var offDays = new HashSet<DateOnly>();
+        foreach (var a in assignments)
+            if (a.IsOffDay) offDays.Add(a.ShiftDate);
+
+        return AnnualLeavePolicy.CountLeaveDays(startDate, endDate, mode, holidays, offDays);
     }
+
+    /// <summary>Təqvim rejimi üçün boş dəst — istirahət anlayışı orada yoxdur.</summary>
+    private static readonly IReadOnlySet<DateOnly> EmptyDays = new HashSet<DateOnly>();
 
     /// <summary>Doqquz Root parametrinin BİR yerdən oxunması.</summary>
     internal async Task<AnnualLeaveSettings> LoadAsync(TenantScope scope, CancellationToken ct)

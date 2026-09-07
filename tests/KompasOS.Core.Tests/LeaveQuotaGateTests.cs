@@ -70,17 +70,30 @@ public class LeaveQuotaGateTests
         Assert.Equal(new DateOnly(2026, 3, 10), recorded.Date);
     }
 
+    /// <summary>
+    /// SPEC 10843 / 10908 / 11530 — gündəlik fasilə sayının aşılması <b>BLOKLAMIR</b>:
+    /// «aşılanda yalnız xəbərdarlıq göstərilir, STEP1 DAVAM EDİR».
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> ikinci nahar fasiləsi tamamilə rədd edilirdi
+    /// (<c>BreakLimitReached</c> + <c>Request = null</c>) və bu testin özü həmin SƏHV
+    /// davranışı kilidləyirdi. Daha pisi: rədd sayğacın da artmasının qarşısını alırdı,
+    /// yəni hədd bir dəfə dolandan sonra sistem ümumiyyətlə saymağı dayandırırdı —
+    /// «neçə dəfə aşılıb» sualının cavabı əbədi olaraq «bir dəfə» qalırdı.
+    /// </para>
+    /// </summary>
     [Fact]
-    public async Task Second_lunch_break_is_rejected_when_the_daily_limit_is_one()
+    public async Task Second_lunch_break_is_allowed_with_a_warning_and_still_counted()
     {
         var quotas = new TestLeaveQuotas { Kind = BreakKind.Lunch, BreaksStarted = 1 };
         var uc = Make(quotas, new QuotaLimits(lunchDaily: 1));
 
         var result = await Open(uc, LunchType);
 
-        Assert.Equal(LeaveVerificationOutcome.BreakLimitReached, result.Outcome);
-        Assert.Null(result.Request);
-        Assert.Empty(quotas.Recorded);   // sayğac artmır
+        Assert.Equal(LeaveVerificationOutcome.Ok, result.Outcome);
+        Assert.NotNull(result.Request);
+        Assert.Equal(LeaveQuotaWarning.BreakLimitExceeded, result.Warning);
+        Assert.Single(quotas.Recorded);   // sayğac ARTIR — ölçmə donmur
     }
 
     /// <summary>Çay fasiləsi ÖZ həddi ilə ölçülür — nahar sayğacı ona təsir etmir.</summary>
@@ -135,15 +148,30 @@ public class LeaveQuotaGateTests
     /// olunmuşa baxsaydıq, həddə 1 dəqiqə qalmış işçi 3 saatlıq icazə aça bilərdi.
     /// </summary>
     [Fact]
-    public async Task Leave_that_would_cross_the_monthly_budget_is_rejected_upfront()
+    public async Task Leave_that_would_cross_the_monthly_budget_warns_but_is_allowed()
     {
         var quotas = new TestLeaveQuotas { MonthlyUsedMinutes = 290 };
         var uc = Make(quotas, new QuotaLimits(monthlyMinutes: 300));
 
         var result = await Open(uc, null, allowance: 60);
 
-        Assert.Equal(LeaveVerificationOutcome.MonthlyLimitReached, result.Outcome);
-        Assert.Null(result.Request);
+        // Aylıq hədd də bloklamır — SPEC 11530 bunu açıq deyir: «MonthlyLeaveUsage
+        // (aylıq 240 dəq.) da BLOKLAMIR». Sətir yaradılır, xəbərdarlıq qaytarılır.
+        Assert.Equal(LeaveVerificationOutcome.Ok, result.Outcome);
+        Assert.NotNull(result.Request);
+        Assert.Equal(LeaveQuotaWarning.MonthlyLimitExceeded, result.Warning);
+    }
+
+    /// <summary>Hədd aşılmayıbsa xəbərdarlıq da OLMUR — «hər halda xəbərdar et» deyil.</summary>
+    [Fact]
+    public async Task No_warning_when_nothing_is_exceeded()
+    {
+        var quotas = new TestLeaveQuotas { MonthlyUsedMinutes = 100 };
+        var uc = Make(quotas, new QuotaLimits(monthlyMinutes: 300));
+
+        var result = await Open(uc, null, allowance: 60);
+
+        Assert.Equal(LeaveQuotaWarning.None, result.Warning);
     }
 
     /// <summary>SƏRHƏD: cəm dəqiqələr həddə BƏRABƏR olarsa keçir (aşmır).</summary>

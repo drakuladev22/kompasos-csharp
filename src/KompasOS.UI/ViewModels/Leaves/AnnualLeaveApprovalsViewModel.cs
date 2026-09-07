@@ -110,7 +110,7 @@ public partial class AnnualLeaveApprovalsViewModel : ObservableObject
             foreach (var r in requests)
             {
                 var computed = await _entitlements
-                    .CountDeductibleDaysAsync(scope, r.StartDate, r.EndDate).ConfigureAwait(true);
+                    .CountDeductibleDaysAsync(scope, r.EmployeeId, r.StartDate, r.EndDate).ConfigureAwait(true);
                 var balance = await SafeBalanceAsync(tenantId, r).ConfigureAwait(true);
 
                 people.TryGetValue(r.EmployeeId, out var person);

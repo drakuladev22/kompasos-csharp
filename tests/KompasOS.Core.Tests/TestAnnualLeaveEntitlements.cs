@@ -7,6 +7,7 @@ using KompasOS.Core.Application.AnnualLeave;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.Domain.Policies;
+using KompasOS.Core.Application.Shifts;
 using KompasOS.Core.Interfaces;
 
 namespace KompasOS.Core.Tests;
@@ -27,11 +28,18 @@ internal static class TestAnnualLeave
     /// </summary>
     public static ISystemLimits DefaultLimits() => new DefaultOnlySystemLimits();
 
+    /// <param name="shifts">
+    /// Shift Matrix — <c>WORKING_DAYS</c> rejimində istirahət günlərinin mənbəyi.
+    /// Verilmədikdə <see cref="StubShiftMatrix"/>-in «həftəsonu istirahətdir» defoltu
+    /// işləyir ki, matrisi yoxlamayan testlər eyni rəqəmi alsın.
+    /// </param>
     public static AnnualLeaveEntitlementService Service(
         IAnnualLeaveRepository repo,
         ISystemLimits? limits = null,
-        IEmployeeRepository? employees = null)
-        => new(limits ?? DefaultLimits(), employees ?? new StubEmployees(), repo);
+        IEmployeeRepository? employees = null,
+        IShiftPlanningRepository? shifts = null)
+        => new(limits ?? DefaultLimits(), employees ?? new StubEmployees(), repo,
+               shifts ?? new StubShiftMatrix());
 
     /// <summary>Test üçün istənilən limit dəyərini əvəz edən oxucu.</summary>
     internal sealed class OverrideLimits : ISystemLimits

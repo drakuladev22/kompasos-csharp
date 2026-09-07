@@ -216,14 +216,53 @@ public class AnnualLeavePolicyTests
     [Fact]
     public void Public_holidays_are_not_counted_as_working_days()
     {
-        // 1–10 iyul 2026: 8 iş günü. 2 iyul bayram olsa → 7.
+        // 1–10 iyul 2026: matrisdə 4–5 iyul istirahətdirsə 8 iş günü. 2 iyul bayram olsa → 7.
         var start = new DateOnly(2026, 7, 1);
         var end = new DateOnly(2026, 7, 10);
         var holidays = new HashSet<DateOnly> { new(2026, 7, 2) };
+        var offDays = Weekend;
 
-        Assert.Equal(8m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays));
-        Assert.Equal(7m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays, holidays));
+        Assert.Equal(8m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays, null, offDays));
+        Assert.Equal(7m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays, holidays, offDays));
     }
+
+    /// <summary>
+    /// TAPINTI #6 — istirahət günü <b>Shift Matrix-dən</b> gəlir, şənbə/bazardan yox.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>CountLeaveDays</c> şənbə/bazarı SABİT KODLA istirahət
+    /// sayırdı, halbuki SPEC <c>WORKING_DAYS</c>-i «Shift Matrix-də istirahət günü olmayan
+    /// günlər» kimi təyin edir. Pərakəndədə həftəsonu ən yüklü iş günüdür: həftəsonu
+    /// işləyən satıcı hər məzuniyyətdə 2 gün «hədiyyə» alırdı, çərşənbə istirahət edən isə
+    /// öz istirahət gününü də məzuniyyət balansından ödəyirdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Off_days_come_from_the_shift_matrix_not_from_the_weekend()
+    {
+        // 1–10 iyul 2026. Satıcı həftəsonu İŞLƏYİR, istirahəti çərşənbədir (1 və 8 iyul).
+        var start = new DateOnly(2026, 7, 1);
+        var end = new DateOnly(2026, 7, 10);
+        var offDays = new HashSet<DateOnly> { new(2026, 7, 1), new(2026, 7, 8) };
+
+        Assert.Equal(8m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays, null, offDays));
+
+        // Həftəsonu (4–5 iyul) İŞ GÜNÜ kimi sayılır — köhnə kod onları çıxarırdı.
+        Assert.DoesNotContain(new DateOnly(2026, 7, 4), offDays);
+    }
+
+    /// <summary>İstirahət günü olmayan işçidə (matris boş dəst) bütün günlər sayılır.</summary>
+    [Fact]
+    public void An_employee_with_no_off_days_is_charged_for_every_day()
+        => Assert.Equal(10m, AnnualLeavePolicy.CountLeaveDays(
+            new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10),
+            LeaveDayCountMode.WorkingDays, null, new HashSet<DateOnly>()));
+
+    /// <summary>4–5 və 11 iyul 2026 — həftəsonu; köhnə testlərin bağlı olduğu dəst.</summary>
+    private static readonly IReadOnlySet<DateOnly> Weekend = new HashSet<DateOnly>
+    {
+        new(2026, 7, 4), new(2026, 7, 5), new(2026, 7, 11),
+    };
 
     /// <summary>Həftəsonuna düşən bayram İKİ dəfə çıxılmır.</summary>
     [Fact]
@@ -233,7 +272,7 @@ public class AnnualLeavePolicyTests
         var end = new DateOnly(2026, 7, 10);
         var holidays = new HashSet<DateOnly> { new(2026, 7, 4) };   // şənbə
 
-        Assert.Equal(8m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays, holidays));
+        Assert.Equal(8m, AnnualLeavePolicy.CountLeaveDays(start, end, LeaveDayCountMode.WorkingDays, holidays, Weekend));
     }
 
     /// <summary>
@@ -247,15 +286,22 @@ public class AnnualLeavePolicyTests
 
         Assert.Equal(10m, AnnualLeavePolicy.CountLeaveDays(
             new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10),
-            LeaveDayCountMode.CalendarDays, holidays));
+            LeaveDayCountMode.CalendarDays, holidays, Weekend));
     }
 
-    /// <summary>Təqvim verilmirsə davranış DƏYİŞMİR — geriyə uyğunluq.</summary>
+    /// <summary>Bayram təqvimi verilmirsə davranış DƏYİŞMİR — geriyə uyğunluq.</summary>
     [Fact]
     public void Omitting_the_calendar_keeps_the_previous_behaviour()
         => Assert.Equal(
-            AnnualLeavePolicy.CountLeaveDays(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10), LeaveDayCountMode.WorkingDays),
-            AnnualLeavePolicy.CountLeaveDays(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10), LeaveDayCountMode.WorkingDays, null));
+            AnnualLeavePolicy.CountLeaveDays(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10), LeaveDayCountMode.WorkingDays, null, Weekend),
+            AnnualLeavePolicy.CountLeaveDays(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10), LeaveDayCountMode.WorkingDays, new HashSet<DateOnly>(), Weekend));
+
+    /// <summary>Matris dəsti MƏCBURİDİR — <c>null</c> sükutla «istirahət yoxdur» olmur.</summary>
+    [Fact]
+    public void A_null_off_day_set_is_rejected_loudly()
+        => Assert.Throws<ArgumentNullException>(() => AnnualLeavePolicy.CountLeaveDays(
+            new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10),
+            LeaveDayCountMode.WorkingDays, null, null!));
 
     // ─────────────── balans ───────────────
 

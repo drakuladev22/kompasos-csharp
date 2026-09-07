@@ -366,6 +366,22 @@ public partial class KioskViewModel : ObservableObject
             State = onDuty;
     }
 
+    /// <summary>
+    /// Kvota xəbərdarlığının işçiyə görünən mətni. Boş sətir = xəbərdarlıq yoxdur.
+    /// <para>
+    /// SPEC (10843 / 10908 / 11530): gündəlik fasilə sayı və aylıq icazə həddi
+    /// <b>BLOKLAMIR</b> — aşılanda yalnız xəbərdarlıq göstərilir və axın davam edir.
+    /// </para>
+    /// </summary>
+    private static string QuotaWarningSuffix(LeaveQuotaWarning warning) => warning switch
+    {
+        LeaveQuotaWarning.BreakLimitExceeded =>
+            "\n\n⚠️ Bu gün üçün fasilə sayı həddi aşıldı — icazə açıldı, lakin rəhbərinizə bildirilir.",
+        LeaveQuotaWarning.MonthlyLimitExceeded =>
+            "\n\n⚠️ Aylıq icazə həddiniz aşıldı — icazə açıldı, lakin rəhbərinizə bildirilir.",
+        _ => string.Empty,
+    };
+
     /// <summary>STEP 1 — «İcazə İstəyirəm». Gecikmə cəriməsinin başladığı yer.</summary>
     [RelayCommand]
     private Task RequestLeaveAsync() => RunGuardedAsync(async () =>
@@ -426,7 +442,10 @@ public partial class KioskViewModel : ObservableObject
 
         StatusMessage = result.Outcome switch
         {
-            LeaveVerificationOutcome.Ok => "İcazəniz açıldı. Qayıdanda «Mən Qayıtdım» düyməsini basın.",
+            // Hədd aşılması icazəni BLOKLAMIR (SPEC) — sətir yaradılır, xəbərdarlıq isə
+            // GÖRÜNÜR: sükutla buraxsaydıq, işçi rəhbərinə bildirildiyindən xəbərsiz qalardı.
+            LeaveVerificationOutcome.Ok => "İcazəniz açıldı. Qayıdanda «Mən Qayıtdım» düyməsini basın."
+                + QuotaWarningSuffix(result.Warning),
             LeaveVerificationOutcome.AlreadyOpen => "Əvvəlki icazəniz hələ açıqdır.",
             LeaveVerificationOutcome.NotInStore => "Sistem sizi mağazada görmür — icazə açılmadı.",
             LeaveVerificationOutcome.UntrustedClock =>

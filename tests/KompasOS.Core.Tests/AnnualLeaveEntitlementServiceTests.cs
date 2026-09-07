@@ -214,8 +214,8 @@ public class AnnualLeaveEntitlementServiceTests
         var (working, _) = Make();
         var (calendar, _) = Make(null, (SystemLimitKey.AnnualLeaveDayCountMode, "CALENDAR_DAYS"));
 
-        Assert.Equal(8m, await working.CountDeductibleDaysAsync(Scope, start, end));
-        Assert.Equal(10m, await calendar.CountDeductibleDaysAsync(Scope, start, end));
+        Assert.Equal(8m, await working.CountDeductibleDaysAsync(Scope, Emp, start, end));
+        Assert.Equal(10m, await calendar.CountDeductibleDaysAsync(Scope, Emp, start, end));
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public class AnnualLeaveEntitlementServiceTests
         var (svc, _) = Make(null, (SystemLimitKey.AnnualLeaveDayCountMode, "BUSINESS_HOURS"));
 
         await Assert.ThrowsAsync<NotSupportedException>(() =>
-            svc.CountDeductibleDaysAsync(Scope, new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10)));
+            svc.CountDeductibleDaysAsync(Scope, Emp, new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 10)));
     }
 
     // ─────────────── fail-closed ───────────────

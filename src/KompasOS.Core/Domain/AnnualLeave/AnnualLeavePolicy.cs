@@ -251,10 +251,29 @@ public static class AnnualLeavePolicy
     /// məzuniyyət təsdiqi TAM dayanardı).
     /// </para>
     /// </summary>
+    /// <param name="offDays">
+    /// İşçinin Shift Matrix-dəki İSTİRAHƏT günləri (<c>ShiftAssignment.IsOffDay</c>).
+    ///
+    /// <para>
+    /// <b>Niyə şənbə/bazar DEYİL:</b> SPEC <c>WORKING_DAYS</c> rejimini «Shift Matrix-də
+    /// istirahət günü olmayan günlər» kimi təyin edir (ANNUAL_LEAVE_DAY_COUNT_MODE). Bu
+    /// metod isə şənbə/bazarı SABİT KODLA istirahət sayırdı — pərakəndə mağazasında isə
+    /// həftəsonu ən yüklü iş günüdür və istirahət çərşənbəyə düşür. Nəticədə hər təsdiqdə
+    /// balansdan səhv gün silinirdi: həftəsonu işləyən satıcı 2 gün «hədiyyə» alır,
+    /// çərşənbə istirahət edən isə istirahət gününü də məzuniyyət kimi ödəyirdi.
+    /// </para>
+    /// <para>
+    /// <b>Planlaşdırılmamış gün İŞ GÜNÜ sayılır</b> (dəstdə yoxdursa). Matris adətən bir
+    /// neçə həftə irəli doldurulur; «sətir yoxdursa istirahətdir» qaydası yayın ortasına
+    /// verilən sorğunu SIFIR gün çıxımla pulsuz məzuniyyətə çevirərdi.
+    /// </para>
+    /// </param>
     public static decimal CountLeaveDays(
         DateOnly startDate, DateOnly endDate, LeaveDayCountMode mode,
-        IReadOnlySet<DateOnly>? holidays = null)
+        IReadOnlySet<DateOnly>? holidays,
+        IReadOnlySet<DateOnly> offDays)
     {
+        if (offDays is null) throw new ArgumentNullException(nameof(offDays));
         if (endDate < startDate) return 0m;
 
         // Təqvim rejimində bayram da GÜNdür: «1–10 iyul» on təqvim günüdür, bayram olub-
@@ -266,7 +285,7 @@ public static class AnnualLeavePolicy
         var days = 0;
         for (var d = startDate; d <= endDate; d = d.AddDays(1))
         {
-            if (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
+            if (offDays.Contains(d)) continue;
             if (holidays is not null && holidays.Contains(d)) continue;
             days++;
         }
