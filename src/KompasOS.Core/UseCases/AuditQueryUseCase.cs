@@ -1,3 +1,4 @@
+using KompasOS.Core.Domain.Policies;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -30,14 +31,48 @@ public sealed class AuditQueryUseCase
     private readonly IServerClock _clock;
     private readonly IPermissionService _permissions;
 
+    private readonly ISystemLimits? _limits;
+
+    /// <param name="limits">
+    /// <c>AUDIT_LOG_DEFAULT_PAGE_SIZE</c> / <c>AUDIT_LOG_MAX_PAGE_SIZE</c> mənbəyi.
+    /// Opsionaldır — verilməsə sinif sabitləri FALLBACK kimi işləyir.
+    /// </param>
     public AuditQueryUseCase(
         IAuditLogReader reader, IAuditLog audit,
-        IServerClock clock, IPermissionService permissions)
+        IServerClock clock, IPermissionService permissions,
+        ISystemLimits? limits = null)
     {
         _reader = reader;
         _audit = audit;
         _clock = clock;
         _permissions = permissions;
+        _limits = limits;
+    }
+
+    /// <summary>
+    /// Səhifə ölçülərini <c>system_limits</c>-dən oxuyur (#81).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> metod override parametrlərini QƏBUL EDİRDİ, lakin ekran onları
+    /// ötürmürdü və üstəlik ÖZ sabitini (`Math.Min(500, …)`) tətbiq edirdi. DB defoltu isə
+    /// koddakından FƏRQLİ idi (100 ≠ 50) — yəni eyni parametrin iki fərqli «həqiqəti» vardı.
+    /// </para>
+    /// </summary>
+    private async Task<(int Default, int Max)> ResolvePageSizesAsync(
+        TenantScope scope, CancellationToken ct)
+    {
+        if (_limits is null) return (DefaultPageSize, DefaultMaxPageSize);
+
+        var def = await _limits.GetIntAsync(scope, SystemLimitKey.AuditLogDefaultPageSize, ct)
+            .ConfigureAwait(false);
+        var max = await _limits.GetIntAsync(scope, SystemLimitKey.AuditLogMaxPageSize, ct)
+            .ConfigureAwait(false);
+
+        if (def <= 0) def = DefaultPageSize;
+        if (max <= 0) max = DefaultMaxPageSize;
+
+        // Defolt maksimumu keçə bilməz — əks halda ilk sorğu öz həddini pozardı.
+        return (Math.Min(def, max), max);
     }
 
     /// <summary>Süzülmüş audit səhifəsi qaytarır; baxış audit-lənir.
@@ -73,8 +108,11 @@ public sealed class AuditQueryUseCase
             return new AuditQueryResult(AuditQueryOutcome.Denied, null);
         }
 
-        var maxPage = maxPageSizeOverride ?? DefaultMaxPageSize;
-        var defPage = defaultPageSizeOverride ?? DefaultPageSize;
+        // #81 — override verilməyibsə dəyər `system_limits`-dən gəlir. Əvvəl sinif
+        // sabitinə düşürdü və ekran öz müstəqil `Math.Min(500, …)` həddini tətbiq edirdi.
+        var (limitDefault, limitMax) = await ResolvePageSizesAsync(scope, ct).ConfigureAwait(false);
+        var maxPage = maxPageSizeOverride ?? limitMax;
+        var defPage = defaultPageSizeOverride ?? limitDefault;
 
         // HƏR SORĞUDA yenidən oxunur — Root tavanı endirən kimi növbəti səhifə yeni hədlə gəlməlidir.
         filters ??= new AuditFilter(Limit: defPage);

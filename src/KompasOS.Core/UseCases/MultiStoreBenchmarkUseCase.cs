@@ -1,3 +1,4 @@
+using KompasOS.Core.Domain.Policies;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -24,7 +25,9 @@ namespace KompasOS.Core.UseCases;
 /// </summary>
 public sealed class MultiStoreBenchmarkUseCase
 {
+    /// <summary><b>FALLBACK</b> — həqiqi mənbə <c>system_limits.BENCHMARK_TREND_MONTHS</c>.</summary>
     public const int DefaultTrendMonths = 6;
+    /// <summary><b>FALLBACK</b> — həqiqi mənbə <c>BENCHMARK_OUTLIER_SIGMA_MULTIPLIER</c>.</summary>
     public const double DefaultOutlierSigmaMultiplier = 2.0;
 
     private readonly IBenchmarkMetricProvider _provider;
@@ -32,12 +35,47 @@ public sealed class MultiStoreBenchmarkUseCase
     private readonly IServerClock _clock;
     private readonly IAuditLog _audit;
 
+    private readonly ISystemLimits? _limits;
+
+    /// <param name="limits">
+    /// <c>BENCHMARK_TREND_MONTHS</c> və <c>BENCHMARK_OUTLIER_SIGMA_MULTIPLIER</c> mənbəyi.
+    /// Opsionaldır — verilməsə sinif sabitləri FALLBACK kimi işləyir.
+    /// </param>
     public MultiStoreBenchmarkUseCase(
         IBenchmarkMetricProvider provider, IPermissionService permissions,
-        IServerClock clock, IAuditLog audit)
+        IServerClock clock, IAuditLog audit, ISystemLimits? limits = null)
     {
         _provider = provider; _permissions = permissions;
-        _clock = clock; _audit = audit;
+        _clock = clock; _audit = audit; _limits = limits;
+    }
+
+    /// <summary>
+    /// Trend pəncərəsini <c>system_limits</c>-dən oxuyur (#79).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> yeganə çağıran (ekran) heç bir arqument ötürmürdü, yəni 6 ay
+    /// və 2σ HƏMİŞƏ sabit qalırdı. Mövsümi biznesdə 6 ay çox uzundur, kiçik şəbəkədə isə
+    /// 2σ demək olar heç bir kənarlaşma tapmır — hər ikisi müştəriyə görə dəyişməlidir.
+    /// </para>
+    /// </summary>
+    private async Task<int> ResolveTrendMonthsAsync(TenantScope scope, CancellationToken ct)
+    {
+        if (_limits is null) return DefaultTrendMonths;
+        var raw = await _limits.GetIntAsync(scope, SystemLimitKey.BenchmarkTrendMonths, ct)
+            .ConfigureAwait(false);
+        // 1–36 ay: sıfır pəncərə heç nə qaytarmaz, 3 ildən uzunu isə mənasız yükdür.
+        return raw is > 0 and <= 36 ? raw : DefaultTrendMonths;
+    }
+
+    /// <summary>Kənarlaşma həddi (σ vuruğu) — eyni səbəblə Root parametridir.</summary>
+    private async Task<double> ResolveSigmaAsync(TenantScope scope, CancellationToken ct)
+    {
+        if (_limits is null) return DefaultOutlierSigmaMultiplier;
+        var raw = (double)await _limits
+            .GetDecimalAsync(scope, SystemLimitKey.BenchmarkOutlierSigmaMultiplier, ct)
+            .ConfigureAwait(false);
+        // 0.5–5σ: sıfır hər filialı «kənarlaşma» sayardı, 5σ-dan yuxarısı isə heç birini.
+        return raw is >= 0.5 and <= 5.0 ? raw : DefaultOutlierSigmaMultiplier;
     }
 
     /// <summary>Bütün filialları metrikə görə ƏN YAXŞIDAN ƏN PİSƏ sıralayır.
@@ -120,8 +158,9 @@ public sealed class MultiStoreBenchmarkUseCase
         Guid tenantId, Guid actorId, BenchmarkMetric metric, Guid storeId,
         DateTimeOffset? now, CancellationToken ct)
     {
-        var moment = await RequireAsync(TenantScope.Create(tenantId), actorId, now, ct).ConfigureAwait(false);
         var scope = TenantScope.Create(tenantId);
+        var moment = await RequireAsync(scope, actorId, now, ct).ConfigureAwait(false);
+
         var (start, end) = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime));
         var stores = await _provider.ActiveStoresAsync(scope, ct).ConfigureAwait(false);
         var values = await _provider.MetricValuesAsync(scope, metric, start, end, ct).ConfigureAwait(false);
@@ -158,9 +197,14 @@ public sealed class MultiStoreBenchmarkUseCase
         Guid? storeId, int months,
         DateTimeOffset? now, CancellationToken ct)
     {
-        var moment = await RequireAsync(TenantScope.Create(tenantId), actorId, now, ct).ConfigureAwait(false);
-        if (months < 1) months = 1;
         var scope = TenantScope.Create(tenantId);
+        var moment = await RequireAsync(scope, actorId, now, ct).ConfigureAwait(false);
+
+        // #79 — çağıran açıq dəyər verməyibsə Root parametri işləyir. Əvvəl 6 ay
+        // HƏMİŞƏ sabit qalırdı: yeganə ekran heç bir arqument ötürmürdü.
+        if (months == DefaultTrendMonths)
+            months = await ResolveTrendMonthsAsync(scope, ct).ConfigureAwait(false);
+        if (months < 1) months = 1;
 
         var anchor = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime)).Start;
         var points = new List<TrendPoint>();
@@ -214,8 +258,14 @@ public sealed class MultiStoreBenchmarkUseCase
         double sigmaMultiplier,
         DateTimeOffset? now, CancellationToken ct)
     {
-        var moment = await RequireAsync(TenantScope.Create(tenantId), actorId, now, ct).ConfigureAwait(false);
         var scope = TenantScope.Create(tenantId);
+        var moment = await RequireAsync(scope, actorId, now, ct).ConfigureAwait(false);
+
+        // #79 — σ vuruğu çağıran açıq dəyər verməyibsə Root parametrindən gəlir.
+        // Yeganə ekran heç bir arqument ötürmürdü, yəni 2σ HƏMİŞƏ sabit qalırdı.
+        if (Math.Abs(sigmaMultiplier - DefaultOutlierSigmaMultiplier) < 1e-9)
+            sigmaMultiplier = await ResolveSigmaAsync(scope, ct).ConfigureAwait(false);
+
         var (start, end) = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime));
         var stores = await _provider.ActiveStoresAsync(scope, ct).ConfigureAwait(false);
         var values = await _provider.MetricValuesAsync(scope, metric, start, end, ct).ConfigureAwait(false);

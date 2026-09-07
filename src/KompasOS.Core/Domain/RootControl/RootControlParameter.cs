@@ -439,6 +439,27 @@ public static class RootControlCatalog
             HelpAz: "Ölçülü kanalda işləyən müştəri üçün seyrəkləşdirilə bilər. "
                   + "Söndürmək üçün yuxarıdakı açar istifadə olunur — interval deyil."),
 
+        // ══════════════════ HARDCODED-DAN AZAD EDİLƏNLƏR ══════════════════
+        // Hər biri əvvəl `DefaultLimits`-də elan olunmuş, LAKİN heç kim oxumayan açar idi:
+        // kod öz sabitini işlədirdi, panel isə həmin parametri ümumiyyətlə göstərmirdi.
+        new("POS_MAX_DISCOUNT_PCT_CEILING", "POS — maksimum endirim tavanı (%)",
+            RootParamCategory.Advanced, RootParamType.Decimal, "100", "0.01", "100",
+            HelpAz: "Satıcıya təyin edilə bilən ƏN YÜKSƏK endirim faizi. Əvvəl praktikada həmişə 100% idi — siyasət tətbiq olunmurdu."),
+        new("BENCHMARK_TREND_MONTHS", "Benchmark — trend pəncərəsi (ay)",
+            RootParamCategory.Advanced, RootParamType.Int, "6", "1", "36",
+            HelpAz: "Mağazalararası müqayisədə neçə aylıq tarixçə götürülür."),
+        new("BENCHMARK_OUTLIER_SIGMA_MULTIPLIER", "Benchmark — kənarlaşma həddi (σ)",
+            RootParamCategory.Advanced, RootParamType.Decimal, "2.0", "0.5", "5",
+            HelpAz: "Neçə standart kənarlaşmadan sonra filial «kənarlaşma» sayılır. Kiçik şəbəkədə 2σ demək olar heç nə tapmır."),
+        new("AUDIT_LOG_DEFAULT_PAGE_SIZE", "Audit jurnalı — defolt səhifə ölçüsü",
+            RootParamCategory.Advanced, RootParamType.Int, "100", "10", "500"),
+        new("AUDIT_LOG_MAX_PAGE_SIZE", "Audit jurnalı — maksimum səhifə ölçüsü",
+            RootParamCategory.Advanced, RootParamType.Int, "500", "10", "2000",
+            HelpAz: "Bir sorğuda oxunan maksimum sətir sayı — böyük dəyər UI-ni yavaşladır."),
+        new("LICENSE_PAYMENT_REMINDER_OFFSET_DAYS", "Ödəniş xatırlatma cədvəli (gün)",
+            RootParamCategory.SystemAndLicense, RootParamType.String, "-7,-3,-1,1,7",
+            HelpAz: "Vergüllə ayrılmış günlər: mənfi = ödənişdən ƏVVƏL, müsbət = SONRA. Məsələn «-14,-7,-1» üç dəfə əvvəlcədən xəbərdarlıq deməkdir."),
+
         // ══════════════════ TEXNİKİ (inteqrasiya, planlayıcı) ══════════════════
         new("NTP_POLL_INTERVAL_SECONDS", "NTP — sorğu intervalı (san)",
             RootParamCategory.Advanced, RootParamType.Int, "300", "30", "86400",

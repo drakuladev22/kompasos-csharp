@@ -69,6 +69,15 @@ public static class SystemLimitUsage
         SystemLimitKey.FaceEnrollmentMinQuality,
         SystemLimitKey.FaceVerificationLogRetentionMonths,
         SystemLimitKey.FaceMinLivenessScore,
+
+        // Hardcoded sabitlərin təmizlənməsi (#53, #79, #81, #84): hər biri əvvəl
+        // yalnız `DefaultLimits`-də elan olunmuş, heç kim oxumayan açar idi.
+        SystemLimitKey.PosMaxDiscountPctCeiling,
+        SystemLimitKey.BenchmarkTrendMonths,
+        SystemLimitKey.BenchmarkOutlierSigmaMultiplier,
+        SystemLimitKey.AuditLogDefaultPageSize,
+        SystemLimitKey.AuditLogMaxPageSize,
+        SystemLimitKey.LicensePaymentReminderOffsetDays,
         // #14 — LeaveVerificationEscalationWorker: STEP 2 taymaut eskalasiyası.
         // Parametr əvvəl HEÇ YERDƏ oxunmurdu, çünki eskalasiyanı çağıran kod yox idi.
         SystemLimitKey.VerificationTimeoutMinutes,

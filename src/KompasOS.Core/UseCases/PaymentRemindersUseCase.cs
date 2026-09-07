@@ -1,3 +1,4 @@
+using KompasOS.Core.Domain.Policies;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -29,12 +30,54 @@ public sealed class PaymentRemindersUseCase
     private readonly ISentReminderLog _log;
     private readonly IReadOnlyList<int> _offsets;
 
+    private readonly ISystemLimits? _limits;
+
+    /// <param name="limits">
+    /// <c>LICENSE_PAYMENT_REMINDER_OFFSET_DAYS</c> mənbəyi. Açar DB-də CSV kimi saxlanılır
+    /// (<c>-7,-3,-1,1,7</c>) — həm ödənişdən ƏVVƏLKİ, həm SONRAKI günlər.
+    /// </param>
     public PaymentRemindersUseCase(
         IReminderSender sender, ISentReminderLog log,
-        IReadOnlyList<int>? offsetDays = null)
+        IReadOnlyList<int>? offsetDays = null, ISystemLimits? limits = null)
     {
-        _sender = sender; _log = log;
+        _sender = sender; _log = log; _limits = limits;
         _offsets = offsetDays ?? DefaultOffsetDays;
+        _offsetsPinned = offsetDays is not null;
+    }
+
+    private readonly bool _offsetsPinned;
+
+    /// <summary>
+    /// Xatırlatma cədvəlini <c>system_limits</c>-dən oxuyur (#84).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> açar (<c>LICENSE_PAYMENT_REMINDER_OFFSET_DAYS</c>) elan olunub,
+    /// defoltu var, LAKİN heç kim oxumurdu — konstruktora dəyər ötürən çağıran da yox idi.
+    /// Yəni sahibkar «müştəriyə 14 gün əvvəl xəbər ver» deyə bilməzdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Parse edilə bilməyən dəyər SÜKUTLA boş cədvələ çevrilmir</b> — boş cədvəl heç bir
+    /// xatırlatma göndərilməməsi demək olardı və bu, səssiz gəlir itkisidir. Səhv formatda
+    /// defolt tətbiq olunur.
+    /// </para>
+    /// </summary>
+    internal static IReadOnlyList<int> ParseOffsets(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return DefaultOffsetDays;
+
+        var parsed = new List<int>();
+        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (int.TryParse(part.Trim(), System.Globalization.NumberStyles.Integer,
+                             System.Globalization.CultureInfo.InvariantCulture, out var v))
+            {
+                // 0 mənasızdır (ödəniş günü ayrıca hal deyil) və 365-dən uzağı da.
+                if (v != 0 && Math.Abs(v) <= 365) parsed.Add(v);
+            }
+        }
+
+        return parsed.Count > 0 ? parsed : DefaultOffsetDays;
     }
 
     public async Task<ReminderRun> RunAsync(
@@ -44,9 +87,28 @@ public sealed class PaymentRemindersUseCase
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var run = new ReminderRun();
 
+        // #84 — cədvəl HƏR İCRADA yenidən oxunur: sahibkar Root paneldən dəyişən kimi
+        // növbəti tur yeni cədvəllə getməlidir. Açıq ötürülübsə (test) toxunulmur.
+        var offsets = _offsets;
+        if (!_offsetsPinned && _limits is not null)
+        {
+            try
+            {
+                var raw = await _limits
+                    .GetStringAsync(TenantScope.Root, SystemLimitKey.LicensePaymentReminderOffsetDays, ct)
+                    .ConfigureAwait(false);
+                offsets = ParseOffsets(raw);
+            }
+            catch (Exception)
+            {
+                // Limit oxunmadısa xatırlatmalar DAYANMIR — defolt cədvəl işləyir.
+                offsets = DefaultOffsetDays;
+            }
+        }
+
         foreach (var billing in tenants)
         {
-            var message = BuildMessage(billing, today, _offsets);
+            var message = BuildMessage(billing, today, offsets);
             if (message is null) continue;
 
             if (await _log.WasSentAsync(TenantScope.Root, message.StageKey, ct).ConfigureAwait(false))

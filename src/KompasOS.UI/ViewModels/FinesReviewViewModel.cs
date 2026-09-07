@@ -1,4 +1,5 @@
-﻿using System;
+﻿using KompasOS.Core.Domain.Policies;
+using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -97,13 +98,24 @@ public partial class FinesReviewViewModel : ObservableObject
     /// <summary>SPEC: real ICurrentActorContext.TenantId gələnədək müvəqqəti debug scope (bax sinif başlığı).</summary>
     public Guid ScopeStoreId { get; set; } = Guid.Empty;
 
+    private readonly ISystemLimits? _limits;
+
+    /// <summary>
+    /// «Etiraz gecikib» həddi (#56). Root parametri <c>FINE_APPEAL_WINDOW_HOURS</c>-dur və
+    /// HƏQİQƏTƏN oxunan açardır — lakin bu ekran onu nəzərə almır, aqreqatın 72 saatlıq
+    /// fallback-ına düşürdü. Nəticədə Root pəncərəni 168 saata qaldırsa da, HR siyahısında
+    /// etirazlar 72-ci saatda «gecikib» görünürdü.
+    /// </summary>
+    private int _appealSlaHours = FineAppeal.MinAppealSlaHours;
+
     public FinesReviewViewModel(
         IFineRepository fines,
         IEmployeeDirectory employees,
         FineReviewUseCase review,
         FineAppealUseCase appeals,
         ICurrentActorContext actor,
-        ILogger<FinesReviewViewModel> log)
+        ILogger<FinesReviewViewModel> log,
+        ISystemLimits? limits = null)
     {
         _fines = fines;
         _employees = employees;
@@ -111,6 +123,25 @@ public partial class FinesReviewViewModel : ObservableObject
         _appeals = appeals;
         _actor = actor;
         _log = log;
+        _limits = limits;
+    }
+
+    /// <summary>SLA-nı limitlərdən oxuyur; oxunmasa aqreqat fallback-ı qalır.</summary>
+    private async Task RefreshAppealSlaAsync(CancellationToken ct = default)
+    {
+        if (_limits is null) return;
+        try
+        {
+            var hours = await _limits
+                .GetIntAsync(_actor.CurrentScope, SystemLimitKey.FineAppealWindowHours, ct)
+                .ConfigureAwait(true);
+            if (hours > 0) _appealSlaHours = hours;
+        }
+        catch (Exception ex)
+        {
+            // Limit oxunmadısa siyahı YENƏ göstərilir — fallback ilə.
+            _log.LogDebug(ex, "FINE_APPEAL_SLA_FALLBACK");
+        }
     }
 
     public async Task LoadAsync()
@@ -158,6 +189,9 @@ public partial class FinesReviewViewModel : ObservableObject
     /// </summary>
     private async Task<string> LoadAppealsAsync(System.Collections.Generic.Dictionary<Guid, string> employeesById)
     {
+        // #56 — SLA hər yükləmədə yenidən oxunur: Root pəncərəni dəyişən kimi
+        // «gecikib» işarəsi də dərhal ona tabe olmalıdır.
+        await RefreshAppealSlaAsync().ConfigureAwait(true);
         Appeals.Clear();
 
         // «Görmək = səlahiyyət»: flag yoxdursa növbə OXUNMUR da — icazəsiz aktor üçün
@@ -176,7 +210,7 @@ public partial class FinesReviewViewModel : ObservableObject
                 catch (Exception ex) { _log.LogWarning(ex, "Etirazın cəriməsi oxunmadı: {Fine}", a.FineId); }
 
                 var name = employeesById.TryGetValue(a.EmployeeId, out var n) ? n : a.EmployeeId.ToString();
-                Appeals.Add(new FineAppealRowViewModel(a, fine, name));
+                Appeals.Add(new FineAppealRowViewModel(a, fine, name, _appealSlaHours));
             }
 
             return list.Count > 0
@@ -398,12 +432,21 @@ public partial class FinesReviewViewModel : ObservableObject
 /// </summary>
 public sealed class FineAppealRowViewModel
 {
-    public FineAppealRowViewModel(FineAppeal appeal, Fine? fine, string employeeName)
+    /// <param name="slaHours">
+    /// «Gecikib» həddi — Root parametrindən (<c>FINE_APPEAL_WINDOW_HOURS</c>) gəlir.
+    /// Əvvəl ötürülmürdü və aqreqatın 72 saatlıq fallback-ı işləyirdi (#56).
+    /// </param>
+    public FineAppealRowViewModel(
+        FineAppeal appeal, Fine? fine, string employeeName,
+        int slaHours = FineAppeal.MinAppealSlaHours)
     {
         _appeal = appeal;
         _fine = fine;
+        _slaHours = slaHours > 0 ? slaHours : FineAppeal.MinAppealSlaHours;
         EmployeeName = employeeName;
     }
+
+    private readonly int _slaHours;
 
     private readonly FineAppeal _appeal;
     private readonly Fine? _fine;
@@ -431,7 +474,7 @@ public sealed class FineAppealRowViewModel
     /// «gecikmiş» sayılır (M-6): müddətin bitməsi qərar deyil.</summary>
     public string WaitingText => $"{_appeal.AgeHours(DateTimeOffset.UtcNow):F0} saat";
 
-    public bool IsOverdue => _appeal.IsOverdue(DateTimeOffset.UtcNow);
+    public bool IsOverdue => _appeal.IsOverdue(DateTimeOffset.UtcNow, _slaHours);
 
     public string StatusAz => _appeal.Status switch
     {
