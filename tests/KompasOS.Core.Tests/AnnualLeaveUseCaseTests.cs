@@ -30,6 +30,35 @@ public class AnnualLeaveUseCaseTests
 
     // ─────────────────────────── SUBMIT ─────────────────────────── //
 
+    /// <summary>
+    /// TAPINTI #8 — <b>eyni sorğunu iki dəfə təsdiqləmək balansı iki dəfə silirdi.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> qərar yolu «oxu → yaddaşda <c>EnsureDecidable</c> → balansı sil →
+    /// <c>SaveAsync</c>» idi; <c>SaveAsync</c> isə şərtsiz upsert-dir. İki paralel təsdiq
+    /// eyni sorğunu «PendingApproval» görüb hər ikisi balansdan gün silirdi — balansın öz
+    /// şərti UPDATE-i yalnız «mənfiyə düşməsin»i qoruyur, «eyni sorğu iki dəfə»ni yox.
+    /// Bu testdə repo qoşqusu real DB-nin predikatlı UPDATE-ini modelləşdirir.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task A_second_approval_of_the_same_request_does_not_consume_the_balance_twice()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var submitted = await uc.SubmitAsync(Tenant, Emp, Start, End);
+
+        var first = await uc.ApproveAsync(Tenant, submitted.Request!.Id, Hr, deductedDays: 7m);
+        Assert.Equal(AnnualLeaveOutcome.Ok, first.Outcome);
+        var consumedAfterFirst = repo.Consumed;
+
+        // İkinci qərar — DB-də sətir artıq PendingApproval DEYİL.
+        var second = await uc.ApproveAsync(Tenant, submitted.Request.Id, Hr, deductedDays: 7m);
+
+        Assert.NotEqual(AnnualLeaveOutcome.Ok, second.Outcome);
+        Assert.Equal(consumedAfterFirst, repo.Consumed);   // balans İKİNCİ dəfə silinmir
+    }
+
     [Fact]
     public async Task Submit_Overlap_Blocked()
     {
@@ -192,6 +221,25 @@ public class AnnualLeaveUseCaseTests
             Guid t, Guid e, DateOnly s, DateOnly en, CancellationToken ct = default) =>
             Task.FromResult(_overlap);
         public Task SaveAsync(AnnualLeaveRequest r, CancellationToken ct = default) { All[r.Id] = r; return Task.CompletedTask; }
+        /// <summary>
+        /// Şərti keçid — REAL repo-nun predikatlı UPDATE-i ilə eyni davranış: bir sorğu
+        /// YALNIZ BİR DƏFƏ qərar ala bilir. Sadəcə `true` qaytarmaq testləri paralel
+        /// təsdiq yarışına qarşı KOR edərdi.
+        /// <para>
+        /// Yaddaşdakı aqreqat çağırandan ƏVVƏL mutasiya olunduğu üçün statusu ondan oxumaq
+        /// olmur (obyekt eynidir) — ona görə qərar alınmış id-lər ayrıca saxlanılır.
+        /// </para>
+        /// </summary>
+        public HashSet<Guid> DecidedIds { get; } = new();
+
+        public Task<bool> TryMarkDecidedAsync(
+            Guid t, AnnualLeaveRequest r, AnnualLeaveStatus expected, CancellationToken ct = default)
+        {
+            if (!DecidedIds.Add(r.Id)) return Task.FromResult(false);
+            All[r.Id] = r;
+            return Task.FromResult(true);
+        }
+
         public Task<bool> ConsumeBalanceAsync(Guid t, Guid e, int y, decimal d, CancellationToken ct = default)
         {
             if (!BalanceAvailable) return Task.FromResult(false);

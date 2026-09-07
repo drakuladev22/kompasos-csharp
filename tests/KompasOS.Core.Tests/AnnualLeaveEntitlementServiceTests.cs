@@ -190,16 +190,113 @@ public class AnnualLeaveEntitlementServiceTests
         Assert.Equal(1, repo.ProvisionAttempts - 1);   // ikinci cəhd DO NOTHING-ə düşdü
     }
 
-    /// <summary>İl ortasında işə düşən üçün köçürmə 0 — əvvəlki ildə sətri yoxdur.</summary>
+    /// <summary>
+    /// TAPINTI #10 — <b>il ortasında işə düşən işçi haqqı PROPORSİONAL alır.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> baza haqq heç vaxt bölünmürdü — 1 iyunda işə düşən işçi 21
+    /// günlük TAM haqq alırdı, 15 dekabrda işə düşən də. SPEC isə açıq deyir:
+    /// «ANNUAL = ilin əvvəlində tam verilir (işə yeni düşəndə İŞƏ QƏBUL TARİXİNƏ GÖRƏ
+    /// PROPORSİONAL)». Rəqəm bir dəfə balansa yazıldığı üçün səhv növbəti illərə də
+    /// köçürmə vasitəsilə keçirdi. Bu testin ÖZÜ həmin səhvi kilidləyirdi
+    /// (<c>Assert.Equal(21m, …)</c>).
+    /// </para>
+    /// <para>
+    /// 1 iyun – 31 dekabr 2026 = 214 gün / 365 → 21 × 214 / 365 = 12.31 gün.
+    /// </para>
+    /// </summary>
     [Fact]
-    public async Task A_new_hire_gets_entitlement_without_carry_over()
+    public async Task A_mid_year_hire_gets_a_prorated_entitlement_and_no_carry_over()
     {
         var (svc, repo) = Make();   // 2025 üçün sətir QOYULMUR
 
         var r = await svc.ProvisionYearAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 6, 1));
 
         Assert.Equal(0m, r.CarriedOverDays);
-        Assert.Equal(21m, r.EntitledDays);   // staj yoxdur → yalnız baza
+        Assert.Equal(12.31m, r.EntitledDays);
+    }
+
+    /// <summary>İlin ƏVVƏLİNDƏN işləyən (və ya köhnə) işçi TAM haqq alır — bölgü yalnız işə qəbul ilinə aiddir.</summary>
+    [Fact]
+    public async Task An_employee_hired_in_an_earlier_year_still_gets_the_full_entitlement()
+    {
+        var (svc, _) = Make();
+
+        var r = await svc.ProvisionYearAsync(Scope, Tenant, Emp, 2026, new DateOnly(2024, 3, 15));
+
+        Assert.Equal(21m, r.EntitledDays);
+    }
+
+    /// <summary>1 yanvarda işə düşən il boyu işləyir — bölgü onu azaltmır.</summary>
+    [Fact]
+    public async Task A_hire_on_january_first_is_not_reduced_by_proration()
+    {
+        var (svc, _) = Make();
+
+        var r = await svc.ProvisionYearAsync(Scope, Tenant, Emp, 2026, new DateOnly(2026, 1, 1));
+
+        Assert.Equal(21m, r.EntitledDays);
+    }
+
+    /// <summary>
+    /// İşə qəbul tarixi NAMƏLUMdursa bölgü tətbiq OLUNMUR — «bu gün işə düşüb» fərziyyəsi
+    /// işçiyə cəmi bir neçə gün haqq yazardı.
+    /// </summary>
+    [Fact]
+    public async Task An_unknown_hire_date_keeps_the_full_base_entitlement()
+    {
+        var (svc, _) = Make();
+
+        var r = await svc.ProvisionYearAsync(Scope, Tenant, Emp, 2026, hireDate: null);
+
+        Assert.Equal(21m, r.EntitledDays);
+    }
+
+    // ─────────────── #7 / #9: «istifadə et ya itir» ───────────────
+
+    /// <summary>
+    /// TAPINTI #7 — <b>yanmış köçürmə növbəti ilə YENİDƏN köçürülürdü.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>ComputeCarryOverAsync</c> bazanı <c>RemainingDays</c>-dən
+    /// (<c>entitled + carried − used</c>) götürürdü. Yəni əvvəlki ildən gələn köçürmə
+    /// növbəti ilə də köçürülürdü və «istifadə et ya itir» qaydası heç vaxt işləmirdi —
+    /// balans ildən-ilə şişirdi. İndi baza yalnız HƏMİN İLİN öz qalığıdır (FIFO: köçürmə
+    /// əvvəl xərclənir).
+    /// </para>
+    /// </summary>
+    [Theory]
+    // entitled, carried, used  →  gözlənilən köçürmə (tavan 5)
+    [InlineData(21, 0, 0, 5)]     // heç nə istifadə olunmayıb → tavan qədər
+    [InlineData(21, 5, 0, 5)]     // köçürmə istifadə edilməyib — TƏKRAR köçürülmür
+    [InlineData(21, 5, 5, 5)]     // yalnız köçürmə xərclənib → öz haqqı toxunulmaz
+    [InlineData(21, 5, 24, 2)]    // 5 köçürmə + 19 öz haqqı → 2 gün qalıb
+    [InlineData(21, 5, 26, 0)]    // hamısı xərclənib
+    public void Carry_over_is_computed_from_this_years_own_remainder(
+        int entitled, int carried, int used, int expected)
+    {
+        var remaining = AnnualLeavePolicy.OwnYearRemaining(entitled, carried, used);
+        Assert.Equal(expected, AnnualLeavePolicy.CarryOver(remaining, maxCarryDays: 5m));
+    }
+
+    /// <summary>
+    /// TAPINTI #9 — son tarix keçməmişdən ƏVVƏL köçürmə yandırılmır, sonra yandırılır.
+    /// <para>
+    /// SPEC <c>expire_carryover</c> əməliyyatı C#-da ümumiyyətlə yox idi: son tarix yalnız
+    /// GÖSTƏRİM üçün hesablanırdı və heç bir günü silmirdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Carryover_is_only_expired_after_the_deadline()
+    {
+        var (svc, repo) = Make();
+
+        // Defolt son tarix: 31 mart (DefaultLimits).
+        Assert.Equal(0, await svc.ExpireCarryoverAsync(Scope, Tenant, 2026, new DateOnly(2026, 3, 31)));
+        Assert.Equal(0, repo.ExpireCalls);
+
+        Assert.Equal(0, await svc.ExpireCarryoverAsync(Scope, Tenant, 2026, new DateOnly(2026, 4, 1)));
+        Assert.Equal(1, repo.ExpireCalls);
     }
 
     // ─────────────── gün sayma rejimi ───────────────
@@ -274,6 +371,15 @@ public class AnnualLeaveEntitlementServiceTests
 
     private sealed class BalanceRepo : IAnnualLeaveRepository
     {
+        /// <summary>Köçürmə yandırma neçə dəfə REAL çağırılıb — son tarix qapısını sübut edir.</summary>
+        public int ExpireCalls { get; private set; }
+
+        public Task<int> ExpireCarryoverAsync(Guid tenantId, int year, CancellationToken ct = default)
+        {
+            ExpireCalls++;
+            return Task.FromResult(0);
+        }
+
         private readonly ConcurrentDictionary<int, AnnualLeaveBalance> _balances = new();
 
         public void Set(AnnualLeaveBalance b) => _balances[b.Year] = b;
@@ -300,6 +406,10 @@ public class AnnualLeaveEntitlementServiceTests
             Guid t, Guid e, DateOnly s, DateOnly en, CancellationToken ct = default)
             => Task.FromResult<AnnualLeaveRequest?>(null);
         public Task SaveAsync(AnnualLeaveRequest r, CancellationToken ct = default) => Task.CompletedTask;
+        // Bu qoşqu sorğu SAXLAMIR — qərar yolu bu testlərdə sınanmır.
+        public Task<bool> TryMarkDecidedAsync(
+            Guid t, AnnualLeaveRequest r, AnnualLeaveStatus expected, CancellationToken ct = default)
+            => Task.FromResult(true);
         public Task<bool> ConsumeBalanceAsync(Guid t, Guid e, int y, decimal d, CancellationToken ct = default)
             => Task.FromResult(true);
         public Task RestoreBalanceAsync(Guid t, Guid e, int y, decimal d, CancellationToken ct = default)

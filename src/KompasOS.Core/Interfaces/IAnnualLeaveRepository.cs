@@ -27,6 +27,38 @@ public interface IAnnualLeaveRepository
     /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(AnnualLeaveRequest request, CancellationToken ct = default);
 
+    /// <summary>
+    /// Sorğunu QƏRARLI vəziyyətə keçirir — <b>şərti</b> UPDATE (<c>status = @expected</c>).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> qərar yolu «oxu → yaddaşda <c>EnsureDecidable</c> → balansı sil →
+    /// <c>SaveAsync</c>» ardıcıllığı idi. <c>SaveAsync</c> isə şərtsiz upsert-dir
+    /// (<c>ON CONFLICT (id) DO UPDATE</c>), yəni iki paralel təsdiq eyni sorğunu iki dəfə
+    /// «PendingApproval» görüb HƏR İKİSİ balansdan gün silirdi — sonra ikisi də statusu
+    /// yazırdı və heç bir səhv görünmürdü. Balansın öz şərti UPDATE-i yalnız «mənfiyə
+    /// düşməsin»i qoruyur, «eyni sorğu iki dəfə»ni yox.
+    /// </para>
+    /// <para>
+    /// <b>Niyə ayrı metod:</b> <see cref="SaveAsync"/> həm də sorğunun YARADILMASINDA və
+    /// erkən qayıdışda işlənir — ona status predikatı qoysaydıq həmin yollar sınardı.
+    /// </para>
+    /// </summary>
+    /// <returns>
+    /// <c>true</c> — keçid BU çağırışda baş verdi. <c>false</c> — sətir artıq
+    /// <paramref name="expectedPreviousStatus"/> vəziyyətində DEYİL (kimsə qabaqladı);
+    /// çağıran balansı geri qaytarmalıdır.
+    /// </returns>
+    /// <remarks>
+    /// <b>Default impl <see cref="NotSupportedException"/> atır</b> — <c>true</c> qaytarmaq
+    /// portu implement etməyən adapteri «yarış yoxdur» kimi göstərərdi (fail-silent).
+    /// </remarks>
+    Task<bool> TryMarkDecidedAsync(
+        Guid tenantId, AnnualLeaveRequest request,
+        Domain.AnnualLeave.AnnualLeaveStatus expectedPreviousStatus,
+        CancellationToken ct = default) =>
+        throw new NotSupportedException(
+            "TryMarkDecidedAsync bu adapterdə dəstəklənmir — şərti keçid olmadan paralel qərar balansı iki dəfə silər.");
+
     /// <summary>Balansdan gün çıxarır — şərti UPDATE ilə yarış həll olunur.
     /// Balans kifayət etmirsə <c>false</c> qaytarır (sətir dəyişmir).</summary>
     /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
@@ -35,6 +67,31 @@ public interface IAnnualLeaveRepository
     /// <summary>Balansa gün qaytarır (ləğv / erkən qayıdış).</summary>
     /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task RestoreBalanceAsync(Guid tenantId, Guid employeeId, int year, decimal days, CancellationToken ct = default);
+
+    /// <summary>
+    /// SPEC <c>expire_carryover</c> — «İSTİFADƏ ET YA İTİR» son tarixindən sonra qalan
+    /// köçürməni SİLİR (tenant üzrə toplu, şərti UPDATE).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> C#-da bu əməliyyat ÜMUMİYYƏTLƏ yox idi. <c>CarryoverStillUsable</c>
+    /// yalnız GÖSTƏRİM üçün hesablanırdı; balans sətri isə köçürməni əbədi saxlayırdı və
+    /// növbəti il provisioning-i onu YENİDƏN köçürürdü. Yəni son tarix heç bir günü
+    /// yandırmırdı — qayda sənəddə var idi, kodda yox.
+    /// </para>
+    /// <para>
+    /// <b>İdempotentdir:</b> ikinci icra 0 sətir toxunur. İstifadə EDİLMİŞ köçürmə hissəsi
+    /// qorunur (<c>LEAST(carried_over_days, GREATEST(0, used_days))</c>) — əks halda
+    /// artıq götürülmüş məzuniyyət «icazəsiz» kimi mənfi balans yaradardı.
+    /// </para>
+    /// </summary>
+    /// <returns>Köçürməsi kəsilən sətir sayı.</returns>
+    /// <remarks>
+    /// <b>Default impl <see cref="NotSupportedException"/> atır</b> — 0 qaytarmaq portu
+    /// implement etməyən adapteri «yandırılası gün yox idi» kimi göstərərdi (fail-silent).
+    /// </remarks>
+    Task<int> ExpireCarryoverAsync(Guid tenantId, int year, CancellationToken ct = default) =>
+        throw new NotSupportedException(
+            "ExpireCarryoverAsync bu adapterdə dəstəklənmir — köçürmə yandırılmasa balans ildən-ilə şişər.");
 
     /// <summary>
     /// Balans sətrini OXUYUR (kiosk «İllik məzuniyyət» kartı, HR ekranları). Yazı yolu

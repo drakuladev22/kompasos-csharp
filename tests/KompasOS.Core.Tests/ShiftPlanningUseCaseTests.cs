@@ -455,6 +455,10 @@ public class ShiftPlanningUseCaseTests
         }
 
         public Task SaveAsync(AnnualLeaveRequest r, CancellationToken ct = default) => Task.CompletedTask;
+        // Bu qoşqu sorğu SAXLAMIR — qərar yolu bu testlərdə sınanmır.
+        public Task<bool> TryMarkDecidedAsync(
+            Guid t, AnnualLeaveRequest r, AnnualLeaveStatus expected, CancellationToken ct = default)
+            => Task.FromResult(true);
         public Task<bool> ConsumeBalanceAsync(Guid t, Guid e, int y, decimal d, CancellationToken ct = default) => Task.FromResult(true);
         public Task RestoreBalanceAsync(Guid t, Guid e, int y, decimal d, CancellationToken ct = default) => Task.CompletedTask;
     }

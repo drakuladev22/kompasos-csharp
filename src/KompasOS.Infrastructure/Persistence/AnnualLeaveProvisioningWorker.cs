@@ -59,6 +59,13 @@ public sealed class AnnualLeaveProvisioningWorker : BackgroundService
     private readonly IAnnualLeaveRepository _repo;
     private readonly IConfigManager _config;
     private readonly IServerClock _clock;
+
+    /// <summary>
+    /// Köçürmənin yandırılması AUDİT hadisəsidir (işçinin hüququ silinir). Opsionaldır ki,
+    /// audit portu qoşulmayan quraşdırmada provisioning bütövlükdə dayanmasın — lakin
+    /// yandırma faktı hər halda loga düşür.
+    /// </summary>
+    private readonly IAuditLog? _audit;
     private readonly ILogger<AnnualLeaveProvisioningWorker> _log;
 
     private readonly Dictionary<Guid, DateOnly> _lastRunOn = new();
@@ -68,13 +75,15 @@ public sealed class AnnualLeaveProvisioningWorker : BackgroundService
         IAnnualLeaveRepository repo,
         IConfigManager config,
         IServerClock clock,
-        ILogger<AnnualLeaveProvisioningWorker> log)
+        ILogger<AnnualLeaveProvisioningWorker> log,
+        IAuditLog? audit = null)
     {
         _entitlements = entitlements ?? throw new ArgumentNullException(nameof(entitlements));
         _repo = repo ?? throw new ArgumentNullException(nameof(repo));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        _audit = audit;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -127,6 +136,12 @@ public sealed class AnnualLeaveProvisioningWorker : BackgroundService
 
             try
             {
+                // «İSTİFADƏ ET YA İTİR» — provisioning-dən ƏVVƏL. Sıra vacibdir: köçürmə
+                // əvvəlki ilin sətrindən hesablandığı üçün yanmamış qalıq növbəti ilə
+                // KÖÇÜRÜLƏRDİ və qayda heç vaxt işləməzdi. Yandırma keçən ilin sətrinə
+                // tətbiq olunur (`year - 1`), çünki son tarix HƏMİN köçürməyə aiddir.
+                await ExpireCarryoverAsync(tenantId, year, today, ct).ConfigureAwait(false);
+
                 created += await RunOneAsync(tenantId, year, ct).ConfigureAwait(false);
                 _lastRunOn[tenantId] = today;
             }
@@ -139,6 +154,36 @@ public sealed class AnnualLeaveProvisioningWorker : BackgroundService
         }
 
         return created;
+    }
+
+    /// <summary>
+    /// Son tarixi keçmiş köçürməni yandırır. Xəta axını DAYANDIRMIR, lakin sükutla da
+    /// keçmir — provisioning yandırmadan da faydalıdır (yeni işçinin sətri açılır).
+    /// </summary>
+    private async Task ExpireCarryoverAsync(Guid tenantId, int year, DateOnly today, CancellationToken ct)
+    {
+        try
+        {
+            var scope = TenantScope.Create(tenantId);
+            var rows = await _entitlements
+                .ExpireCarryoverAsync(scope, tenantId, year, today, ct).ConfigureAwait(false);
+
+            if (rows > 0)
+            {
+                _log.LogInformation(
+                    "ANNUAL_LEAVE_CARRYOVER_EXPIRED tenant={Tenant} year={Year} rows={Rows}",
+                    tenantId, year, rows);
+
+                if (_audit is not null)
+                    await _audit.WriteAsync(
+                        $"annual.carryover.expired:{rows}", null, TenantScope.Create(tenantId), ct)
+                        .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "ANNUAL_LEAVE_CARRYOVER_EXPIRE_FAILED tenant={Tenant}", tenantId);
+        }
     }
 
     private async Task<int> RunOneAsync(Guid tenantId, int year, CancellationToken ct)

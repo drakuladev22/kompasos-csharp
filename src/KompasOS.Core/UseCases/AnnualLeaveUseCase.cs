@@ -259,38 +259,25 @@ public sealed class AnnualLeaveUseCase
         }
         catch (InvalidOperationException)
         {
-            // Senior review #17 fix: RestoreBalance uğursuz olsa balans consumed qalır.
-            // Retry x3 + eksponensial backoff. Hamısı uğursuz olsa audit-də CRITICAL — admin
-            // əl ilə düzəltmək üçün. Cari `_audit` interfeysi CRITICAL səviyyə tutmur, ona
-            // görə xüsusi audit event tipi yazırıq (`annual.approve.balance_leak`).
-            if (effectiveDays > 0m)
-            {
-                var restored = false;
-                for (int attempt = 1; attempt <= 3 && !restored; attempt++)
-                {
-                    try
-                    {
-                        await _repo.RestoreBalanceAsync(tenantId, request.EmployeeId, request.StartDate.Year, effectiveDays, ct)
-                            .ConfigureAwait(false);
-                        restored = true;
-                    }
-                    catch
-                    {
-                        if (attempt < 3)
-                            await Task.Delay(TimeSpan.FromMilliseconds(200 * attempt), ct).ConfigureAwait(false);
-                    }
-                }
-                if (!restored)
-                {
-                    await _audit.WriteAsync(
-                        $"annual.approve.balance_leak:{effectiveDays}days", approverId, scope, ct)
-                        .ConfigureAwait(false);
-                }
-            }
+            await CompensateConsumedBalanceAsync(
+                tenantId, scope, approverId, request, effectiveDays, ct).ConfigureAwait(false);
             return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
         }
 
-        await _repo.SaveAsync(request, ct).ConfigureAwait(false);
+        // ŞƏRTİ KEÇİD — yarışın həqiqi qapağı. `SaveAsync` şərtsiz upsert olduğu üçün iki
+        // paralel təsdiq eyni sorğunu iki dəfə qərarlaşdıra bilirdi və hər ikisi balansdan
+        // gün silirdi. İndi yalnız BİRİ `PendingApproval → Approved` keçidini tutur; uduzan
+        // tərəf öz sildiyi günləri geri qaytarır.
+        var claimed = await _repo.TryMarkDecidedAsync(
+            tenantId, request, Domain.AnnualLeave.AnnualLeaveStatus.PendingApproval, ct)
+            .ConfigureAwait(false);
+        if (!claimed)
+        {
+            await CompensateConsumedBalanceAsync(
+                tenantId, scope, approverId, request, effectiveDays, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("annual.approve.race_lost", approverId, scope, ct).ConfigureAwait(false);
+            return new AnnualLeaveResult(AnnualLeaveOutcome.InvalidState, request);
+        }
         // Senior review #18 fix: audit dispatch-dən ƏVVƏL yazılır. Əvvəllər dispatch
         // throw etsə audit atlanırdı — "onay olub, izi yoxdur" compliance boşluğu.
         // İndi audit save-dən dərhal sonra yazılır; dispatch handler xətası audit-i
@@ -298,6 +285,47 @@ public sealed class AnnualLeaveUseCase
         await _audit.WriteAsync("annual.approve.granted", approverId, scope, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
         return new AnnualLeaveResult(AnnualLeaveOutcome.Ok, request);
+    }
+
+    /// <summary>
+    /// Silinmiş balansı geri qaytarır — həm domen qadağası, həm YARIŞ uduzma halında.
+    ///
+    /// <para>
+    /// Senior review #17: <c>RestoreBalance</c> uğursuz olsa balans «consumed» qalır. Üç
+    /// cəhd + eksponensial gözləmə; hamısı sınsa audit-də ayrıca hadisə yazılır
+    /// (<c>annual.approve.balance_leak</c>) ki, admin onu ƏL İLƏ düzəldə bilsin — cari
+    /// <c>IAuditLog</c> müqaviləsi CRITICAL səviyyəni daşımır.
+    /// </para>
+    /// </summary>
+    private async Task CompensateConsumedBalanceAsync(
+        Guid tenantId, TenantScope scope, Guid approverId,
+        Domain.AnnualLeave.AnnualLeaveRequest request, decimal effectiveDays, CancellationToken ct)
+    {
+        if (effectiveDays <= 0m) return;
+
+        var restored = false;
+        for (int attempt = 1; attempt <= 3 && !restored; attempt++)
+        {
+            try
+            {
+                await _repo.RestoreBalanceAsync(
+                    tenantId, request.EmployeeId, request.StartDate.Year, effectiveDays, ct)
+                    .ConfigureAwait(false);
+                restored = true;
+            }
+            catch
+            {
+                if (attempt < 3)
+                    await Task.Delay(TimeSpan.FromMilliseconds(200 * attempt), ct).ConfigureAwait(false);
+            }
+        }
+
+        if (!restored)
+        {
+            await _audit.WriteAsync(
+                $"annual.approve.balance_leak:{effectiveDays}days", approverId, scope, ct)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>HR-5: xəstəlik icazəsi — balansdan gün ÇIXMIR, sənəd istinadı məcburidir.</summary>

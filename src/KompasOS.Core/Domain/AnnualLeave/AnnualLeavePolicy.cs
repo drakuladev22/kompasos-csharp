@@ -69,14 +69,17 @@ public static class AnnualLeavePolicy
     /// </para>
     /// </summary>
     /// <param name="baseDays"><c>ANNUAL_LEAVE_BASE_ENTITLEMENT_DAYS</c>.</param>
-    /// <param name="hireDate">İşə qəbul tarixi.</param>
+    /// <param name="hireDate">
+    /// İşə qəbul tarixi. <c>null</c> = NAMƏLUM: nə staj əlavəsi, nə proporsional bölgü
+    /// tətbiq olunur — uydurma tarixlə hesablamaqdansa baza haqda qalırıq.
+    /// </param>
     /// <param name="asOf">Hesablama anı (adətən ilin sonu və ya cari gün).</param>
     /// <param name="seniorityPeriodYears"><c>ANNUAL_LEAVE_SENIORITY_PERIOD_YEARS</c>. 0/mənfi = staj əlavəsi yoxdur.</param>
     /// <param name="seniorityBonusDays">Hər tamamlanmış dövrə düşən əlavə gün.</param>
     /// <param name="seniorityBonusMaxDays">Əlavənin tavanı. 0/mənfi = tavan yoxdur.</param>
     public static decimal EntitlementFor(
         decimal baseDays,
-        DateOnly hireDate,
+        DateOnly? hireDate,
         DateOnly asOf,
         int seniorityPeriodYears,
         decimal seniorityBonusDays,
@@ -84,9 +87,37 @@ public static class AnnualLeavePolicy
     {
         var entitlement = Math.Max(0m, baseDays);
 
-        if (seniorityPeriodYears > 0 && seniorityBonusDays > 0m)
+        // ── İŞƏ QƏBUL İLİ ÜÇÜN PROPORSİONAL BÖLGÜ ─────────────────────────────
+        //
+        // SPEC (ANNUAL_LEAVE_ACCRUAL_PERIOD): «ANNUAL = ilin əvvəlində tam verilir
+        // (işə yeni düşəndə İŞƏ QƏBUL TARİXİNƏ GÖRƏ PROPORSİONAL)». Əvvəl baza haqq heç
+        // vaxt bölünmürdü: 15 dekabrda işə düşən işçi 21 günlük TAM haqq alırdı və həmin
+        // ay 3 həftə məzuniyyətə çıxa bilərdi. Rəqəm bir dəfə balansa yazıldığı üçün
+        // səhv növbəti illərə də köçürmə vasitəsilə keçirdi.
+        //
+        // Bölgü GÜN sayına görədir (`DayNumber` fərqi) — ay saymaq 29 fevralı və müxtəlif
+        // uzunluqlu ayları səhv edərdi.
+        if (hireDate is DateOnly hired && hired.Year == asOf.Year)
         {
-            var completedPeriods = CompletedYears(hireDate, asOf) / seniorityPeriodYears;
+            var yearStart = new DateOnly(asOf.Year, 1, 1);
+            var yearEnd = new DateOnly(asOf.Year, 12, 31);
+            var daysInYear = yearEnd.DayNumber - yearStart.DayNumber + 1;
+
+            // `hired` ilin başlanğıcından əvvəl ola bilməz (eyni il), lakin `Max` yazmaq
+            // gələcəkdə imzanın dəyişməsindən qoruyur.
+            var from = hired < yearStart ? yearStart : hired;
+            var workedDays = yearEnd.DayNumber - from.DayNumber + 1;
+            if (workedDays < 0) workedDays = 0;
+
+            entitlement = entitlement * workedDays / daysInYear;
+        }
+
+        // Staj əlavəsi proporsional bölgüdən KƏNARDADIR: ilk ildə onsuz da 0-dır, sonrakı
+        // illərdə isə bölgü ümumiyyətlə tətbiq olunmur. İkisini qarışdırmaq eyni rəqəmə
+        // iki fərqli qaydanı tətbiq etmək olardı.
+        if (hireDate is DateOnly h && seniorityPeriodYears > 0 && seniorityBonusDays > 0m)
+        {
+            var completedPeriods = CompletedYears(h, asOf) / seniorityPeriodYears;
             var bonus = completedPeriods * seniorityBonusDays;
             if (seniorityBonusMaxDays > 0m) bonus = Math.Min(bonus, seniorityBonusMaxDays);
             entitlement += bonus;
@@ -191,6 +222,28 @@ public static class AnnualLeavePolicy
         if (unusedDays <= 0m) return 0m;
         if (maxCarryDays <= 0m) return 0m;
         return Round(Math.Min(unusedDays, maxCarryDays));
+    }
+
+    /// <summary>
+    /// Növbəti ilə köçürüləcək bazanı verən qalıq: HƏMİN İLİN ÖZ qazanılmış hissəsindən
+    /// istifadə edilməmiş gün.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> köçürmə <c>RemainingDays</c>-dən (<c>entitled + carried - used</c>)
+    /// hesablanırdı, yəni ƏVVƏLKİ ildən gələn köçürmə növbəti ilə YENİDƏN köçürülürdü.
+    /// «İstifadə et ya itir» qaydası beləliklə heç vaxt işləmirdi: yanmalı günlər ildən-ilə
+    /// dolanırdı və işçinin balansı süni şəkildə böyüyürdü.
+    /// </para>
+    /// <para>
+    /// <b>Köçürmə ƏVVƏL xərclənir (FIFO):</b> son tarixi olan gün əvvəl istifadə olunmalıdır,
+    /// əks halda qayda mənasını itirərdi. Ona görə bu ilin öz haqqından xərclənən hissə
+    /// <c>max(0, used - carried)</c>-dır.
+    /// </para>
+    /// </summary>
+    public static decimal OwnYearRemaining(decimal entitledDays, decimal carriedOverDays, decimal usedDays)
+    {
+        var spentFromOwn = Math.Max(0m, usedDays - Math.Max(0m, carriedOverDays));
+        return Round(Math.Max(0m, Math.Max(0m, entitledDays) - spentFromOwn));
     }
 
     /// <summary>

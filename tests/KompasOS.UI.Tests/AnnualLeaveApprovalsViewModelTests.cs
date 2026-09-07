@@ -252,6 +252,25 @@ public class AnnualLeaveApprovalsViewModelTests
             => Task.FromResult<AnnualLeaveRequest?>(null);
         public Task SaveAsync(AnnualLeaveRequest r, CancellationToken ct = default)
         { _all[r.Id] = r; return Task.CompletedTask; }
+        /// <summary>
+        /// Şərti keçid — REAL repo-nun predikatlı UPDATE-i ilə eyni davranış: bir sorğu
+        /// YALNIZ BİR DƏFƏ qərar ala bilir. Sadəcə `true` qaytarmaq testləri paralel
+        /// təsdiq yarışına qarşı KOR edərdi.
+        /// <para>
+        /// Yaddaşdakı aqreqat çağırandan ƏVVƏL mutasiya olunduğu üçün statusu ondan oxumaq
+        /// olmur (obyekt eynidir) — ona görə qərar alınmış id-lər ayrıca saxlanılır.
+        /// </para>
+        /// </summary>
+        public HashSet<Guid> DecidedIds { get; } = new();
+
+        public Task<bool> TryMarkDecidedAsync(
+            Guid t, AnnualLeaveRequest r, AnnualLeaveStatus expected, CancellationToken ct = default)
+        {
+            if (!DecidedIds.Add(r.Id)) return Task.FromResult(false);
+            _all[r.Id] = r;
+            return Task.FromResult(true);
+        }
+
         public Task<bool> ConsumeBalanceAsync(Guid t, Guid e, int y, decimal d, CancellationToken ct = default)
         { Consumed += d; return Task.FromResult(true); }
         public Task RestoreBalanceAsync(Guid t, Guid e, int y, decimal d, CancellationToken ct = default)

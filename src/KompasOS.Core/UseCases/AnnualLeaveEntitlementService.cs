@@ -91,11 +91,13 @@ public sealed class AnnualLeaveEntitlementService
         // saymaq işçini 0 stajlı, «çox köhnə» saymaq isə maksimum bonuslu göstərərdi.
         // Hər ikisi uydurmadır; parametr oxunmayan hal kimi baza haqda qalırıq.
         var hireDate = employee.HireDate;
-        var entitled = hireDate is null
-            ? AnnualLeavePolicy.EntitlementFor(settings.BaseDays, asOf, asOf, 0, 0m, 0m)
-            : AnnualLeavePolicy.EntitlementFor(
-                settings.BaseDays, hireDate.Value, asOf,
-                settings.SeniorityPeriodYears, settings.SeniorityBonusDays, settings.SeniorityBonusMaxDays);
+
+        // `asOf, asOf` DEYİL, `null`: köhnə forma «bu gün işə düşüb» mənasını verirdi və
+        // proporsional bölgü əlavə olunandan sonra naməlum tarixli işçiyə cəmi bir neçə
+        // gün haqq yazardı. `null` açıq şəkildə «məlum deyil» deməkdir.
+        var entitled = AnnualLeavePolicy.EntitlementFor(
+            settings.BaseDays, hireDate, asOf,
+            settings.SeniorityPeriodYears, settings.SeniorityBonusDays, settings.SeniorityBonusMaxDays);
 
         var accrued = AnnualLeavePolicy.AccruedByDate(
             entitled, settings.AccrualPeriod, settings.AccrualRateDaysPerPeriod, year, asOf);
@@ -145,7 +147,37 @@ public sealed class AnnualLeaveEntitlementService
 
         var cap = await _limits.GetDecimalAsync(scope, SystemLimitKey.AnnualLeaveCarryoverMaxDays, ct)
             .ConfigureAwait(false);
-        return AnnualLeavePolicy.CarryOver(balance.RemainingDays, cap);
+
+        // `RemainingDays` DEYİL: o, əvvəlki ildən gələn köçürməni də daşıyır və nəticədə
+        // yanmalı günlər ildən-ilə dolanırdı (bax `OwnYearRemaining` şərhinə).
+        var ownRemaining = AnnualLeavePolicy.OwnYearRemaining(
+            balance.EntitledDays, balance.CarriedOverDays, balance.UsedDays);
+
+        return AnnualLeavePolicy.CarryOver(ownRemaining, cap);
+    }
+
+    /// <summary>
+    /// SPEC <c>expire_carryover</c> — son tarix keçibsə istifadə edilməmiş köçürməni yandırır.
+    ///
+    /// <para>
+    /// <b>Son tarix hələ gəlməyibsə heç nə etmir</b> (0 qaytarır): erkən yandırma işçinin
+    /// hüququnu vaxtından əvvəl silərdi. Son tarixin ÖZÜ daxildir — «31 martadək» 31 martı
+    /// əhatə edir (<see cref="AnnualLeavePolicy.CarryoverStillUsable"/> ilə eyni qayda).
+    /// </para>
+    /// </summary>
+    /// <returns>Köçürməsi kəsilən sətir sayı.</returns>
+    public async Task<int> ExpireCarryoverAsync(
+        TenantScope scope, Guid tenantId, int year, DateOnly asOf, CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+
+        var settings = await LoadAsync(scope, ct).ConfigureAwait(false);
+        var deadline = AnnualLeavePolicy.CarryoverDeadline(
+            year, settings.CarryoverDeadlineMonth, settings.CarryoverDeadlineDay);
+
+        if (AnnualLeavePolicy.CarryoverStillUsable(asOf, deadline)) return 0;
+
+        return await _repo.ExpireCarryoverAsync(tenantId, year, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -182,11 +214,10 @@ public sealed class AnnualLeaveEntitlementService
         var settings = await LoadAsync(scope, ct).ConfigureAwait(false);
         var asOf = new DateOnly(year, 12, 31);
 
-        var entitled = hireDate is null
-            ? AnnualLeavePolicy.EntitlementFor(settings.BaseDays, asOf, asOf, 0, 0m, 0m)
-            : AnnualLeavePolicy.EntitlementFor(
-                settings.BaseDays, hireDate.Value, asOf,
-                settings.SeniorityPeriodYears, settings.SeniorityBonusDays, settings.SeniorityBonusMaxDays);
+        // Bax `ComputeAsync` — naməlum tarix `null` kimi ötürülür, uydurma gün kimi yox.
+        var entitled = AnnualLeavePolicy.EntitlementFor(
+            settings.BaseDays, hireDate, asOf,
+            settings.SeniorityPeriodYears, settings.SeniorityBonusDays, settings.SeniorityBonusMaxDays);
 
         // Köçürmə ƏVVƏLKİ ilin qalığındandır. Sətir yoxdursa 0 — yeni işçi halı.
         var carried = await ComputeCarryOverAsync(scope, tenantId, employeeId, year - 1, ct)

@@ -192,6 +192,56 @@ public sealed class SupabaseAnnualLeaveRepository : TenantScopedRepositoryBase, 
     }
 
     /// <summary>
+    /// ŞƏRTİ KEÇİD — sorğunun statusu gözlənilən dəyərdədirsə qərarı yazır.
+    ///
+    /// <para>
+    /// <c>SaveAsync</c>-dən fərqi: burada <c>ON CONFLICT</c> YOXDUR, predikatlı UPDATE var.
+    /// Sətir artıq qərar alıbsa 0 sətir toxunur və çağıran balansı geri qaytarır. Bu, iki
+    /// paralel təsdiqin eyni sorğu üzərində HƏR İKİSİNİN gün silməsini bağlayır.
+    /// </para>
+    /// </summary>
+    public async Task<bool> TryMarkDecidedAsync(
+        Guid tenantId, AnnualLeaveRequest request,
+        AnnualLeaveStatus expectedPreviousStatus, CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+        AssertTenantMatch(scope, request.TenantId, "annual_leave.try_mark_decided");
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — illik məzuniyyət qərarı yazıla bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.annual_leave_requests
+               SET status        = @status,
+                   deducted_days = @deducted,
+                   approved_by   = @approvedBy,
+                   decided_at    = @decidedAt,
+                   decision_note = @note,
+                   end_date      = @end,
+                   updated_at    = now()
+             WHERE id = @id
+               AND status = @expected
+               AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = request.Id;
+        cmd.Parameters.Add("@status", NpgsqlDbType.Text).Value = StatusToDb(request.Status);
+        cmd.Parameters.Add("@expected", NpgsqlDbType.Text).Value = StatusToDb(expectedPreviousStatus);
+        cmd.Parameters.Add("@deducted", NpgsqlDbType.Numeric).Value = (object?)request.DeductedDays ?? DBNull.Value;
+        cmd.Parameters.Add("@approvedBy", NpgsqlDbType.Uuid).Value = (object?)request.ApprovedBy ?? DBNull.Value;
+        cmd.Parameters.Add("@decidedAt", NpgsqlDbType.TimestampTz).Value = (object?)request.DecidedAt ?? DBNull.Value;
+        cmd.Parameters.Add("@note", NpgsqlDbType.Text).Value = (object?)request.DecisionNote ?? DBNull.Value;
+        cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = request.EndDate;
+        AddTenant(cmd, scope);
+
+        var affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return affected > 0;
+    }
+
+    /// <summary>
     /// ŞƏRTİ UPDATE + rowcount — interfeys sənədinin tələb etdiyi yarış həlli.
     /// <para>
     /// Qalan balans SAXLANILAN sütun DEYİL, törəmədir:
@@ -243,6 +293,49 @@ public sealed class SupabaseAnnualLeaveRepository : TenantScopedRepositoryBase, 
     /// Balansa gün qaytarır (ləğv / erkən qayıdış). <c>GREATEST(0, …)</c> ilə mənfi
     /// <c>used_days</c>-in qarşısı alınır — ikiqat qaytarma cəhdi balansı şişirtməsin.
     /// </summary>
+    /// <summary>
+    /// SPEC <c>expire_carryover</c> — istifadə EDİLMƏMİŞ köçürməni sıfırlayır.
+    ///
+    /// <para>
+    /// <c>LEAST(carried_over_days, GREATEST(0, used_days))</c>: köçürmə FIFO ilə əvvəl
+    /// xərcləndiyi üçün artıq istifadə olunmuş hissə QORUNUR — onu da silsək, işçinin
+    /// götürdüyü məzuniyyət geriyə dönük «icazəsiz» olardı və balans mənfiyə düşərdi.
+    /// </para>
+    /// <para>
+    /// <c>WHERE carried_over_days &gt; GREATEST(0, used_days)</c> şərti metodu İDEMPOTENT
+    /// edir: ikinci icra 0 sətir toxunur, yəni gündə bir neçə dəfə işə düşən planlaşdırıcı
+    /// balansı təkrar-təkrar dəyişmir.
+    /// </para>
+    /// </summary>
+    public async Task<int> ExpireCarryoverAsync(Guid tenantId, int year, CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — köçürmə yandırıla bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            UPDATE kompasos.annual_leave_balances
+               SET carried_over_days = LEAST(carried_over_days, GREATEST(0, used_days)),
+                   updated_at        = now()
+             WHERE year = @y
+               AND carried_over_days > GREATEST(0, used_days)
+               AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+        cmd.Parameters.Add("@y", NpgsqlDbType.Smallint).Value = (short)year;
+        AddTenant(cmd, scope);
+
+        var affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (affected > 0)
+            _log.LogInformation(
+                "ANNUAL_LEAVE_CARRYOVER_EXPIRED tenant={Tenant} year={Year} rows={Rows}",
+                tenantId, year, affected);
+        return affected;
+    }
+
     public async Task RestoreBalanceAsync(
         Guid tenantId, Guid employeeId, int year, decimal days, CancellationToken ct = default)
     {
