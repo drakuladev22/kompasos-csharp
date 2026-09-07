@@ -82,6 +82,29 @@ public interface IPermissionService
         return RevokePermissionAsync(actorId, targetId, permissionKey, cancellationToken);
 #pragma warning restore CS0618
     }
+
+    /// <summary>
+    /// Fərdi override-ı SİLİR — istifadəçi rol defoltuna QAYIDIR (#25).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> həm <c>Grant</c>, həm <c>Revoke</c> upsert-dir — biri
+    /// <c>GRANT</c>, digəri <c>DENY</c> sətri yaradır. Sətri SİLƏN, yəni «rol defoltuna
+    /// qaytaran» yol ÜMUMİYYƏTLƏ yox idi: bir dəfə fərdi qərar verilən flag əbədi
+    /// fərdi qalırdı. Rol defoltu sonradan dəyişsə (məs. yeni icazə əlavə olunsa),
+    /// həmin istifadəçi onu HEÇ VAXT almırdı. Domen metodu (<c>Employee.RemoveOverride</c>)
+    /// vardı, lakin heç yerdən çağırılmırdı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Default: DƏSTƏKLƏNMİR.</b> Yalnız-oxu adapterlər sükutla «silindi» deməməlidir —
+    /// çağıran icazənin geri qaytarıldığını sanardı.
+    /// </para>
+    /// </summary>
+    Task ResetPermissionToRoleDefaultAsync(
+        TenantScope tenantScope, Guid actorId, Guid targetId, string permissionKey,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException(
+            "Bu icazə adapteri override silməyi dəstəkləmir (yalnız-oxu).");
 }
 
 /// <summary>

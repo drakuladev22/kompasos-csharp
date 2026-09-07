@@ -349,6 +349,22 @@ public sealed class SupabasePermissionService : TenantScopedRepositoryBase, IPer
                         WHERE e.id = @u AND e.tenant_id = @tenantId)
           ON CONFLICT (user_id, flag_code) DO UPDATE SET effect = 'DENY'::kompasos.permission_effect, granted_by = @by, created_at = NOW()";
 
+    /// <summary>
+    /// #25 — override sətrini SİLİR (rol defoltuna qaytarır).
+    ///
+    /// <para>
+    /// Tenant süzgəci <b>upsert-lərlə eynidir</b>: `@tenantId` verilibsə sətir yalnız
+    /// həmin şirkətin işçisinə aiddirsə silinir — əks halda vendor Root-un sorğusu
+    /// başqa şirkətin sətrini silə bilərdi.
+    /// </para>
+    /// </summary>
+    internal const string ResetSql =
+        @"DELETE FROM kompasos.user_permission_overrides o
+           WHERE o.user_id = @u AND o.flag_code = @k
+             AND (@tenantId::uuid IS NULL
+                  OR EXISTS (SELECT 1 FROM kompasos.employees e
+                             WHERE e.id = o.user_id AND e.tenant_id = @tenantId))";
+
     // ─────────────────────────── Revoke ─────────────────────────── //
 
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
@@ -431,6 +447,56 @@ public sealed class SupabasePermissionService : TenantScopedRepositoryBase, IPer
         // K-06 — grant ilə eyni səbəb. Geri alma daha da vacibdir: icazənin
         // GERİ ALINDIĞI an mübahisəli hallarda əsas sual olur.
         await _audit.WriteAsync($"permission.revoke.{permissionKey}", targetId, tenantScope, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// #25 — fərdi override silinir, istifadəçi ROL DEFOLTUNA qayıdır.
+    ///
+    /// <para>
+    /// <b>Niyə deadlock guard BURADA DA var:</b> silmə əməliyyatı da flag itkisinə
+    /// səbəb ola bilər — istifadəçidə <c>GRANT</c> override-ı vardısa və rol defoltu
+    /// həmin flag-i daşımırsa, silmə icazəni GÖTÜRÜR. Guard olmasaydı son təsdiqçi
+    /// sükutla itə bilərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Sətir yoxdursa istisna ATILMIR:</b> «override yox idi» halı uğurdur —
+    /// istifadəçi onsuz da rol defoltundadır. Revoke-dan fərq QƏSDƏNdir: orada 0 sətir
+    /// tenant uyğunsuzluğu deməkdir (upsert həmişə sətir yaradır), burada isə normaldır.
+    /// </para>
+    /// </summary>
+    public async Task ResetPermissionToRoleDefaultAsync(
+        TenantScope tenantScope, Guid actorId, Guid targetId, string permissionKey,
+        CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres DSN konfiqurasiya olunmayıb — override silinə bilmədi (fail-closed).");
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+
+        if (_deadlockGuard is not null && DeadlockCriticalFlags.Contains(permissionKey))
+        {
+            await _deadlockGuard
+                .CheckBeforeFlagLossAsync(tenantScope, new[] { permissionKey }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        await using var cmd = new NpgsqlCommand(ResetSql, session.Connection);
+        cmd.Parameters.Add("@u", NpgsqlDbType.Uuid).Value = targetId;
+        cmd.Parameters.Add("@k", NpgsqlDbType.Text).Value = permissionKey;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+
+        var rows = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        _log.LogInformation(
+            "Permission {Key} → user {User} rol defoltuna qaytarıldı (silinən sətir: {Rows}, by {Actor})",
+            permissionKey, targetId, rows, actorId);
+
+        await _audit.WriteAsync($"permission.reset.{permissionKey}", targetId, tenantScope, cancellationToken)
             .ConfigureAwait(false);
     }
 
