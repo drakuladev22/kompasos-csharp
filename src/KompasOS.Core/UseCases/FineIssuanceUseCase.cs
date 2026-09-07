@@ -103,6 +103,63 @@ public sealed class FineIssuanceUseCase
     private static readonly Guid AutoDelayKeyNamespace = new("6b1d4f2a-9c3e-4a71-8f05-2d7c6e0b4a19");
 
     /// <summary>
+    /// SAGA KOMPENSASİYASI (Python <c>undo_create_fine</c>) — geri qaytarılmış icazə
+    /// təsdiqinin yaratdığı AUTO_DELAY cəriməsini ləğv edir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> STEP 3 saqasında cərimə addımı uğursuz olanda YALNIZ icazə
+    /// statusu geri qaytarılırdı. Cərimə isə artıq kommit olunmuş ola bilər (istisna
+    /// hadisə yayımında və ya audit yazısında baş verir) — həmin YETİM sətir
+    /// <c>PENDING_REVIEW</c> qalır, Aylıq İcmalda görünür və nəşr olunur. Nəticə: ləğv
+    /// edilmiş təsdiqə görə İŞÇİDƏN PUL KƏSİLİR.
+    /// </para>
+    /// <para>
+    /// <b>Üç qol, Python ilə eyni:</b> sətir yoxdursa heç nə (kommit olmamışdı);
+    /// <c>PENDING_REVIEW</c> → «icmalda sil» (işçi onu heç vaxt görməyib);
+    /// <c>PUBLISHED</c> → tam ləğv (işçi görüb, ona görə iz qalmalıdır). Artıq
+    /// <c>REVERSED</c>/<c>REDUCED</c> olan sətir ATLANIR — metod idempotentdir.
+    /// </para>
+    /// </summary>
+    /// <returns><c>true</c> — kompensasiya lazım deyildi və ya uğurla tamamlandı.</returns>
+    public async Task<bool> CompensateAutoDelayAsync(
+        StoreScope actorStoreScope, Guid tenantId, Guid idempotencyKey, Guid operatorId,
+        DateTimeOffset at, CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var scope = TenantScope.Create(tenantId);
+
+        var fine = await _repo.FindByIdempotencyKeyAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
+        if (fine is null) return true;   // kommit olmamışdı — kompensasiya lazım deyil
+
+        // Səbəb mətni `Fine.MinReversalReasonLength`-dən uzun olmalıdır.
+        const string Reason = "Saqa kompensasiyası — icazə təsdiqi geri qaytarıldı.";
+
+        switch (fine.Status)
+        {
+            case FineStatus.PendingReview:
+                fine.DiscardInReview(operatorId, at, Reason);
+                break;
+
+            case FineStatus.Published:
+                fine.Reverse(operatorId, at, Reason);
+                break;
+
+            default:
+                // REVERSED / REDUCED / EXPORTED — təkrar kompensasiya etmirik.
+                return true;
+        }
+
+        await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"fine.compensated.auto_delay:{fine.Id}", operatorId, scope, ct)
+            .ConfigureAwait(false);
+
+        // Hadisələr ATILIR: kompensasiya «yeni fakt» deyil, geri qaytarmadır və abunəçiləri
+        // ikinci dəfə xəbərdar etmək yanlış bildiriş axını yaradardı.
+        fine.DiscardEvents();
+        return true;
+    }
+
+    /// <summary>
     /// AUTO_LATE_ARRIVAL üçün DETERMİNİST idempotentlik açarı —
     /// <see cref="AutoDelayIdempotencyKey"/> ilə eyni naxış, mənbə sətri isə davamiyyət qeydidir.
     /// <para>

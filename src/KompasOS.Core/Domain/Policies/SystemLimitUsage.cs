@@ -52,6 +52,9 @@ public static class SystemLimitUsage
         SystemLimitKey.FaceEnrollmentGraceDays,
         SystemLimitKey.AnnouncementVisibilityDays,
         SystemLimitKey.AnnualLeaveCountsAsWorkedDay,
+        // #14 — LeaveVerificationEscalationWorker: STEP 2 taymaut eskalasiyası.
+        // Parametr əvvəl HEÇ YERDƏ oxunmurdu, çünki eskalasiyanı çağıran kod yox idi.
+        SystemLimitKey.VerificationTimeoutMinutes,
         // Y-28 — AnnualLeaveEntitlementService.LoadAsync / CountDeductibleDaysAsync
         SystemLimitKey.AnnualLeaveBaseEntitlementDays,
         SystemLimitKey.AnnualLeaveSeniorityPeriodYears,

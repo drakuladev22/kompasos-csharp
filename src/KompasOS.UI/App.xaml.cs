@@ -352,6 +352,11 @@ public partial class App : Application
                 // heç kim yazmırdı — il dönümündə istifadə edilməmiş günlər keçmirdi və
                 // yeni ildə sətir ümumiyyətlə yaranmırdı.
                 services.AddHostedService<KompasOS.Infrastructure.Persistence.AnnualLeaveProvisioningWorker>();
+                // STEP 2 TAYMAUT ESKALASİYASI. `LeaveRequest.EscalateTimeout` tam yazılmışdı,
+                // lakin produksiyada onu HEÇ KİM çağırmırdı: `TIMEOUT_ESCALATED` əlçatmaz
+                // vəziyyət idi, ona görə kamera operatoru olmayanda HR_Admin/CEO təsdiq edə
+                // bilmirdi və işçinin açıq icazəsi əbədi qalırdı.
+                services.AddHostedService<KompasOS.Infrastructure.Persistence.LeaveVerificationEscalationWorker>();
                 // İstisna motorunun DATA qatı. Əvvəl `IExceptionRepository`-nin src/ altında
                 // HEÇ BİR implementasiyası yox idi (yalnız interfeys + bir test-double), ona
                 // görə `ExceptionEngineUseCase` qurula bilmirdi. Bu, aşağıdakı worker-i

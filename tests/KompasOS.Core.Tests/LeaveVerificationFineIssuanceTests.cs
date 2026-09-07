@@ -298,6 +298,49 @@ public class LeaveVerificationFineIssuanceTests
 
     // ─────────────────── 5. Saga: cərimə uğursuz olarsa ─────────────────── //
 
+    /// <summary>
+    /// TAPINTI #12 — <b>kommit olunmuş cərimə də kompensasiya olunmalıdır.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> saqanın kompensasiyası YALNIZ icazə statusunu geri qaytarırdı.
+    /// Cərimə isə artıq DB-yə yazılmış ola bilər — istisna sətir yazıldıqdan SONRA (hadisə
+    /// yayımı və ya audit) baş verir. Həmin YETİM sətir <c>PENDING_REVIEW</c> qalır, Aylıq
+    /// İcmalda görünür və nəşr olunur: yəni LƏĞV EDİLMİŞ təsdiqə görə işçidən pul kəsilir.
+    /// Python-da bu ikinci kompensasiya (<c>undo_create_fine</c>) var idi, C#-da yox.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task A_committed_fine_is_reversed_when_the_saga_fails_after_it()
+    {
+        var leaves = new InMemoryLeaveRepo();
+        var fines = new InMemoryFineRepo();
+        var clock = new QueueClock(new[] { T0, T0.AddMinutes(90), T0.AddMinutes(120) });
+        var audit = new RecordingAudit();
+
+        // Cərimə repo-su İŞLƏYİR; sınan yer cərimə yazıldıqdan SONRAKI hadisə yayımıdır.
+        var uc = new LeaveVerificationUseCase(
+            leaves, clock, new NoopDispatcher(), audit,
+            new FineIssuanceUseCase(fines, new ExplodingDispatcher(), clock, audit, AlwaysAllowPermissions.Instance),
+            new StubLimits(2.50m),
+            TestPermissions.AllowAll(), TestLeaveQuotas.Unlimited, new StubLeaveTypeCatalog());
+
+        var opened = await uc.OpenLeaveAsync(Tenant, Emp, Store, employeeIsInStore: true,
+            leaveTypeId: StubLeaveTypeCatalog.OfMinutes(60));
+        await uc.ClaimReturnAsync(Tenant, Emp);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            uc.VerifyReturnAsync(Scope(), Store, Tenant, opened.Request!.Id, Op));
+
+        // İcazə geri qaytarılıb...
+        Assert.Equal(LeaveStatus.PendingReturnVerification, leaves.All[opened.Request!.Id].Status);
+
+        // ...VƏ yetim cərimə ləğv edilib (əvvəl PENDING_REVIEW qalırdı).
+        var fine = Assert.Single(fines.Saved.Values);
+        Assert.Equal(FineStatus.Reversed, fine.Status);
+        Assert.True(fine.Amount.IsZero);
+        Assert.Contains(audit.Actions, a => a.StartsWith("fine.compensated.auto_delay", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Cerime_Ugursuz_Olarsa_Istisna_Udulmur_Ve_Audit_Yazilir()
     {
@@ -602,6 +645,18 @@ public class LeaveVerificationFineIssuanceTests
             if (fine.IdempotencyKey is Guid k) _byIdem[(fine.TenantId, k)] = fine;
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>
+    /// Cərimə YAZILIR, lakin sonrakı addım (hadisə yayımı) çökür — saqanın ən təhlükəli
+    /// forması: sətir artıq kommit olunub.
+    /// </summary>
+    private sealed class ExplodingDispatcher : IDomainEventDispatcher
+    {
+        public Task DispatchAllAsync(IReadOnlyList<IDomainEvent> events, CancellationToken ct = default)
+            => events.Count == 0
+                ? Task.CompletedTask
+                : throw new InvalidOperationException("hadisə yayımı çökdü (test).");
     }
 
     /// <summary>Cərimə yazısı HƏMİŞƏ çökür — saga kompensasiya qolu üçün.</summary>

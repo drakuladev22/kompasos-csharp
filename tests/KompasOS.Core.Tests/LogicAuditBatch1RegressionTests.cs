@@ -68,7 +68,7 @@ public class LogicAuditBatch1RegressionTests
         var fromLimits = await limits.GetIntAsync(SystemLimitKey.DualControlApprovalTimeoutMinutes);
 #pragma warning restore CS0618
 
-        Assert.Equal(fromLimits, LeaveRequest.DefaultDualControlApprovalTimeoutMinutes);
+        Assert.Equal(LeaveRequest.DefaultDualControlApprovalTimeoutMinutes, fromLimits);
     }
 
     // ═══════════════ #5 — icmalda silinmiş cərimə ═══════════════

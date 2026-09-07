@@ -584,10 +584,21 @@ public sealed class LeaveVerificationUseCase
         }
         catch (Exception)
         {
-            // KOMPENSASİYA (Python `undo_update_status`): icazə VERIFIED qalmamalıdır.
+            // KOMPENSASİYA 1 (Python `undo_update_status`): icazə VERIFIED qalmamalıdır.
             var compensated = await TryCompensateVerificationAsync(request, previousStatus, ct).ConfigureAwait(false);
+
+            // KOMPENSASİYA 2 (Python `undo_create_fine`) — ƏVVƏL YOX İDİ.
+            // Cərimə addımı ARTIQ kommit olunmuş ola bilər: istisna sətir yazıldıqdan sonra
+            // (hadisə yayımı / audit) baş verir. Həmin yetim sətir `PENDING_REVIEW` qalır,
+            // Aylıq İcmalda görünür və nəşr olunur — yəni LƏĞV EDİLMİŞ təsdiqə görə işçidən
+            // pul kəsilir. Kompensasiya idempotentdir: sətir yoxdursa heç nə etmir.
+            var fineCompensated = await TryCompensateFineAsync(
+                actorStoreScope, request, operatorId, serverTime, ct).ConfigureAwait(false);
+
             await _audit.WriteAsync(
-                compensated ? "leave.step3.fine_failed" : "leave.step3.pending_reconciliation",
+                compensated && fineCompensated
+                    ? "leave.step3.fine_failed"
+                    : "leave.step3.pending_reconciliation",
                 operatorId, scope, ct).ConfigureAwait(false);
             // İstisna UDULMUR (CLAUDE.md §5): çağıran qat "təsdiqləndi" cavabı almamalıdır.
             throw;
@@ -667,6 +678,28 @@ public sealed class LeaveVerificationUseCase
     /// audit sətrini yazır (SPEC bölmə 1 — tutarsız hal əl ilə uzlaşdırılmalıdır).
     /// </para>
     /// </summary>
+    /// <summary>
+    /// Yetim AUTO_DELAY cəriməsini ləğv edir. Öz istisnası UDULUR və <c>false</c> qaytarılır —
+    /// bu nöqtədə ORİJİNAL səbəb daha vacibdir və o, çağırana ötürülür; uğursuzluq isə
+    /// <c>leave.step3.pending_reconciliation</c> audit sətri ilə görünür.
+    /// </summary>
+    private async Task<bool> TryCompensateFineAsync(
+        StoreScope actorStoreScope, KompasOS.Core.Domain.Leaves.LeaveRequest request,
+        Guid operatorId, DateTimeOffset at, CancellationToken ct)
+    {
+        try
+        {
+            return await _fines.CompensateAutoDelayAsync(
+                actorStoreScope, request.TenantId,
+                FineIssuanceUseCase.AutoDelayIdempotencyKey(request.TenantId, request.Id),
+                operatorId, at, ct).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private async Task<bool> TryCompensateVerificationAsync(
         KompasOS.Core.Domain.Leaves.LeaveRequest request,
         KompasOS.Core.Domain.Leaves.LeaveStatus previousStatus, CancellationToken ct)
