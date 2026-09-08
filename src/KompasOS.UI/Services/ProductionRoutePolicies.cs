@@ -201,6 +201,11 @@ public static class ProductionRoutePolicies
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
 
+        // #61 — «Nə Yeni?» versiya jurnalı. Qapı OXU bayrağıdır; nəşr formu ekranın
+        // içində ayrıca `can_publish_whats_new` ilə gizlədilir (iki fərqli hüquq).
+        new("whats-new", typeof(Views.WhatsNew.WhatsNewView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewWhatsNew, Permission.CanPublishWhatsNew)),
+
         // #61 — sahə hesabatları. Qapı «bağlama» bayrağıdır (`can_conduct_store_audit`):
         // bildirmək (satıcı da bacarır) ilə hesabatı QƏRARA BAĞLAMAQ eyni hüquq deyil.
         new("field-reports", typeof(Views.FieldReports.FieldReportView),

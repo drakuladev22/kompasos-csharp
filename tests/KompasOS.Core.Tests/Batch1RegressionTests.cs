@@ -147,22 +147,59 @@ public class Batch1RegressionTests
             Array.Empty<SystemRole>(), DateTimeOffset.UtcNow);
         await repo.SaveAsync(entry);
         var uc = new WhatsNewUseCase(repo, new FixedClock(trust: TimeTrustLevel.Untrusted),
-            new NoopDispatcher(), new NoopAudit());
+            new NoopDispatcher(), new NoopAudit(), new AlwaysAllowPermissions());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             uc.DismissAsync(Tenant, entry.Id, Actor));
     }
 
+    /// <summary>
+    /// #61 — qapı ARTIQ ROL DEYİL, BAYRAQDIR (<c>can_publish_whats_new</c>).
+    ///
+    /// <para>
+    /// Əvvəl kod sərt <c>actorRole != Root</c> yoxlayırdı, halbuki kataloq həmin bayrağı
+    /// Root VƏ CEO-ya verir — yəni bayraq mənasız idi və kataloq yalan danışırdı. Testin
+    /// niyyəti dəyişməyib: <b>icazəsiz aktor rədd edilir VƏ audit sətri yazılır</b>.
+    /// </para>
+    /// </summary>
     [Fact]
-    public async Task WhatsNew_Publish_NonRoot_Throws_AndAudits()
+    public async Task WhatsNew_Publish_Icazesiz_Aktor_Rədd_Edilir_Ve_Audit_Yazilir()
     {
         var repo = new InMemoryWhatsNewRepo();
         var audit = new RecordingAudit();
-        var uc = new WhatsNewUseCase(repo, new FixedClock(), new NoopDispatcher(), audit);
+        var uc = new WhatsNewUseCase(
+            repo, new FixedClock(), new NoopDispatcher(), audit, new DenyAllPermissions());
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             uc.PublishAsync(Tenant, Actor, SystemRole.HrAdmin, "v1.0", "Salam", "Uzun kifayet qeder metn"));
-        Assert.Contains(audit.Written, e => e.action == "whatsnew.publish.denied_not_root");
+        Assert.Contains(audit.Written, e => e.action == "whatsnew.publish.denied");
+    }
+
+    /// <summary>Bayraq VARSA rol fərqi maneə deyil — CEO da nəşr edə bilir (kataloq belə deyir).</summary>
+    [Fact]
+    public async Task WhatsNew_Publish_Bayraq_Varsa_Root_Olmayan_Aktor_Da_Nesr_Edir()
+    {
+        var repo = new InMemoryWhatsNewRepo();
+        var uc = new WhatsNewUseCase(
+            repo, new FixedClock(), new NoopDispatcher(), new NoopAudit(), new AlwaysAllowPermissions());
+
+        var entry = await uc.PublishAsync(
+            Tenant, Actor, SystemRole.Ceo, "v1.0", "Salam", "Uzun kifayet qeder metn");
+
+        Assert.Equal("v1.0", entry.VersionLabel);
+    }
+
+    /// <summary>Hər şeyə «yox» deyən qoşqu — icazə qapısının həqiqətən işlədiyini sübut edir.</summary>
+    private sealed class DenyAllPermissions : IPermissionService
+    {
+        public Task<bool> HasPermissionAsync(Guid userId, string permissionKey, CancellationToken ct = default)
+            => Task.FromResult(false);
+        public Task<bool> CanGrantAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.FromResult(false);
+        public Task GrantPermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
+        public Task RevokePermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
     }
 
     [Fact]

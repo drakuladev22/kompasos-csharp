@@ -1,0 +1,112 @@
+<UserControl x:Class="KompasOS.UI.Views.WhatsNew.WhatsNewView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+            <materialDesign:PackIcon Kind="NewBox" Width="28" Height="28"
+                                     Foreground="{DynamicResource Accent.Primary}"
+                                     VerticalAlignment="Center" />
+            <TextBlock Text="Nə Yeni?" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}"
+                       VerticalAlignment="Center" Margin="12,0,0,0" />
+        </StackPanel>
+
+        <!-- Nəşr formu — YALNIZ icazəsi olan aktora görünür. -->
+        <materialDesign:Card Grid.Row="1" Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}" Margin="0,0,0,12"
+                             Visibility="{Binding CanPublish, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <WrapPanel>
+                    <TextBox Width="160" Margin="0,0,12,8"
+                             materialDesign:HintAssist.Hint="Versiya (0.2.0)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding VersionLabel, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBox Width="300" Margin="0,0,12,8"
+                             materialDesign:HintAssist.Hint="Başlıq (ən azı 3 simvol)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <Button Content="NƏŞR ET" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                            Command="{Binding PublishCommand}" />
+
+                    <Button Content="ARXİVLƏŞDİR" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                            Command="{Binding DeactivateCommand}"
+                            ToolTip="Seçilmiş qeydi gizlədir — sətir silinmir" />
+
+                    <Button Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"
+                            Command="{Binding LoadCommand}" ToolTip="Yenilə">
+                        <materialDesign:PackIcon Kind="Refresh" />
+                    </Button>
+                </WrapPanel>
+
+                <TextBox Margin="0,0,0,8" MinHeight="70" AcceptsReturn="True" TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
+                         materialDesign:HintAssist.Hint="Mətn (ən azı 10 simvol)"
+                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         Text="{Binding Body, UpdateSourceTrigger=PropertyChanged}" />
+
+                <!-- Mətn ViewModel-dən gəlir, XAML-də TƏKRARLANMIR: iki nüsxə sürüşəndə
+                     ekran ilə davranış fərqlənərdi. -->
+                <TextBlock Text="{Binding AllRolesHint}"
+                           Foreground="{DynamicResource Text.Secondary}" Margin="2,0,0,4" />
+
+                <ItemsControl ItemsSource="{Binding Roles}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <CheckBox Content="{Binding LabelAz}" Margin="0,0,16,0"
+                                      IsChecked="{Binding IsSelected}"
+                                      Foreground="{DynamicResource Text.Primary}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <materialDesign:Card Grid.Row="2" Padding="0"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}">
+            <DataGrid ItemsSource="{Binding Entries}"
+                      SelectedItem="{Binding SelectedEntry}"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal"
+                      CanUserAddRows="False"
+                      Background="Transparent"
+                      Foreground="{DynamicResource Text.Primary}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Versiya" Binding="{Binding VersionLabel}" Width="120" />
+                    <DataGridTextColumn Header="Başlıq" Binding="{Binding Title}" Width="*" />
+                    <DataGridTextColumn Header="Mətn" Binding="{Binding Body}" Width="2*" />
+                    <DataGridTextColumn Header="Kimə görünür" Binding="{Binding TargetsText}" Width="200" />
+                    <DataGridTextColumn Header="Nəşr" Binding="{Binding PublishedText}" Width="130" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </materialDesign:Card>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
+            <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                         IsIndeterminate="True" Width="18" Height="18" Margin="0,0,10,0"
+                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Text="{Binding StatusMessage}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+    </Grid>
+</UserControl>

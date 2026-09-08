@@ -22,14 +22,90 @@ public sealed class WhatsNewUseCase
     private readonly IDomainEventDispatcher _events;
     private readonly IAuditLog _audit;
 
+    /// <summary>
+    /// #61 — <c>can_publish_whats_new</c> / <c>can_view_whats_new</c> qapıları.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> hər iki bayraq kataloqda vardı və seed-də Root/CEO-ya verilirdi,
+    /// LAKİN kod onlara heç vaxt baxmırdı — nəşr yolunda SƏRT <c>actorRole != Root</c>
+    /// yoxlaması vardı. Yəni kataloq CEO-ya nəşr hüququ verdiyini deyirdi, kod isə onu
+    /// bloklayırdı: bayraq mənasız idi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə rol yoxlaması bayraqla ƏVƏZLƏNDİ, əlavə edilmədi:</b> ikisi birlikdə
+    /// qalsaydı, bayraq yenə heç nə etməzdi (Root onsuz da hər şeyə icazəlidir) və kataloq
+    /// yalan danışmağa davam edərdi. CLAUDE.md §5: icazənin mənbəyi kataloqdur.
+    /// Bu, struktur zəmanət DEYİL — nəşr anti-fraud vəzifə ayrılığına aid deyil.
+    /// </para>
+    /// </summary>
+    private readonly IPermissionService _permissions;
+
     public WhatsNewUseCase(
         IWhatsNewRepository repo, IServerClock clock,
-        IDomainEventDispatcher events, IAuditLog audit)
+        IDomainEventDispatcher events, IAuditLog audit,
+        IPermissionService permissions)
     {
         _repo = repo;
         _clock = clock;
         _events = events;
         _audit = audit;
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
+    }
+
+    /// <summary>
+    /// İdarəetmə ekranının siyahısı — arxivləşdirilmişlər DAXİL.
+    ///
+    /// <para>
+    /// <see cref="FetchForEmployeeAsync"/>-dən FƏRQLİDİR: orada işçi öz görünüşünü alır
+    /// (rol hədəfi + rədd etdikləri süzülür və icazə tələb OLUNMUR), burada isə admin
+    /// bütün qeydləri idarə etmək üçün görür.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<WhatsNewEntry>> ListForAdminAsync(
+        TenantScope scope, Guid actorId, CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+        await RequireAsync(scope, actorId, Permission.CanViewWhatsNew, "whatsnew.list", ct)
+            .ConfigureAwait(false);
+        return await _repo.ListActiveAsync(scope.TenantId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Qeydi arxivləşdirir — sətir SİLİNMİR, yeni oxucular artıq görmür.
+    ///
+    /// <para>
+    /// <b>Niyə silmə yoxdur:</b> dəyişiklik jurnalı tarixdir; silinmiş qeyd «bu funksiya nə
+    /// vaxt gəldi?» sualını cavabsız qoyardı. Aqreqat da yalnız <c>Deactivate</c> daşıyır.
+    /// </para>
+    /// </summary>
+    public async Task<WhatsNewEntry> DeactivateAsync(
+        TenantScope scope, Guid actorId, Guid entryId, CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+        await RequireAsync(scope, actorId, Permission.CanPublishWhatsNew, "whatsnew.deactivate", ct)
+            .ConfigureAwait(false);
+
+        var entry = await _repo.GetByIdAsync(scope.TenantId, entryId, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Versiya qeydi tapılmadı: {entryId}");
+
+        entry.Deactivate();
+        await _repo.SaveAsync(entry, ct).ConfigureAwait(false);
+        await _audit.WriteAsync($"whatsnew.deactivated:{entry.VersionLabel}", actorId, scope, ct)
+            .ConfigureAwait(false);
+        return entry;
+    }
+
+    /// <summary>Fail-closed qapı; rədd edilən cəhd audit-ə yazılır.</summary>
+    private async Task RequireAsync(
+        TenantScope scope, Guid actorId, Permission permission, string operation, CancellationToken ct)
+    {
+        if (await _permissions.HasPermissionAsync(scope, actorId, permission, ct).ConfigureAwait(false))
+            return;
+
+        await _audit.WriteAsync($"{operation}.denied", actorId, scope, ct).ConfigureAwait(false);
+        throw new UnauthorizedAccessException(
+            $"Bu əməliyyat üçün `{PermissionCatalog.DbKey(permission)}` icazəsi tələb olunur.");
     }
 
     /// <summary>
@@ -69,10 +145,17 @@ public sealed class WhatsNewUseCase
         // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
         var auditScope = TenantScope.Create(tenantId);
 
-        if (actorRole != SystemRole.Root)
+        // İcazənin mənbəyi KATALOQDUR (bax sinifdəki `_permissions` şərhi): əvvəlki sərt
+        // `actorRole != Root` yoxlaması `can_publish_whats_new` bayrağını mənasız edirdi.
+        // `actorRole` parametri imzada QALIR — çağıranlar onu ötürür və gələcəkdə rol-əsaslı
+        // əlavə qayda lazım olsa imza dəyişməyəcək.
+        if (!await _permissions
+            .HasPermissionAsync(auditScope, actorId, Permission.CanPublishWhatsNew, ct)
+            .ConfigureAwait(false))
         {
-            await _audit.WriteAsync("whatsnew.publish.denied_not_root", actorId, auditScope, ct).ConfigureAwait(false);
-            throw new UnauthorizedAccessException("Yalnız Root versiya qeydi nəşr edə bilər.");
+            await _audit.WriteAsync("whatsnew.publish.denied", actorId, auditScope, ct).ConfigureAwait(false);
+            throw new UnauthorizedAccessException(
+                "Versiya qeydi nəşri üçün `can_publish_whats_new` icazəsi tələb olunur.");
         }
 
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);

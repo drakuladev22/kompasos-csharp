@@ -84,6 +84,14 @@ public class LiveSchemaTableContractTests
                 + "məzuniyyət təsdiqini TAM dayandırardı. DDL HAZIRDIR — "
                 + "installer/migrations/003-db-switch-and-reminders.sql (HİSSƏ 5). "
                 + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
+            ["kompasos.whats_new_dismissals"] =
+                "#61: «Nə Yeni?» jurnalında işçinin qeydi FƏRDİ rədd etməsi. Cədvəl canlı sxemdə "
+                + "yox idi — `whats_new_entries` vardı, lakin nə rədd cədvəli, nə də aqreqatın "
+                + "tələb etdiyi `target_roles` sütunu. SupabaseWhatsNewRepository 42P01/42703-ü "
+                + "AÇIQ NotSupportedException-a çevirir (mesajda miqrasiya faylının adı var) — "
+                + "boş siyahı «qeyd yoxdur» kimi oxunardı. DDL HAZIRDIR — "
+                + "installer/migrations/006-whats-new-targeting.sql. "
+                + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
             ["kompasos.payment_reminders_log"] =
                 "T-07: yalnız v_license_payment_reminders VIEW-u var, o isə göndəriş faktını saxlaya bilmir. "
                 + "SupabaseSentReminderLog NotSupportedException atır — təkrar/itmiş xatırlatma riski gizlədilmir. "

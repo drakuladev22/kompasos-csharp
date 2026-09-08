@@ -1,4 +1,5 @@
 #pragma warning disable CS0618
+using KompasOS.Core.Interfaces;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -28,12 +29,43 @@ public class WhatsNewUseCaseTests
     private static readonly Guid SellerUser = new("44444444-4444-4444-4444-444444444444");
     private static readonly DateTimeOffset T0 = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
 
+    /// <summary>
+    /// #61 — qapı ROL DEYİL, BAYRAQDIR. Əvvəl CEO sərt <c>actorRole != Root</c> yoxlaması ilə
+    /// bloklanırdı, halbuki kataloq <c>can_publish_whats_new</c>-i məhz Root VƏ CEO-ya verir.
+    /// İndi qapı bayrağa baxır: bayraq yoxdursa rədd edilir, VARSA CEO da nəşr edə bilir.
+    /// </summary>
     [Fact]
-    public async Task Publish_By_NonRoot_Throws()
+    public async Task Publish_Bayraq_Yoxdursa_Rədd_Edilir()
     {
-        var uc = MakeUc(new Repo());
+        var uc = new WhatsNewUseCase(
+            new Repo(), new StaticClock(T0, TimeTrustLevel.ServerVerified),
+            new CapturingDispatcher(), new NoopAudit(), new DenyAllPermissions());
+
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             uc.PublishAsync(Tenant, CeoUser, SystemRole.Ceo, "0.2.0", "Başlıq", "Kifayət qədər uzun mətn"));
+    }
+
+    [Fact]
+    public async Task Publish_Bayraq_Varsa_CEO_Da_Nesr_Edir()
+    {
+        var uc = MakeUc(new Repo());
+        var entry = await uc.PublishAsync(
+            Tenant, CeoUser, SystemRole.Ceo, "0.2.0", "Başlıq", "Kifayət qədər uzun mətn");
+
+        Assert.Equal("0.2.0", entry.VersionLabel);
+    }
+
+    /// <summary>Hər şeyə «yox» deyən qoşqu — bayraq qapısının işlədiyini sübut edir.</summary>
+    private sealed class DenyAllPermissions : IPermissionService
+    {
+        public Task<bool> HasPermissionAsync(Guid userId, string permissionKey, CancellationToken ct = default)
+            => Task.FromResult(false);
+        public Task<bool> CanGrantAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.FromResult(false);
+        public Task GrantPermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
+        public Task RevokePermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
     }
 
     [Fact]
@@ -105,7 +137,8 @@ public class WhatsNewUseCaseTests
         CapturingDispatcher? dispatcher = null)
     {
         return new WhatsNewUseCase(
-            repo, new StaticClock(T0, trust), dispatcher ?? new CapturingDispatcher(), new NoopAudit());
+            repo, new StaticClock(T0, trust), dispatcher ?? new CapturingDispatcher(), new NoopAudit(),
+            AlwaysAllowPermissions.Instance);
     }
 
     private sealed class Repo : IWhatsNewRepository

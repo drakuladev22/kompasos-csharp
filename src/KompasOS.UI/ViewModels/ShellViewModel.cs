@@ -275,6 +275,10 @@ public partial class ShellViewModel : ObservableObject
             org.Add(new NavItem("devices", "Cihazlar", "MonitorMultiple"));
         }
 
+        // #61 — «Nə Yeni?» versiya jurnalı. Marşrutla EYNİ şərt: iki bayraqdan biri.
+        if (Has(Permission.CanViewWhatsNew) || Has(Permission.CanPublishWhatsNew))
+            system.Add(new NavItem("whats-new", "Nə Yeni?", "NewBox"));
+
         // #61 — sahə hesabatları (mağaza auditi + insident). Gündəlik əməliyyat işidir.
         if (Has(Permission.CanConductStoreAudit))
             daily.Add(new NavItem("field-reports", "Sahə Hesabatları", "ClipboardAlertOutline"));

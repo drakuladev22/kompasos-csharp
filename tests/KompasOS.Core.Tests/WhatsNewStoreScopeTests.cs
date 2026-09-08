@@ -59,19 +59,36 @@ public class WhatsNewStoreScopeTests
         Assert.True(ex.IsSecurityCritical);
     }
 
+    /// <summary>
+    /// #61 — ikinci qat ARTIQ ROL DEYİL, BAYRAQDIR. Scope AllStores keçir, lakin
+    /// <c>can_publish_whats_new</c> yoxdursa nəşr yenə bloklanır (defense-in-depth qorunur,
+    /// sadəcə qapının mənbəyi kataloqa köçüb).
+    /// </summary>
     [Fact]
-    public async Task AllStores_amma_rol_Root_deyil_UnauthorizedAccess_atır()
+    public async Task AllStores_amma_bayraq_yoxdursa_UnauthorizedAccess_atır()
     {
-        var uc = MakeUc();
+        var uc = new WhatsNewUseCase(
+            new StubRepo(), new FakeClock(), new NoopEvents(), new NoopAudit(), new DenyAllPermissions());
         var scope = StoreScope.AllStores(TenantScope.ForTests(Tenant));
 
-        // Scope AllStores keçir, amma rol Root deyil — mövcud rol yoxlaması hələ də bloklayır (defense-in-depth).
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             uc.PublishAsync(scope, Tenant, Root, SystemRole.HrAdmin, "v2.0.0", "Yeni", "gövdə mətni burada"));
     }
 
+    private sealed class DenyAllPermissions : IPermissionService
+    {
+        public Task<bool> HasPermissionAsync(Guid userId, string permissionKey, CancellationToken ct = default)
+            => Task.FromResult(false);
+        public Task<bool> CanGrantAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.FromResult(false);
+        public Task GrantPermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
+        public Task RevokePermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
+    }
+
     private static WhatsNewUseCase MakeUc() =>
-        new(new StubRepo(), new FakeClock(), new NoopEvents(), new NoopAudit());
+        new(new StubRepo(), new FakeClock(), new NoopEvents(), new NoopAudit(), AlwaysAllowPermissions.Instance);
 
     private sealed class StubRepo : IWhatsNewRepository
     {
