@@ -548,6 +548,10 @@ public static class RootControlCatalog
             HelpAz: "Söhbət Arxivi defolt olaraq bu müddəti göstərir və bundan köhnə "
                   + "yazışmaları «müddəti keçib» kimi nişanlayır. MESAJ SİLİNMİR — arxivdə "
                   + "tarix aralığını genişləndirməklə hamısı oxunur."),
+        new("CHAT_NOTIFICATION_SOUND_ENABLED", "Söhbət — yeni mesaj səsi",
+            RootParamCategory.Advanced, RootParamType.Bool, "1",
+            HelpAz: "Yeni mesaj gələndə sistem bildiriş səsi çalınır. Səs ƏLAVƏDİR — "
+                  + "söndürülsə də mesaj ekranda görünür və sayğac artır."),
         new("CHAT_POLL_INTERVAL_SECONDS", "Söhbət — yenilənmə aralığı (san)",
             RootParamCategory.Advanced, RootParamType.Int, "15", "5", "300",
             HelpAz: "Söhbət ekranı yeni mesajları bu aralıqla soruşur. Qısa aralıq daha "

@@ -192,6 +192,9 @@ public static class DefaultLimits
         // İki il — əmək mübahisələrinin adi iddia müddətindən uzun. Söhbət tarixçəsi
         // mübahisədə sübutdur, ona görə defolt QISA seçilmir.
         [SystemLimitKey.ChatLogRetentionDays] = "730",
+        // Defolt AÇIQ: mağaza zalında ekrana baxmayan işçi yeni mesajı yalnız səslə bilir.
+        // Səssizlik lazım olan yerdə (gecə növbəsi, açıq zal) Root onu söndürür.
+        [SystemLimitKey.ChatNotificationSoundEnabled] = "1",
         [SystemLimitKey.SyncConflictPageSize] = "100",
         [SystemLimitKey.ShiftSwapHistoryPageSize] = "50",
         [SystemLimitKey.FineAppealHistoryPageSize] = "50",

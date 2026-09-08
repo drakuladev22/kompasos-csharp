@@ -10,6 +10,26 @@
              böyük olanda görünür — «0» yazan boş dairə diqqəti yayındırır. -->
         <DataTemplate x:Key="ConversationRowTemplate">
             <Grid Margin="0,2">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Style.Triggers>
+                            <!-- YUMŞAQ BİLDİRİŞ: yeni mesaj gələn sətir bir dəfə yumşaq
+                                 «nəfəs alır». Sıçrayış və ya rəng partlayışı DEYİL —
+                                 kassada işləyən adamı diqqətindən ayırmamalıdır. -->
+                            <DataTrigger Binding="{Binding HasNewMessage}" Value="True">
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                             From="0.35" To="1" Duration="0:0:0.45"
+                                                             EasingFunction="{StaticResource Ease.Standard}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -59,9 +79,35 @@
                     <Border.Style>
                         <Style TargetType="Border">
                             <Style.Triggers>
+                                <!-- FİLİAL RƏNGİ — göndərənin filialına görə. Ad sətrini
+                                     oxumadan «bu, hansı mağazadır» sualına cavab verilir;
+                                     üç filial eyni mövzuda yazanda mətni izləmək çətinləşir.
+                                     İndeks filial id-sindən deterministik gəlir (PaletteIndex),
+                                     yəni eyni filial həmişə eyni rəngdədir.
+                                     DynamicResource QƏSDƏN: tema dəyişəndə rəng də dəyişir. -->
+                                <DataTrigger Binding="{Binding PaletteIndex}" Value="0">
+                                    <Setter Property="Background" Value="{DynamicResource Chat.Branch.0}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding PaletteIndex}" Value="1">
+                                    <Setter Property="Background" Value="{DynamicResource Chat.Branch.1}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding PaletteIndex}" Value="2">
+                                    <Setter Property="Background" Value="{DynamicResource Chat.Branch.2}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding PaletteIndex}" Value="3">
+                                    <Setter Property="Background" Value="{DynamicResource Chat.Branch.3}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding PaletteIndex}" Value="4">
+                                    <Setter Property="Background" Value="{DynamicResource Chat.Branch.4}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding PaletteIndex}" Value="5">
+                                    <Setter Property="Background" Value="{DynamicResource Chat.Branch.5}" />
+                                </DataTrigger>
+
+                                <!-- ÖZ mesajımız SAĞA düzülür. Rəng filialdan gəlir, tərəf
+                                     isə düzülüşdən — ikisi bir-birini əvəz etmir. -->
                                 <DataTrigger Binding="{Binding IsMine}" Value="True">
                                     <Setter Property="HorizontalAlignment" Value="Right" />
-                                    <Setter Property="Background" Value="{DynamicResource Accent.Subtle}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>

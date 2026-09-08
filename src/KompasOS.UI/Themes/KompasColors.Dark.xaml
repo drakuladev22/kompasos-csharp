@@ -65,6 +65,28 @@
     <Color x:Key="Action.HoverColor">#FFE9FF7A</Color>
     <Color x:Key="Action.PressedColor">#FFC5E633</Color>
 
+
+    <!-- ===================== SÖHBƏT: FİLİAL RƏNGLƏRİ ===================== -->
+    <!--
+        Filiallar arası söhbətdə qabarcığın rəngi GÖNDƏRƏNİN FİLİALINA görə seçilir.
+        Ad sətrini oxumadan da «bu, hansı mağazadır» sualına cavab verilir — üç filial
+        eyni mövzuda yazanda mətni izləmək çətinləşir.
+
+        NİYƏ SABİT PALİTRA, təsadüfi/hesablanmış rəng DEYİL: rəng filial id-sindən
+        deterministik seçilir, yəni eyni filial HƏMİŞƏ eyni rəngdədir — sessiyadan
+        sessiyaya dəyişsəydi rəng məlumat daşımazdı. Palitra əl ilə seçilib ki, hər ton
+        tünd fonda oxunsun; alqoritmik HSL fırlanması bəzi tonlarda mətni yandırırdı.
+
+        Bunlar STATUS rəngi DEYİL (yaşıl=təsdiq, qırmızı=risk) — qəsdən daha solğun və
+        neytral tonlardır ki, semantik siqnallarla qarışmasın.
+    -->
+    <Color x:Key="Chat.Branch.0Color">#FF1F3A4D</Color>
+    <Color x:Key="Chat.Branch.1Color">#FF3D2F4F</Color>
+    <Color x:Key="Chat.Branch.2Color">#FF14402F</Color>
+    <Color x:Key="Chat.Branch.3Color">#FF4A3520</Color>
+    <Color x:Key="Chat.Branch.4Color">#FF432430</Color>
+    <Color x:Key="Chat.Branch.5Color">#FF243F45</Color>
+
     <!-- =========================== SEMANTİK =========================== -->
     <!-- Status semantikası dizayn sistemində saxlanılır (yaşıl=təsdiq, sarı=gözləmə,
          qırmızı=gecikmə/risk) — laym yalnız İNTERAKTİV aksentdir, status rəngi deyil. -->
@@ -154,6 +176,13 @@
     <SolidColorBrush x:Key="Accent.Hover" Color="{StaticResource Accent.HoverColor}" />
     <SolidColorBrush x:Key="Accent.Pressed" Color="{StaticResource Accent.PressedColor}" />
     <SolidColorBrush x:Key="Accent.Subtle" Color="{StaticResource Accent.SubtleColor}" />
+    <SolidColorBrush x:Key="Chat.Branch.0" Color="{StaticResource Chat.Branch.0Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.1" Color="{StaticResource Chat.Branch.1Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.2" Color="{StaticResource Chat.Branch.2Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.3" Color="{StaticResource Chat.Branch.3Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.4" Color="{StaticResource Chat.Branch.4Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.5" Color="{StaticResource Chat.Branch.5Color}" />
+
 
     <SolidColorBrush x:Key="Action.Bg" Color="{StaticResource Action.BgColor}" />
     <SolidColorBrush x:Key="Action.Hover" Color="{StaticResource Action.HoverColor}" />

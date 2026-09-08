@@ -1475,6 +1475,8 @@ public partial class App : Application
                 // Wave 4 — 7 yeni ViewModel + View
                 services.AddTransient<KompasOS.UI.ViewModels.Audit.AuditLogViewerViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Support.SupportInboxViewModel>();
+                services.AddSingleton<KompasOS.UI.Services.IChatSoundPlayer,
+                                      KompasOS.UI.Services.SystemChatSoundPlayer>();
                 services.AddTransient<KompasOS.UI.ViewModels.Support.InterBranchChatViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Support.ChatArchiveViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Developer.DeveloperConsoleViewModel>();

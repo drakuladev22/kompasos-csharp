@@ -55,6 +55,18 @@
     <Color x:Key="Action.HoverColor">#FFD3F836</Color>
     <Color x:Key="Action.PressedColor">#FFC0E822</Color>
 
+
+    <!-- ===================== SÖHBƏT: FİLİAL RƏNGLƏRİ ===================== -->
+    <!-- Tünd tema ilə EYNİ sıra və eyni məna — yalnız açıq fonda oxunacaq tonlarda.
+         Sıranın uyğunluğu vacibdir: indeks filial id-sindən hesablanır, tema dəyişəndə
+         filialın rəngi «sıçramamalıdır». -->
+    <Color x:Key="Chat.Branch.0Color">#FFDCEAF5</Color>
+    <Color x:Key="Chat.Branch.1Color">#FFEBE0F3</Color>
+    <Color x:Key="Chat.Branch.2Color">#FFD9F0E4</Color>
+    <Color x:Key="Chat.Branch.3Color">#FFF6E9D6</Color>
+    <Color x:Key="Chat.Branch.4Color">#FFF7DEE6</Color>
+    <Color x:Key="Chat.Branch.5Color">#FFDCEFF2</Color>
+
     <!-- =========================== SEMANTİK =========================== -->
     <Color x:Key="State.SuccessColor">#FF1E7A46</Color>
     <Color x:Key="State.WarningColor">#FFA15C00</Color>
@@ -139,6 +151,13 @@
     <SolidColorBrush x:Key="Accent.Hover" Color="{StaticResource Accent.HoverColor}" />
     <SolidColorBrush x:Key="Accent.Pressed" Color="{StaticResource Accent.PressedColor}" />
     <SolidColorBrush x:Key="Accent.Subtle" Color="{StaticResource Accent.SubtleColor}" />
+    <SolidColorBrush x:Key="Chat.Branch.0" Color="{StaticResource Chat.Branch.0Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.1" Color="{StaticResource Chat.Branch.1Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.2" Color="{StaticResource Chat.Branch.2Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.3" Color="{StaticResource Chat.Branch.3Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.4" Color="{StaticResource Chat.Branch.4Color}" />
+    <SolidColorBrush x:Key="Chat.Branch.5" Color="{StaticResource Chat.Branch.5Color}" />
+
 
     <SolidColorBrush x:Key="Action.Bg" Color="{StaticResource Action.BgColor}" />
     <SolidColorBrush x:Key="Action.Hover" Color="{StaticResource Action.HoverColor}" />

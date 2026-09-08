@@ -217,6 +217,8 @@ public static class SystemLimitUsage
         SystemLimitKey.ChatPollIntervalSeconds,
         //   CHAT_LOG_RETENTION_DAYS → ChatArchiveViewModel (defolt pəncərə + saxlanma nişanı)
         SystemLimitKey.ChatLogRetentionDays,
+        //   CHAT_NOTIFICATION_SOUND_ENABLED → InterBranchChatViewModel (poll bildirişi)
+        SystemLimitKey.ChatNotificationSoundEnabled,
         //   UPDATE_DOWNLOAD_TIMEOUT_SECONDS → AutoUpdateService (installer endirməsinin ÜMUMİ həddi)
         SystemLimitKey.UpdateDownloadTimeoutSeconds,
     }.ToFrozenSet();

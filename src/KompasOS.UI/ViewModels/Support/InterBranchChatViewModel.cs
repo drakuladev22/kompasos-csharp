@@ -45,7 +45,18 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
     private readonly ICurrentActorContext _actor;
     private readonly IServerClock _clock;
     private readonly ISystemLimits? _limits;
+    private readonly IChatSoundPlayer? _sound;
     private readonly ILogger<InterBranchChatViewModel> _log;
+
+    /// <summary>Səs Root paneldən söndürülübsə <c>false</c> — bax <c>CHAT_NOTIFICATION_SOUND_ENABLED</c>.</summary>
+    private bool _soundEnabled = true;
+
+    /// <summary>
+    /// Poll-dan ƏVVƏLKİ oxunmamış sayğacları — «yeni mesaj VARMI» sualının yeganə dürüst
+    /// cavabı. Sadəcə «sayğac &gt; 0» yoxlasaydıq, ekran açıq qalan hər poll dövründə səs
+    /// təkrarlanardı və istifadəçi onu söndürərdi.
+    /// </summary>
+    private readonly Dictionary<Guid, int> _lastUnread = new();
 
     private readonly LoadGeneration _listLoads = new();
     private readonly LoadGeneration _messageLoads = new();
@@ -92,7 +103,8 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         ICurrentActorContext actor,
         IServerClock clock,
         ILogger<InterBranchChatViewModel> log,
-        ISystemLimits? limits = null)
+        ISystemLimits? limits = null,
+        IChatSoundPlayer? sound = null)
     {
         _conversations = conversations;
         _chat = chat;
@@ -101,6 +113,7 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         _clock = clock;
         _log = log;
         _limits = limits;
+        _sound = sound;
 
         _poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(FallbackPollSeconds) };
         _poll.Tick += async (_, _) => await PollAsync().ConfigureAwait(true);
@@ -200,6 +213,46 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         Conversations.Clear();
         foreach (var c in rows) Conversations.Add(BranchConversationRow.From(c));
         SelectedConversation = Conversations.FirstOrDefault(r => r.TicketId == keep);
+
+        SignalNewMessages();
+    }
+
+    /// <summary>
+    /// Oxunmamış sayğacı ARTAN söhbətləri işarələyir və (icazə varsa) səs çalır.
+    ///
+    /// <para>
+    /// <b>Artım</b> yoxlanılır, sıfırdan böyüklük yox: açıq qalan ekranda hər poll dövrü
+    /// eyni oxunmamış mesajı yenidən «yeni» sayardı — səs dəqiqədə dörd dəfə təkrarlanar,
+    /// istifadəçi isə funksiyanı tamamilə söndürərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// İLK yükləmədə səs ÇALINMIR: ekranı açan adam onsuz da siyahıya baxır və proqram
+    /// açılışında gələn səs «nə oldu?» sualı yaradar.
+    /// </para>
+    /// </summary>
+    private void SignalNewMessages()
+    {
+        var isFirstLoad = _lastUnread.Count == 0;
+        var anyNew = false;
+
+        foreach (var row in Conversations)
+        {
+            var previous = _lastUnread.TryGetValue(row.TicketId, out var p) ? p : 0;
+            if (!isFirstLoad && row.UnreadCount > previous)
+            {
+                row.HasNewMessage = true;
+                anyNew = true;
+            }
+            _lastUnread[row.TicketId] = row.UnreadCount;
+        }
+
+        // Bağlanmış söhbətlərin qeydini saxlamırıq — lüğət sonsuz böyüməməlidir.
+        var live = Conversations.Select(c => c.TicketId).ToHashSet();
+        foreach (var gone in _lastUnread.Keys.Where(k => !live.Contains(k)).ToList())
+            _lastUnread.Remove(gone);
+
+        if (anyNew && _soundEnabled) _sound?.PlayNewMessage();
     }
 
     partial void OnSelectedConversationChanged(BranchConversationRow? value)
@@ -232,6 +285,8 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
             await _conversations.MarkReadAsync(_actor.CurrentScope, row.TicketId, myStore, now)
                 .ConfigureAwait(true);
             row.UnreadCount = 0;
+            row.HasNewMessage = false;
+            _lastUnread[row.TicketId] = 0;
         }
         catch (Exception ex)
         {
@@ -349,9 +404,14 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
             }
 
             if (_limits is not null)
+            {
                 CanStartNew = await _limits
                     .GetBoolAsync(_actor.CurrentScope, SystemLimitKey.InterBranchChatEnabled)
                     .ConfigureAwait(true);
+                _soundEnabled = await _limits
+                    .GetBoolAsync(_actor.CurrentScope, SystemLimitKey.ChatNotificationSoundEnabled)
+                    .ConfigureAwait(true);
+            }
         }
         catch (Exception ex)
         {
@@ -387,6 +447,12 @@ public partial class BranchConversationRow : ObservableObject
     /// <summary>Badge. Söhbət açılanda sıfırlanır, ona görə dəyişkəndir.</summary>
     [ObservableProperty] private int _unreadCount;
 
+    /// <summary>
+    /// Bu poll dövründə YENİ mesaj gəldi — ekran onu yumşaq animasiya ilə göstərir.
+    /// Söhbət açılanda sönür.
+    /// </summary>
+    [ObservableProperty] private bool _hasNewMessage;
+
     public bool HasUnread => UnreadCount > 0;
 
     partial void OnUnreadCountChanged(int value) => OnPropertyChanged(nameof(HasUnread));
@@ -414,9 +480,30 @@ public sealed record BranchMessageRow(
     string SenderStoreName,
     DateTimeOffset CreatedAt,
     bool IsMine,
-    bool IsRead)
+    bool IsRead,
+    /// <summary>Rəng palitrasının açarı — bax <see cref="BranchMessageRow.PaletteIndex"/>.</summary>
+    Guid? SenderStoreId = null)
 {
     public string TimeDisplay => CreatedAt.ToLocalTime().ToString("dd.MM HH:mm");
+
+    /// <summary>
+    /// Qabarcıq rəngi üçün palitra indeksi (0–5) — GÖNDƏRƏNİN FİLİALINDAN deterministik
+    /// hesablanır.
+    ///
+    /// <para>
+    /// <b>Niyə id-dən, sıradan DEYİL:</b> siyahıdakı sıraya bağlasaydıq, yeni filial əlavə
+    /// olunanda BÜTÜN köhnə söhbətlərin rəngi sürüşərdi və rəng məlumat daşımaqdan çıxardı.
+    /// Hash-dən gələn indeks isə filialın ömrü boyu sabitdir.
+    /// </para>
+    ///
+    /// <para>
+    /// Filialı bilinməyən mesaj (mərkəzi ofis) 0-a düşür — bu, təsadüf deyil: mərkəz
+    /// söhbətdə tək tərəfdir və onu ayrıca ton kimi göstərmək lazım deyil.
+    /// </para>
+    /// </summary>
+    public int PaletteIndex => SenderStoreId is Guid s
+        ? (int)((uint)s.GetHashCode() % 6)
+        : 0;
 
     /// <summary>Başlıq: kim yazıb və hansı filialdan.</summary>
     public string HeaderDisplay =>
@@ -434,5 +521,6 @@ public sealed record BranchMessageRow(
         SenderStoreName: string.IsNullOrWhiteSpace(m.SenderStoreName) ? "Mərkəz" : m.SenderStoreName,
         CreatedAt: m.CreatedAt,
         IsMine: m.SenderStoreId is not null && m.SenderStoreId.Value == myStoreId,
-        IsRead: m.ReadAt is not null);
+        IsRead: m.ReadAt is not null,
+        SenderStoreId: m.SenderStoreId);
 }
