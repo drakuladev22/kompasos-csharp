@@ -134,7 +134,7 @@
                          Margin="0,0,8,0" />
                 <TextBox Grid.Column="3"
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                         materialDesign:HintAssist.Hint="Drain (s)"
+                         materialDesign:HintAssist.Hint="Boşaltma (san)"
                          Text="{Binding DrainTimeoutSeconds, UpdateSourceTrigger=PropertyChanged}"
                          Margin="0,0,8,0" />
                 <Button Grid.Column="4"
@@ -163,7 +163,9 @@
                         IsEnabled="{Binding CanExecuteSwitch}">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="DatabaseSync" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBlock Text="Keçid Etmə" FontWeight="SemiBold" />
+                        <!-- «Keçid Etmə» İNKAR əmri kimi oxunurdu («etmə!»), halbuki düymə keçidi İCRA edir.
+                             Komanda `ExecuteSwitchCommand`-dır. -->
+                        <TextBlock Text="Keçidi İcra Et" FontWeight="SemiBold" />
                     </StackPanel>
                 </Button>
             </Grid>

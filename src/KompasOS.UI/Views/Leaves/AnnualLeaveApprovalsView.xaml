@@ -49,18 +49,22 @@
                   CanUserAddRows="False"
                   HeadersVisibility="Column">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="220" />
-                <DataGridTextColumn Header="Aralıq" Binding="{Binding Range}" Width="190" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="İşçi" Binding="{Binding EmployeeName}" Width="220" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Aralıq" Binding="{Binding Range}" Width="190" />
                 <!--
                   «Hesablanan» sütunu Y-28-in mərkəzidir: əvvəllər bu rəqəm HEÇ YERDƏ
                   görünmürdü, çünki sistem onu hesablamırdı — HR sərbəst rəqəm yazırdı.
                 -->
-                <DataGridTextColumn Header="Hesablanan" Binding="{Binding ComputedDaysText}" Width="120" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Hesablanan" Binding="{Binding ComputedDaysText}" Width="120" />
                 <!--
                   Balans sətri yoxdursa «0 gün» YAZILMIR — o, işçiyə məzuniyyətini
                   yandırdığını deyərdi, halbuki sətir sadəcə açılmayıb.
                 -->
-                <DataGridTextColumn Header="Balans" Binding="{Binding BalanceText}" Width="*" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Balans" Binding="{Binding BalanceText}" Width="*" />
             </DataGrid.Columns>
         </DataGrid>
 

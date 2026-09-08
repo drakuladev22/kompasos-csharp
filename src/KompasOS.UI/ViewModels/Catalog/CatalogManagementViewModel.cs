@@ -42,6 +42,17 @@ public partial class CatalogManagementViewModel : ObservableObject
     public ObservableCollection<LeaveTypeRowViewModel> LeaveTypes { get; } = new();
 
     [ObservableProperty] private bool _isBusy;
+
+    /// <summary>
+    /// Sonuncu yükləmə UĞURSUZ oldu? Boş-vəziyyət kartı buna baxır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> yükləmə sınanda ekran yenə də «… yoxdur» kartını göstərirdi və
+    /// BİLİNMƏYƏN vəziyyəti təsdiqlənmiş fakt kimi təqdim edirdi. İstifadəçi «hər şey
+    /// qaydasındadır» qənaətinə gəlib yoxlamanı dayandırırdı — halbuki data sadəcə gəlməmişdi.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _loadFailed;
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private int _selectedTabIndex;
 
@@ -106,6 +117,9 @@ public partial class CatalogManagementViewModel : ObservableObject
         try
         {
             IsBusy = true;
+            // Hər yükləmə cəhdi bayrağı SIFIRLAYIR: əks halda bir uğursuzluqdan sonra ekran
+            // həmişəlik «yüklənmədi» vəziyyətində qalardı və uğurlu təkrar cəhd görünməzdi.
+            LoadFailed = false;
             StatusMessage = "Kataloqlar yüklənir…";
 
             WorkModes.Clear(); FineTypes.Clear(); LeaveTypes.Clear();
@@ -131,6 +145,7 @@ public partial class CatalogManagementViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Kataloqlar yüklənmədi");
+            LoadFailed = true;
             StatusMessage = "Xəta: log-a baxın.";
         }
         finally { IsBusy = false; }

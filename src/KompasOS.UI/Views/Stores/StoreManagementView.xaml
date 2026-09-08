@@ -175,23 +175,29 @@
                     </Style>
                 </DataGrid.RowStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Kod" Binding="{Binding Code}" Width="130">
+                                        <DataGridTextColumn Header="Kod" Binding="{Binding Code}" Width="130">
                         <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Kompas.DataGrid.CellText}">
                                 <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
                                 <Setter Property="VerticalAlignment" Value="Center" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Ad" Binding="{Binding Name}" Width="2*" />
-                    <DataGridTextColumn Header="Brend" Binding="{Binding Brand}" Width="*" />
-                    <DataGridTextColumn Header="Ünvan" Binding="{Binding AddressText}" Width="2*" />
-                    <DataGridTextColumn Header="Saat qurşağı" Binding="{Binding Timezone}" Width="160" />
-                    <DataGridTextColumn Header="Vəziyyət" Binding="{Binding StatusText}" Width="100" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Ad" Binding="{Binding Name}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Brend" Binding="{Binding Brand}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Ünvan" Binding="{Binding AddressText}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Saat qurşağı" Binding="{Binding Timezone}" Width="160" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Vəziyyət" Binding="{Binding StatusText}" Width="100" />
                 </DataGrid.Columns>
             </DataGrid>
 
-            <shared:EmptyState IconKind="StorefrontOutline"
+            <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                                IconKind="StorefrontOutline"
                                Title="Filial yoxdur"
                                Message="Şirkət üçün hələ mağaza yaradılmayıb. «Yeni filial» ilə başlayın."
                                Visibility="{Binding Stores.Count, Converter={StaticResource ZeroToVisibility}}" />

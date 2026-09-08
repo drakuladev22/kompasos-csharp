@@ -199,7 +199,8 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                    <shared:EmptyState IconKind="ClockOutline"
+                    <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                                       IconKind="ClockOutline"
                                        Title="İş rejimi yoxdur"
                                        Message="Hələ heç bir iş rejimi yaradılmayıb. Yuxarıdakı paneldən yeni rejim əlavə edin."
                                        Visibility="{Binding WorkModes.Count, Converter={StaticResource ZeroToVisibility}}" />
@@ -367,7 +368,8 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                    <shared:EmptyState IconKind="CashMultiple"
+                    <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                                       IconKind="CashMultiple"
                                        Title="Cərimə növü yoxdur"
                                        Message="Hələ heç bir cərimə növü qeyd edilməyib. Yuxarıdakı paneldən əlavə edin."
                                        Visibility="{Binding FineTypes.Count, Converter={StaticResource ZeroToVisibility}}" />
@@ -532,7 +534,8 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                    <shared:EmptyState IconKind="CalendarAccountOutline"
+                    <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                                       IconKind="CalendarAccountOutline"
                                        Title="İcazə növü yoxdur"
                                        Message="Hələ heç bir icazə növü qeyd edilməyib. Yuxarıdakı paneldən əlavə edin."
                                        Visibility="{Binding LeaveTypes.Count, Converter={StaticResource ZeroToVisibility}}" />

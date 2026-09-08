@@ -150,6 +150,12 @@ public partial class DocumentComplianceViewModel : ObservableObject
                 SelectedEmployee = Employees.First();
             else if (SelectedEmployee is not null)
                 await LoadFindingsAsync();
+
+            // UĞUR YOLUNDA da status yenilənir: əvvəl yalnız «İşçilər yüklənir…» yazılırdı
+            // və uğurlu yükləmədən sonra ekranın altında ELƏ O qalırdı.
+            StatusMessage = Employees.Count == 0
+                ? "Bu şirkət üçün aktiv işçi yoxdur."
+                : $"{Employees.Count} aktiv işçi.";
         }
         catch (Exception ex)
         {

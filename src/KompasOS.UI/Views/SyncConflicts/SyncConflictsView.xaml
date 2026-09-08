@@ -245,7 +245,7 @@
                             ToolTip="Birləşdirmə əl ilə aparıldı (audit sətrində manual_correction işarələnir)">
                         <StackPanel Orientation="Horizontal">
                             <materialDesign:PackIcon Kind="SourceMerge" VerticalAlignment="Center" Margin="0,0,6,0" />
-                            <TextBlock Text="Merged (manual)" FontWeight="SemiBold" />
+                            <TextBlock Text="Birləşdirildi (əl ilə)" FontWeight="SemiBold" />
                         </StackPanel>
                     </Button>
                 </StackPanel>

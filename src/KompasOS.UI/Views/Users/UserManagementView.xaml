@@ -70,8 +70,10 @@
                       ScrollViewer.CanContentScroll="True"
                       Visibility="{Binding Employees.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Ad Soyad" Binding="{Binding FullName}" Width="2*" />
-                    <DataGridTextColumn Header="Vəzifə" Binding="{Binding Position}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Ad Soyad" Binding="{Binding FullName}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Vəzifə" Binding="{Binding Position}" Width="*" />
                     <DataGridTemplateColumn Header="Rol" Width="140">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>

@@ -90,14 +90,21 @@
                       VirtualizingPanel.ScrollUnit="Pixel"
                       ScrollViewer.CanContentScroll="True">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Fingerprint" Binding="{Binding Group.Fingerprint}"
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Fingerprint" Binding="{Binding Group.Fingerprint}"
                                         FontFamily="{StaticResource Font.Mono}" Width="140" />
-                    <DataGridTextColumn Header="Exception" Binding="{Binding Group.ExceptionType}" Width="240" />
-                    <DataGridTextColumn Header="Təkrar" Binding="{Binding Group.Occurrences}" Width="80" />
-                    <DataGridTextColumn Header="Quraşdırma" Binding="{Binding Group.AffectedInstallations}" Width="100" />
-                    <DataGridTextColumn Header="Versiyalar" Binding="{Binding VersionsText}" Width="140" />
-                    <DataGridTextColumn Header="İlk" Binding="{Binding FirstSeenText}" Width="130" />
-                    <DataGridTextColumn Header="Son" Binding="{Binding LastSeenText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Exception" Binding="{Binding Group.ExceptionType}" Width="240" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Təkrar" Binding="{Binding Group.Occurrences}" Width="80" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Quraşdırma" Binding="{Binding Group.AffectedInstallations}" Width="100" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Versiyalar" Binding="{Binding VersionsText}" Width="140" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="İlk" Binding="{Binding FirstSeenText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Son" Binding="{Binding LastSeenText}" Width="130" />
                     <DataGridTemplateColumn Header="Bayraq" Width="*">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>

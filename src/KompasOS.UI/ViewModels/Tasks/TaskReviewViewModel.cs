@@ -65,6 +65,17 @@ public partial class TaskReviewViewModel : ObservableObject
     public ObservableCollection<TaskRow> Items { get; } = new();
 
     [ObservableProperty] private bool _isBusy;
+
+    /// <summary>
+    /// Sonuncu yükləmə UĞURSUZ oldu? Boş-vəziyyət kartı buna baxır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> yükləmə sınanda ekran yenə də «… yoxdur» kartını göstərirdi və
+    /// BİLİNMƏYƏN vəziyyəti təsdiqlənmiş fakt kimi təqdim edirdi. İstifadəçi «hər şey
+    /// qaydasındadır» qənaətinə gəlib yoxlamanı dayandırırdı — halbuki data sadəcə gəlməmişdi.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _loadFailed;
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private bool _needsTenantSelection;
 
@@ -132,6 +143,9 @@ public partial class TaskReviewViewModel : ObservableObject
         try
         {
             IsBusy = true;
+            // Hər yükləmə cəhdi bayrağı SIFIRLAYIR: əks halda bir uğursuzluqdan sonra ekran
+            // həmişəlik «yüklənmədi» vəziyyətində qalardı və uğurlu təkrar cəhd görünməzdi.
+            LoadFailed = false;
             StatusMessage = "Yüklənir…";
 
             var now = await VerifiedNowAsync();
@@ -166,6 +180,7 @@ public partial class TaskReviewViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_REVIEW_LOAD_FAILED");
+            LoadFailed = true;
             StatusMessage = UserFacingError.Describe(ex, "Təsdiq növbəsi yüklənmədi");
         }
         finally
@@ -238,6 +253,7 @@ public partial class TaskReviewViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_REVIEW_DECISION_FAILED");
+            LoadFailed = true;
             StatusMessage = UserFacingError.Describe(ex, "Qərar yazılmadı");
         }
         finally { IsBusy = false; }
@@ -255,6 +271,7 @@ public partial class TaskReviewViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_REVIEW_CLOCK_UNAVAILABLE");
+            LoadFailed = true;
             return null;
         }
     }

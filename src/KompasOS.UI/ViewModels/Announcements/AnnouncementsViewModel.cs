@@ -48,7 +48,10 @@ public partial class AnnouncementsViewModel : ObservableObject
     /// </summary>
     internal const string MigrationMissingNotice =
         "Bayram aralığı üçün 002 miqrasiyası icra edilməyib " +
-        "(installer/migrations/002-announcement-date-range.sql). " +
+        // Repo-daxili qovluq YOLU çıxarıldı: quraşdırılmış məhsulda fayl `{app}\migrations`
+        // altındadır, yəni göstərilən yol istifadəçidə MÖVCUD DEYİL. Fayl ADI qalır —
+        // miqrasiyanı tətbiq edən operator üçün faydalı olan məhz odur.
+        "(002-announcement-date-range.sql). " +
         "Tarixsiz elanlar işləyir; başlanğıc/bitmə tarixi seçilə bilmir.";
 
     private readonly AnnouncementUseCase _announcements;

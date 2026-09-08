@@ -85,9 +85,12 @@
                           Foreground="{DynamicResource Text.Primary}">
                     <DataGrid.Columns>
                         <DataGridCheckBoxColumn Header="Seç" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="50" />
-                        <DataGridTextColumn Header="İşçi" Binding="{Binding FullName}" IsReadOnly="True" Width="*" />
-                        <DataGridTextColumn Header="Vəzifə" Binding="{Binding PositionAz}" IsReadOnly="True" Width="180" />
-                        <DataGridTextColumn Header="Rol" Binding="{Binding RoleName}" IsReadOnly="True" Width="140" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="İşçi" Binding="{Binding FullName}" IsReadOnly="True" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Vəzifə" Binding="{Binding PositionAz}" IsReadOnly="True" Width="180" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Rol" Binding="{Binding RoleName}" IsReadOnly="True" Width="140" />
                     </DataGrid.Columns>
                 </DataGrid>
             </materialDesign:Card>
@@ -108,8 +111,10 @@
                               Background="Transparent"
                               Foreground="{DynamicResource Text.Primary}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="*" />
-                            <DataGridTextColumn Header="Səbəb" Binding="{Binding Reason}" Width="2*" />
+                            <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                                Header="İşçi" Binding="{Binding EmployeeName}" Width="*" />
+                            <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                                Header="Səbəb" Binding="{Binding Reason}" Width="2*" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>

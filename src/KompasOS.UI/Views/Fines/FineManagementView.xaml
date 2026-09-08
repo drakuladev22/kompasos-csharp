@@ -83,9 +83,9 @@
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="2*" />
                     <DataGridTextColumn Header="Mənbə" Binding="{Binding SourceAz}" Width="*" />
-                    <DataGridTextColumn Header="Məbləğ" Binding="{Binding AmountText}" Width="110">
+                                        <DataGridTextColumn Header="Məbləğ" Binding="{Binding AmountText}" Width="110">
                         <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Kompas.DataGrid.CellText}">
                                 <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
                                 <Setter Property="VerticalAlignment" Value="Center" />
@@ -94,7 +94,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Tarix" Binding="{Binding IssuedAt, StringFormat='dd.MM.yyyy HH:mm'}" Width="140">
                         <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Kompas.DataGrid.CellText}">
                                 <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
                                 <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
                                 <Setter Property="VerticalAlignment" Value="Center" />

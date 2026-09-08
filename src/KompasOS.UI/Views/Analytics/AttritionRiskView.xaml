@@ -64,11 +64,16 @@
                       Background="Transparent"
                       Foreground="{DynamicResource Text.Primary}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="*" />
-                    <DataGridTextColumn Header="Bal" Binding="{Binding ScoreText}" Width="80" />
-                    <DataGridTextColumn Header="Risk" Binding="{Binding RiskAz}" Width="90" />
-                    <DataGridTextColumn Header="Əsas amillər" Binding="{Binding TopFactors}" Width="3*" />
-                    <DataGridTextColumn Header="Hesablanıb" Binding="{Binding ScoreDateText}" Width="110" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="İşçi" Binding="{Binding EmployeeName}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Bal" Binding="{Binding ScoreText}" Width="80" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Risk" Binding="{Binding RiskAz}" Width="90" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Əsas amillər" Binding="{Binding TopFactors}" Width="3*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Hesablanıb" Binding="{Binding ScoreDateText}" Width="110" />
                 </DataGrid.Columns>
             </DataGrid>
         </materialDesign:Card>

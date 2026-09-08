@@ -74,9 +74,12 @@
                           VirtualizingPanel.VirtualizationMode="Recycling"
                           Foreground="{DynamicResource Text.Primary}">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="#" Binding="{Binding Row.Rank}" Width="40" />
-                        <DataGridTextColumn Header="Mağaza" Binding="{Binding Row.StoreName}" Width="*" />
-                        <DataGridTextColumn Header="Dəyər" Binding="{Binding DisplayValue}" Width="90" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="#" Binding="{Binding Row.Rank}" Width="40" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Mağaza" Binding="{Binding Row.StoreName}" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Dəyər" Binding="{Binding DisplayValue}" Width="90" />
                         <DataGridTemplateColumn Header="Trend" Width="70">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>

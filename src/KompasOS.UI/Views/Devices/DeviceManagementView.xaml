@@ -97,15 +97,24 @@
                       Background="Transparent"
                       Foreground="{DynamicResource Text.Primary}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Ad" Binding="{Binding DisplayName}" Width="*" />
-                    <DataGridTextColumn Header="Kod" Binding="{Binding ShortCode}" Width="90" />
-                    <DataGridTextColumn Header="Maşın" Binding="{Binding MachineName}" Width="160" />
-                    <DataGridTextColumn Header="Tip" Binding="{Binding DeviceType}" Width="110" />
-                    <DataGridTextColumn Header="Status" Binding="{Binding StatusAz}" Width="100" />
-                    <DataGridTextColumn Header="Filial" Binding="{Binding StoreName}" Width="150" />
-                    <DataGridTextColumn Header="Qeydiyyat" Binding="{Binding RegisteredText}" Width="100" />
-                    <DataGridTextColumn Header="Son görünmə" Binding="{Binding LastSeenText}" Width="130" />
-                    <DataGridTextColumn Header="Blok səbəbi" Binding="{Binding BlockReason}" Width="200" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Ad" Binding="{Binding DisplayName}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Kod" Binding="{Binding ShortCode}" Width="90" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Maşın" Binding="{Binding MachineName}" Width="160" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Tip" Binding="{Binding DeviceType}" Width="110" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Status" Binding="{Binding StatusAz}" Width="100" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Filial" Binding="{Binding StoreName}" Width="150" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Qeydiyyat" Binding="{Binding RegisteredText}" Width="100" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Son görünmə" Binding="{Binding LastSeenText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Blok səbəbi" Binding="{Binding BlockReason}" Width="200" />
                     <DataGridCheckBoxColumn Header="Yeni iz" Binding="{Binding HasPendingFingerprint}" Width="70" />
                 </DataGrid.Columns>
             </DataGrid>

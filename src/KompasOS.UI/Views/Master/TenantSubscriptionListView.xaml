@@ -69,7 +69,8 @@
                           Foreground="{DynamicResource Text.Primary}"
                           SelectionMode="Single">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Tenant" Binding="{Binding TenantIdShort}" Width="120"
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Tenant" Binding="{Binding TenantIdShort}" Width="120"
                                             FontFamily="{StaticResource Font.Mono}" />
                         <!-- Haulix StatusBadge sütunu: Kind DataTrigger ilə StatusLabel-ə görə. -->
                         <DataGridTemplateColumn Header="Status" Width="160">
@@ -105,9 +106,12 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTextColumn Header="Lisenziya bitmə (next check)" Binding="{Binding NextCheckText}" Width="200" />
-                        <DataGridTextColumn Header="Aktivləşmə" Binding="{Binding ActivationText}" Width="120" />
-                        <DataGridTextColumn Header="Lisenziya açarı" Binding="{Binding LicenseKey}" Width="*"
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Lisenziya bitmə (next check)" Binding="{Binding NextCheckText}" Width="200" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Aktivləşmə" Binding="{Binding ActivationText}" Width="120" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Lisenziya açarı" Binding="{Binding LicenseKey}" Width="*"
                                             FontFamily="{StaticResource Font.Mono}" />
                     </DataGrid.Columns>
                 </DataGrid>

@@ -141,7 +141,7 @@
 
         <shared:EmptyState Grid.Row="3"
                            IconKind="BackupRestore"
-                           Title="Backup yaradılmayıb"
+                           Title="Ehtiyat nüsxə yaradılmayıb"
                            Message="Hələ heç bir ehtiyat nüsxə qeydə alınmayıb. Yuxarıdan «İndi Nüsxə Yarat» ilə birincini yaradın."
                            ActionText="İndi Nüsxə Yarat"
                            ActionCommand="{Binding CreateNowCommand}"

@@ -92,10 +92,14 @@
                           VirtualizingPanel.VirtualizationMode="Recycling"
                           ScrollViewer.CanContentScroll="True">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Alıcı" Binding="{Binding Config.RecipientRole}" Width="120" />
-                        <DataGridTextColumn Header="Tezlik" Binding="{Binding FrequencyLabel}" Width="100" />
-                        <DataGridTextColumn Header="Metriklər" Binding="{Binding MetricsLabel}" Width="*" />
-                        <DataGridTextColumn Header="Son göndəriş" Binding="{Binding LastSentText}" Width="160" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Alıcı" Binding="{Binding Config.RecipientRole}" Width="120" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Tezlik" Binding="{Binding FrequencyLabel}" Width="100" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Metriklər" Binding="{Binding MetricsLabel}" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Son göndəriş" Binding="{Binding LastSentText}" Width="160" />
                         <DataGridTemplateColumn Header="Status" Width="120">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>

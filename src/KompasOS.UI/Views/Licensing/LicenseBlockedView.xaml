@@ -32,9 +32,14 @@
                            Foreground="{DynamicResource Text.Primary}"
                            TextWrapping="Wrap" Margin="0,0,0,12" />
 
+                <!-- KONTRAST: əvvəl `Text.Secondary` (#7F7F7F) kartın #454545 fonunda cəmi
+                     2.39:1 verirdi (WCAG AA normal mətn üçün 4.5:1 tələb edir) — təlimat
+                     praktiki olaraq oxunmurdu. Bu ekran müştəriyə ÖDƏNİŞDƏN SONRA nə edəcəyini
+                     deyir; oxunmayan təlimat ekranın yeganə məqsədini itirir. -->
                 <TextBlock Text="{Binding Hint}"
                            Style="{StaticResource Text.Caption}"
-                           Foreground="{DynamicResource Text.Secondary}"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Opacity="0.85"
                            TextWrapping="Wrap" Margin="0,0,0,20" />
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">

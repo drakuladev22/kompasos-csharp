@@ -82,12 +82,18 @@
                           Background="Transparent"
                           Foreground="{DynamicResource Text.Primary}">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="*" />
-                        <DataGridTextColumn Header="Status" Binding="{Binding StatusAz}" Width="110" />
-                        <DataGridTextColumn Header="İrəliləyiş" Binding="{Binding ProgressText}" Width="100" />
-                        <DataGridTextColumn Header="Açıq bloklayıcı" Binding="{Binding OpenBlockingItems}" Width="120" />
-                        <DataGridTextColumn Header="Başlanıb" Binding="{Binding CreatedText}" Width="100" />
-                        <DataGridTextColumn Header="Bitib" Binding="{Binding CompletedText}" Width="100" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="İşçi" Binding="{Binding EmployeeName}" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Status" Binding="{Binding StatusAz}" Width="110" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="İrəliləyiş" Binding="{Binding ProgressText}" Width="100" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Açıq bloklayıcı" Binding="{Binding OpenBlockingItems}" Width="120" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Başlanıb" Binding="{Binding CreatedText}" Width="100" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Bitib" Binding="{Binding CompletedText}" Width="100" />
                     </DataGrid.Columns>
                 </DataGrid>
             </materialDesign:Card>
@@ -105,12 +111,18 @@
                           Background="Transparent"
                           Foreground="{DynamicResource Text.Primary}">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="#" Binding="{Binding PositionNo}" Width="40" />
-                        <DataGridTextColumn Header="Kateqoriya" Binding="{Binding CategoryAz}" Width="130" />
-                        <DataGridTextColumn Header="Bənd" Binding="{Binding ItemText}" Width="*" />
-                        <DataGridTextColumn Header="Bloklayıcı" Binding="{Binding BlockingAz}" Width="90" />
-                        <DataGridTextColumn Header="Nəticə" Binding="{Binding PassedAz}" Width="90" />
-                        <DataGridTextColumn Header="Qeyd" Binding="{Binding Notes}" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="#" Binding="{Binding PositionNo}" Width="40" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Kateqoriya" Binding="{Binding CategoryAz}" Width="130" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Bənd" Binding="{Binding ItemText}" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Bloklayıcı" Binding="{Binding BlockingAz}" Width="90" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Nəticə" Binding="{Binding PassedAz}" Width="90" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Qeyd" Binding="{Binding Notes}" Width="*" />
                     </DataGrid.Columns>
                 </DataGrid>
             </materialDesign:Card>

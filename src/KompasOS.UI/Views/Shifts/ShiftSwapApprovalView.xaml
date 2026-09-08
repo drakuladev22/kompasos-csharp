@@ -74,12 +74,18 @@
                       Background="Transparent"
                       Foreground="{DynamicResource Text.Primary}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="*" />
-                    <DataGridTextColumn Header="Hədəf tarix" Binding="{Binding TargetDateText}" Width="110" />
-                    <DataGridTextColumn Header="Səbəb" Binding="{Binding Reason}" Width="2*" />
-                    <DataGridTextColumn Header="Menecer qeydi" Binding="{Binding ManagerNote}" Width="2*" />
-                    <DataGridTextColumn Header="Göndərilib" Binding="{Binding CreatedText}" Width="130" />
-                    <DataGridTextColumn Header="Gözləyir (gün)" Binding="{Binding WaitingDays}" Width="110" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="İşçi" Binding="{Binding EmployeeName}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Hədəf tarix" Binding="{Binding TargetDateText}" Width="110" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Səbəb" Binding="{Binding Reason}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Menecer qeydi" Binding="{Binding ManagerNote}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Göndərilib" Binding="{Binding CreatedText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Gözləyir (gün)" Binding="{Binding WaitingDays}" Width="110" />
                 </DataGrid.Columns>
             </DataGrid>
         </materialDesign:Card>

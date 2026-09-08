@@ -34,7 +34,9 @@
                         Command="{Binding ApproveCommand}"
                         ToolTip="Fövqəladə girişi açır — vaxt təsdiq anından başlayır" />
 
-                <TextBox Width="260" Margin="0,0,8,8"
+                <!-- 260px placeholder-i «…ən azı 10 si» yerində kəsirdi və istifadəçi
+                     minimum uzunluq tələbini oxuya bilmirdi; sağda boş yer vardı. -->
+                <TextBox Width="330" Margin="0,0,8,8"
                          materialDesign:HintAssist.Hint="Səbəb (rədd/ləğv üçün, ən azı 10 simvol)"
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding DecisionReason, UpdateSourceTrigger=PropertyChanged}" />
@@ -69,13 +71,20 @@
                       Background="Transparent"
                       Foreground="{DynamicResource Text.Primary}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Sorğu sahibi" Binding="{Binding RequesterName}" Width="*" />
-                    <DataGridTextColumn Header="Səbəb" Binding="{Binding Reason}" Width="2*" />
-                    <DataGridTextColumn Header="Status" Binding="{Binding StatusAz}" Width="110" />
-                    <DataGridTextColumn Header="Sorğu vaxtı" Binding="{Binding RequestedText}" Width="130" />
-                    <DataGridTextColumn Header="Təsdiq pəncərəsi" Binding="{Binding ApprovalDeadlineText}" Width="140" />
-                    <DataGridTextColumn Header="Bitmə" Binding="{Binding ExpiresText}" Width="130" />
-                    <DataGridTextColumn Header="Təsdiqləyən" Binding="{Binding ApproverName}" Width="140" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Sorğu sahibi" Binding="{Binding RequesterName}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Səbəb" Binding="{Binding Reason}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Status" Binding="{Binding StatusAz}" Width="110" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Sorğu vaxtı" Binding="{Binding RequestedText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Təsdiq pəncərəsi" Binding="{Binding ApprovalDeadlineText}" Width="140" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Bitmə" Binding="{Binding ExpiresText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Təsdiqləyən" Binding="{Binding ApproverName}" Width="140" />
                 </DataGrid.Columns>
             </DataGrid>
         </materialDesign:Card>

@@ -149,7 +149,8 @@
                 </ItemsControl>
             </ScrollViewer>
 
-            <shared:EmptyState Grid.Column="0" Margin="0,0,12,0"
+            <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                                Grid.Column="0" Margin="0,0,12,0"
                                IconKind="StoreCheckOutline"
                                Title="Növbə boşdur"
                                Message="Manual həll gözləyən uyğunlaşma sətri yoxdur. Bütün satışlar avtomatik təyin olunub."

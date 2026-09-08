@@ -172,8 +172,14 @@ public partial class WebhookRegistryViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
+        // STATUS SƏTRİ MƏCBURİ YENİLƏNİR. Əvvəl uğursuz nəticədə metod dərhal `return`
+        // edirdi və status «…yüklənir…» sözündə İLİŞİB QALIRDI: ekran artıq yekun
+        // vəziyyəti göstərirdi, alt zolaq isə hələ də yüklənmə iddia edirdi.
     private void HandleOutcome(WebhookOutcome outcome, string? successMessage = null)
     {
+        if (outcome != WebhookOutcome.Ok)
+            StatusMessage = "Webhook siyahısı yüklənmədi.";
+
         switch (outcome)
         {
             case WebhookOutcome.Ok:

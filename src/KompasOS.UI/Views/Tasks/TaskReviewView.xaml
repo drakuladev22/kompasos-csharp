@@ -39,7 +39,8 @@
         </Grid>
 
         <!-- Vendor Root sessiyasında şirkət seçilməyib -->
-        <shared:EmptyState Grid.Row="1"
+        <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                           Grid.Row="1"
                            IconKind="OfficeBuildingOutline"
                            Title="Şirkət seçilməyib"
                            Message="Təsdiq növbəsi hər şirkət üçün ayrıdır. Başlıqdakı şirkət seçicisindən şirkəti seçin."
@@ -209,7 +210,8 @@
                 </ItemsControl>
             </ScrollViewer>
 
-            <shared:EmptyState IconKind="InboxOutline"
+            <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                                IconKind="InboxOutline"
                                Title="Təsdiq gözləyən sübut yoxdur"
                                Message="Bütün göndərilmiş sübutlar cavablandırılıb. Yeni sübut gələndə burada görünəcək."
                                Visibility="{Binding HasItems, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />

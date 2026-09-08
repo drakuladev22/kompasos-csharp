@@ -33,6 +33,9 @@
                      `StaticResource` ilə oxuyur. -->
                 <ResourceDictionary Source="Themes/KompasToggles.xaml" />
                 <ResourceDictionary Source="Themes/KompasDataGrid.xaml" />
+                <!-- Sürüşdürmə zolağı: WPF defoltu AÇIQ rənglidir və qaranlıq fonda
+                     parlaq boz düzbucaqlı kimi görünürdü. KompasColors-dan SONRA olmalıdır. -->
+                <ResourceDictionary Source="Themes/KompasScrollBars.xaml" />
                 <ResourceDictionary Source="Themes/KompasAnimations.xaml" />
                 <ResourceDictionary Source="Themes/BentoCard.xaml" />
                 <ResourceDictionary Source="Themes/LiquidGlass.xaml" />

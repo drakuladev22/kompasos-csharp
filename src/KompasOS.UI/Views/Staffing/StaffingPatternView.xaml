@@ -120,11 +120,16 @@
                           ScrollViewer.CanContentScroll="True"
                           Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Gün" Binding="{Binding WeekdayName}" Width="90" />
-                        <DataGridTextColumn Header="Orta işçi sayı" Binding="{Binding AvgText}" Width="140" />
-                        <DataGridTextColumn Header="Kampaniya düzəlişi" Binding="{Binding CampaignText}" Width="160" />
-                        <DataGridTextColumn Header="Əsas (həftə)" Binding="{Binding BasedOnWeeks}" Width="120" />
-                        <DataGridTextColumn Header="Son hesablama" Binding="{Binding CalculatedText}" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Gün" Binding="{Binding WeekdayName}" Width="90" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Orta işçi sayı" Binding="{Binding AvgText}" Width="140" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Kampaniya düzəlişi" Binding="{Binding CampaignText}" Width="160" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Əsas (həftə)" Binding="{Binding BasedOnWeeks}" Width="120" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Son hesablama" Binding="{Binding CalculatedText}" Width="*" />
                         <DataGridTemplateColumn Header="Status" Width="120">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -139,7 +144,7 @@
                 </DataGrid>
                 <shared:EmptyState IconKind="AccountMultipleCheckOutline"
                                    Title="Ştat modeli hazır deyil"
-                                   Message="Bu mağaza üçün hələ ştat modeli hesablanmayıb. «Hesablayın» düyməsi ilə start verin."
+                                   Message="Bu mağaza üçün hələ ştat modeli hesablanmayıb. «Yenidən hesabla» düyməsi ilə başlayın."
                                    Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
             </Grid>
         </materialDesign:Card>

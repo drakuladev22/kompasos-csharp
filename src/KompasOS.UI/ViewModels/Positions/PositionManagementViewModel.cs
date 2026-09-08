@@ -121,7 +121,7 @@ public partial class PositionManagementViewModel : ObservableObject
                 Roles.Add(new RoleRow(r));
 
             StatusMessage = Roles.Count > 0
-                ? $"{Roles.Count} rol (sistem + custom)."
+                ? $"{Roles.Count} rol (sistem + xüsusi)."
                 : "Hələ heç bir rol qeydiyyatda deyil (in-memory fallback boşdur).";
         }
         catch (Exception ex)

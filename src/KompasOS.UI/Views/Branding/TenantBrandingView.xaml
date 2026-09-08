@@ -65,7 +65,7 @@
                                    Foreground="{DynamicResource Text.Primary}"
                                    Margin="0,0,0,8" />
                         <TextBox Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                                 materialDesign:HintAssist.Hint="Şirkət adı"
+                                 materialDesign:HintAssist.Hint="Məsələn: Kompas MMC"
                                  Text="{Binding CompanyName, UpdateSourceTrigger=PropertyChanged}"
                                  Margin="0,0,0,16" />
 

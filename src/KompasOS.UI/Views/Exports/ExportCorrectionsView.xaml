@@ -96,14 +96,21 @@
                   CanUserAddRows="False"
                   HeadersVisibility="Column">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="Tarix" Binding="{Binding TargetDateText}" Width="110" />
-                <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeIdText}" Width="280" />
-                <DataGridTextColumn Header="Sahə" Binding="{Binding Field}" Width="160" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Tarix" Binding="{Binding TargetDateText}" Width="110" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="İşçi" Binding="{Binding EmployeeIdText}" Width="280" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Sahə" Binding="{Binding Field}" Width="160" />
                 <!-- Köhnə və yeni dəyər AYRI sütunlardadır: hər iki rəqəm həmişə görünməlidir. -->
-                <DataGridTextColumn Header="Köhnə" Binding="{Binding OldValueText}" Width="110" />
-                <DataGridTextColumn Header="Yeni" Binding="{Binding NewValueText}" Width="110" />
-                <DataGridTextColumn Header="Səbəb" Binding="{Binding Reason}" Width="*" />
-                <DataGridTextColumn Header="Yazılıb" Binding="{Binding CorrectedAtText}" Width="150" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Köhnə" Binding="{Binding OldValueText}" Width="110" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Yeni" Binding="{Binding NewValueText}" Width="110" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Səbəb" Binding="{Binding Reason}" Width="*" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Yazılıb" Binding="{Binding CorrectedAtText}" Width="150" />
             </DataGrid.Columns>
         </DataGrid>
 

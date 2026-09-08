@@ -87,9 +87,9 @@
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Ad Soyad" Binding="{Binding FullName}" Width="2*" />
                     <DataGridTextColumn Header="Vəzifə" Binding="{Binding DisplayPosition}" Width="*" />
-                    <DataGridTextColumn Header="Mağaza" Binding="{Binding DisplayStore}" Width="140">
+                                        <DataGridTextColumn Header="Mağaza" Binding="{Binding DisplayStore}" Width="140">
                         <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Kompas.DataGrid.CellText}">
                                 <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
                                 <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
                                 <Setter Property="VerticalAlignment" Value="Center" />

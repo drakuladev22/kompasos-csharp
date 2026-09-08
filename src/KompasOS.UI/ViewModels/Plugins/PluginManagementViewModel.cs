@@ -184,8 +184,14 @@ public partial class PluginManagementViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
+        // STATUS SƏTRİ MƏCBURİ YENİLƏNİR. Əvvəl uğursuz nəticədə metod dərhal `return`
+        // edirdi və status «…yüklənir…» sözündə İLİŞİB QALIRDI: ekran artıq yekun
+        // vəziyyəti göstərirdi, alt zolaq isə hələ də yüklənmə iddia edirdi.
     private void HandleOutcome(PluginOutcome outcome, string? successMessage = null)
     {
+        if (outcome != PluginOutcome.Ok)
+            StatusMessage = "Plugin siyahısı yüklənmədi.";
+
         switch (outcome)
         {
             case PluginOutcome.Ok:

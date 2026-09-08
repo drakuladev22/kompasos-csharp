@@ -110,7 +110,8 @@
                       Foreground="{DynamicResource Text.Primary}"
                       SelectionMode="Single">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Tenant" Binding="{Binding TenantIdShort}" Width="140"
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Tenant" Binding="{Binding TenantIdShort}" Width="140"
                                         FontFamily="{StaticResource Font.Mono}" />
                     <DataGridTemplateColumn Header="Nəticə" Width="200">
                         <DataGridTemplateColumn.CellTemplate>

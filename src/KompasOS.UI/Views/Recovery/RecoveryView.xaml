@@ -39,10 +39,10 @@
                             Style="{StaticResource MaterialDesignOutlinedButton}"
                             Command="{Binding BackToLoginCommand}"
                             VerticalAlignment="Center"
-                            ToolTip="Login ekranına qayıt (Esc)">
+                            ToolTip="Giriş ekranına qayıt (Esc)">
                         <StackPanel Orientation="Horizontal">
                             <materialDesign:PackIcon Kind="ArrowLeft" Width="16" Height="16" VerticalAlignment="Center" />
-                            <TextBlock Text="Login-ə qayıt" Margin="6,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Girişə qayıt" Margin="6,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                 </Grid>

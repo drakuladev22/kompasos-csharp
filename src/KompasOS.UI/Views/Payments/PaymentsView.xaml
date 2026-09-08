@@ -62,12 +62,18 @@
                           Background="Transparent"
                           Foreground="{DynamicResource Text.Primary}">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Müştəri" Binding="{Binding TenantName}" Width="*" />
-                        <DataGridTextColumn Header="Əlaqə" Binding="{Binding ContactEmail}" Width="*" />
-                        <DataGridTextColumn Header="Növbəti ödəniş" Binding="{Binding NextPaymentText}" Width="120" />
-                        <DataGridTextColumn Header="Vəziyyət" Binding="{Binding DaysLeftText}" Width="120" />
-                        <DataGridTextColumn Header="Bugün xatırlatma" Binding="{Binding DueTodayText}" Width="130" />
-                        <DataGridTextColumn Header="Mərhələ" Binding="{Binding StageText}" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Müştəri" Binding="{Binding TenantName}" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Əlaqə" Binding="{Binding ContactEmail}" Width="*" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Növbəti ödəniş" Binding="{Binding NextPaymentText}" Width="120" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Vəziyyət" Binding="{Binding DaysLeftText}" Width="120" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Bugün xatırlatma" Binding="{Binding DueTodayText}" Width="130" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Mərhələ" Binding="{Binding StageText}" Width="*" />
                     </DataGrid.Columns>
                 </DataGrid>
             </materialDesign:Card>

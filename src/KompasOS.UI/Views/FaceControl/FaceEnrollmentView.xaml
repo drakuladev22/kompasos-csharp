@@ -49,14 +49,17 @@
                   CanUserAddRows="False"
                   HeadersVisibility="Column">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="İşçi" Binding="{Binding FullName}" Width="260" />
-                <DataGridTextColumn Header="İşə qəbul" Binding="{Binding HireDateText}" Width="120" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="İşçi" Binding="{Binding FullName}" Width="260" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="İşə qəbul" Binding="{Binding HireDateText}" Width="120" />
                 <!--
                   Möhlət sayğacı ViewModel-də HESABLANMIR — use case-dən gəlir. Ekranda
                   hesablasaydıq eyni qayda iki yerdə yaşayardı və Root dəyəri dəyişəndə
                   burada «3 gün qalıb» yazılarkən istisna artıq yaranmış olardı.
                 -->
-                <DataGridTextColumn Header="Möhlət" Binding="{Binding DeadlineText}" Width="*">
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Möhlət" Binding="{Binding DeadlineText}" Width="*">
                     <DataGridTextColumn.CellStyle>
                         <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
                             <Style.Triggers>

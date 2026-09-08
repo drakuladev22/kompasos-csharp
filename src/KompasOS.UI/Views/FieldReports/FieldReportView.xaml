@@ -84,16 +84,26 @@
                       Background="Transparent"
                       Foreground="{DynamicResource Text.Primary}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Şablon" Binding="{Binding ReportType}" Width="130" />
-                    <DataGridTextColumn Header="Kateqoriya" Binding="{Binding Category}" Width="140" />
-                    <DataGridTextColumn Header="Filial" Binding="{Binding StoreName}" Width="150" />
-                    <DataGridTextColumn Header="Bildirən" Binding="{Binding ReporterName}" Width="150" />
-                    <DataGridTextColumn Header="Təsvir" Binding="{Binding Detail}" Width="2*" />
-                    <DataGridTextColumn Header="Status" Binding="{Binding StatusAz}" Width="110" />
-                    <DataGridTextColumn Header="Audit balı" Binding="{Binding AuditScoreText}" Width="90" />
-                    <DataGridTextColumn Header="Bloklayan" Binding="{Binding BlockingFailures}" Width="90" />
-                    <DataGridTextColumn Header="Foto" Binding="{Binding PhotoCount}" Width="60" />
-                    <DataGridTextColumn Header="Tarix" Binding="{Binding CreatedText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Şablon" Binding="{Binding ReportType}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Kateqoriya" Binding="{Binding Category}" Width="140" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Filial" Binding="{Binding StoreName}" Width="150" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Bildirən" Binding="{Binding ReporterName}" Width="150" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Təsvir" Binding="{Binding Detail}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Status" Binding="{Binding StatusAz}" Width="110" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Audit balı" Binding="{Binding AuditScoreText}" Width="90" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Bloklayan" Binding="{Binding BlockingFailures}" Width="90" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Foto" Binding="{Binding PhotoCount}" Width="60" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Tarix" Binding="{Binding CreatedText}" Width="130" />
                 </DataGrid.Columns>
             </DataGrid>
         </materialDesign:Card>

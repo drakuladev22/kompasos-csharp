@@ -358,7 +358,9 @@ public partial class RootControlViewModel : ObservableObject
                 // MÖVCUD DEYİL (bax SupabaseRootControlTenantDirectory başlığı — reyestr
                 // `vendor.tenants`-dadır). Operator boş siyahını görüb səhv sxemdə axtarardı.
                 TenantLoadError =
-                    "Heç bir şirkət tapılmadı — `vendor.tenants` reyestri boşdur. " +
+                // Sxem adı (`vendor.tenants`) İSTİFADƏÇİ mətnindən çıxarıldı: o, bazanın
+                // daxili quruluşudur. Səbəb biznes dilində yazılır, texniki detal jurnalda qalır.
+                    "Heç bir şirkət tapılmadı — şirkət reyestri boşdur. " +
                     "Root parametrləri şirkət olmadan dəyişdirilə bilməz.";
                 StatusMessage = TenantLoadError;
                 return;

@@ -32,7 +32,7 @@
 
         <!-- Rol × Limit matrisi (skeleton — real port genişlənmə tələb edir) -->
         <Expander Grid.Row="1"
-                  Header="Rol × Limit matrisi (skeleton)"
+                  Header="Rol × Limit matrisi"
                   IsExpanded="False"
                   Margin="0,0,0,12"
                   Background="{DynamicResource Bg.Card}"
@@ -62,10 +62,14 @@
                           VirtualizingPanel.VirtualizationMode="Recycling"
                           ScrollViewer.CanContentScroll="True">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Rol" Binding="{Binding RoleName}" IsReadOnly="True" Width="140" />
-                        <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeCount}" IsReadOnly="True" Width="70" />
-                        <DataGridTextColumn Header="Ort. Endirim %" Binding="{Binding AvgDiscount, StringFormat=F1}" IsReadOnly="True" Width="120" />
-                        <DataGridTextColumn Header="Yeni Endirim % (rola)"
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Rol" Binding="{Binding RoleName}" IsReadOnly="True" Width="140" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="İşçi" Binding="{Binding EmployeeCount}" IsReadOnly="True" Width="70" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Ort. Endirim %" Binding="{Binding AvgDiscount, StringFormat=F1}" IsReadOnly="True" Width="120" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Yeni Endirim % (rola)"
                                             Binding="{Binding NewDiscount, UpdateSourceTrigger=PropertyChanged}"
                                             Width="140" />
                         <DataGridCheckBoxColumn Header="VOID (rola)"
@@ -102,7 +106,7 @@
                 </Grid.ColumnDefinitions>
                 <ComboBox Grid.Column="0"
                           Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                          materialDesign:HintAssist.Hint="İşçi (aktor öz-özünə hədd təyin edə bilməz — self-escalation guard)"
+                          materialDesign:HintAssist.Hint="İşçi (öz-özünə hədd təyin etmək olmaz)"
                           ItemsSource="{Binding Employees}"
                           DisplayMemberPath="FullName"
                           SelectedItem="{Binding SelectedEmployee}" />
@@ -187,7 +191,7 @@
                                 <materialDesign:PackIcon Kind="CancelCircleOutline"
                                                          VerticalAlignment="Center"
                                                          Margin="0,0,6,0" />
-                                <TextBlock Text="Geri al (soft)" />
+                                <TextBlock Text="Geri al" />
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource Button.Primary}"

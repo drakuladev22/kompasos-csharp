@@ -1,0 +1,129 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+      ═══════════════════════════════════════════════════════════════════════
+      SÜRÜŞDÜRMƏ ZOLAĞI — qaranlıq mövzuya uyğunlaşdırılmış.
+
+      NƏ SINMIŞDI: proqramda `ScrollBar` üçün HEÇ BİR stil yox idi, ona görə WPF-in
+      Windows-dan gələn AÇIQ RƏNGLİ (#F0F0F0 track, #D8D8D8 thumb) defolt zolağı
+      çəkilirdi. Qaranlıq (#1D1D1D) fonda bu, parlaq boz düzbucaqlı kimi görünürdü —
+      skrinşot auditində üç ekranda (`daily-attendance`, `export-corrections`,
+      `recovery`) «sınıq element» kimi bildirildi, çünki tətbiqin heç bir səthinə
+      oxşamırdı.
+
+      NİYƏ İMPLİSİT STİL (x:Key YOX): zolaq `DataGrid`, `ScrollViewer`, `ListBox` və
+      `ComboBox`-un ŞABLONU İÇİNDƏ yaranır — hər çağırış yerinə əl ilə stil vermək
+      mümkün deyil. İmplisit stil onların hamısını bir yerdən tutur.
+
+      NİYƏ OVERLAY (fon şəffaf): zolaq məzmunun yanında YER TUTMUR, üstündə üzür —
+      belədə cədvəl sütunları zolaq görünəndə sürüşmür. Track qəsdən çox sönükdür:
+      o, məlumat deyil, naviqasiya köməkçisidir.
+      ═══════════════════════════════════════════════════════════════════════
+    -->
+
+    <!-- Thumb-un öz şablonu: yumru, kənarsız, hover-də bir az parlaqlaşır. -->
+    <Style x:Key="Kompas.ScrollBar.Thumb" TargetType="{x:Type Thumb}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Thumb}">
+                    <Border x:Name="Bar"
+                            Background="{DynamicResource Border.Strong}"
+                            CornerRadius="4"
+                            Margin="2"
+                            SnapsToDevicePixels="True" />
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bar" Property="Background"
+                                    Value="{DynamicResource Text.Secondary}" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Bar" Property="Background"
+                                    Value="{DynamicResource Text.Primary}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--
+      Ox düymələri QƏSDƏN yoxdur: onlar Windows 95 naxışıdır, toxunma ekranında
+      basıla bilməyəcək qədər kiçikdir və kiosk terminalında heç kim istifadə etmir.
+      `RepeatButton`-lar şablondan tamamilə çıxarılıb — gizlətmək əvəzinə YARADILMIR.
+    -->
+    <Style TargetType="{x:Type ScrollBar}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Border.Strong}" />
+        <Setter Property="Width" Value="10" />
+        <Setter Property="MinWidth" Value="10" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ScrollBar}">
+                    <Grid Background="{TemplateBinding Background}">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource Kompas.ScrollBar.Thumb}" />
+                            </Track.Thumb>
+                            <!--
+                              Səhifə düymələri görünməzdir, LAKİN mövcuddur: track-ın boş
+                              hissəsinə klik «bir səhifə sürüşdür» əməliyyatıdır və onu
+                              itirmək naviqasiyanı pisləşdirərdi.
+                            -->
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageDownCommand"
+                                              Background="Transparent" BorderThickness="0"
+                                              Focusable="False" IsTabStop="False"
+                                              Opacity="0" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageUpCommand"
+                                              Background="Transparent" BorderThickness="0"
+                                              Focusable="False" IsTabStop="False"
+                                              Opacity="0" />
+                            </Track.DecreaseRepeatButton>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Height" Value="10" />
+                <Setter Property="MinHeight" Value="10" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type ScrollBar}">
+                            <Grid Background="{TemplateBinding Background}">
+                                <!-- Üfüqi track-da `IsDirectionReversed=False` — əks halda
+                                     thumb siçanın əksinə hərəkət edərdi. -->
+                                <Track x:Name="PART_Track" IsDirectionReversed="False">
+                                    <Track.Thumb>
+                                        <Thumb Style="{StaticResource Kompas.ScrollBar.Thumb}" />
+                                    </Track.Thumb>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Command="ScrollBar.PageRightCommand"
+                                                      Background="Transparent" BorderThickness="0"
+                                                      Focusable="False" IsTabStop="False"
+                                                      Opacity="0" />
+                                    </Track.IncreaseRepeatButton>
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Command="ScrollBar.PageLeftCommand"
+                                                      Background="Transparent" BorderThickness="0"
+                                                      Focusable="False" IsTabStop="False"
+                                                      Opacity="0" />
+                                    </Track.DecreaseRepeatButton>
+                                </Track>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+</ResourceDictionary>

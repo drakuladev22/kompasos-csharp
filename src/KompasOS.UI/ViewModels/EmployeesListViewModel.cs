@@ -97,7 +97,9 @@ public partial class EmployeesListViewModel : ObservableObject
             ApplyFilter();
             StatusMessage = list.Count > 0
                 ? $"{list.Count} aktiv işçi tapıldı."
-                : "İşçi siyahısı boşdur (RLS və ya boş DB ola bilər).";
+                : // Daxili anlayışlar («RLS», «DB») istifadəçi mətnindən ÇIXARILDI: mağaza meneceri
+            // onlarla nə edəcəyini bilmir. Səbəb jurnalda qalır.
+            "İşçi siyahısı boşdur — bu şirkət üçün hələ işçi əlavə edilməyib.";
         }
         catch (Exception ex)
         {

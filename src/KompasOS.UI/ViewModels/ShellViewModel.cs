@@ -479,7 +479,7 @@ public partial class ShellViewModel : ObservableObject
         if (Has(Permission.CanViewAuditLogs))
             // «HistoryOutline» PackIconKind-də YOXDUR (audit EKRANINDA eyni səhv əvvəl
             // düzəldilmişdi, menyu sətri isə gözdən qaçmışdı). Mövcud ad: History.
-            reports.Add(new NavItem("audit", "Audit Log", "History"));
+            reports.Add(new NavItem("audit", "Audit Jurnalı", "History"));
         // Y-53: marşrut `can_view_technical_support` tələb edir (yalnız Root), menyu isə
         // `can_contact_support`-a baxırdı (Root/CEO/Admin/HrAdmin) → dörd roldan üçü
         // elementi görüb rədd alırdı. Marşrutun qapısı əsasdır.

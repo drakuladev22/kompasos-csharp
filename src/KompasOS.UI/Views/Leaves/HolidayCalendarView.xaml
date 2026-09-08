@@ -63,9 +63,11 @@
                   CanUserAddRows="False"
                   HeadersVisibility="Column">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="Tarix" Width="130"
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Tarix" Width="130"
                                     Binding="{Binding Date, StringFormat={}{0:dd.MM.yyyy}}" />
-                <DataGridTextColumn Header="Ad" Binding="{Binding TitleAz}" Width="*" />
+                <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                    Header="Ad" Binding="{Binding TitleAz}" Width="*" />
                 <!--
                   «Keçirilmiş» sütunu audit sualına cavabdır: həftəsonuna düşən bayram iş
                   gününə keçirilir və növbəti il kimsə həmin sətri «səhv» sanıb silməsin.

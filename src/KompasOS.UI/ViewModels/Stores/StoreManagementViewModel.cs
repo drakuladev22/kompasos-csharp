@@ -79,6 +79,17 @@ public sealed partial class StoreManagementViewModel : ObservableObject
 
     [ObservableProperty] private StoreRow? _selectedStore;
     [ObservableProperty] private bool _isBusy;
+
+    /// <summary>
+    /// Sonuncu yükləmə UĞURSUZ oldu? Boş-vəziyyət kartı buna baxır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> yükləmə sınanda ekran yenə də «… yoxdur» kartını göstərirdi və
+    /// BİLİNMƏYƏN vəziyyəti təsdiqlənmiş fakt kimi təqdim edirdi. İstifadəçi «hər şey
+    /// qaydasındadır» qənaətinə gəlib yoxlamanı dayandırırdı — halbuki data sadəcə gəlməmişdi.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _loadFailed;
     [ObservableProperty] private string _statusMessage = string.Empty;
 
     // ── redaktor forması ──
@@ -124,12 +135,16 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         try
         {
             IsBusy = true;
+            // Hər yükləmə cəhdi bayrağı SIFIRLAYIR: əks halda bir uğursuzluqdan sonra ekran
+            // həmişəlik «yüklənmədi» vəziyyətində qalardı və uğurlu təkrar cəhd görünməzdi.
+            LoadFailed = false;
             await ReloadAsync();
             await LoadTimezonesAsync();
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Filial reyestri yüklənmədi");
+            LoadFailed = true;
             StatusMessage = UserFacingError.Describe(ex, "Yüklənmədi");
         }
         finally { IsBusy = false; }
@@ -314,6 +329,7 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "Filial əməliyyatı alınmadı");
+            LoadFailed = true;
             StatusMessage = UserFacingError.Describe(ex, "Əməliyyat alınmadı");
         }
         finally { IsBusy = false; }

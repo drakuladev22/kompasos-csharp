@@ -14,7 +14,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="Audit Log" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="Audit Jurnalı" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 
@@ -43,7 +43,7 @@
                           ItemsSource="{Binding AvailableActions}"
                           SelectedItem="{Binding ActionFilter}" />
                 <TextBox Grid.Row="0" Grid.Column="1" Margin="0,0,8,8"
-                         materialDesign:HintAssist.Hint="Entity tipi"
+                         materialDesign:HintAssist.Hint="Obyekt tipi"
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding EntityTypeFilter, UpdateSourceTrigger=PropertyChanged}" />
                 <DatePicker Grid.Row="0" Grid.Column="2" Margin="0,0,8,8"
@@ -104,7 +104,8 @@
                       VirtualizingPanel.VirtualizationMode="Recycling"
                       ScrollViewer.CanContentScroll="True">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Vaxt" Binding="{Binding WhenText}" Width="160" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Vaxt" Binding="{Binding WhenText}" Width="160" />
                     <DataGridTemplateColumn Header="Əməliyyat" Width="220">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
@@ -113,10 +114,14 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Aktor" Binding="{Binding Entry.ActorName}" Width="160" />
-                    <DataGridTextColumn Header="Entity" Binding="{Binding Entry.EntityType}" Width="140" />
-                    <DataGridTextColumn Header="ID" Binding="{Binding EntityShort}" Width="120" />
-                    <DataGridTextColumn Header="Səbəb" Binding="{Binding Entry.Reason}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Aktor" Binding="{Binding Entry.ActorName}" Width="160" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Entity" Binding="{Binding Entry.EntityType}" Width="140" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="ID" Binding="{Binding EntityShort}" Width="120" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Səbəb" Binding="{Binding Entry.Reason}" Width="*" />
                     <DataGridTemplateColumn Header="Diff" Width="60">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>

@@ -53,17 +53,19 @@
                       Visibility="{Binding Roles.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Rol adı" Binding="{Binding NameAz}" Width="2*" />
-                    <DataGridTextColumn Header="Kod" Binding="{Binding Code}" Width="140">
+                                        <DataGridTextColumn Header="Kod" Binding="{Binding Code}" Width="140">
                         <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Kompas.DataGrid.CellText}">
                                 <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
                                 <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
                                 <Setter Property="VerticalAlignment" Value="Center" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Pillə" Binding="{Binding Effective}" Width="80" />
-                    <DataGridTextColumn Header="Flag sayı" Binding="{Binding FlagCount}" Width="90" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Pillə" Binding="{Binding Effective}" Width="80" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Flag sayı" Binding="{Binding FlagCount}" Width="90" />
                     <DataGridTemplateColumn Header="Tip" Width="130">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>

@@ -3418,8 +3418,17 @@ public partial class App : Application
             await main.Dispatcher.InvokeAsync(() =>
             {
                 _host?.Services.GetService<MaterialDesignThemes.Wpf.SnackbarMessageQueue>()?.Clear();
+
+                // NÖVBƏNİ TƏMİZLƏMƏK KİFAYƏT DEYİL. `Clear()` yalnız gözləyən mesajları atır;
+                // Snackbar kontrolu isə açıq vəziyyətdə qalır və BOŞ, açıq-boz yumru zolaq
+                // kimi render olunur (skrinşot auditində üç ekranda «sınıq element» kimi
+                // bildirildi). `IsActive=false` onu yığır.
+                if (main.FindName("GlobalSnackbar") is MaterialDesignThemes.Wpf.Snackbar snackbar)
+                    snackbar.IsActive = false;
             });
-            await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(150));
+
+            // Yığılma animasiyası bitsin — əks halda zolaq yarı-açıq halda çəkilir.
+            await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(400));
 
             await main.Dispatcher.InvokeAsync(
                 () => CaptureWindowToPng(main, System.IO.Path.Combine(outDir, $"{route}.png")));

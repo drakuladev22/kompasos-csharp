@@ -79,6 +79,17 @@ public partial class TaskBoardViewModel : ObservableObject
     public ObservableCollection<TaskStoreOption> Stores { get; } = new();
 
     [ObservableProperty] private bool _isBusy;
+
+    /// <summary>
+    /// Sonuncu yükləmə UĞURSUZ oldu? Boş-vəziyyət kartı buna baxır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> yükləmə sınanda ekran yenə də «… yoxdur» kartını göstərirdi və
+    /// BİLİNMƏYƏN vəziyyəti təsdiqlənmiş fakt kimi təqdim edirdi. İstifadəçi «hər şey
+    /// qaydasındadır» qənaətinə gəlib yoxlamanı dayandırırdı — halbuki data sadəcə gəlməmişdi.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _loadFailed;
     [ObservableProperty] private string? _statusMessage;
 
     /// <summary>Bağlanmış (təsdiqlənmiş/ləğv edilmiş) tapşırıqlar da göstərilsinmi.</summary>
@@ -158,6 +169,9 @@ public partial class TaskBoardViewModel : ObservableObject
         try
         {
             IsBusy = true;
+            // Hər yükləmə cəhdi bayrağı SIFIRLAYIR: əks halda bir uğursuzluqdan sonra ekran
+            // həmişəlik «yüklənmədi» vəziyyətində qalardı və uğurlu təkrar cəhd görünməzdi.
+            LoadFailed = false;
             StatusMessage = "Yüklənir…";
 
             var now = await VerifiedNowAsync();
@@ -184,6 +198,7 @@ public partial class TaskBoardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_BOARD_LOAD_FAILED");
+            LoadFailed = true;
             StatusMessage = UserFacingError.Describe(ex, "Tapşırıqlar yüklənmədi");
         }
         finally
@@ -223,6 +238,7 @@ public partial class TaskBoardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_BOARD_CLOCK_UNAVAILABLE");
+            LoadFailed = true;
             return null;
         }
     }
@@ -386,6 +402,7 @@ public partial class TaskBoardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_ASSIGN_FAILED");
+            LoadFailed = true;
             StatusMessage = UserFacingError.Describe(ex, "Tapşırıq yaradılmadı");
         }
         finally { IsBusy = false; }

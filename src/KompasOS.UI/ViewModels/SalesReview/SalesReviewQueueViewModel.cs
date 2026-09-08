@@ -40,6 +40,17 @@ public partial class SalesReviewQueueViewModel : ObservableObject
     public ObservableCollection<EmployeeSummary> Employees { get; } = new();
 
     [ObservableProperty] private bool _isBusy;
+
+    /// <summary>
+    /// Sonuncu yükləmə UĞURSUZ oldu? Boş-vəziyyət kartı buna baxır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> yükləmə sınanda ekran yenə də «… yoxdur» kartını göstərirdi və
+    /// BİLİNMƏYƏN vəziyyəti təsdiqlənmiş fakt kimi təqdim edirdi. İstifadəçi «hər şey
+    /// qaydasındadır» qənaətinə gəlib yoxlamanı dayandırırdı — halbuki data sadəcə gəlməmişdi.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _loadFailed;
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private SalesReviewRowViewModel? _selectedRow;
     [ObservableProperty] private EmployeeSummary? _selectedEmployee;
@@ -84,6 +95,9 @@ public partial class SalesReviewQueueViewModel : ObservableObject
         try
         {
             IsBusy = true;
+            // Hər yükləmə cəhdi bayrağı SIFIRLAYIR: əks halda bir uğursuzluqdan sonra ekran
+            // həmişəlik «yüklənmədi» vəziyyətində qalardı və uğurlu təkrar cəhd görünməzdi.
+            LoadFailed = false;
             StatusMessage = "Növbə yüklənir…";
 
             Employees.Clear();
@@ -106,6 +120,7 @@ public partial class SalesReviewQueueViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Sales review queue yüklənmədi");
+            LoadFailed = true;
             StatusMessage = "Xəta: log-a baxın.";
         }
         finally { IsBusy = false; }

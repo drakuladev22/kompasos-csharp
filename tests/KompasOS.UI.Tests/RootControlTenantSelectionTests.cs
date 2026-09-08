@@ -160,7 +160,13 @@ public class RootControlTenantSelectionTests
 
         Assert.Empty(vm.Tenants);
         Assert.False(string.IsNullOrWhiteSpace(vm.TenantLoadError));
-        Assert.Contains("tenants", vm.TenantLoadError!, StringComparison.OrdinalIgnoreCase);
+        // İDDİA DƏYİŞDİ: əvvəl mesajın «tenants» sözünü SAXLAMASINI tələb edirdi, yəni
+        // testin özü baza cədvəl adının istifadəçiyə göstərilməsini kilidləyirdi. Skrinşot
+        // auditi bunu sızma kimi tapdı — sxem adı ekranda olmamalıdır. Testin ƏSL niyyəti
+        // «boş siyahı özünü izah edir»dir; indi məhz o yoxlanılır.
+        Assert.Contains("şirkət", vm.TenantLoadError!, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("vendor.", vm.TenantLoadError!, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("kompasos.", vm.TenantLoadError!, StringComparison.OrdinalIgnoreCase);
         Assert.False(vm.SaveAllCommand.CanExecute(null));
 
         // XAML-dəki «yenilə» düyməsi məhz bu komandaya bağlanır — adın mövcudluğu

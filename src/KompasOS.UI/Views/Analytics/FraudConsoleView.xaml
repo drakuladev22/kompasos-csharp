@@ -51,11 +51,16 @@
                       Background="Transparent"
                       Foreground="{DynamicResource Text.Primary}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Cütlük" Binding="{Binding PairText}" Width="*" />
-                    <DataGridTextColumn Header="Filial" Binding="{Binding StoreName}" Width="160" />
-                    <DataGridTextColumn Header="Sinxron gün" Binding="{Binding SyncShareText}" Width="150" />
-                    <DataGridTextColumn Header="Median fərq" Binding="{Binding MedianGapText}" Width="120" />
-                    <DataGridTextColumn Header="Hədd (%)" Binding="{Binding ThresholdPercent}" Width="90" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Cütlük" Binding="{Binding PairText}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Filial" Binding="{Binding StoreName}" Width="160" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Sinxron gün" Binding="{Binding SyncShareText}" Width="150" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Median fərq" Binding="{Binding MedianGapText}" Width="120" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Hədd (%)" Binding="{Binding ThresholdPercent}" Width="90" />
                 </DataGrid.Columns>
             </DataGrid>
         </materialDesign:Card>

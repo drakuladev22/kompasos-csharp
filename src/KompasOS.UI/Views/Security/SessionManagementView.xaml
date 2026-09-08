@@ -53,15 +53,24 @@
                       Background="Transparent"
                       Foreground="{DynamicResource Text.Primary}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="İstifadəçi" Binding="{Binding UserName}" Width="*" />
-                    <DataGridTextColumn Header="Kontekst" Binding="{Binding ContextAz}" Width="130" />
-                    <DataGridTextColumn Header="Maşın" Binding="{Binding MachineName}" Width="160" />
-                    <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="130" />
-                    <DataGridTextColumn Header="Başlanğıc" Binding="{Binding IssuedText}" Width="130" />
-                    <DataGridTextColumn Header="Son fəaliyyət" Binding="{Binding LastSeenText}" Width="130" />
-                    <DataGridTextColumn Header="Hərəkətsiz (dəq)" Binding="{Binding IdleMinutes}" Width="120" />
-                    <DataGridTextColumn Header="Bitmə" Binding="{Binding ExpiresText}" Width="130" />
-                    <DataGridTextColumn Header="ID" Binding="{Binding ShortId}" Width="90" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="İstifadəçi" Binding="{Binding UserName}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Kontekst" Binding="{Binding ContextAz}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Maşın" Binding="{Binding MachineName}" Width="160" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="IP" Binding="{Binding IpAddress}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Başlanğıc" Binding="{Binding IssuedText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Son fəaliyyət" Binding="{Binding LastSeenText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Hərəkətsiz (dəq)" Binding="{Binding IdleMinutes}" Width="120" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Bitmə" Binding="{Binding ExpiresText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="ID" Binding="{Binding ShortId}" Width="90" />
                 </DataGrid.Columns>
             </DataGrid>
         </materialDesign:Card>

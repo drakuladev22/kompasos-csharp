@@ -145,7 +145,8 @@
         </Grid>
 
         <!-- Vendor Root sessiyasında şirkət seçilməyib -->
-        <shared:EmptyState Grid.Row="1"
+        <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                           Grid.Row="1"
                            IconKind="OfficeBuildingOutline"
                            Title="Şirkət seçilməyib"
                            Message="Tapşırıqlar hər şirkət üçün ayrıdır. Başlıqdakı şirkət seçicisindən şirkəti seçin."
@@ -188,7 +189,8 @@
                     </ItemsControl>
                 </ScrollViewer>
 
-                <shared:EmptyState Grid.Row="1"
+                <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                                    Grid.Row="1"
                                    IconKind="ClipboardCheckOutline"
                                    Title="Bağlanmamış tapşırıq yoxdur"
                                    Message="Filialın bütün tapşırıqları bağlanıb. Yeni iş vermək üçün «Yeni tapşırıq» düyməsindən istifadə edin."
@@ -213,7 +215,8 @@
                                   ItemTemplate="{StaticResource TaskCardTemplate}" />
                 </ScrollViewer>
 
-                <shared:EmptyState Grid.Row="1"
+                <shared:EmptyState LoadFailed="{Binding LoadFailed}"
+                                    Grid.Row="1"
                                    IconKind="ClipboardTextClockOutline"
                                    Title="Açıq tapşırığınız yoxdur"
                                    Message="Sizə təyin olunmuş bağlanmamış tapşırıq yoxdur."

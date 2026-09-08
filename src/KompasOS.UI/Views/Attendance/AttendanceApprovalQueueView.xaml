@@ -64,10 +64,14 @@
                       HeadersVisibility="Column"
                       GridLinesVisibility="Horizontal">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="2*" />
-                    <DataGridTextColumn Header="Vəzifə" Binding="{Binding PositionName}" Width="*" />
-                    <DataGridTextColumn Header="Gəliş" Binding="{Binding RequestedAtLocal}" Width="90" />
-                    <DataGridTextColumn Header="Gözləyir" Binding="{Binding WaitingFor}" Width="120" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="İşçi" Binding="{Binding EmployeeName}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Vəzifə" Binding="{Binding PositionName}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Gəliş" Binding="{Binding RequestedAtLocal}" Width="90" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Gözləyir" Binding="{Binding WaitingFor}" Width="120" />
                     <DataGridTemplateColumn Header="Qərar" Width="260">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>

@@ -73,8 +73,10 @@
                          Margin="0,0,12,0" />
                 <TextBlock Text="Həftəlik:" VerticalAlignment="Center" Margin="0,0,4,0"
                            Foreground="{DynamicResource Text.Secondary}" />
+                <!-- 60px «40.00» (5 simvol) üçün dar idi — son rəqəm kəsilirdi.
+                     Qonşu sahələr 4 simvol («8.00», «1.00») saxlayır, ona görə fərq görünmürdü. -->
                 <TextBox Text="{Binding WeeklyNormHours, UpdateSourceTrigger=PropertyChanged}"
-                         Width="60" Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                         Width="76" Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Margin="0,0,12,0" />
                 <TextBlock Text="Bildiriş astanası:" VerticalAlignment="Center" Margin="0,0,4,0"
                            Foreground="{DynamicResource Text.Secondary}" />
@@ -159,12 +161,18 @@
                           ScrollViewer.CanContentScroll="True"
                           Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Tarix" Binding="{Binding WorkDateText}" Width="110" />
-                        <DataGridTextColumn Header="İşçi (ID)" Binding="{Binding EmployeeShort}" Width="100" />
-                        <DataGridTextColumn Header="Norma" Binding="{Binding NormText}" Width="80" />
-                        <DataGridTextColumn Header="Fakt" Binding="{Binding ActualText}" Width="80" />
-                        <DataGridTextColumn Header="Norma üstü" Binding="{Binding OverText}" Width="120" />
-                        <DataGridTextColumn Header="Mənbə" Binding="{Binding SourceText}" Width="100" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Tarix" Binding="{Binding WorkDateText}" Width="110" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="İşçi (ID)" Binding="{Binding EmployeeShort}" Width="100" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Norma" Binding="{Binding NormText}" Width="80" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Fakt" Binding="{Binding ActualText}" Width="80" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Norma üstü" Binding="{Binding OverText}" Width="120" />
+                        <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                            Header="Mənbə" Binding="{Binding SourceText}" Width="100" />
                         <DataGridTemplateColumn Header="Status" Width="130">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>

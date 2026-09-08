@@ -146,15 +146,16 @@
                     <DataGridTextColumn Header="Ad Soyad" Binding="{Binding EmployeeName}" Width="2*" />
                     <DataGridTextColumn Header="Plan" Binding="{Binding PlanText}" Width="110" />
                     <DataGridTextColumn Header="Fakt (avtomatik)" Binding="{Binding StatusText}" Width="180" />
-                    <DataGridTextColumn Header="Gecikmə" Binding="{Binding LateText}" Width="100">
+                                        <DataGridTextColumn Header="Gecikmə" Binding="{Binding LateText}" Width="100">
                         <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Kompas.DataGrid.CellText}">
                                 <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
                                 <Setter Property="VerticalAlignment" Value="Center" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Menecer qeydi" Binding="{Binding NoteText}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Menecer qeydi" Binding="{Binding NoteText}" Width="2*" />
                 </DataGrid.Columns>
             </DataGrid>
 

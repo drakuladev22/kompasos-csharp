@@ -59,6 +59,20 @@
         </Style.Triggers>
     </Style>
 
+    <!--
+      SÜTUN BAŞLIĞI — dar sütunda mətn ÜÇ NÖQTƏ ilə bitir, hərfin ortasından DOĞRANMIR.
+
+      Nə sınmışdı: sütunlar sabit `Width` ilə verilir və defolt `TextBlock` kəsilməni
+      hərf ortasından edir, üç nöqtə qoymadan. Skrinşot auditində bu, altı ekranda
+      tapıldı: «Qüvvəyə minmə» → «Qüvvəyə minn», «Gözləyir (gün)» → «Gözləyir (gür»,
+      «Növbəti ödəniş» → «Növbəti ödəni», «Hərəkətsiz (dəq)» → «Hərəkətsiz (də»,
+      «Açıq bloklayıcılar» → «Açıq blokla», «Quraşdırma» → «Quraşdırm».
+      Kəsilmə özü qaçılmazdır (yer məhduddur), LAKİN üç nöqtəsiz kəsilmə istifadəçiyə
+      mətnin DAVAM ETDİYİNİ bildirmir — o, «Gözləyir (gür» sözünü olduğu kimi oxuyur.
+
+      Həll HEADER SƏVİYYƏSİNDƏDİR: hər `DataGridTextColumn`-a əl ilə `HeaderStyle`
+      yazmaq 60+ ekranda təkrar olardı və növbəti sütun yenə unudulardı.
+    -->
     <Style TargetType="{x:Type DataGridColumnHeader}">
         <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
@@ -67,6 +81,17 @@
         <Setter Property="BorderThickness" Value="0,0,0,1" />
         <Setter Property="BorderBrush" Value="{DynamicResource Border.Divider}" />
         <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <!-- Tam mətn tooltip-də qalır: kəsilən başlığın mənası itməməlidir. -->
+        <Setter Property="ToolTip" Value="{Binding RelativeSource={RelativeSource Self}, Path=Content}" />
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}"
+                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap" />
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style TargetType="{x:Type DataGridCell}">
@@ -80,11 +105,38 @@
                             Padding="{TemplateBinding Padding}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}">
+                        <!--
+                          Hüceyrə mətninin kəsilməsi BURADA HƏLL OLUNMUR. İmplisit `TextBlock`
+                          stili sınandı və İŞLƏMƏDİ: `DataGridTextColumn` hüceyrəni yaradanda
+                          HƏMİŞƏ öz `ElementStyle`-ını (yoxdursa `DefaultElementStyle`) tətbiq
+                          edir, açıq tətbiq olunan stil isə implisit stili üstələyir.
+                          Ona görə hər sütun `Kompas.DataGrid.CellText` stilini ELEMENT stili
+                          kimi alır (bax aşağıdakı açarlı stil).
+                        -->
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!--
+      HÜCEYRƏ MƏTNİ — üç nöqtə ilə bitir, hərf ortasından doğranmır.
+
+      Nə sınmışdı: uzun dəyərlər (rol kodu «MAGAZA_MENECERI», pillə «StoreManager») sabit
+      enli sütunda hərfin ortasından kəsilirdi və üç nöqtə yox idi — istifadəçi «StoreMa»
+      sözünü olduğu kimi oxuyurdu. Skrinşot auditi bunu `positions` ekranında tapdı.
+
+      Niyə `x:Key` (implisit deyil): `DataGridTextColumn` hüceyrəni yaradanda AÇIQ stil
+      tətbiq edir; açıq stil implisit stili həmişə üstələyir, ona görə implisit variant
+      sınandı və heç bir təsir vermədi. Hər sütun bu açarı `ElementStyle` kimi göstərir.
+    -->
+    <Style x:Key="Kompas.DataGrid.CellText" TargetType="{x:Type TextBlock}">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <!-- Kəsilən dəyərin TAMI tooltip-də qalır — məna itmir. -->
+        <Setter Property="ToolTip" Value="{Binding RelativeSource={RelativeSource Self}, Path=Text}" />
     </Style>
 
 </ResourceDictionary>

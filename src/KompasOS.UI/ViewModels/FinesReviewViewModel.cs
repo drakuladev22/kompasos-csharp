@@ -167,7 +167,7 @@ public partial class FinesReviewViewModel : ObservableObject
 
                 fineNote = list.Count > 0
                     ? $"{list.Count} cərimə icmal gözləyir."
-                    : "Gözləyən cərimə yoxdur (mağaza kataloqu hələ qoşulmayıbsa scope boş qala bilər).";
+                    : "Gözləyən cərimə yoxdur (mağaza siyahısı hələ qurulmayıbsa nəticə boş qala bilər).";
             }
 
             var appealNote = await LoadAppealsAsync(employeesById);

@@ -91,11 +91,16 @@
                       Background="Transparent"
                       Foreground="{DynamicResource Text.Primary}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Versiya" Binding="{Binding VersionLabel}" Width="120" />
-                    <DataGridTextColumn Header="Başlıq" Binding="{Binding Title}" Width="*" />
-                    <DataGridTextColumn Header="Mətn" Binding="{Binding Body}" Width="2*" />
-                    <DataGridTextColumn Header="Kimə görünür" Binding="{Binding TargetsText}" Width="200" />
-                    <DataGridTextColumn Header="Nəşr" Binding="{Binding PublishedText}" Width="130" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Versiya" Binding="{Binding VersionLabel}" Width="120" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Başlıq" Binding="{Binding Title}" Width="*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Mətn" Binding="{Binding Body}" Width="2*" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Kimə görünür" Binding="{Binding TargetsText}" Width="200" />
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Nəşr" Binding="{Binding PublishedText}" Width="130" />
                 </DataGrid.Columns>
             </DataGrid>
         </materialDesign:Card>
