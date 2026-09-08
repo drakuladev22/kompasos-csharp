@@ -29,6 +29,11 @@ on:
       - 'src/KompasOS.Infrastructure/**'
       - 'src/KompasOS.Core/Domain/Auth/**'
       - 'tests/KompasOS.Infrastructure.Tests/**'
+      # RLS siyasətlərinin ÖZÜ buradadır. Bu yol siyahıda YOX idi, yəni yalnız miqrasiyanı
+      # dəyişən PR (məsələn filial daralmasını zəiflədən) bu işi TETİKLƏMİRDİ — qapı var
+      # idi, amma açılmırdı. `BranchChatRlsIsolationTests` siyasəti məhz 009 faylından
+      # oxuyur, ona görə fayl dəyişəndə testlər qaçmalıdır.
+      - 'installer/migrations/**'
       - '.github/workflows/testcontainers-postgres.yml'
   push:
     branches: [main, staging]
