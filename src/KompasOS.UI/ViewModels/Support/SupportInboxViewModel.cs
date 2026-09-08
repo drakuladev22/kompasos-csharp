@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Developer;
 using KompasOS.Core.Domain.Support;
 using KompasOS.Core.UseCases;
@@ -150,6 +151,20 @@ public partial class SupportInboxViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = "Müraciətlər yüklənir…";
             var records = await _source.ListAsync(ScopeTenantId, ChannelFilter, StatusFilter);
+
+            // #61 — DAXİLİ kanal ayrıca icazə tələb edir (`can_view_internal_requests`).
+            // İşçinin öz CEO/HR-ına yazdığı müraciət texniki dəstək biletindən FƏRQLİ
+            // məxfilikdədir — şikayət, kadr məsələsi ola bilər. Əvvəl bayraq kataloqda vardı,
+            // kod ona heç vaxt baxmırdı: qutuya girən hər kəs hər iki kanalı görürdü.
+            //
+            // Süzgəc BURADA, göstərişdən əvvəl: `ListAsync`-də etsəydik, port hər çağıranda
+            // icazəni bilməli olardı və oxu-modeli səlahiyyət qərarına qarışardı.
+            if (!_actor.HasPermission(Permission.CanViewInternalRequests))
+            {
+                records = records
+                    .Where(r => !string.Equals(r.TenantName, "INTERNAL", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
 
             // Y-18: kanal/status süzgəci gözləmə müddətində dəyişibsə bu nəticə köhnəlib.
             if (load.IsStale) return;

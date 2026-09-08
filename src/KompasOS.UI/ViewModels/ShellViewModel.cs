@@ -295,6 +295,10 @@ public partial class ShellViewModel : ObservableObject
         if (Has(Permission.CanViewAttritionRisk))
             people.Add(new NavItem("attrition-risk", "İşdən Çıxma Riski", "AccountAlertOutline"));
 
+        // #61 — istisna qutusu. Gündəlik nəzarət işidir.
+        if (Has(Permission.CanViewExceptions))
+            daily.Add(new NavItem("exceptions", "İstisna Qutusu", "AlertDecagramOutline"));
+
         // #61 — açıq sessiyalar. Təhlükəsizlik ekranıdır, «Sistem» qrupundadır.
         if (Has(Permission.CanRevokeSessions))
             system.Add(new NavItem("sessions", "Açıq Sessiyalar", "AccountKeyOutline"));

@@ -201,6 +201,11 @@ public static class ProductionRoutePolicies
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
 
+        // #61 — istisna qutusu. `ExceptionDetectionWorker` hər 15 dəqiqədən bir sətir
+        // yazırdı, use-case-də icazə qapısı da vardı — ekran isə yox idi.
+        new("exceptions", typeof(Views.Exceptions.ExceptionInboxView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewExceptions)),
+
         // #61 — açıq sessiyalar. Ekran həssas məlumat göstərir (kim harada daxildir),
         // ona görə OXU da eyni bayraq arxasındadır — «görmək = səlahiyyət».
         new("sessions", typeof(Views.Security.SessionManagementView),
