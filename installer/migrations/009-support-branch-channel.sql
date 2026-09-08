@@ -465,4 +465,49 @@ SELECT p.id, 'can_use_branch_chat', true
    AND p.code IN ('ROOT', 'CEO', 'ADMIN', 'HR_ADMIN', 'STORE_MANAGER', 'SELLER')
 ON CONFLICT (position_id, flag_code) DO NOTHING;
 
+
+-- ── 8) 66-cı icazə flag-ı: can_view_chat_archive (YALNIZ Root) ────────────
+--
+-- Söhbət Arxivi HƏR İKİ tipi (texniki + filiallar arası) və BÜTÜN filialları göstərir,
+-- yəni gündəlik ekranların görünürlük qaydalarından KƏNARA çıxır. Ona görə flag
+-- ROOT_ONLY-dir: Root onu CEO-ya belə verə bilmir.
+--
+-- ⚠️ `hardlock_level = 1` — `HardlockLevel.RootOnly`-nin ədədi qarşılığı. Enum sırası
+--    intuisiyaya ZİDDİR (`None=0, RootOnly=1, RootCeo=2, Delegable=3`), yəni «ən sərt =
+--    ən böyük ədəd» DEYİL. Burada 3 yazsaydıq, Root-only olması nəzərdə tutulan flag
+--    tam PAYLANABİLƏN olardı və səhv heç bir xəta vermədən keçərdi.
+--
+-- ⚠️ Arxivə BAXMAQ auditlənir (`chat.archive.viewed:<ticket>`) — Root-un öz baxışı da
+--    izlənilir. Bu, «şəffaflıq üçün» tələbidir: arxivin özü nəzarətsiz qalmamalıdır.
+INSERT INTO kompasos.permission_flags (code, category, name_az, description_az, hardlock_level, is_anti_fraud, is_camera_only, is_system, excludes_camera_role) VALUES ('can_view_chat_archive', 'DESTEK', 'Söhbət arxivi', 'Bütün keçmiş söhbətlərə (texniki + filiallar arası) baxış', 1, false, false, true, false) ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO kompasos.position_permissions (position_id, flag_code, granted)
+SELECT p.id, 'can_view_chat_archive', true
+  FROM kompasos.positions p
+ WHERE p.tenant_id IS NULL AND p.code = 'ROOT'
+ON CONFLICT (position_id, flag_code) DO NOTHING;
+
+
+-- ── 9) TIME-1: mesajın vaxtı SERVER vaxtıdır ──────────────────────────────
+--
+-- NƏ ÇATIŞMIRDI: `enforce_server_created_at` trigger-i on cədvəldə var
+-- (`attendance_records`, `fines`, `leave_requests`, …), LAKİN `support_messages` və
+-- `support_tickets` üzərində YOX idi. Praktikada vaxt düzgün alınırdı, çünki kod
+-- `created_at` GÖNDƏRMİR və sütunun `DEFAULT now()`-u işləyir — amma bu, təsadüfi
+-- qorumadır: birbaşa SQL yazan və ya gələcəkdə sütunu dolduran hər hansı yol client
+-- vaxtını yerləşdirə bilərdi.
+--
+-- CLAUDE.md TIME-1 qaydası AÇIQ deyir: qayda İKİ yerdə olmalıdır — kodda `IServerClock`,
+-- DB-də trigger. Söhbət tarixçəsi mübahisə halında sübutdur; vaxtına şübhə düşən log
+-- sübut olmaqdan çıxır.
+DROP TRIGGER IF EXISTS trg_support_messages_server_time ON kompasos.support_messages;
+CREATE TRIGGER trg_support_messages_server_time
+    BEFORE INSERT ON kompasos.support_messages
+    FOR EACH ROW EXECUTE FUNCTION kompasos.enforce_server_created_at();
+
+DROP TRIGGER IF EXISTS trg_support_tickets_server_time ON kompasos.support_tickets;
+CREATE TRIGGER trg_support_tickets_server_time
+    BEFORE INSERT ON kompasos.support_tickets
+    FOR EACH ROW EXECUTE FUNCTION kompasos.enforce_server_created_at();
+
 COMMIT;

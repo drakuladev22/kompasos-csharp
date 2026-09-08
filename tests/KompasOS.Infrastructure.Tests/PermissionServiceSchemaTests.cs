@@ -167,7 +167,7 @@ public class PermissionServiceSchemaTests
     [Fact]
     public void Catalog_DbKeys_Match_permission_flags_code_Convention()
     {
-        Assert.Equal(65, PermissionCatalog.All.Count);
+        Assert.Equal(66, PermissionCatalog.All.Count);
         Assert.All(PermissionCatalog.All, d =>
         {
             Assert.StartsWith("can_", d.DbKey);

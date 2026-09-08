@@ -189,6 +189,9 @@ public static class DefaultLimits
         // 15 saniyə: kiosk şəbəkəsində hiss olunmayacaq gecikmə, lakin 20 terminal üçün
         // dəqiqədə 80 sorğu deməkdir — daha qısa interval pooler-i lazımsız yükləyərdi.
         [SystemLimitKey.ChatPollIntervalSeconds] = "15",
+        // İki il — əmək mübahisələrinin adi iddia müddətindən uzun. Söhbət tarixçəsi
+        // mübahisədə sübutdur, ona görə defolt QISA seçilmir.
+        [SystemLimitKey.ChatLogRetentionDays] = "730",
         [SystemLimitKey.SyncConflictPageSize] = "100",
         [SystemLimitKey.ShiftSwapHistoryPageSize] = "50",
         [SystemLimitKey.FineAppealHistoryPageSize] = "50",

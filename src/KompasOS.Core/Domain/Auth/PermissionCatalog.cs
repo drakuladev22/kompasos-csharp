@@ -31,6 +31,7 @@ public static class PermissionCatalog
         // Mağaza pilləsi DƏ daxildir — funksiyanın bütün mənası filialların bir-biri ilə
         // yazışmasıdır. Mağaza Müdiri/Satıcı olmadan bu flag mənasız qalardı.
         new(Permission.CanUseBranchChat, "can_use_branch_chat", "Filiallar arası söhbət", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin, SystemRole.StoreManager, SystemRole.Seller)),
+        new(Permission.CanViewChatArchive, "can_view_chat_archive", "Söhbət arxivi", HardlockLevel.RootOnly, R(SystemRole.Root)),
         new(Permission.CanControlUserPermissions, "can_control_user_permissions", "İstifadəçi icazələrini idarə et", HardlockLevel.Delegable, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
         new(Permission.CanEditDashboardWidgets, "can_edit_dashboard_widgets", "Widget-ləri redaktə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
         new(Permission.CanExportReports, "can_export_reports", "Hesabatları export et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),

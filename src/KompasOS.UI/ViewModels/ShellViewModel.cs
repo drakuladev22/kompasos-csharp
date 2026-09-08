@@ -491,6 +491,8 @@ public partial class ShellViewModel : ObservableObject
         // ya da icazəsi olduğu ekranı ümumiyyətlə tapa bilmir.
         if (Has(Permission.CanUseBranchChat))
             system.Add(new NavItem("branch-chat", "Filiallar Arası", "ChatOutline"));
+        if (Has(Permission.CanViewChatArchive))
+            system.Add(new NavItem("chat-archive", "Söhbət Arxivi", "ArchiveOutline"));
         if (Has(Permission.CanManagePlugins))
         {
             integration.Add(new NavItem("dev-console", "Developer Console", "CodeBraces"));

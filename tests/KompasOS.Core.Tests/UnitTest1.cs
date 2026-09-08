@@ -14,15 +14,18 @@ public class PermissionCatalogTests
     [Fact]
     public void All64FlagsExist()
     {
-        // 65 — `can_use_branch_chat` filiallar arası söhbətlə birlikdə əlavə olundu.
-        Assert.Equal(65, PermissionCatalog.All.Count);
-        Assert.Equal(65, System.Enum.GetValues<Permission>().Length);
+        // 66 — `can_use_branch_chat` (filiallar arası söhbət) və `can_view_chat_archive`
+        // (Söhbət Arxivi, ROOT_ONLY) əlavə olundu.
+        Assert.Equal(66, PermissionCatalog.All.Count);
+        Assert.Equal(66, System.Enum.GetValues<Permission>().Length);
     }
 
     [Fact]
     public void Exactly8RootOnlyFlags()
     {
-        Assert.Equal(8, PermissionCatalog.RootOnlyPermissions.Count);
+        // 9 — `can_view_chat_archive` əlavə olundu: arxiv bütün görünürlük qaydalarından
+        // kənara çıxdığı üçün paylanabilən ola bilməz.
+        Assert.Equal(9, PermissionCatalog.RootOnlyPermissions.Count);
     }
 
     [Fact]
@@ -38,6 +41,10 @@ public class PermissionCatalogTests
             Permission.CanManageTelegramConfig,
             Permission.CanManageWebhooks,
             Permission.CanSwitchDb,
+            // Söhbət Arxivi bütün gündəlik görünürlük qaydalarından kənara çıxır (filial C
+            // adi ekranda A↔B söhbətini görmür, arxivdə isə hər şey açıqdır). Paylanabilən
+            // olsaydı, «görmək = icazəyə malik olmaq» prinsipində dəlik açardı.
+            Permission.CanViewChatArchive,
         };
         Assert.Equal(expected.OrderBy(x => x), PermissionCatalog.RootOnlyPermissions.OrderBy(x => x));
     }

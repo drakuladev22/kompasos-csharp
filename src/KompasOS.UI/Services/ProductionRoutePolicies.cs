@@ -173,6 +173,11 @@ public static class ProductionRoutePolicies
         // açılmazdı, `INTER_BRANCH_ALLOWED_ROLES = MAĞAZA MÜDİRİ` seçimi isə ölü qalardı.
         new("branch-chat", typeof(Views.Support.InterBranchChatView),
             RouteAccessPolicy.AnyOf(Permission.CanUseBranchChat)),
+
+        // Söhbət Arxivi — ROOT_ONLY flag. Arxiv gündəlik ekranların görünürlük
+        // qaydalarından kənara çıxdığı üçün başqa heç bir flag onu aça bilməz.
+        new("chat-archive", typeof(Views.Support.ChatArchiveView),
+            RouteAccessPolicy.AnyOf(Permission.CanViewChatArchive)),
         new("dashboard-builder", typeof(Views.Dashboard.DashboardBuilderView),
             RouteAccessPolicy.AnyOf(Permission.CanViewDashboardBuilder, Permission.CanEditDashboardWidgets)),
         new("digest-config", typeof(Views.Digest.ExecutiveDigestConfigView),

@@ -206,8 +206,8 @@ public partial class SupportInboxViewModel : ObservableObject
             StatusMessage = "Müraciətlər yüklənir…";
             var records = await _source.ListAsync(
                 ScopeTenantId, ChannelFilter, StatusFilter, SearchText,
-                FromDate is DateTime f ? new DateTimeOffset(f.Date, TimeSpan.Zero) : null,
-                ToDate is DateTime t ? new DateTimeOffset(t.Date, TimeSpan.Zero) : null,
+                CalendarDay.ToUtcDayStart(FromDate),
+                CalendarDay.ToUtcDayStart(ToDate),
                 StoreFilter?.StoreId);
 
             // #61 — DAXİLİ kanal ayrıca icazə tələb edir (`can_view_internal_requests`).

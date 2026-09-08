@@ -91,5 +91,23 @@ public enum Permission
     /// təsdiqləyir, nə vaxt dəyişir — vəzifə ayrılığına toxunmur.
     /// </para>
     /// </summary>
-    CanUseBranchChat = 65
+    CanUseBranchChat = 65,
+
+    /// <summary>
+    /// Söhbət Arxivi — BÜTÜN keçmiş yazışmalar (texniki + daxili + filiallar arası),
+    /// bütün filiallar üzrə.
+    ///
+    /// <para>
+    /// <b>Niyə ROOT_ONLY:</b> arxiv gündəlik ekranların görünürlük qaydalarından KƏNARA
+    /// çıxır — filial C, A↔B söhbətini adi ekranda görmür, arxivdə isə hər şey açıqdır.
+    /// Belə bir səlahiyyəti paylanabilən etsəydik, «görmək = icazəyə malik olmaq» prinsipi
+    /// bir dəlik açardı: kimsə arxiv vasitəsilə heç vaxt icazəsi olmayan yazışmanı oxuyardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Arxivə baxış AUDİTLƏNİR</b> (<c>chat.archive.viewed:&lt;ticket&gt;</c>) — Root-un
+    /// öz baxışı da izlənilir. Nəzarətsiz arxiv nəzarətdən kənar qalan yeganə yer olardı.
+    /// </para>
+    /// </summary>
+    CanViewChatArchive = 66
 }

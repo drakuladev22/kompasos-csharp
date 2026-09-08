@@ -543,6 +543,11 @@ public static class RootControlCatalog
             EnumOptionsCsv: "HAMISI,MAĞAZA MÜDİRİ,ADMİN,CEO",
             HelpAz: "Seçilən roldan YUXARI olanlar da başlada bilər. Bu hədd «Dəstəklə "
                   + "əlaqə» icazəsini ƏVƏZ ETMİR, onun üstünə gəlir."),
+        new("CHAT_LOG_RETENTION_DAYS", "Söhbət jurnalı — saxlanma müddəti (gün)",
+            RootParamCategory.Advanced, RootParamType.Int, "730", "30", "3650",
+            HelpAz: "Söhbət Arxivi defolt olaraq bu müddəti göstərir və bundan köhnə "
+                  + "yazışmaları «müddəti keçib» kimi nişanlayır. MESAJ SİLİNMİR — arxivdə "
+                  + "tarix aralığını genişləndirməklə hamısı oxunur."),
         new("CHAT_POLL_INTERVAL_SECONDS", "Söhbət — yenilənmə aralığı (san)",
             RootParamCategory.Advanced, RootParamType.Int, "15", "5", "300",
             HelpAz: "Söhbət ekranı yeni mesajları bu aralıqla soruşur. Qısa aralıq daha "

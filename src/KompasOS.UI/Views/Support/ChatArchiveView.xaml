@@ -1,0 +1,195 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Support.ChatArchiveView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             Background="{DynamicResource Bg.Content}">
+    <UserControl.Resources>
+
+        <DataTemplate x:Key="ArchiveRowTemplate">
+            <StackPanel Margin="0,3">
+                <StackPanel Orientation="Horizontal">
+                    <Border Padding="6,1" Margin="0,0,6,0" CornerRadius="3"
+                            Background="{DynamicResource Bg.Elevated}">
+                        <TextBlock Text="{Binding ChannelAz}" FontSize="10"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                    </Border>
+                    <TextBlock Text="{Binding Subject}" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource Text.Primary}" />
+                </StackPanel>
+
+                <TextBlock Text="{Binding PartiesText}" FontSize="12"
+                           Foreground="{DynamicResource Text.Secondary}" />
+
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding CreatedText}" FontSize="11"
+                               Foreground="{DynamicResource Text.Muted}" />
+                    <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource Text.Muted}" />
+                    <TextBlock Text="{Binding StatusAz}" FontSize="11"
+                               Foreground="{DynamicResource Text.Muted}" />
+
+                    <!-- Silinmiş mesajlar arxivdə QALIR — nişan onların sayını göstərir. -->
+                    <Border Padding="5,1" Margin="6,0,0,0" CornerRadius="3"
+                            Background="{DynamicResource Status.Diqqət}"
+                            Visibility="{Binding HasDeleted, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock FontSize="10" Foreground="{DynamicResource Text.OnAccent}">
+                            <Run Text="silinmiş: " /><Run Text="{Binding DeletedMessageCount, Mode=OneWay}" />
+                        </TextBlock>
+                    </Border>
+
+                    <Border Padding="5,1" Margin="6,0,0,0" CornerRadius="3"
+                            Background="{DynamicResource Bg.Elevated}"
+                            ToolTip="Saxlanma müddətindən köhnədir. Mesajlar SİLİNMƏYİB — burada tam oxunur."
+                            Visibility="{Binding IsBeyondRetention, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="müddəti keçib" FontSize="10"
+                                   Foreground="{DynamicResource Text.Muted}" />
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ArchiveMessageTemplate">
+            <Border Margin="0,4" Padding="10,8"
+                    CornerRadius="{DynamicResource Radius.Cell}"
+                    Background="{DynamicResource Bg.Elevated}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Style.Triggers>
+                            <!-- Silinmiş mesaj SOLĞUN göstərilir — gizlədilmir. -->
+                            <DataTrigger Binding="{Binding IsDeleted}" Value="True">
+                                <Setter Property="Opacity" Value="0.55" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding SenderName}" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource Text.Muted}" />
+                        <TextBlock Text="{Binding SenderStoreName}" FontSize="11"
+                                   Foreground="{DynamicResource Text.Muted}" />
+                        <TextBlock Text="  (silinib)" FontSize="11"
+                                   Foreground="{DynamicResource Status.Problem}"
+                                   Visibility="{Binding IsDeleted, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="  ⟵ Telegram" FontSize="11"
+                                   Foreground="{DynamicResource Text.Muted}"
+                                   Visibility="{Binding FromTelegram, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Body}" TextWrapping="Wrap" Margin="0,3,0,0"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <TextBlock FontSize="10" HorizontalAlignment="Right" Margin="0,3,0,0"
+                               Foreground="{DynamicResource Text.Muted}"
+                               Text="{Binding CreatedAt, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Söhbət Arxivi" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="Bütün keçmiş yazışmalar — texniki, daxili və filiallar arası. Silinmiş mesajlar da göstərilir."
+                       FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+        </StackPanel>
+
+        <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                           Margin="0,4,12,0" TopicKey="chat-archive" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+            <ComboBox Width="180" Margin="0,0,12,0"
+                      materialDesign:HintAssist.Hint="Tip"
+                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                      ItemsSource="{Binding ChannelOptions}"
+                      SelectedItem="{Binding ChannelFilter}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Converter={StaticResource SupportEnumToAz}}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox Width="180" Margin="0,0,12,0"
+                      materialDesign:HintAssist.Hint="Filial"
+                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                      DisplayMemberPath="Name"
+                      ItemsSource="{Binding StoreOptions}"
+                      SelectedItem="{Binding StoreFilter}" />
+            <TextBox Width="220" Margin="0,0,12,0"
+                     materialDesign:HintAssist.Hint="Axtarış (mövzu / mətn)"
+                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=300}" />
+            <DatePicker Width="140" Margin="0,0,12,0"
+                        materialDesign:HintAssist.Hint="Tarixdən"
+                        Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                        SelectedDate="{Binding FromDate}" />
+            <DatePicker Width="140" Margin="0,0,12,0"
+                        materialDesign:HintAssist.Hint="Tarixə"
+                        Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                        SelectedDate="{Binding ToDate}" />
+            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Yenilə" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="420" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <materialDesign:Card Grid.Column="0" Padding="0"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                                 Background="{DynamicResource Bg.Card}">
+                <Grid>
+                    <ListBox ItemsSource="{Binding Rows}"
+                             SelectedItem="{Binding Selected}"
+                             ItemTemplate="{StaticResource ArchiveRowTemplate}"
+                             HorizontalContentAlignment="Stretch"
+                             BorderThickness="0" Background="Transparent" />
+                    <shared:EmptyState IconKind="ArchiveOutline"
+                                       Title="Arxivdə söhbət yoxdur"
+                                       Message="Bu süzgəc üzrə yazışma tapılmadı. Tarix aralığını genişləndirin."
+                                       LoadFailed="{Binding LoadFailed}"
+                                       Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
+                </Grid>
+            </materialDesign:Card>
+
+            <materialDesign:Card Grid.Column="2" Padding="0"
+                                 UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                                 Background="{DynamicResource Bg.Card}">
+                <Grid>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                        <ItemsControl ItemsSource="{Binding Messages}"
+                                      ItemTemplate="{StaticResource ArchiveMessageTemplate}" />
+                    </ScrollViewer>
+                    <shared:EmptyState IconKind="CursorDefaultClickOutline"
+                                       Title="Söhbət seçilməyib"
+                                       Message="Soldakı siyahıdan söhbət seçin. Hər açılış audit jurnalına yazılır."
+                                       Visibility="{Binding Messages.Count, Converter={StaticResource ZeroToVisibility}}" />
+                </Grid>
+            </materialDesign:Card>
+        </Grid>
+
+        <Border Grid.Row="3" Margin="0,12,0,0" Padding="10,6"
+                CornerRadius="{DynamicResource Radius.Cell}"
+                Background="{DynamicResource Bg.Surface}">
+            <TextBlock Text="{Binding StatusMessage}" FontSize="12"
+                       Foreground="{DynamicResource Text.Secondary}" />
+        </Border>
+    </Grid>
+</UserControl>
