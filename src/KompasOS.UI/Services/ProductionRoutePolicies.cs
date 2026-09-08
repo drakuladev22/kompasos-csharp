@@ -259,12 +259,6 @@ public static class ProductionRoutePolicies
         new("break-glass", typeof(Views.Security.BreakGlassView),
             RouteAccessPolicy.AnyOf(Permission.CanManageBreakGlass, Permission.CanApproveBreakGlass)),
 
-        // #61 — fövqəladə giriş (Break-Glass). İKİ bayraqdan BİRİ kifayətdir: idarəçi də,
-        // təsdiqləyən etibarlı şəxs də eyni siyahıya baxmalıdır, əks halda təsdiqçi öz
-        // növbəsini görməzdi (təsdiq pəncərəsi dəqiqələrlə ölçülür).
-        new("break-glass", typeof(Views.Security.BreakGlassView),
-            RouteAccessPolicy.AnyOf(Permission.CanManageBreakGlass, Permission.CanApproveBreakGlass)),
-
         // #29 — filial köçürmə təsdiq növbəsi.
         new("transfer-approvals", typeof(Views.Employees.TransferApprovalView),
             RouteAccessPolicy.AnyOf(Permission.CanApproveTransferRequest)),

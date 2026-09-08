@@ -1072,14 +1072,19 @@ public sealed class SupabaseExportCorrectionRepository : TenantScopedRepositoryB
         if (src is null) return list;
         await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
         await EnsureTableAsync(session.Connection, cancellationToken).ConfigureAwait(false);
+        // SÜTUN ADI DÜZƏLDİLDİ: sorğu `created_at` seçirdi, canlı sxemdə isə sütunun adı
+        // `corrected_at`-dır (bax 00-base-schema.sql). Nəticə: «İxrac Düzəlişləri» ekranı HƏR
+        // açılışda `42703: column "created_at" does not exist` ilə düşürdü — yəni ekran heç
+        // vaxt işləməmişdi. INSERT tərəfi düzgün idi (sütunu ümumiyyətlə göndərmir), ona görə
+        // qüsur yalnız OXU yolunda gizlənmişdi.
         await using var cmd = new NpgsqlCommand(@"
             SELECT id, tenant_id, export_type, employee_id, target_date, field,
-                   old_value, new_value, reason, corrected_by, created_at
+                   old_value, new_value, reason, corrected_by, corrected_at
             FROM kompasos.export_manual_corrections
             WHERE export_type = @type
               AND target_date BETWEEN @start AND @end
               AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)
-            ORDER BY created_at", session.Connection);
+            ORDER BY corrected_at", session.Connection);
         cmd.Parameters.Add("@type", NpgsqlDbType.Text).Value = exportType;
         cmd.Parameters.Add("@start", NpgsqlDbType.Date).Value = start;
         cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = end;

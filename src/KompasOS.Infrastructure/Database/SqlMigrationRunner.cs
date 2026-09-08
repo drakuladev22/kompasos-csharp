@@ -206,12 +206,25 @@ public sealed class SqlMigrationRunner
     {
         // Reyestrin ÖZÜ miqrasiya deyil — onsuz heç bir miqrasiya izlənə bilməz.
         // `kompasos` sxemi mövcud olmaya bilər (tam təmiz baza), ona görə o da yaradılır.
+        //
+        // SÜTUN ADI: `filename` — `file_name` DEYİL. Baza sxemində (00-base-schema.sql,
+        // canlı DB-dən generasiya olunub) sütunun adı `filename`-dir və PK də onun üzərindədir.
+        // Runner `file_name` yazırdı; provisionlanmış bazada `CREATE TABLE IF NOT EXISTS`
+        // heç nə etmir, ona görə NÖVBƏTİ sorğu — `SELECT file_name …` — 42703 ilə düşürdü.
+        // Yəni `--apply-migrations` real quraşdırmada ÜMUMİYYƏTLƏ işləmirdi; qüsur yalnız
+        // tamamilə boş bazada gizlənirdi (orada runner cədvəli özü yaradırdı).
+        //
+        // Bootstrap forması baza sxemi ilə HƏRFİ-HƏRFİNƏ eyni saxlanılır: əks halda təmiz
+        // bazada əvvəl runner 3 sütunlu cədvəl yaradar, sonra `00-base-schema.sql`-in
+        // `IF NOT EXISTS` variantı atlanar və `applied_by`/`duration_ms` əbədi çatışmazdı.
         await using var cmd = new NpgsqlCommand(@"
             CREATE SCHEMA IF NOT EXISTS kompasos;
             CREATE TABLE IF NOT EXISTS kompasos.schema_migrations (
-                file_name  text        PRIMARY KEY,
+                filename   text        NOT NULL PRIMARY KEY,
                 checksum   text        NOT NULL,
-                applied_at timestamptz NOT NULL DEFAULT now()
+                applied_at timestamptz NOT NULL DEFAULT now(),
+                applied_by text        NOT NULL DEFAULT CURRENT_USER,
+                duration_ms integer
             );", conn);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -221,7 +234,7 @@ public sealed class SqlMigrationRunner
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         await using var cmd = new NpgsqlCommand(
-            "SELECT file_name, checksum FROM kompasos.schema_migrations", conn);
+            "SELECT filename, checksum FROM kompasos.schema_migrations", conn);
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
             map[r.GetString(0)] = r.GetString(1);
@@ -232,10 +245,10 @@ public sealed class SqlMigrationRunner
         NpgsqlConnection conn, string fileName, string checksum, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(@"
-            INSERT INTO kompasos.schema_migrations (file_name, checksum)
+            INSERT INTO kompasos.schema_migrations (filename, checksum)
             VALUES (@f, @c)
-            ON CONFLICT (file_name) DO UPDATE SET checksum = EXCLUDED.checksum,
-                                                  applied_at = now()", conn);
+            ON CONFLICT (filename) DO UPDATE SET checksum = EXCLUDED.checksum,
+                                                 applied_at = now()", conn);
         cmd.Parameters.Add("@f", NpgsqlDbType.Text).Value = fileName;
         cmd.Parameters.Add("@c", NpgsqlDbType.Text).Value = checksum;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
