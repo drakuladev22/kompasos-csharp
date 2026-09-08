@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3214 test yaşıl, 0 skip**
-(1818 Core + 920 Infrastructure + 476 UI).
+Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3257 test yaşıl, 0 skip**
+(1842 Core + 930 Infrastructure + 485 UI).
 
 **WDAC qeyd (bu maşın):** Windows Application Control kod dəyişikliyindən sonra
 fresh-build DLL-ləri `0x800711C7` ilə bloklaya bilər. Semptom: `dotnet test`

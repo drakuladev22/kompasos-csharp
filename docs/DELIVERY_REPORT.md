@@ -1,17 +1,17 @@
 # KompasOS C# — Təhvil Hesabatı
 
-> **Ölçmə tarixi:** 2026-09-07. Bu sənəddəki hər rəqəm həmin gün bu maşında
-> icra edilib — təxmin deyil. Köhnəldiyini görsəniz §7-dəki əmrləri yenidən qaçırın.
+> **Ölçmə tarixi:** cədvəldəki hər sətrin öz tarixi var (aşağıda). Rəqəmlər bu maşında
+> İCRA EDİLİB — təxmin deyil. Köhnəldiyini görsəniz §7-dəki əmrləri yenidən qaçırın.
 
 ---
 
 ## 1. Bir cümlə ilə
 
-Port **texniki olaraq tamamlanıb və işləyir**: build təmiz, 3062 test yaşıl,
-tətbiq canlı Postgres-ə qoşulur, 42 ekran render olunur, quraşdırıcı yığılır.
+Port **texniki olaraq tamamlanıb və işləyir**: build təmiz, 3257 test yaşıl,
+tətbiq canlı Postgres-ə qoşulur, 66 ekranın 66-sı render olunur, quraşdırıcı yığılır.
 Auditin tapdığı yeddi blocker-in hamısı bağlanıb (§5.1).
 Satışa çıxmaq üçün qalan iş **kod deyil** — buraxılış prosesidir: kod imzalama
-sertifikatı, miqrasiyaların (000→**004**) müştəri bazasına tətbiqi, lisenziya
+sertifikatı, miqrasiyaların (000→**007**) müştəri bazasına tətbiqi, lisenziya
 sətrinin yazılması və ilk GitHub Release.
 
 ---
@@ -20,15 +20,19 @@ sətrinin yazılması və ilk GitHub Release.
 
 | Yoxlama | Əmr | Nəticə |
 |---|---|---|
-| Build qapısı | `dotnet build KompasOS.sln -c Release -warnaserror` | ✅ 0 xəbərdarlıq, 0 xəta |
-| Testlər | `dotnet test KompasOS.sln --no-build -c Release` | ✅ **3062 keçir, 0 uğursuz, 0 skip** |
-| Publish | `dotnet publish src\KompasOS.UI -c Release` | ✅ single-file **335 MB** |
-| Runtime | `Start-Process dist\KompasOS\KompasOS.UI.exe` | ✅ açılır, `Postgres HealthCheck OK` |
-| Quraşdırıcı | `pwsh installer\build-setup.ps1` | ✅ **95.4 MB** Setup.exe |
-| Ekran render | `--capture-screens … --capture-tenant <guid>` | ✅ **42 ekran** PNG-yə çıxır |
+| Build qapısı | `dotnet build KompasOS.sln -c Release -warnaserror` | ✅ 0 xəbərdarlıq, 0 xəta *(2026-09-08)* |
+| Testlər | `dotnet test KompasOS.sln --no-build -c Release` | ✅ **3257 keçir, 0 uğursuz, 0 skip** *(2026-09-08)* |
+| Publish | `dotnet publish src\KompasOS.UI -c Release` | ✅ single-file **335 MB** *(2026-09-07)* |
+| Runtime | `Start-Process dist\KompasOS\KompasOS.UI.exe` | ✅ açılır, `Postgres HealthCheck OK` *(2026-09-07)* |
+| Quraşdırıcı | `pwsh installer\build-setup.ps1` | ✅ **95.4 MB** Setup.exe *(2026-09-07)* |
+| Ekran render | `--capture-screens … --capture-tenant <guid>` | ✅ **66 marşrutun 66-sı**, 0 SQL xətası *(2026-09-08)* |
 | CI/CD (GitHub) | `ci.yml`, `testcontainers-postgres.yml` | ✅ son commit-də yaşıl |
 
-**Test bölgüsü:** 1755 Core + 870 Infrastructure + 437 UI.
+**Test bölgüsü:** 1842 Core + 930 Infrastructure + 485 UI *(2026-09-08)*.
+
+> **Skrinşotlar `screenshots/`-dədir** və hər marşrut üçün bir PNG saxlayır. Jurnalda
+> görünən `audit_logs` xarici açar və «Hierarchy» istisnaları skrinşot ALƏTİNİN
+> artefaktıdır (sintetik aktor ID-si real işçi deyil) — bax §7-dəki qeyd.
 
 **Kod həcmi:** ~111 000 sətir C# (Core 39.5k, Infrastructure 40.5k, UI 31.5k),
 104 XAML faylı, ~59 000 sətir test.
@@ -84,7 +88,7 @@ həmin Supabase parolu **exposed sayılır və dəyişdirilməlidir**.
 | # | Nə | Niyə blok | Kimin işi |
 |---|---|---|---|
 | 1 | **Kod imzalama sertifikatı** | İmzasız Setup.exe müştəri maşınında SmartScreen «Unknown publisher» verir — alıcı «virus» deyə düşünür | Biznes (sertifikat alınmalı) |
-| 2 | **Miqrasiyalar tətbiq olunmayıb** | Canlı bazada `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays`, **`attendance_events`** yoxdur → DB keçidi, offline bufer, Bayram Təqvimi və **kiosk davamiyyət yazısı** işləmir | Operator (SQL Editor, sıra: 000→004) |
+| 2 | **Miqrasiyalar tətbiq olunmayıb** | Canlı bazada `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays`, **`attendance_events`**, `whats_new_dismissals`+`target_roles`, **`smtp_config`** yoxdur → DB keçidi, offline bufer, Bayram Təqvimi, kiosk davamiyyət yazısı, «Nə Yeni?» və **ödəniş xatırlatmalarının e-poçtla çatdırılması** işləmir | Operator (SQL Editor, sıra: 000→007) |
 | 3 | **Heç bir GitHub Release yoxdur** | `release.yml` bir dəfə də işləməyib — buraxılış boru xətti sınaqdan keçməyib | Developer |
 | 4 | **`license_tenants` sətri yoxdur** | Lisenziya tətbiqi qoşulub, lakin bu tenant üçün sətir olmadığından quraşdırma «lisenziyasız rejimdə» qalır (bloklamır — fail-open). Satış üçün vendor sətri yazmalıdır | Vendor (`provision-tenant.ps1`) |
 

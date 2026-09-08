@@ -20,7 +20,9 @@ Supabase Dashboard → **SQL Editor**-dan icra olunur.
    ├─ 003-db-switch-and-reminders  db_endpoints, read_only_flags, offline_buffer,
    │                               payment_reminders_log, public_holidays
    ├─ 004-attendance-events.sql    attendance_events (kiosk hadisələri)
-   └─ 005-vendor-license-chain     9 vendor cədvəli — lisenziya zəncirinin özəyi
+   ├─ 005-vendor-license-chain     9 vendor cədvəli — lisenziya zəncirinin özəyi
+   ├─ 006-whats-new-targeting      whats_new_entries.target_roles + whats_new_dismissals
+   └─ 007-smtp-delivery.sql        smtp_config (ödəniş xatırlatmasının e-poçt kanalı)
 ```
 
 **`00-` (bir sıfır) QƏSDƏN `000-`-dan əvvəldir.** `SqlMigrationRunner` faylları
@@ -42,6 +44,8 @@ psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 002-announcement-date-range.sql
 psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 003-db-switch-and-reminders.sql
 psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 004-attendance-events.sql
 psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 005-vendor-license-chain.sql
+psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 006-whats-new-targeting.sql
+psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -f 007-smtp-delivery.sql
 
 # 2) Tətbiq rolunun PAROLU — fayllarda YOXDUR (sirr mənbəyə yazılmır)
 psql "$OWNER_DSN" -c "ALTER ROLE kompasos_app WITH PASSWORD '…'"
@@ -115,6 +119,8 @@ Tətbiqin özündən də: `KompasOS.UI.exe --dump-schema` → `%PROGRAMDATA%\Kom
 | `003-db-switch-and-reminders.sql` | 5 cədvəl: `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` | ⏳ **gözləyir** |
 | `004-attendance-events.sql` | `attendance_events` — kiosk davamiyyət hadisələrinin hədəf cədvəli | ⏳ **gözləyir** |
 | `005-vendor-license-chain.sql` | 9 vendor cədvəli: abunəlik, kill-switch, məcburi yeniləmə, telemetriya, Master kimliyi + **`tenant_endpoints`** (müştəri bazasının şifrəli ünvanı) və **`tenant_license_outbox`** (çatdırılma növbəsi) | ⏳ **gözləyir** |
+| `006-whats-new-targeting.sql` | `whats_new_entries.target_roles` sütunu + `whats_new_dismissals` cədvəli — «Nə Yeni?» jurnalının hədəflənməsi və fərdi rədd sətirləri | ⏳ **gözləyir** |
+| `007-smtp-delivery.sql` | `smtp_config` — ödəniş xatırlatmasının MÜŞTƏRİYƏ e-poçtla çatdırılması (parol AES-256-GCM ilə şifrəli). **003 ilə birlikdə lazımdır:** çatdırılma buradadır, idempotentlik jurnalı (`payment_reminders_log`) isə 003-də | ⏳ **gözləyir** |
 
 > **004 niyə ən vacibidir.** Bu cədvəl olmadan kiosk hadisələri (giriş / fasilə / çıxış)
 > bazaya **ümumiyyətlə düşmür** — `PostgresAttendanceEventLogger` `to_regclass` probu ilə
