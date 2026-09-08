@@ -23,6 +23,28 @@ namespace KompasOS.Core.UseCases;
 /// zəncirinin oxunuşunu sadələşdirir (assertion → repo update → audit hamısı eyni <c>storeId</c>).
 /// </para>
 /// </summary>
+/// <summary>
+/// <b>ƏVƏZLƏNİB (#26) — İSTEHSALAT KONTEYNERİNDƏ QEYDİYYATLI DEYİL.</b>
+///
+/// <para>
+/// «Növbə başlat/bitir» axını REAL olaraq <see cref="MorningCheckInUseCase"/> +
+/// <c>attendance_records</c> cədvəli ilə işləyir: kamera təsdiqi, NTP doğrulaması, gecikmə
+/// hesabı və server möhürü oradadır. Bu sinifin anbarı isə (<c>IShiftStore</c>) yalnız
+/// yaddaşdadır — canlı sxemdə uyğun cədvəl YOXDUR, yəni burada başladılan növbə proses
+/// bağlananda itərdi.
+/// </para>
+///
+/// <para>
+/// <b>Niyə buna ekran YAZILMADI:</b> ikinci «növbə başlat» yolu eyni işçi üçün iki fərqli
+/// vəziyyət yaradardı — biri davamiyyət sətrində, digəri RAM-da. Hansının cərimə hesabına
+/// təsir etdiyi bilinməz olardı. «Ölü use-case»in düzgün həlli həmişə ekran deyil.
+/// </para>
+///
+/// <para>
+/// <b>Niyə silinmədi:</b> <see cref="StoreScope"/> assertion-larının reqressiya testi
+/// buradadır (<c>ShiftStoreScopeTests</c>) və Python paritetinin sənədidir.
+/// </para>
+/// </summary>
 public sealed class ShiftUseCase
 {
     private readonly IServerClock _clock;

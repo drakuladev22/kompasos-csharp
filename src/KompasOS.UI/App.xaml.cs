@@ -932,7 +932,8 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.AttendanceApprovalUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.PermissionApprovalUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.ReturnConfirmationUseCase>();
-                services.AddSingleton<KompasOS.Core.UseCases.ShiftUseCase>();
+                // #26 — `ShiftUseCase` QEYDİYYATDAN ÇIXARILDI: anbarı yalnız yaddaşdadır və
+                // axın `MorningCheckInUseCase` + attendance_records ilə əvəzlənib. Bax sinif başlığı.
                 // `FineCalculationUseCase` SİLİNDİ — bax yuxarıdakı izah (ölü model).
                 services.AddSingleton<KompasOS.Core.UseCases.FineIssuanceUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FineReviewUseCase>();
@@ -942,7 +943,10 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.Interfaces.IFineAppealRepository,
                     KompasOS.Infrastructure.Database.SupabaseFineAppealRepository>();
                 services.AddSingleton<KompasOS.Core.UseCases.FineAppealUseCase>();
-                services.AddSingleton<KompasOS.Core.UseCases.AttendanceReportUseCase>();
+                // #26 — `AttendanceReportUseCase` QEYDİYYATDAN ÇIXARILDI: aylıq davamiyyət
+                // ixracı `MonthlyReportsViewModel`-dədir və ondan zəngindir (dövr seçimi,
+                // çoxlu mağaza, ixrac qeydləri, sabit sütun müqaviləsi). İkinci düymə eyni
+                // ekranda iki «rəsmi» fayl yaradardı — bax sinifin başlığı.
                 services.AddSingleton<KompasOS.Core.UseCases.DeviceRegistrationUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FraudDetectionUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.CanaryRolloutUseCase>();
@@ -1208,6 +1212,13 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Staffing.StaffingPatternViewModel>();
                 // Növbə matrisi (blocker #8): use-case və REAL repozitoriya onsuz da
                 // qeydiyyatdaydı, YALNIZ ekran yox idi.
+                // #26 — işdən çıxma checklist-i: anbar + use-case + ekran (heç biri yox idi).
+                services.AddSingleton<KompasOS.Core.Interfaces.IOffboardingChecklistRepository,
+                                      KompasOS.Infrastructure.Database.SupabaseOffboardingChecklistRepository>();
+                services.AddSingleton<KompasOS.Core.Application.Offboarding.OffboardingChecklistUseCase>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Offboarding.OffboardingViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Offboarding.OffboardingView>();
+
                 // #26 — davranış və fırıldaq konsolu: üç use-case-i (cütlük korrelyasiyası,
                 // davranış bazası, kollyuziya balı) ilk dəfə çağıran ekran.
                 services.AddSingleton<KompasOS.UI.ViewModels.Analytics.FraudConsoleViewModel>();

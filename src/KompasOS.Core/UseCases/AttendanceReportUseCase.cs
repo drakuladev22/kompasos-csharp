@@ -10,6 +10,27 @@ namespace KompasOS.Core.UseCases;
 /// SPEC Faza 3 — Aylıq davamiyyət hesabatı. Excel export ClosedXML ilə,
 /// PDF payslip QuestPDF ilə (Infrastructure-də impl).
 /// </summary>
+/// <summary>
+/// <b>ƏVƏZLƏNİB (#26) — İSTEHSALAT KONTEYNERİNDƏ QEYDİYYATLI DEYİL.</b>
+///
+/// <para>
+/// Aylıq davamiyyət ixracı REAL olaraq <c>MonthlyReportsViewModel.ExportAttendanceAsync</c>
+/// ilə edilir və o, bu sinifdən ZƏNGİNDİR: dövr seçimi (tam ay / sərbəst aralıq), çoxlu
+/// mağaza, ixrac qeydləri (<c>LoadExportNotesAsync</c>), «Saxla» dialoqu və
+/// <c>IMonthlyReportWriter</c>-in sabit sütun müqaviləsi oradadır.
+/// </para>
+///
+/// <para>
+/// <b>Niyə buna İKİNCİ düymə YAZILMADI:</b> eyni ekranda iki «aylıq davamiyyət» faylı
+/// olsaydı, hansının rəsmi sənəd olduğu bilinməz qalardı — mühasibatlıq üçün bu, real
+/// mübahisə mənbəyidir. «Ölü use-case»in düzgün həlli həmişə ekran deyil.
+/// </para>
+///
+/// <para>
+/// <b>Niyə silinmədi:</b> <see cref="StoreScope"/> assertion-unun reqressiya testi buradadır
+/// və Python paritetinin sənədidir.
+/// </para>
+/// </summary>
 public sealed class AttendanceReportUseCase
 {
     private readonly IAttendanceQueryStore _query;

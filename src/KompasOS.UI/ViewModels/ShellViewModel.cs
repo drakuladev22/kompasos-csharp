@@ -291,6 +291,10 @@ public partial class ShellViewModel : ObservableObject
         if (Has(Permission.CanConductPerformanceReview))
             people.Add(new NavItem("performance-reviews", "Performans", "StarCheckOutline"));
 
+        // #26 — işdən çıxma checklist-i. Sənəd axınıdır, «İnsanlar» qrupundadır.
+        if (Has(Permission.CanManageEmployeeDocuments))
+            people.Add(new NavItem("offboarding", "İşdən Çıxma", "AccountOffOutline"));
+
         // #26 — davranış/fırıldaq konsolu. Marşrutla EYNİ şərt: yalnız Root/CEO.
         if (_actor.ActorRole is SystemRole.Root or SystemRole.Ceo)
             people.Add(new NavItem("fraud-console", "Fırıldaq Konsolu", "AccountSearchOutline"));

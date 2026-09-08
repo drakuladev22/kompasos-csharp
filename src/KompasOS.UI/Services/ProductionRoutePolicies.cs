@@ -201,6 +201,11 @@ public static class ProductionRoutePolicies
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
 
+        // #26 — işdən çıxma checklist-i. HR sənəd axınıdır, ona görə eyni bayraq
+        // (`can_manage_employee_documents`); use-case özü AllStores tələb edir.
+        new("offboarding", typeof(Views.Offboarding.OffboardingView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageEmployeeDocuments)),
+
         // #26 — davranış və fırıldaq konsolu. Qapı ROL-ƏSASLIDIR (Root/CEO), bayraq deyil:
         // kataloqda bu analitikaya uyğun bayraq YOXDUR. `can_view_operator_performance` adı
         // ilə kamera operatoruna aiddir və sxemdə operator atribusiyası saxlanmır — uyğun

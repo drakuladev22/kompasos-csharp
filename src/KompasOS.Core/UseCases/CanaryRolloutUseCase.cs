@@ -10,6 +10,28 @@ namespace KompasOS.Core.UseCases;
 /// SPEC V2 — Canary rollout + rollback.
 /// Yeni versiya YALNIZ seçilmiş tenant-lara göndərilir; problem çıxarsa əvvəlki versiyaya geri qayıdış.
 /// </summary>
+/// <summary>
+/// <b>VENDOR İNFRASTRUKTURU GÖZLƏYİR (#26) — istehsalatda ekranı YOXDUR.</b>
+///
+/// <para>
+/// Canary rollout VENDOR tərəfin əməliyyatıdır: versiyanı bir neçə müştəriyə açıb nəticəni
+/// izləmək. Müştəri tərəfdə isə məcburi yeniləmə əmri artıq İŞLƏYİR — Master paneldəki
+/// «Yeniləmə yayımı» ekranı <c>ITenantUpdatePublisher</c> ilə manifesti müştərinin öz
+/// bazasına yazır və <c>AutoUpdateWorker</c> onu tətbiq edir.
+/// </para>
+///
+/// <para>
+/// <b>Niyə buna ayrıca ekran YAZILMADI:</b> versiya reyestri (<c>IAppVersionStore</c>) hazırda
+/// yalnız yaddaşdadır — vendor DB-si (<c>app_versions</c>) qoşulmayıb. Ekran yazsaydıq,
+/// «yayımlandı» yazan, lakin proses bağlananda hər şeyi itirən bir səth yaranardı: bu, heç
+/// bir ekrandan pisdir, çünki əməliyyatçı yayımın getdiyinə inanardı.
+/// </para>
+///
+/// <para>
+/// <b>Nə lazımdır:</b> vendor Postgres bağlantısı + <c>IAppVersionStore</c>-un real
+/// implementasiyası. Ondan sonra bu use-case dəyişmədən ekrana bağlana bilər.
+/// </para>
+/// </summary>
 public sealed class CanaryRolloutUseCase
 {
     private readonly IAppVersionStore _versions;
