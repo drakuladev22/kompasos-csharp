@@ -3,13 +3,39 @@ using System.Collections.Generic;
 
 namespace KompasOS.Core.Domain.Support;
 
-/// <summary>SPEC bölmə 8 — CHAT-1: bir ünvan, iki kanal (texniki / daxili).</summary>
+/// <summary>
+/// SPEC bölmə 8 — CHAT-1: bir ünvan, ÜÇ marşrut.
+///
+/// <para>
+/// <b>Marşrut «kimə yazıram» sualının cavabıdır</b> və mövzu mətnindən DEYİL, ayrıca
+/// sahədən oxunur: süzgəc, icazə qapısı və hesabat sərbəst mətnə söykənə bilməz.
+/// </para>
+/// </summary>
 public enum SupportChannel
 {
     /// <summary>İşçi → hazırlayıcı (Telegram-a çıxır).</summary>
     Technical = 0,
+
     /// <summary>İşçi → şirkətin öz CEO/Admin/HR-ı (Telegram-a çıxmır).</summary>
     Internal = 1,
+
+    /// <summary>
+    /// Filial → FİLİAL. Mağazalar bir-biri ilə birbaşa yazışır (məsələn mal ötürülməsi,
+    /// növbə əvəzlənməsi, çatışmayan avadanlıq).
+    ///
+    /// <para>
+    /// <b>Niyə ayrı kanal, adi «daxili müraciət» DEYİL:</b> daxili kanalın ünvanı
+    /// şirkət mərkəzidir (CEO/Admin/HR) — orada hər filial yazışması mərkəzin qutusunu
+    /// doldurardı və iki filialın öz aralarındakı sual görünməz olardı. Ayrı kanal həm
+    /// ünvanı, həm də görünürlüyü dəqiqləşdirir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Telegram-a ÇIXMIR:</b> bu, şirkətdaxili trafikdir; hazırlayıcının qrupuna
+    /// düşməsi həm lazımsız, həm də məlumat sızmasıdır.
+    /// </para>
+    /// </summary>
+    Branch = 2,
 }
 
 public static class SupportChannelExtensions
@@ -21,19 +47,40 @@ public static class SupportChannelExtensions
     {
         SupportChannel.Technical => "Texniki Dəstək",
         SupportChannel.Internal => "Daxili Müraciətlər",
+        SupportChannel.Branch => "Filiallar Arası",
         _ => c.ToString(),
     };
+
+    /// <summary>
+    /// Bu kanal HƏDƏF FİLİAL tələb edirmi. <c>true</c> olanda həm use-case, həm də DB
+    /// CHECK-i (<c>chk_support_branch_target</c>) hədəfsiz sətri rədd edir.
+    /// </summary>
+    public static bool RequiresTargetStore(this SupportChannel c) => c == SupportChannel.Branch;
 }
 
 /// <summary>SPEC — support_tickets.status DB CHECK ilə eyni.</summary>
 public enum SupportTicketStatus
 {
     Open = 0,
-    /// <summary>İşçidən əlavə məlumat gözlənilir.</summary>
+
+    /// <summary>
+    /// İşçidən əlavə məlumat gözlənilir. <b>DB qarşılığı <c>WAITING_CUSTOMER</c>-dır</b>,
+    /// «WAITING» DEYİL — kod uzun müddət `'WAITING'` yazırdı və `ticket_status` enum-unda
+    /// belə etiket olmadığı üçün HƏR status dəyişikliyi 22P02 ilə düşürdü.
+    /// </summary>
     Waiting = 1,
+
     /// <summary>Cavablanıb, etiraz pəncərəsi işləyir.</summary>
     Resolved = 2,
+
     Closed = 3,
+
+    /// <summary>
+    /// Dəstək üzərində İŞLƏYİR. Sxemdə (<c>IN_PROGRESS</c>) əvvəldən vardı, domendə isə
+    /// YOX idi — nəticədə bu statusda olan hər bilet oxunanda
+    /// <c>NotSupportedException</c> atılırdı və söhbət ümumiyyətlə açılmırdı.
+    /// </summary>
+    InProgress = 4,
 }
 
 public static class SupportTicketStatusExtensions
@@ -79,7 +126,11 @@ public sealed record SupportThread(
     Guid? OpenedBy = null,
     bool IsUrgent = false,
     int UnreadFromDeveloper = 0,
-    int UnreadFromStaff = 0)
+    int UnreadFromStaff = 0,
+    /// <summary>Danışığı başladan filial — <see cref="SupportChannel.Branch"/>-də məcburi.</summary>
+    Guid? FromStoreId = null,
+    /// <summary>Hədəf filial — YALNIZ <see cref="SupportChannel.Branch"/>-də dolu olur.</summary>
+    Guid? ToStoreId = null)
 {
     public bool IsOpen => Status.IsOpen();
     public SupportMessage? LastMessage => Messages.Count > 0 ? Messages[^1] : null;

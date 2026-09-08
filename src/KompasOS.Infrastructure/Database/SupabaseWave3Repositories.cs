@@ -551,7 +551,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         await using var cmd = new NpgsqlCommand(
             @"SELECT id FROM kompasos.support_tickets
               WHERE tenant_id = @tenant AND opened_by = @opener
-                AND channel = @channel AND status <> 'CLOSED'
+                AND channel = @channel::kompasos.support_channel
+                AND status <> 'CLOSED'::kompasos.ticket_status
               ORDER BY created_at DESC LIMIT 1", conn);
         cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@opener", NpgsqlDbType.Uuid).Value = openedBy;
@@ -572,7 +573,9 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         await using var cmd = new NpgsqlCommand(
             @"INSERT INTO kompasos.support_tickets
                 (id, tenant_id, opened_by, subject, channel, is_urgent, status)
-              VALUES (@id, @tenant, @opener, @subject, @channel, @urgent, 'OPEN')", conn);
+              VALUES (@id, @tenant, @opener, @subject,
+                      @channel::kompasos.support_channel, @urgent,
+                      'OPEN'::kompasos.ticket_status)", conn);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = ticketId;
         cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@opener", NpgsqlDbType.Uuid).Value = openedBy;
@@ -599,7 +602,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
     /// sətiriçi SQL-i yalnız canlı bazada görmək mümkün idi.
     /// </summary>
     internal const string SelectThreadHeadSql =
-        @"SELECT tenant_id, opened_by, subject, channel, is_urgent, status, created_at
+        @"SELECT tenant_id, opened_by, subject, channel, is_urgent, status, created_at,
+                 from_store_id, to_store_id
               FROM kompasos.support_tickets
               WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)";
 
@@ -623,6 +627,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         SupportChannel channel = SupportChannel.Technical;
         Guid? openedBy = null;
         bool urgent = false;
+        Guid? fromStoreId = null;
+        Guid? toStoreId = null;
 
         await using (var head = new NpgsqlCommand(SelectThreadHeadSql, conn))
         {
@@ -637,6 +643,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
             urgent = r.GetBoolean(4);
             status = StatusFromDb(r.GetString(5));
             createdAt = r.GetFieldValue<DateTimeOffset>(6);
+            fromStoreId = r.IsDBNull(7) ? (Guid?)null : r.GetGuid(7);
+            toStoreId = r.IsDBNull(8) ? (Guid?)null : r.GetGuid(8);
         }
 
         var messages = new List<SupportMessage>();
@@ -660,7 +668,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         }
         return new SupportThread(
             TicketId: ticketId, Subject: subject, Status: status, CreatedAt: createdAt,
-            Messages: messages, Channel: channel, OpenedBy: openedBy, IsUrgent: urgent);
+            Messages: messages, Channel: channel, OpenedBy: openedBy, IsUrgent: urgent,
+            FromStoreId: fromStoreId, ToStoreId: toStoreId);
     }
 
     public async Task AppendMessageAsync(Guid messageId, Guid ticketId, Guid? senderId, string body,
@@ -693,7 +702,7 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"UPDATE kompasos.support_tickets
-              SET status = @status, updated_at = @at
+              SET status = @status::kompasos.ticket_status, updated_at = @at
               WHERE id = @id", conn);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = ticketId;
         cmd.Parameters.Add("@status", NpgsqlDbType.Text).Value = StatusToDb(status);
@@ -721,18 +730,31 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
     {
         SupportChannel.Technical => "TECHNICAL",
         SupportChannel.Internal => "INTERNAL",
+        SupportChannel.Branch => "BRANCH",
         _ => throw new ArgumentOutOfRangeException(nameof(c), c, "Naməlum kanal."),
     };
     private static SupportChannel ChannelFromDb(string s) => s.Trim().ToUpperInvariant() switch
     {
         "TECHNICAL" => SupportChannel.Technical,
         "INTERNAL" => SupportChannel.Internal,
+        "BRANCH" => SupportChannel.Branch,
         _ => throw new NotSupportedException($"Naməlum kanal DB-dən: {s}"),
     };
+    // ─────────────────────────────────────────────────────────────────────────
+    // STATUS LÜĞƏTİ — `kompasos.ticket_status` enum-u ilə HƏRFİ-HƏRFİNƏ eyni.
+    //
+    // NƏ SINMIŞDI: kod `'WAITING'` yazırdı, enum isə yalnız
+    // `OPEN, IN_PROGRESS, WAITING_CUSTOMER, CLOSED, RESOLVED` daşıyır. Nəticə:
+    //   • hər «məlumat gözlənilir» keçidi 22P02 ilə düşürdü — status heç dəyişmirdi;
+    //   • DB-də `IN_PROGRESS` və ya `WAITING_CUSTOMER` olan bilet OXUNANDA
+    //     `NotSupportedException` atılırdı, yəni söhbət ümumiyyətlə açılmırdı.
+    // Axın hər İKİ istiqamətdə sınıq idi.
+    // ─────────────────────────────────────────────────────────────────────────
     private static string StatusToDb(SupportTicketStatus s) => s switch
     {
         SupportTicketStatus.Open => "OPEN",
-        SupportTicketStatus.Waiting => "WAITING",
+        SupportTicketStatus.InProgress => "IN_PROGRESS",
+        SupportTicketStatus.Waiting => "WAITING_CUSTOMER",
         SupportTicketStatus.Resolved => "RESOLVED",
         SupportTicketStatus.Closed => "CLOSED",
         _ => throw new ArgumentOutOfRangeException(nameof(s), s, "Naməlum status."),
@@ -740,7 +762,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
     private static SupportTicketStatus StatusFromDb(string s) => s.Trim().ToUpperInvariant() switch
     {
         "OPEN" => SupportTicketStatus.Open,
-        "WAITING" => SupportTicketStatus.Waiting,
+        "IN_PROGRESS" => SupportTicketStatus.InProgress,
+        "WAITING_CUSTOMER" => SupportTicketStatus.Waiting,
         "RESOLVED" => SupportTicketStatus.Resolved,
         "CLOSED" => SupportTicketStatus.Closed,
         _ => throw new NotSupportedException($"Naməlum status DB-dən: {s}"),

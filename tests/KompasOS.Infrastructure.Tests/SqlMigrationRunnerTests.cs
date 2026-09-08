@@ -120,6 +120,7 @@ public class SqlMigrationRunnerTests
                 "005-vendor-license-chain.sql", "006-whats-new-targeting.sql",
                 "007-smtp-delivery.sql",
                 "008-rls-master-branch.sql",
+                "009-support-branch-channel.sql",
             },
             names);
 

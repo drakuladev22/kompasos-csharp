@@ -219,13 +219,29 @@ public sealed class SelectedColumnsExistInSchemaTests
                 }
             }
 
-            // ALTER TABLE kompasos.x ADD COLUMN [IF NOT EXISTS] y …
+            // ALTER TABLE kompasos.x ADD COLUMN [IF NOT EXISTS] y …, ADD COLUMN … z …;
+            //
+            // Bir ifadədə BİR NEÇƏ sütun ola bilər (vergüllə ayrılmış). Əvvəlki naxış
+            // `ALTER TABLE`-dan dərhal sonra GƏLƏN tək `ADD COLUMN`-u tuturdu, ona görə
+            // eyni ifadədəki ikinci sütun sxemdə YOXMUŞ kimi görünürdü. Yalançı xəta bu
+            // testi tamamilə mənasızlaşdırır: operator onu «yenə səhv siqnal» sayıb
+            // baxmamağa öyrəşir və REAL 42703 də həmin siyahıda itir.
+            //
+            // Ona görə əvvəlcə ifadənin GÖVDƏSİ ayrılır, sonra gövdə daxilində hər
+            // `ADD COLUMN` bəndi ayrıca oxunur.
             foreach (Match m in Regex.Matches(
                          sql,
-                         @"ALTER\s+TABLE\s+kompasos\.(?<table>[a-z_][a-z0-9_]*)\s+ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?(?<c>[a-z_][a-z0-9_]*)",
+                         @"ALTER\s+TABLE\s+kompasos\.(?<table>[a-z_][a-z0-9_]*)(?<body>[^;]*);",
                          RegexOptions.Singleline | RegexOptions.IgnoreCase))
             {
-                Ensure(map, m.Groups["table"].Value).Add(m.Groups["c"].Value);
+                var altered = Ensure(map, m.Groups["table"].Value);
+                foreach (Match col in Regex.Matches(
+                             m.Groups["body"].Value,
+                             @"ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?(?<c>[a-z_][a-z0-9_]*)",
+                             RegexOptions.Singleline | RegexOptions.IgnoreCase))
+                {
+                    altered.Add(col.Groups["c"].Value);
+                }
             }
 
             // CREATE [OR REPLACE] VIEW kompasos.v_x … AS SELECT … ;
