@@ -62,7 +62,12 @@ public sealed class PaymentRemindersUseCase
     /// defolt tətbiq olunur.
     /// </para>
     /// </summary>
-    internal static IReadOnlyList<int> ParseOffsets(string? raw)
+    /// <remarks>
+    /// <b>Niyə <c>public</c>:</b> ödənişlər ekranı EYNİ cədvəli göstərir. Ekran öz
+    /// parse-ını yazsaydı, iki fərqli oxu yaranardı və istifadəçi «-7,x,3» kimi qismən
+    /// səhv dəyərdə ekranda bir cədvəl, planlayıcıda BAŞQA cədvəl görərdi.
+    /// </remarks>
+    public static IReadOnlyList<int> ParseOffsets(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return DefaultOffsetDays;
 

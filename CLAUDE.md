@@ -513,8 +513,11 @@ Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
    `Requires=Postgres` trait-li testləri qaçırır. `Requires=KompasosSchema` trait-lilər isə
    production sxemasını tələb edir — onlar yalnız real dev DSN (`KOMPASOS_TEST_PG_DSN`
    sirri) veriləndə işə düşür.
-8. **Ödəniş xatırlatmaları (`PaymentRemindersUseCase`)** — məntiq və testləri var, LAKİN
-   axın tam bağlı deyil: `TenantBilling` mənbəyi yoxdur, `IReminderSender`-in yeganə
-   implementasiyası log-a yazır və `ISentReminderLog` `kompasos.payment_reminders_log`
-   cədvəlini tələb edir (miqrasiya 003 hələ tətbiq olunmayıb). Planlayıcı QƏSDƏN yazılmayıb —
-   yarımçıq axını işə salmaq «göndərildi» illüziyası yaradardı.
+8. ~~**Ödəniş xatırlatmaları**~~ — **ZƏNCİR BAĞLANDI** (#17/#30/#31). Mənbə
+   (`SupabaseTenantBillingSource` → `v_license_payment_reminders`), planlayıcı
+   (`PaymentReminderWorker`, gündə bir dəfə / 6 saatlıq tik), göndərici zənciri
+   (jurnal → Telegram → **SMTP**) və `payments` ekranı (`can_manage_license`) mövcuddur.
+   **QALAN OPERATOR İŞİ — İKİ MİQRASİYA:** `003-db-switch-and-reminders.sql`
+   (`payment_reminders_log`, idempotentlik) və `007-smtp-delivery.sql` (`smtp_config`,
+   şifrəli parol). İkisi də tətbiq olunana qədər davranış FAIL-LOUD-dur: planlayıcı günü
+   möhürləmir və ekran səbəbi olduğu kimi göstərir — «göndərildi» illüziyası yaranmır.

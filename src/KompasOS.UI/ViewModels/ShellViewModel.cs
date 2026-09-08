@@ -283,6 +283,11 @@ public partial class ShellViewModel : ObservableObject
         if (Has(Permission.CanViewWhatsNew) || Has(Permission.CanPublishWhatsNew))
             system.Add(new NavItem("whats-new", "Nə Yeni?", "NewBox"));
 
+        // #17/#30 — ödənişlər. Marşrutla EYNİ şərt; «Sistem» qrupundadır, çünki lisenziya
+        // və onun ödənişi gündəlik mağaza işi deyil, quraşdırmanın özünə aiddir.
+        if (Has(Permission.CanManageLicense))
+            system.Add(new NavItem("payments", "Ödənişlər", "CashMultiple"));
+
         // #61 — sahə hesabatları (mağaza auditi + insident). Gündəlik əməliyyat işidir.
         if (Has(Permission.CanConductStoreAudit))
             daily.Add(new NavItem("field-reports", "Sahə Hesabatları", "ClipboardAlertOutline"));

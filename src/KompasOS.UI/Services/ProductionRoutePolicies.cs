@@ -201,6 +201,13 @@ public static class ProductionRoutePolicies
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
 
+        // #17/#30 — ödənişlər və xatırlatma kanalı. `can_manage_license` ROOT_ONLY-dir:
+        // ekran müştərilərin əlaqə ünvanlarını və lisenziya ödəniş vəziyyətini göstərir,
+        // üstəlik oradan REAL məktub göndərilir. «Görmək = səlahiyyət» qaydası burada
+        // ikiqat çəkir, çünki səhv adam «göndər» düyməsinə basa bilməməlidir.
+        new("payments", typeof(Views.Payments.PaymentsView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageLicense)),
+
         // #26 — işdən çıxma checklist-i. HR sənəd axınıdır, ona görə eyni bayraq
         // (`can_manage_employee_documents`); use-case özü AllStores tələb edir.
         new("offboarding", typeof(Views.Offboarding.OffboardingView),

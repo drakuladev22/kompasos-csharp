@@ -46,12 +46,10 @@ public sealed class EveryPermissionFlagIsEnforcedTests
                 + "lakin nə aqreqat, nə port, nə də use-case yazılıb. Bayraq tətbiq oluna bilməz, "
                 + "çünki tətbiq ediləcək əməliyyat mövcud deyil. LAZIMDIR: azadetmə aqreqatı + port + ekran.",
 
-            ["CanManageLicense"] =
-                "Lisenziya idarəsi VENDOR tərəfdədir (Master License Panel) və oraya giriş "
-                + "`IMasterAuthGuard` + mTLS sertifikatı ilə qorunur — müştəri bazasındakı icazə "
-                + "flag-i ilə yox. Müştəri tərəfdə lisenziya YALNIZ OXUNUR (`license_tenants`), "
-                + "yazma səthi yoxdur. LAZIMDIR: bayraq ya master aktor modelinə köçürülməli, "
-                + "ya da kataloqdan çıxarılmalıdır.",
+            // `CanManageLicense` BU SİYAHIDAN ÇIXARILDI (#17): `payments` marşrutu və
+            // «Ödənişlər» menyu elementi məhz bu bayraqla qorunur. Əvvəlki qeyd doğru idi —
+            // lisenziya YAZMA səthi vendor tərəfdədir — lakin müştəri tərəfdəki OXU səthi
+            // (kimin ödənişi gecikib, əlaqə ünvanı nədir) həssasdır və bayraq tələb edir.
 
             ["CanManagePermissions"] =
                 "İcazə verilməsi/alınması `PermissionGuard.CanGrant` + hardlock pillələri ilə "

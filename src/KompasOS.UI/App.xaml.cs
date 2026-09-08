@@ -898,12 +898,22 @@ public partial class App : Application
                 // xatırlatmanın təkrar göndərilməsi demək idi (idempotentlik pozulurdu).
                 services.AddSingleton<KompasOS.Core.UseCases.ISentReminderLog, KompasOS.Infrastructure.Database.SupabaseSentReminderLog>();
                 services.AddSingleton<KompasOS.Infrastructure.Notifications.LogReminderSender>();
+                // #30/#31 — GÖNDƏRİCİ ZƏNCİRİ: jurnal (audit izi) → Telegram (sahibkarın
+                // kanalı) → SMTP (MÜŞTƏRİNİN əlaqə ünvanı). Sıra qəsdəndir: SMTP sınsa belə
+                // hadisə artıq jurnalda və Telegram-dadır. Əvvəl zəncir Telegram-da bitirdi,
+                // yəni `ReminderMessage.ContactEmail` daşınır, LAKİN heç vaxt işlədilmirdi —
+                // müştəri heç bir xatırlatma almırdı.
                 services.AddSingleton<KompasOS.Core.UseCases.IReminderSender>(sp =>
-                    new KompasOS.Infrastructure.Notifications.TelegramReminderSender(
-                        sp.GetRequiredService<KompasOS.Infrastructure.Notifications.LogReminderSender>(),
-                        sp.GetRequiredService<KompasOS.Core.Interfaces.ITelegramSupportBot>(),
-                        sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
-                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Notifications.TelegramReminderSender>>()));
+                    new KompasOS.Infrastructure.Notifications.SmtpReminderSender(
+                        new KompasOS.Infrastructure.Notifications.TelegramReminderSender(
+                            sp.GetRequiredService<KompasOS.Infrastructure.Notifications.LogReminderSender>(),
+                            sp.GetRequiredService<KompasOS.Core.Interfaces.ITelegramSupportBot>(),
+                            sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
+                            sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Notifications.TelegramReminderSender>>()),
+                        sp.GetRequiredService<KompasOS.Infrastructure.Notifications.ISmtpCredentialsSource>(),
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IAmbientTenantContext>(),
+                        sp.GetRequiredService<KompasOS.Core.Domain.Policies.ISystemLimits>(),
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Notifications.SmtpReminderSender>>()));
                 // SWAP: digest abunəlikləri + metrikləri — metriklər yalnız real DB-dən mənalıdır.
                 services.AddSingleton<KompasOS.Core.UseCases.IExecutiveDigestRepository, KompasOS.Infrastructure.Database.SupabaseExecutiveDigestRepository>();
                 services.AddSingleton<KompasOS.Core.UseCases.IDigestMetricProvider, KompasOS.Infrastructure.Database.SupabaseDigestMetricProvider>();
@@ -924,6 +934,29 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.FineManagementUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.OvertimeTrackingUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.PaymentRemindersUseCase>();
+
+                // #30 — xatırlatma zəncirinin İLK halqası. Bu mənbə yox idi, ona görə
+                // `PaymentRemindersUseCase`-i çağıran heç nə yazıla bilmirdi (CLAUDE.md §10).
+                services.AddSingleton<KompasOS.Core.Interfaces.ITenantBillingSource,
+                                      KompasOS.Infrastructure.Database.SupabaseTenantBillingSource>();
+
+                // #31 — SMTP anbarı BİR nüsxədir və İKİ portu daşıyır: ekran (parolsuz) və
+                // göndərici (parolu deşifrə edən). İki ayrı nüsxə `_tableExists` keşini
+                // ikiləşdirər və eyni sual iki dəfə DB-yə gedərdi.
+                services.AddSingleton<KompasOS.Infrastructure.Database.SupabaseSmtpConfigRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.ISmtpSettingsSource>(sp =>
+                    sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseSmtpConfigRepository>());
+                services.AddSingleton<KompasOS.Infrastructure.Notifications.ISmtpCredentialsSource>(sp =>
+                    sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseSmtpConfigRepository>());
+                services.AddSingleton<KompasOS.Core.Interfaces.ISmtpTestSender,
+                                      KompasOS.Infrastructure.Notifications.SmtpTestSender>();
+
+                services.AddSingleton<KompasOS.UI.ViewModels.Payments.PaymentsViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Payments.PaymentsView>();
+
+                // #30 — GÜNDƏLİK PLANLAYICI. Əvvəl QƏSDƏN yazılmamışdı, çünki müştəri
+                // siyahısının mənbəyi yox idi; mənbə yazıldıqdan sonra o səbəb qalxdı.
+                services.AddHostedService<KompasOS.Infrastructure.Notifications.PaymentReminderWorker>();
                 services.AddSingleton<KompasOS.Core.UseCases.ExecutiveDigestUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.MultiStoreBenchmarkUseCase>();
 

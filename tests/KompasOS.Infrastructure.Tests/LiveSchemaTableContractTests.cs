@@ -92,6 +92,14 @@ public class LiveSchemaTableContractTests
                 + "boş siyahı «qeyd yoxdur» kimi oxunardı. DDL HAZIRDIR — "
                 + "installer/migrations/006-whats-new-targeting.sql. "
                 + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
+            ["kompasos.smtp_config"] =
+                "#31: ödəniş xatırlatmasının MÜŞTƏRİYƏ çatdırılma kanalı (SMTP host/port/parol). "
+                + "Parol AES-256-GCM ilə şifrəlidir, ona görə `system_limits`-də yox, ayrıca "
+                + "cədvəldədir (o cədvəl Root panelində açıq göstərilir). "
+                + "SupabaseSmtpConfigRepository cədvəl yoxdursa AÇIQ NotSupportedException atır — "
+                + "sükutla «quraşdırılmayıb» demək operatoru miqrasiyanın tətbiq edilmədiyindən "
+                + "xəbərsiz qoyardı. DDL HAZIRDIR — installer/migrations/007-smtp-delivery.sql. "
+                + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
             ["kompasos.payment_reminders_log"] =
                 "T-07: yalnız v_license_payment_reminders VIEW-u var, o isə göndəriş faktını saxlaya bilmir. "
                 + "SupabaseSentReminderLog NotSupportedException atır — təkrar/itmiş xatırlatma riski gizlədilmir. "

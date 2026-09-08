@@ -78,6 +78,9 @@ public static class SystemLimitUsage
         SystemLimitKey.AuditLogDefaultPageSize,
         SystemLimitKey.AuditLogMaxPageSize,
         SystemLimitKey.LicensePaymentReminderOffsetDays,
+        // #31 — SMTP göndəriş taymautu. `SmtpMailer.ResolveTimeoutAsync` oxuyur; e-poçt
+        // kanalı yazılana qədər açar elan olunmuşdu, lakin heç kim ona baxmırdı.
+        SystemLimitKey.EmailSmtpTimeoutSeconds,
 
         // #55 — Master/Vendor dəstək panelinin SLA hədləri (kodda 4/24 idi, DB-də 24/72).
         SystemLimitKey.SupportFirstResponseSlaHours,
