@@ -119,6 +119,7 @@ public class SqlMigrationRunnerTests
                 // `vendor.enforce_vendor_append_only()`-dən asılıdır, ona görə SONDA.
                 "005-vendor-license-chain.sql", "006-whats-new-targeting.sql",
                 "007-smtp-delivery.sql",
+                "008-rls-master-branch.sql",
             },
             names);
 

@@ -52,22 +52,21 @@ public sealed class NoUndocumentedInMemoryProductionAdaptersTests
                 + "başlayanda sıfırlanması qəbul edilir: DB tərəfdə store_pin_throttle ayrıca qat kimi işləyir.",
             ["InMemoryShiftConflictNotifier"] =
                 "Bildirişçi — heç nə SAXLAMIR, yalnız log-a yazır. Növbə münaqişəsi ekranda onsuz da görünür.",
+            // ÜÇ SƏTİR SİLİNDİ (backend audit) — həmin adapterlər ARTIQ istehsalatda deyil:
+            //   • InMemorySecurityEventRecorder → SupabaseSecurityEventRecorder
+            //   • InMemoryFlagHolderCounter     → SupabaseFlagHolderCounter
+            //   • InMemoryPluginSignatureVerifier → HmacPluginSignatureVerifier / fail-closed
+            // SONUNCUSUNUN ƏSASLANDIRMASI YANLIŞ İDİ: «açıq şəkildə yoxlanılmadı qaytarır»
+            // yazılmışdı, əslində isə paket faylı mövcud olduqda HƏMİŞƏ `Verified=true`
+            // qaytarırdı. Yanlış sənədləşmə boşluğu qapının arxasında gizlətmişdi — ona görə
+            // bu siyahıya sətir əlavə edərkən adapterin KODU oxunmalıdır, adı yox.
             ["InMemoryShiftSwapNotifier"] =
                 "Bildirişçi — heç nə saxlamır. E-poçt/Telegram kanalı qoşulanda bu adapter əvəzlənəcək.",
             ["InMemoryDeadlockGuardNotifier"] =
                 "Bildirişçi — heç nə saxlamır; deadlock hadisəsi audit sətrində qalır.",
-            ["InMemorySecurityEventRecorder"] =
-                "Təhlükəsizlik hadisəsi ƏSAS etibarilə audit log-a yazılır (SupabaseAuditLog); "
-                + "bu adapter yalnız proses-daxili sayğacdır və audit izini ƏVƏZ ETMİR.",
-            ["InMemoryFlagHolderCounter"] =
-                "Dual-control deadlock qapısının ANLIQ sayğacı — hər yoxlamada yenidən hesablanır, "
-                + "saxlanılan vəziyyət uzunömürlü deyil.",
             ["InMemoryWorkModeScheduleReader"] =
                 "Seed edilməmiş iş rejimi üçün null qaytaran FALLBACK — real cədvəl work_modes-dur "
                 + "və o, ayrıca oxunur. Burada saxlanılan heç bir istifadəçi datası yoxdur.",
-            ["InMemoryPluginSignatureVerifier"] =
-                "İmza yoxlaması sertifikat zənciri gələnə qədər PLASEBO deyil, açıq şəkildə "
-                + "'yoxlanılmadı' qaytarır; plugin idarəsi bunu ekranda göstərir.",
             ["InMemoryShiftStore"] =
                 "Növbə başlat/bitir + handoff qeydi. Canlı sxemdə uyğun cədvəl yoxdur "
                 + "(shift_handoff_notes yalnız qeyd saxlayır) — bax App.xaml.cs-dəki izah.",

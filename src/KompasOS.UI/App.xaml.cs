@@ -606,12 +606,20 @@ public partial class App : Application
                 // "deadlock"-a düşür (heç kim heç nəyi təsdiq edə bilmir). Guard bloklamır —
                 // XƏBƏRDARLIQ verir və audit/security event yazır (tenant qurulmasının ilk
                 // anında təsdiqçi olmur, sərt bloklama quraşdırmanı mümkünsüz edərdi).
+                // SWAP (backend audit): `InMemoryFlagHolderCounter` istehsalatda HƏMİŞƏ 0
+                // qaytarırdı — onun sayğacını dolduran `SetHolderCount` yalnız testlərdən
+                // çağırılır. Nəticədə deadlock guard hər dəfə «daşıyıcı yoxdur» görürdü:
+                // xəbərdarlıq həqiqi vəziyyətə deyil, boş RAM lüğətinə əsaslanırdı və
+                // audit sətrinə YANLIŞ sayğac düşürdü.
                 services.AddSingleton<KompasOS.Core.UseCases.IFlagHolderCounter,
-                    KompasOS.Infrastructure.Database.InMemoryFlagHolderCounter>();
+                    KompasOS.Infrastructure.Database.SupabaseFlagHolderCounter>();
                 services.AddSingleton<KompasOS.Core.UseCases.IDeadlockGuardNotifier,
                     KompasOS.Infrastructure.Database.InMemoryDeadlockGuardNotifier>();
+                // SWAP (backend audit): təhlükəsizlik hadisələri RAM növbəsinə yazılırdı,
+                // yəni `kompasos.security_events` cədvəli əbədi boş qalır və proses
+                // bağlananda hadisələr itirdi. Təhlükəsizlik izi məhz davamlı olmalıdır.
                 services.AddSingleton<KompasOS.Core.UseCases.ISecurityEventRecorder,
-                    KompasOS.Infrastructure.Database.InMemorySecurityEventRecorder>();
+                    KompasOS.Infrastructure.Database.SupabaseSecurityEventRecorder>();
                 services.AddSingleton<KompasOS.Core.UseCases.DualControlDeadlockGuardUseCase>();
 
                 // Fövqəladə giriş (break-glass) — bütün adminlər kilidlənəndə yeganə yol.
@@ -814,7 +822,26 @@ public partial class App : Application
                     sp.GetRequiredService<KompasOS.Infrastructure.Database.SupabaseTelegramConfigRepository>());
                 // SWAP: quraşdırılmış plugin siyahısı — restart-dan sonra da qalmalıdır.
                 services.AddSingleton<KompasOS.Core.Interfaces.IPluginRegistry, KompasOS.Infrastructure.Database.SupabasePluginRegistry>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IPluginSignatureVerifier, KompasOS.Infrastructure.Database.InMemoryPluginSignatureVerifier>();
+                // TƏHLÜKƏSİZLİK DÜZƏLİŞİ (backend audit): əvvəl burada
+                // `InMemoryPluginSignatureVerifier` qeydiyyatlı idi və o, paket faylı MÖVCUD
+                // olduğu halda HƏMİŞƏ `Verified=true` qaytarır (öz sənədi «test/dev üçündür»
+                // deyir). Plugin isə — sihirbazın öz banneri ilə — «sistemin ROOT icazələri
+                // ilə işləyəcək». Yəni imzasız, istənilən paket istehsalatda qəbul olunurdu.
+                //
+                // İndi açar varsa REAL HMAC yoxlayıcısı, yoxdursa HƏR paketi RƏDD edən
+                // fail-closed yoxlayıcı qoşulur. Sükutla «doğrulandı» demək variantı
+                // TAMAMİLƏ çıxarılıb: imza yoxlaması ya işləyir, ya da qapı bağlıdır.
+                services.AddSingleton<KompasOS.Core.Interfaces.IPluginSignatureVerifier>(sp =>
+                {
+                    var key = Environment.GetEnvironmentVariable(
+                        KompasOS.Infrastructure.Database.PluginSignatureKey.EnvVar);
+                    if (!string.IsNullOrWhiteSpace(key))
+                        return new KompasOS.Infrastructure.Database.HmacPluginSignatureVerifier(key);
+
+                    return new KompasOS.Infrastructure.Database.UnavailablePluginSignatureVerifier(
+                        sp.GetRequiredService<ILogger<
+                            KompasOS.Infrastructure.Database.UnavailablePluginSignatureVerifier>>());
+                });
                 // SWAP: `erp_servers` çoxserverli 1C konnektorunun MƏNBƏYİDİR — RAM-da olması
                 // hər açılışda bütün ERP server konfiqurasiyalarının itməsi demək idi.
                 services.AddSingleton<KompasOS.Core.Interfaces.IErpServerRepository, KompasOS.Infrastructure.Database.SupabaseErpServerRepository>();
@@ -933,6 +960,15 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.SyncConflictsUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FineManagementUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.OvertimeTrackingUseCase>();
+                // QEYDİYYATSIZ İDİ (backend audit): `EmployeeSelfServiceActions` konstruktorda
+                // `OpenShiftMarketUseCase` tələb edir; qeydiyyat olmadığı üçün MS.DI onu HƏLL EDƏ
+                // BİLMİRDİ və `GetService<IEmployeeSelfServiceActions>()` null QAYTARMIR —
+                // `InvalidOperationException` ATIR. İstisna `KioskShellViewModel`-də ana ekranın
+                // yüklənməsindən ƏVVƏL baş verirdi, ona görə satıcının kiosk ekranındakı BÜTÜN
+                // kartlar boş qalırdı. Eyni sinif səhv əvvəl `EmployeeTransferUseCase` və
+                // `TaskWorkflowUseCase` üçün də olub — bu, üçüncü halıdır.
+                services.AddSingleton<KompasOS.Core.Application.OpenShifts.OpenShiftMarketUseCase>();
+
                 services.AddSingleton<KompasOS.Core.UseCases.PaymentRemindersUseCase>();
 
                 // #30 — xatırlatma zəncirinin İLK halqası. Bu mənbə yox idi, ona görə
@@ -963,8 +999,13 @@ public partial class App : Application
                 // Use-case-lər
                 services.AddSingleton<KompasOS.Core.UseCases.MorningCheckInUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.AttendanceApprovalUseCase>();
-                services.AddSingleton<KompasOS.Core.UseCases.PermissionApprovalUseCase>();
-                services.AddSingleton<KompasOS.Core.UseCases.ReturnConfirmationUseCase>();
+                // #26 QƏRARI TAMAMLANDI (backend audit): üçlükdən yalnız
+                // `PermissionRequestUseCase` çıxarılmışdı, bu ikisi qalmışdı — halbuki hər
+                // ikisi `IPermissionFlowStore` tələb edir və həmin portun `src/` altında
+                // HEÇ BİR implementasiyası yoxdur. Qeydiyyat lazy olduğu üçün açılış sınmırdı,
+                // lakin onları KİMSƏ istəyən kimi `Unable to resolve service` atılacaqdı —
+                // yəni gizli mina. Axın `LeaveVerificationUseCase` ilə əvəzlənib.
+                // Siniflər SİLİNMİR: `StoreScope` reqressiya testləri onlara söykənir.
                 // #26 — `ShiftUseCase` QEYDİYYATDAN ÇIXARILDI: anbarı yalnız yaddaşdadır və
                 // axın `MorningCheckInUseCase` + attendance_records ilə əvəzlənib. Bax sinif başlığı.
                 // `FineCalculationUseCase` SİLİNDİ — bax yuxarıdakı izah (ölü model).
