@@ -166,21 +166,21 @@ public class SupportReplyTests
         public Task<SupportThread?> GetThreadAsync(Guid ticketId, CancellationToken ct = default) =>
             Task.FromResult(Threads.TryGetValue(ticketId, out var th) ? th : null);
 
-        public Task AppendMessageAsync(Guid mid, Guid tid, Guid? sender, string body, bool fromDev,
+        public Task AppendMessageAsync(TenantScope tenantScope, Guid mid, Guid tid, Guid? sender, string body, bool fromDev,
             bool fromTg, DateTimeOffset at, CancellationToken ct = default)
         {
             Appended.Add((tid, body, fromDev));
             return Task.CompletedTask;
         }
 
-        public Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
+        public Task SetStatusAsync(TenantScope tenantScope, Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
         {
             StatusChanges.Add(status);
             return Task.CompletedTask;
         }
 
-        public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task RecordTelegramDeliveryAsync(Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+        public Task RaiseUrgencyAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RecordTelegramDeliveryAsync(TenantScope tenantScope, Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
             => Task.CompletedTask;
     }
 

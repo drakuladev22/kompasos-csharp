@@ -230,17 +230,17 @@ public class SupportTelegramBridgeTests
         public Task<SupportThread?> GetThreadAsync(Guid ticketId, CancellationToken ct = default) =>
             Task.FromResult(Threads.TryGetValue(ticketId, out var th) ? th : null);
 
-        public Task AppendMessageAsync(Guid mid, Guid tid, Guid? sender, string body, bool fromDev,
+        public Task AppendMessageAsync(TenantScope tenantScope, Guid mid, Guid tid, Guid? sender, string body, bool fromDev,
             bool fromTg, DateTimeOffset at, CancellationToken ct = default)
         {
             AppendedMessages.Add((tid, sender));
             return Task.CompletedTask;
         }
 
-        public Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
+        public Task SetStatusAsync(TenantScope tenantScope, Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
             => Task.CompletedTask;
 
-        public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RaiseUrgencyAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
 
         public Task<Guid?> FindOpenBranchTicketAsync(Guid tenantId, Guid fromStoreId, Guid toStoreId, CancellationToken ct = default)
             => Task.FromResult<Guid?>(null);
@@ -248,7 +248,7 @@ public class SupportTelegramBridgeTests
         public Task AddParticipantsAsync(Guid ticketId, Guid tenantId, IReadOnlyList<Guid> storeIds,
             Guid? addedBy, DateTimeOffset at, CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task RecordTelegramDeliveryAsync(Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+        public Task RecordTelegramDeliveryAsync(TenantScope tenantScope, Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
         {
             TelegramDeliveries.Add((messageId, reference, sentAt));
             return Task.CompletedTask;

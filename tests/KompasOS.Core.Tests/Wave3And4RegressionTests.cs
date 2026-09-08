@@ -498,15 +498,15 @@ public class Wave3And4RegressionTests
         }
         public Task<SupportThread?> GetThreadAsync(Guid ticketId, CancellationToken ct = default)
             => Task.FromResult(_threads.TryGetValue(ticketId, out var t) ? t : null);
-        public Task AppendMessageAsync(Guid messageId, Guid ticketId, Guid? senderId, string body,
+        public Task AppendMessageAsync(TenantScope tenantScope, Guid messageId, Guid ticketId, Guid? senderId, string body,
             bool isFromDeveloper, bool fromTelegram, DateTimeOffset createdAt, CancellationToken ct = default)
             => Task.CompletedTask;
-        public Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
+        public Task SetStatusAsync(TenantScope tenantScope, Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
             => Task.CompletedTask;
-        public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RaiseUrgencyAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
 
         // Bu test yarış-şərtlərini ölçür; Telegram izi və filial danışığı onun mövzusu deyil.
-        public Task RecordTelegramDeliveryAsync(Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+        public Task RecordTelegramDeliveryAsync(TenantScope tenantScope, Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
             => Task.CompletedTask;
         public Task<Guid?> FindOpenBranchTicketAsync(Guid tenantId, Guid fromStoreId, Guid toStoreId, CancellationToken ct = default)
             => Task.FromResult<Guid?>(null);

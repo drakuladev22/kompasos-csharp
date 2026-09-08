@@ -124,11 +124,11 @@ public sealed class SupportChatUseCase
         }
         else if (urgent)
         {
-            await _tickets.RaiseUrgencyAsync(ticketId.Value, ct).ConfigureAwait(false);
+            await _tickets.RaiseUrgencyAsync(auditScope, ticketId.Value, ct).ConfigureAwait(false);
         }
 
         var messageId = Guid.NewGuid();
-        await _tickets.AppendMessageAsync(messageId, ticketId.Value, actorId,
+        await _tickets.AppendMessageAsync(auditScope, messageId, ticketId.Value, actorId,
             cleaned, isFromDeveloper: false, fromTelegram: false, now, ct).ConfigureAwait(false);
 
         // Faza 12.1 — sayğac YALNIZ uğurlu mesajdan sonra artır.
@@ -140,7 +140,7 @@ public sealed class SupportChatUseCase
         var thread = await _tickets.GetThreadAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
         if (thread is not null && thread.Status != SupportTicketStatus.Open)
         {
-            await _tickets.SetStatusAsync(ticketId.Value, SupportTicketStatus.Open, now, ct).ConfigureAwait(false);
+            await _tickets.SetStatusAsync(scope, ticketId.Value, SupportTicketStatus.Open, now, ct).ConfigureAwait(false);
             thread = await _tickets.GetThreadAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
         }
 
@@ -193,7 +193,7 @@ public sealed class SupportChatUseCase
                 .ConfigureAwait(false);
 
             if (reference is null) return;   // Bot səbəbi ÖZÜ loglayır — burada təkrar susmuruq.
-            await _tickets.RecordTelegramDeliveryAsync(messageId, reference, now, ct).ConfigureAwait(false);
+            await _tickets.RecordTelegramDeliveryAsync(scope, messageId, reference, now, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -390,11 +390,11 @@ public sealed class SupportChatUseCase
         }
         else if (urgent)
         {
-            await _tickets.RaiseUrgencyAsync(ticketId.Value, ct).ConfigureAwait(false);
+            await _tickets.RaiseUrgencyAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
         }
 
         var messageId = Guid.NewGuid();
-        await _tickets.AppendMessageAsync(messageId, ticketId.Value, actorId,
+        await _tickets.AppendMessageAsync(scope, messageId, ticketId.Value, actorId,
             cleaned, isFromDeveloper: false, fromTelegram: false, now, ct).ConfigureAwait(false);
 
         await _throttle.RegisterMessageAsync(scope, actorId, now, ct).ConfigureAwait(false);
@@ -402,7 +402,7 @@ public sealed class SupportChatUseCase
         var thread = await _tickets.GetThreadAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
         if (thread is not null && thread.Status != SupportTicketStatus.Open)
         {
-            await _tickets.SetStatusAsync(ticketId.Value, SupportTicketStatus.Open, now, ct).ConfigureAwait(false);
+            await _tickets.SetStatusAsync(scope, ticketId.Value, SupportTicketStatus.Open, now, ct).ConfigureAwait(false);
             thread = await _tickets.GetThreadAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
         }
 
@@ -514,7 +514,7 @@ public sealed class SupportChatUseCase
             return new SupportChatResult(SupportChatOutcome.InvalidBody, thread);
 
         var messageId = Guid.NewGuid();
-        await _tickets.AppendMessageAsync(messageId, ticketId, actorId,
+        await _tickets.AppendMessageAsync(scope, messageId, ticketId, actorId,
             cleaned, isFromDeveloper: true, fromTelegram: false, now, ct).ConfigureAwait(false);
 
         await _audit.WriteAsync($"support.reply:{ticketId}", actorId, scope, ct).ConfigureAwait(false);
@@ -570,7 +570,7 @@ public sealed class SupportChatUseCase
         if (thread.Status == target)
             return new SupportChatResult(SupportChatOutcome.Ok, thread);
 
-        await _tickets.SetStatusAsync(ticketId, target, now, ct).ConfigureAwait(false);
+        await _tickets.SetStatusAsync(scope, ticketId, target, now, ct).ConfigureAwait(false);
         await _audit.WriteAsync($"SUPPORT_TICKET_{target}:{ticketId}", actorId, scope, ct).ConfigureAwait(false);
         var refreshed = await _tickets.GetThreadAsync(scope, ticketId, ct).ConfigureAwait(false);
         return new SupportChatResult(SupportChatOutcome.Ok, refreshed);
@@ -681,10 +681,26 @@ public interface ISupportTicketRepository
 #pragma warning restore CS0618
     }
 
-    Task AppendMessageAsync(Guid messageId, Guid ticketId, Guid? senderId, string body,
+    // ─────────────────────────────────────────────────────────────────────────
+    // NİYƏ BU DÖRD METODA `TenantScope` ƏLAVƏ OLUNDU
+    //
+    // Postgres adapteri bağlantını `OpenScopedAsync` ilə açmalıdır — YALNIZ o,
+    // `app.tenant_id` / `app.is_master` / `app.user_id` GUC-larını qurur. Həmin metodlarda
+    // tenant ÜMUMİYYƏTLƏ yox idi, ona görə adapter `OpenConnectionAsync`-ə məcbur qalırdı və
+    // GUC HEÇ VAXT yazılmırdı.
+    //
+    // NƏTİCƏ (yalnız düzgün rollu bazada görünür): `current_tenant_id()` NULL qaytarır,
+    // `USING (tenant_id = NULL)` NULL verir → oxu SIFIR sətir, `WITH CHECK` NULL → yazı RƏDD.
+    // Yəni dəstək modulu istehsalatda tamamilə ölü olardı. Lokal/dev DSN sahib rolla
+    // qoşulduğu üçün RLS keçilir və qüsur GÖRÜNMÜR — ən təhlükəli forma.
+    //
+    // Ambient dəyişən seçilmədi: tenant təhlükəsizlik sərhədidir və bu kod bazasında
+    // HƏMİŞƏ açıq ötürülür (`TenantScope`). Onu gizlətmək izolyasiya zəmanətini zəiflədərdi.
+    // ─────────────────────────────────────────────────────────────────────────
+    Task AppendMessageAsync(TenantScope tenantScope, Guid messageId, Guid ticketId, Guid? senderId, string body,
         bool isFromDeveloper, bool fromTelegram, DateTimeOffset createdAt, CancellationToken ct = default);
-    Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default);
-    Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default);
+    Task SetStatusAsync(TenantScope tenantScope, Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default);
+    Task RaiseUrgencyAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default);
 
     /// <summary>
     /// Telegram çatdırılmasının izini mesaj sətrinə yazır (<c>telegram_ref</c>,
@@ -698,7 +714,7 @@ public interface ISupportTicketRepository
     /// </para>
     /// </summary>
     Task RecordTelegramDeliveryAsync(
-        Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default);
+        TenantScope tenantScope, Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default);
 }
 
 /// <summary>

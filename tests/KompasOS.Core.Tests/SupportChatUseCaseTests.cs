@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Support;
 using KompasOS.Core.Interfaces;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.UseCases;
 using Xunit;
 
@@ -127,7 +128,7 @@ public class SupportChatUseCaseTests
         public List<(Guid TicketId, SupportTicketStatus Status)> StatusChanges { get; } = new();
         public List<(Guid MessageId, string Reference, DateTimeOffset SentAt)> TelegramDeliveries { get; } = new();
 
-        public Task RecordTelegramDeliveryAsync(Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+        public Task RecordTelegramDeliveryAsync(TenantScope tenantScope, Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
         {
             TelegramDeliveries.Add((messageId, reference, sentAt));
             return Task.CompletedTask;
@@ -155,13 +156,13 @@ public class SupportChatUseCaseTests
         public Task<SupportThread?> GetThreadAsync(Guid ticketId, CancellationToken ct = default) =>
             Task.FromResult(Threads.TryGetValue(ticketId, out var th) ? th : null);
 
-        public Task AppendMessageAsync(Guid mid, Guid tid, Guid? sender, string body, bool fromDev, bool fromTg, DateTimeOffset at, CancellationToken ct = default)
+        public Task AppendMessageAsync(TenantScope tenantScope, Guid mid, Guid tid, Guid? sender, string body, bool fromDev, bool fromTg, DateTimeOffset at, CancellationToken ct = default)
         {
             AppendedMessages.Add((tid, sender));
             return Task.CompletedTask;
         }
 
-        public Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
+        public Task SetStatusAsync(TenantScope tenantScope, Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
         {
             StatusChanges.Add((ticketId, status));
             if (Threads.TryGetValue(ticketId, out var th))
@@ -169,7 +170,7 @@ public class SupportChatUseCaseTests
             return Task.CompletedTask;
         }
 
-        public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RaiseUrgencyAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class StubThrottle : ISupportThrottleRepository

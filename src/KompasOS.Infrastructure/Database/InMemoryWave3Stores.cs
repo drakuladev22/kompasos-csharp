@@ -11,6 +11,7 @@ using KompasOS.Core.Domain.Dashboards;
 using KompasOS.Core.Domain.FaceControl;
 using KompasOS.Core.Domain.Performance;
 using KompasOS.Core.Domain.Support;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.UseCases;
 
 namespace KompasOS.Infrastructure.Database;
@@ -226,7 +227,7 @@ public sealed class InMemorySupportTicketRepository : ISupportTicketRepository
         return Task.FromResult<SupportThread?>(thread);
     }
 
-    public Task AppendMessageAsync(Guid messageId, Guid ticketId, Guid? senderId, string body,
+    public Task AppendMessageAsync(TenantScope tenantScope, Guid messageId, Guid ticketId, Guid? senderId, string body,
         bool isFromDeveloper, bool fromTelegram, DateTimeOffset createdAt, CancellationToken ct = default)
     {
         if (!_tickets.TryGetValue(ticketId, out var row))
@@ -237,7 +238,7 @@ public sealed class InMemorySupportTicketRepository : ISupportTicketRepository
         return Task.CompletedTask;
     }
 
-    public Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
+    public Task SetStatusAsync(TenantScope tenantScope, Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
     {
         if (_tickets.TryGetValue(ticketId, out var row))
         {
@@ -247,7 +248,7 @@ public sealed class InMemorySupportTicketRepository : ISupportTicketRepository
         return Task.CompletedTask;
     }
 
-    public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default)
+    public Task RaiseUrgencyAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default)
     {
         if (_tickets.TryGetValue(ticketId, out var row)) row.Urgent = true;
         return Task.CompletedTask;
@@ -287,7 +288,7 @@ public sealed class InMemorySupportTicketRepository : ISupportTicketRepository
     /// no-op olsaydı, körpünün işlədiyini sübut edən yeganə yol real Telegram olardı.
     /// </summary>
     public Task RecordTelegramDeliveryAsync(
-        Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+        TenantScope tenantScope, Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
     {
         TelegramDeliveries[messageId] = (reference, sentAt);
         return Task.CompletedTask;

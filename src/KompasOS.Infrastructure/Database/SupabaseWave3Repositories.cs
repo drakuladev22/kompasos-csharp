@@ -507,7 +507,25 @@ public sealed class SupabaseAuditLogReader : TenantScopedRepositoryBase, IAuditL
 
 // ─────────────────────────── SUPPORT ─────────────────────────── //
 
-public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
+/// <summary>
+/// <b>Hər bağlantı <c>OpenScopedAsync</c> ilə açılır.</b>
+///
+/// <para>
+/// <b>Nə sınmışdı:</b> bu sinif <c>TenantScopedRepositoryBase</c>-dən TÖRƏMİRDİ və doqquz
+/// çağırış yerinin HAMISI <c>OpenConnectionAsync</c> işlədirdi — yəni <c>app.tenant_id</c>,
+/// <c>app.is_master</c> və <c>app.user_id</c> GUC-ları HEÇ VAXT qurulmurdu. Düzgün rollu
+/// bazada bunun nəticəsi tam iflasdır: <c>current_tenant_id()</c> NULL qaytarır,
+/// <c>USING (tenant_id = NULL)</c> NULL verir və oxu SIFIR sətir gətirir; <c>WITH CHECK</c>
+/// də NULL olduğuna görə hər INSERT rədd olunur.
+/// </para>
+///
+/// <para>
+/// <b>Niyə uzun müddət görünmədi:</b> geliştirmə DSN-i sxem sahibi rolu ilə qoşulur, RLS isə
+/// sahib rola tətbiq OLUNMUR. Qüsur yalnız istehsalatda — <c>kompasos_app</c> rolu altında —
+/// üzə çıxardı və orada dəstək modulu tamamilə ölü olardı.
+/// </para>
+/// </summary>
+public sealed class SupabaseSupportTicketRepository : TenantScopedRepositoryBase, ISupportTicketRepository
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseSupportTicketRepository> _log;
@@ -545,7 +563,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
     {
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(Wave3ScopeHelper.ToScope(tenantId), ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
         // «Açıq»: status != 'CLOSED' — Resolved da etiraz pəncərəsi üçün açıq sayılır.
         await using var cmd = new NpgsqlCommand(
@@ -568,7 +587,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — müraciət açıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(Wave3ScopeHelper.ToScope(tenantId), ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
         // `created_at` göndərilmir — TIME-1 trigger-i.
         await using var cmd = new NpgsqlCommand(
@@ -599,7 +619,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
     {
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(Wave3ScopeHelper.ToScope(tenantId), ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"SELECT id FROM kompasos.support_tickets
@@ -624,7 +645,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         if (src is null)
             throw new InvalidOperationException(
                 "Postgres bağlantısı konfiqurasiya olunmayıb — iştirakçı filiallar yazıla bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(Wave3ScopeHelper.ToScope(tenantId), ct).ConfigureAwait(false);
+        var conn = session.Connection;
 
         // ON CONFLICT DO NOTHING — `uq_support_participants_ticket_store` indeksinə söykənir.
         // Təkrar qoşulma xəta DEYİL: eyni filial danışığa iki dəfə əlavə olunmaq istənəndə
@@ -679,7 +701,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
 
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null) return null;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
 
         Guid? tenantId = null;
@@ -734,13 +757,14 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
             FromStoreId: fromStoreId, ToStoreId: toStoreId);
     }
 
-    public async Task AppendMessageAsync(Guid messageId, Guid ticketId, Guid? senderId, string body,
+    public async Task AppendMessageAsync(TenantScope tenantScope, Guid messageId, Guid ticketId, Guid? senderId, string body,
         bool isFromDeveloper, bool fromTelegram, DateTimeOffset createdAt, CancellationToken ct = default)
     {
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — mesaj əlavə edilə bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
         // `sender_store_id` PARAMETR OLARAQ ÖTÜRÜLMÜR, alt-sorğu ilə işçinin öz sətrindən
         // oxunur. İki səbəb:
@@ -786,12 +810,13 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         await sla.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
+    public async Task SetStatusAsync(TenantScope tenantScope, Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
     {
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — status dəyişdirilə bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"UPDATE kompasos.support_tickets
@@ -803,14 +828,15 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default)
+    public async Task RaiseUrgencyAsync(TenantScope tenantScope, Guid ticketId, CancellationToken ct = default)
     {
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         // Sükutlu `return` = istifadəçi «təcili» işarəsini qoyduğunu sanır, bilet isə adi
         // növbədə qalır — dəstək SLA-sı sükutla pozulur.
         if (src is null)
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — bilet təcili işarələnə bilmədi.");
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
         // Idempotent — TRUE-nu TRUE-a qoyur, downgrade yoxdur.
         await using var cmd = new NpgsqlCommand(
@@ -826,14 +852,15 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
     /// dəyər yazmaq daha pis olardı — sonradan səhv müraciətə bağlanardı.
     /// </summary>
     public async Task RecordTelegramDeliveryAsync(
-        Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+        TenantScope tenantScope, Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
     {
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         // Burada istisna ATILMIR: çağıran (`SupportChatUseCase.PushToTelegramAsync`) onu
         // onsuz da udur, çünki mesaj DB-də var və Telegram xarici rahatlıq kanalıdır.
         // İstisna atsaydıq, sadəcə həmin `catch`-ə düşərdi — yəni eyni nəticə, artıq səs-küy.
         if (src is null) return;
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        var conn = session.Connection;
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             @"UPDATE kompasos.support_messages
