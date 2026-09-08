@@ -47,7 +47,14 @@ public sealed record TicketRecord(
     DateTimeOffset? FirstResponseAt = null,
     DateTimeOffset? ClosedAt = null,
     int MessageCount = 0,
-    DateTimeOffset? LastMessageAt = null);
+    DateTimeOffset? LastMessageAt = null,
+    /// <summary>
+    /// Müraciətin bağlı olduğu filial. TEXNİKİ/DAXİLİ kanalda bu, müraciəti AÇAN işçinin
+    /// filialıdır; FİLİALLAR ARASI kanalda isə danışığı başladan filial.
+    /// <c>null</c> = mərkəzi ofis (işçinin <c>store_id</c>-si boşdur).
+    /// </summary>
+    Guid? StoreId = null,
+    string StoreName = "");
 
 /// <summary>SLA vəziyyəti — bağlı və açıq müraciətlər üçün fərqli mənada.</summary>
 public enum SlaState

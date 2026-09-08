@@ -458,6 +458,95 @@ public sealed class SupportChatUseCase
         return profile.StoreId is null || profile.StoreId.Value == storeId;
     }
 
+    /// <summary>
+    /// DƏSTƏK TƏRƏFİN CAVABI (hazırlayıcı / CEO / HR ucu) — <b>İKİ KANAL SİNXRON</b>.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> cavab yolu ümumiyyətlə Core-dan KEÇMİRDİ. Ekran birbaşa UI
+    /// qatındakı <c>ISupportInboxSource.AppendReplyAsync</c> adapterinə yazırdı, yəni:
+    /// icazə yoxlanılmırdı (qutuya girə bilən hər kəs cavab yaza bilərdi), audit sətri
+    /// yazılmırdı və — ən görünəni — <b>cavab Telegram-a HEÇ VAXT getmirdi</b>. İşçi
+    /// müraciətini Telegram-da görürdü, cavabı isə yalnız proqrama girəndə tapırdı.
+    /// Faylın öz şərhi bunu «Core-a hazırlayıcı-tərəf reply use-case-i əlavə edilənədək»
+    /// müvəqqəti həll adlandırırdı; bu metod həmin borcu bağlayır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>İcazə KANALA görə seçilir:</b> texniki müraciəti hazırlayıcı
+    /// (<c>can_view_technical_support</c>), daxili müraciəti isə şirkətin öz idarəçisi
+    /// (<c>can_view_internal_requests</c>) cavablayır. Tək flag işlətsəydik, texniki dəstəyə
+    /// baxan vendor işçisi eyni zamanda müştərinin kadr şikayətlərini də oxuya bilərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Status QƏSDƏN dəyişmir:</b> cavab yazmaq «həll olundu» demək deyil. Keçid
+    /// operatorun AÇIQ qərarıdır və <see cref="SetStatusAsync"/>-dan keçir — orada audit
+    /// sətri də yazılır.
+    /// </para>
+    /// </summary>
+    public async Task<SupportChatResult> ReplyAsync(
+        Guid tenantId,
+        Guid actorId,
+        Guid ticketId,
+        string body,
+        CancellationToken ct = default)
+    {
+        var scope = TenantScope.Create(tenantId);
+
+        var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+            return new SupportChatResult(SupportChatOutcome.UntrustedClock, null);
+
+        var thread = await _tickets.GetThreadAsync(scope, ticketId, ct).ConfigureAwait(false);
+        if (thread is null)
+            return new SupportChatResult(SupportChatOutcome.NotFound, null);
+
+        var required = RequiredReplyPermission(thread.Channel);
+        if (!await _permissions.HasPermissionAsync(scope, actorId, PermissionCatalog.DbKey(required), ct)
+                .ConfigureAwait(false))
+        {
+            await _audit.WriteAsync($"support.reply.denied:{ticketId}", actorId, scope, ct).ConfigureAwait(false);
+            return new SupportChatResult(SupportChatOutcome.Denied, thread);
+        }
+
+        var cleaned = CleanBody(body);
+        if (cleaned is null)
+            return new SupportChatResult(SupportChatOutcome.InvalidBody, thread);
+
+        var messageId = Guid.NewGuid();
+        await _tickets.AppendMessageAsync(messageId, ticketId, actorId,
+            cleaned, isFromDeveloper: true, fromTelegram: false, now, ct).ConfigureAwait(false);
+
+        await _audit.WriteAsync($"support.reply:{ticketId}", actorId, scope, ct).ConfigureAwait(false);
+
+        var refreshed = await _tickets.GetThreadAsync(scope, ticketId, ct).ConfigureAwait(false);
+
+        // İKİNCİ KANAL — mesaj DB-yə yazıldıqdan SONRA.
+        // `PushToTelegramAsync` eyni qapılardan keçir (kanal / açıqlıq / TELEGRAM_NOTIFY_MODE),
+        // yəni daxili və filial yazışması bura düşmür.
+        if (refreshed is not null)
+            await PushToTelegramAsync(scope, refreshed, messageId, cleaned, thread.OpenedBy, ct)
+                .ConfigureAwait(false);
+
+        return new SupportChatResult(SupportChatOutcome.Ok, refreshed);
+    }
+
+    /// <summary>
+    /// Hansı flag bu kanalın cavabını yazmağa icazə verir.
+    ///
+    /// <para>
+    /// Filial kanalı BURAYA düşmür: filiallar arası yazışmada «dəstək tərəf» yoxdur, iki
+    /// bərabər tərəf var və hər ikisi <see cref="SendToBranchAsync"/>-dan keçir.
+    /// </para>
+    /// </summary>
+    internal static Permission RequiredReplyPermission(SupportChannel channel) => channel switch
+    {
+        SupportChannel.Technical => Permission.CanViewTechnicalSupport,
+        SupportChannel.Internal => Permission.CanViewInternalRequests,
+        SupportChannel.Branch => Permission.CanUseBranchChat,
+        _ => Permission.CanViewTechnicalSupport,
+    };
+
     /// <summary>Söhbətin statusunu dəyişir və audit-ə düşür — dörd düymənin hamısı bu metoddan keçir.</summary>
     public async Task<SupportChatResult> SetStatusAsync(
         Guid tenantId, Guid actorId, Guid ticketId, SupportTicketStatus target, CancellationToken ct = default)

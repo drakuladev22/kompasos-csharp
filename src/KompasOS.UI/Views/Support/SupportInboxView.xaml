@@ -25,12 +25,42 @@
                       materialDesign:HintAssist.Hint="Kanal"
                       Style="{StaticResource MaterialDesignOutlinedComboBox}"
                       ItemsSource="{Binding ChannelOptions}"
-                      SelectedItem="{Binding ChannelFilter}" />
+                      SelectedItem="{Binding ChannelFilter}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Converter={StaticResource SupportEnumToAz}}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
             <ComboBox Width="200" Margin="0,0,12,0"
                       materialDesign:HintAssist.Hint="Status"
                       Style="{StaticResource MaterialDesignOutlinedComboBox}"
                       ItemsSource="{Binding StatusOptions}"
-                      SelectedItem="{Binding StatusFilter}" />
+                      SelectedItem="{Binding StatusFilter}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Converter={StaticResource SupportEnumToAz}}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox Width="180" Margin="0,0,12,0"
+                      materialDesign:HintAssist.Hint="Filial"
+                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                      DisplayMemberPath="Name"
+                      ItemsSource="{Binding StoreOptions}"
+                      SelectedItem="{Binding StoreFilter}" />
+            <TextBox Width="220" Margin="0,0,12,0"
+                     materialDesign:HintAssist.Hint="Axtarış (mövzu / mətn)"
+                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=300}" />
+            <DatePicker Width="150" Margin="0,0,12,0"
+                        materialDesign:HintAssist.Hint="Tarixdən"
+                        Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                        SelectedDate="{Binding FromDate}" />
+            <DatePicker Width="150" Margin="0,0,12,0"
+                        materialDesign:HintAssist.Hint="Tarixə"
+                        Style="{StaticResource MaterialDesignOutlinedDatePicker}"
+                        SelectedDate="{Binding ToDate}" />
             <Button Style="{StaticResource MaterialDesignOutlinedButton}"
                     Command="{Binding RefreshCommand}"
                     IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
@@ -152,12 +182,34 @@
                         </ItemsControl>
                     </ScrollViewer>
 
+                    <!-- Boş sağ panel İZAHSIZ qala bilməz: operator «proqram sınıqdır» ilə
+                         «hələ müraciət seçməmisən» arasındakı fərqi görməlidir. -->
+                    <shared:EmptyState Grid.Row="1"
+                                       IconKind="CursorDefaultClickOutline"
+                                       Title="Müraciət seçilməyib"
+                                       Message="Soldakı siyahıdan müraciət seçin — yazışma burada görünəcək."
+                                       Visibility="{Binding Messages.Count, Converter={StaticResource ZeroToVisibility}}" />
+
                     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
                         <Button Style="{StaticResource MaterialDesignOutlinedButton}"
                                 Command="{Binding ReopenCommand}" Margin="0,0,8,0">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="Reload" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="Yenidən aç" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Command="{Binding MarkInProgressCommand}" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="ProgressWrench" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="İşdə" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Command="{Binding MarkWaitingCommand}" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="ClockOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Məlumat gözlənilir" />
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource MaterialDesignOutlinedButton}"

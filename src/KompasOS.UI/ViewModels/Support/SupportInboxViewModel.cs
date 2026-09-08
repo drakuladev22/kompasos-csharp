@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Developer;
 using KompasOS.Core.Domain.Support;
+using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.LocalAdapters;
 using KompasOS.UI.Services;
@@ -49,15 +50,35 @@ public partial class SupportInboxViewModel : ObservableObject
 
     public IReadOnlyList<SupportChannel?> ChannelOptions { get; } = new SupportChannel?[]
     {
-        null, SupportChannel.Technical, SupportChannel.Internal
+        null, SupportChannel.Technical, SupportChannel.Internal, SupportChannel.Branch
     };
+
+    /// <summary>
+    /// Süzgəc siyahısı sxemdəki <c>ticket_status</c> enum-u ilə TAM üst-üstə düşür.
+    /// <c>InProgress</c> əvvəl BURADA da, domendə də yox idi — nəticədə həmin statusdakı
+    /// biletlər heç bir süzgəclə tapıla bilmirdi.
+    /// </summary>
     public IReadOnlyList<SupportTicketStatus?> StatusOptions { get; } = new SupportTicketStatus?[]
     {
-        null, SupportTicketStatus.Open, SupportTicketStatus.Waiting,
-        SupportTicketStatus.Resolved, SupportTicketStatus.Closed
+        null, SupportTicketStatus.Open, SupportTicketStatus.InProgress,
+        SupportTicketStatus.Waiting, SupportTicketStatus.Resolved, SupportTicketStatus.Closed
     };
 
     [ObservableProperty] private SupportChannel? _channelFilter;
+
+    /// <summary>Mövzu VƏ mesaj gövdəsi üzrə axtarış (SQL-də ILIKE).</summary>
+    [ObservableProperty] private string? _searchText;
+
+    /// <summary>Yaranma tarixinin aşağı/yuxarı həddi. Yuxarı hədd GÜNÜN SONUNA qədər sayılır.</summary>
+    [ObservableProperty] private DateTime? _fromDate;
+    [ObservableProperty] private DateTime? _toDate;
+
+    /// <summary>
+    /// Filial süzgəci. Birinci element <c>null</c> = «Bütün filiallar» — boş sətir
+    /// istifadəçiyə heç nə demədiyi üçün siyahı ayrıca sinif ilə qurulur.
+    /// </summary>
+    public ObservableCollection<StoreFilterOption> StoreOptions { get; } = new();
+    [ObservableProperty] private StoreFilterOption? _storeFilter;
     [ObservableProperty] private SupportTicketStatus? _statusFilter = SupportTicketStatus.Open;
     [ObservableProperty] private InboxRowViewModel? _selected;
     [ObservableProperty] private bool _isBusy;
@@ -89,6 +110,9 @@ public partial class SupportInboxViewModel : ObservableObject
 
     private readonly ISystemLimits? _limits;
 
+    /// <summary>Filial süzgəcinin mənbəyi. <c>null</c> = süzgəc göstərilmir (test qurğusu).</summary>
+    private readonly IStoreRepository? _stores;
+
     /// <param name="limits">
     /// SLA hədlərinin mənbəyi. <b>Nə sınmışdı (#55):</b> hədlər <c>Thresholds</c> record-unun
     /// defolt dəyərlərində sabit idi (4 saat / 24 saat) və çağıran onları ötürmürdü, halbuki
@@ -101,7 +125,8 @@ public partial class SupportInboxViewModel : ObservableObject
         DeveloperConsoleUseCase console,
         ICurrentActorContext actor,
         ILogger<SupportInboxViewModel> log,
-        ISystemLimits? limits = null)
+        ISystemLimits? limits = null,
+        IStoreRepository? stores = null)
     {
         _source = source;
         _chat = chat;
@@ -109,6 +134,7 @@ public partial class SupportInboxViewModel : ObservableObject
         _actor = actor;
         _log = log;
         _limits = limits;
+        _stores = stores;
     }
 
     /// <summary>SLA hədlərini limitlərdən qurur; oxunmasa record defoltları qalır.</summary>
@@ -140,7 +166,35 @@ public partial class SupportInboxViewModel : ObservableObject
         }
     }
 
-    public Task LoadAsync() => RefreshAsync();
+    public async Task LoadAsync()
+    {
+        await LoadStoreOptionsAsync().ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Filial siyahısı BİR DƏFƏ yüklənir — hər süzgəc dəyişikliyində yenidən oxusaydıq,
+    /// operator siyahını açıq saxlayarkən sətirlər altından dəyişərdi.
+    /// </summary>
+    private async Task LoadStoreOptionsAsync()
+    {
+        if (_stores is null || StoreOptions.Count > 0) return;
+        try
+        {
+            var all = await _stores.ListAsync(_actor.CurrentScope, includeInactive: true)
+                .ConfigureAwait(true);
+            StoreOptions.Clear();
+            StoreOptions.Add(new StoreFilterOption(null, "Bütün filiallar"));
+            foreach (var st in all)
+                StoreOptions.Add(new StoreFilterOption(st.Id, st.Name));
+            StoreFilter ??= StoreOptions[0];
+        }
+        catch (Exception ex)
+        {
+            // Süzgəc yüklənmədisə qutu YENƏ işləyir — sadəcə filial üzrə daraltma olmur.
+            _log.LogDebug(ex, "SUPPORT_STORE_FILTER_UNAVAILABLE");
+        }
+    }
 
     [RelayCommand]
     private async Task RefreshAsync()
@@ -150,7 +204,11 @@ public partial class SupportInboxViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "Müraciətlər yüklənir…";
-            var records = await _source.ListAsync(ScopeTenantId, ChannelFilter, StatusFilter);
+            var records = await _source.ListAsync(
+                ScopeTenantId, ChannelFilter, StatusFilter, SearchText,
+                FromDate is DateTime f ? new DateTimeOffset(f.Date, TimeSpan.Zero) : null,
+                ToDate is DateTime t ? new DateTimeOffset(t.Date, TimeSpan.Zero) : null,
+                StoreFilter?.StoreId);
 
             // #61 — DAXİLİ kanal ayrıca icazə tələb edir (`can_view_internal_requests`).
             // İşçinin öz CEO/HR-ına yazdığı müraciət texniki dəstək biletindən FƏRQLİ
@@ -198,6 +256,10 @@ public partial class SupportInboxViewModel : ObservableObject
 
     partial void OnChannelFilterChanged(SupportChannel? value) => _ = RefreshAsync();
     partial void OnStatusFilterChanged(SupportTicketStatus? value) => _ = RefreshAsync();
+    partial void OnSearchTextChanged(string? value) => _ = RefreshAsync();
+    partial void OnFromDateChanged(DateTime? value) => _ = RefreshAsync();
+    partial void OnToDateChanged(DateTime? value) => _ = RefreshAsync();
+    partial void OnStoreFilterChanged(StoreFilterOption? value) => _ = RefreshAsync();
 
     private async Task LoadMessagesSafeAsync()
     {
@@ -250,9 +312,21 @@ public partial class SupportInboxViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(body)) return;
         try
         {
-            await _source.AppendReplyAsync(guid, _actor.ActorId, body);
-            StatusMessage = "Cavab əlavə edildi.";
-            await LoadMessagesAsync();
+            // İKİ KANAL SİNXRON: use-case həm `support_messages`-ə yazır, həm (kanal və
+            // TELEGRAM_NOTIFY_MODE icazə verirsə) Telegram-a göndərir və audit sətrini
+            // yazır. Əvvəl bu çağırış birbaşa UI adapterinə gedirdi — nə icazə, nə audit,
+            // nə də Telegram var idi.
+            var result = await _chat.ReplyAsync(ScopeTenantId, _actor.ActorId, guid, body);
+            StatusMessage = result.Outcome switch
+            {
+                SupportChatOutcome.Ok => "Cavab göndərildi.",
+                SupportChatOutcome.Denied => "Bu kanalı cavablamaq icazəniz yoxdur.",
+                SupportChatOutcome.NotFound => "Müraciət tapılmadı.",
+                SupportChatOutcome.InvalidBody => "Cavab çox qısa və ya çox uzundur.",
+                SupportChatOutcome.UntrustedClock => "Server vaxtı təsdiqlənmədi — cavab yazılmadı.",
+                _ => $"Nəticə: {result.Outcome}",
+            };
+            await RefreshAsync();
         }
         catch (Exception ex)
         {
@@ -260,6 +334,14 @@ public partial class SupportInboxViewModel : ObservableObject
             StatusMessage = UserFacingError.Describe(ex);
         }
     }
+
+    /// <summary>«Üzərində işləyirik» — müraciət qəbul olundu, həll axtarılır.</summary>
+    [RelayCommand]
+    private async Task MarkInProgressAsync() => await SetStatusAsync(SupportTicketStatus.InProgress);
+
+    /// <summary>«Məlumat gözlənilir» — top DB-də <c>WAITING_CUSTOMER</c>.</summary>
+    [RelayCommand]
+    private async Task MarkWaitingAsync() => await SetStatusAsync(SupportTicketStatus.Waiting);
 
     [RelayCommand]
     private async Task MarkResolvedAsync() => await SetStatusAsync(SupportTicketStatus.Resolved);
@@ -300,6 +382,9 @@ public partial class SupportInboxViewModel : ObservableObject
         }
     }
 }
+
+/// <summary>Filial süzgəcinin bir sətri. <c>StoreId == null</c> = «Bütün filiallar».</summary>
+public sealed record StoreFilterOption(Guid? StoreId, string Name);
 
 public sealed class InboxRowViewModel
 {

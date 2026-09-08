@@ -20,7 +20,17 @@ namespace KompasOS.UI.LocalAdapters;
 /// </summary>
 public interface ISupportInboxSource
 {
-    Task<IReadOnlyList<TicketRecord>> ListAsync(Guid tenantId, SupportChannel? channel, SupportTicketStatus? status, CancellationToken ct = default);
+    /// <param name="search">
+    /// Mövzu VƏ mesaj mətni üzrə axtarış. Yalnız mövzuda axtarsaydıq, operator «hansı
+    /// müraciətdə həmin xətadan danışılırdı?» sualına cavab tapa bilməzdi — mövzu adətən
+    /// mesajın ilk səkkiz sözüdür, problemin təfərrüatı isə gövdədədir.
+    /// </param>
+    /// <param name="from">Yaranma tarixinin aşağı həddi (daxil).</param>
+    /// <param name="to">Yaranma tarixinin yuxarı həddi (həmin GÜNÜN sonuna qədər).</param>
+    Task<IReadOnlyList<TicketRecord>> ListAsync(
+        Guid tenantId, SupportChannel? channel, SupportTicketStatus? status,
+        string? search = null, DateTimeOffset? from = null, DateTimeOffset? to = null,
+        Guid? storeId = null, CancellationToken ct = default);
     Task<IReadOnlyList<SupportMessage>> MessagesAsync(Guid ticketId, CancellationToken ct = default);
     Task AppendReplyAsync(Guid ticketId, Guid actorId, string body, CancellationToken ct = default);
 }
@@ -30,7 +40,9 @@ public sealed class InMemorySupportInboxSource : ISupportInboxSource
     private readonly List<(TicketRecord Ticket, SupportChannel Channel, List<SupportMessage> Messages)> _tickets = Seed();
 
     public Task<IReadOnlyList<TicketRecord>> ListAsync(
-        Guid tenantId, SupportChannel? channel, SupportTicketStatus? status, CancellationToken ct = default)
+        Guid tenantId, SupportChannel? channel, SupportTicketStatus? status,
+        string? search = null, DateTimeOffset? from = null, DateTimeOffset? to = null,
+        Guid? storeId = null, CancellationToken ct = default)
     {
         IEnumerable<(TicketRecord Ticket, SupportChannel Channel, List<SupportMessage> Messages)> q = _tickets;
         if (channel is SupportChannel ch)
@@ -40,6 +52,16 @@ public sealed class InMemorySupportInboxSource : ISupportInboxSource
             var label = st.ToString();
             q = q.Where(t => string.Equals(t.Ticket.Status, label, StringComparison.OrdinalIgnoreCase));
         }
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var needle = search.Trim();
+            q = q.Where(t =>
+                t.Ticket.Subject.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || t.Messages.Any(m => m.Body.Contains(needle, StringComparison.OrdinalIgnoreCase)));
+        }
+        if (storeId is Guid store) q = q.Where(t => t.Ticket.StoreId == store);
+        if (from is DateTimeOffset f) q = q.Where(t => t.Ticket.CreatedAt >= f);
+        if (to is DateTimeOffset t2) q = q.Where(t => t.Ticket.CreatedAt <= t2);
         return Task.FromResult<IReadOnlyList<TicketRecord>>(q.Select(t => t.Ticket).ToList());
     }
 

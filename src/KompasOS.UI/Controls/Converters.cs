@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
+using KompasOS.Core.Domain.Support;
 using KompasOS.UI.Controls.HaulixShell;
 
 namespace KompasOS.UI.Controls;
@@ -251,4 +252,33 @@ public sealed class KindToStatusFgConverter : IValueConverter
         => KindToStatusBgConverter.ResolveKindBrush(value, ".Fg") ?? DependencyProperty.UnsetValue;
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotImplementedException();
+}
+
+/// <summary>
+/// Dəstək süzgəclərindəki enum dəyərlərinin AZƏRBAYCANCA adı.
+///
+/// <para>
+/// <b>Nə sınmışdı:</b> <c>ComboBox</c> element kimi <c>SupportChannel?</c> və
+/// <c>SupportTicketStatus?</c> saxlayır və şablonsuz <c>ToString()</c> çağırır — ekranda
+/// «Open», «WaitingCustomer», «Technical» görünürdü. CLAUDE.md §4 bütün istifadəçi
+/// mətnlərinin Azərbaycanca olmasını tələb edir.
+/// </para>
+///
+/// <para>
+/// <b><c>null</c> = «Hamısı»</b> — süzgəc siyahılarının birinci elementi qəsdən boşdur
+/// (süzgəc yoxdur), lakin boş sətir istifadəçiyə heç nə demir.
+/// </para>
+/// </summary>
+public sealed class SupportEnumToAzConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
+    {
+        null => "Hamısı",
+        KompasOS.Core.Domain.Support.SupportChannel c => c.SectionTitleAz(),
+        KompasOS.Core.Domain.Support.SupportTicketStatus s => s.LabelAz(),
+        _ => value.ToString() ?? string.Empty,
+    };
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException("Süzgəc etiketi yalnız göstəriş üçündür.");
 }

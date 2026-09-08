@@ -85,6 +85,22 @@ public enum SupportTicketStatus
 
 public static class SupportTicketStatusExtensions
 {
+    /// <summary>
+    /// Ekranda görünən ad. <b>Enum-un öz adı istifadəçiyə göstərilmir</b> — «Open» və
+    /// «WaitingCustomer» ingiliscədir, CLAUDE.md §4 isə bütün istifadəçi mətnlərinin
+    /// Azərbaycanca olmasını tələb edir. Etiket BURADA, tərifin yanındadır ki, yeni status
+    /// əlavə edən adam onu unutmasın.
+    /// </summary>
+    public static string LabelAz(this SupportTicketStatus s) => s switch
+    {
+        SupportTicketStatus.Open => "Açıq",
+        SupportTicketStatus.InProgress => "İşdə",
+        SupportTicketStatus.Waiting => "Məlumat gözlənilir",
+        SupportTicketStatus.Resolved => "Həll olundu",
+        SupportTicketStatus.Closed => "Bağlandı",
+        _ => s.ToString(),
+    };
+
     /// <summary>«Cavab yazıla bilərmi» — Resolved da açıq sayılır (etiraz pəncərəsi).</summary>
     public static bool IsOpen(this SupportTicketStatus s) => s != SupportTicketStatus.Closed;
 

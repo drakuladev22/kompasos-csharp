@@ -762,6 +762,28 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         cmd.Parameters.Add("@dev", NpgsqlDbType.Boolean).Value = isFromDeveloper;
         cmd.Parameters.Add("@tg", NpgsqlDbType.Boolean).Value = fromTelegram;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        // ─────────────────────────────────────────────────────────────────────────
+        // SLA-nın «İLK CAVAB» ANI — dəstək mesajı ilə eyni yerdə möhürlənir.
+        //
+        // NİYƏ BURADA, ayrıca port metodu ilə DEYİL: «ilk cavab» tərifin özüdür — dəstək
+        // tərəfdən gələn HƏR mesaj cavabdır. Möhürləməni çağıranın öhdəsinə buraxsaydıq,
+        // yeni bir cavab yolu əlavə edən hər kəs onu unuda bilərdi və SLA hesabatı sükutla
+        // «heç vaxt cavablanmayıb» göstərərdi.
+        //
+        // COALESCE: YALNIZ boş olduqda doldurulur. Hər cavabda yenilənsəydi göstərici
+        // həmişə «indi» olardı və ölçü mənasını itirərdi.
+        // ─────────────────────────────────────────────────────────────────────────
+        if (!isFromDeveloper) return;
+
+        await using var sla = new NpgsqlCommand(
+            @"UPDATE kompasos.support_tickets
+                 SET first_response_at = COALESCE(first_response_at, @at),
+                     updated_at        = @at
+               WHERE id = @ticket", conn);
+        sla.Parameters.Add("@ticket", NpgsqlDbType.Uuid).Value = ticketId;
+        sla.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = createdAt;
+        await sla.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
