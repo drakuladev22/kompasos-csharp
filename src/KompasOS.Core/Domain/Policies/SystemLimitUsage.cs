@@ -93,6 +93,10 @@ public static class SystemLimitUsage
         // #54 — sübut/hesabat yükləmə həddi. Açar elan olunub, defoltu vardı, şərhlərdə
         // «Root parametri» yazılırdı, LAKİN heç kim oxumurdu: hədd həmişə 5 MB idi.
         // #77 — «AZN» beş müstəqil yerdə sabit idi; indi TƏK mənbədən (CurrencyDisplay).
+        // KPI kataloqu — açar elan olunmuşdu və şərhlərdə «Root konfiqurasiyalıdır»
+        // yazılırdı, lakin yeganə provayder kodda sabit dörd KPI qaytarırdı.
+        SystemLimitKey.PerformanceReviewKpiCatalog,
+
         SystemLimitKey.CurrencyCode,
 
         SystemLimitKey.MaxUploadSizeBytes,

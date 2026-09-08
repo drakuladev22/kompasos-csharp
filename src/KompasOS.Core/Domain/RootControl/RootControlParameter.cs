@@ -472,6 +472,10 @@ public static class RootControlCatalog
             RootParamCategory.Advanced, RootParamType.String, "30,14,7",
             HelpAz: "Vergüllə ayrılmış pillələr. Ekran ən böyük dəyəri pəncərə kimi götürür — ilk xəbərdarlıq ən erkən pillədə görünməlidir."),
 
+        new("PERFORMANCE_REVIEW_KPI_CATALOG", "Performans — KPI kataloqu",
+            RootParamCategory.Advanced, RootParamType.String,
+            "KEYFIYYET:İş Keyfiyyəti;MEHSULDARLIQ:Məhsuldarlıq;", null, null,
+            HelpAz: "Format: KOD:Etiket;KOD2:Etiket2. Kod dəyişsə köhnə qiymətləndirmələr həmin göstərici üzrə oxunmaz qalır."),
         new("CURRENCY_CODE", "Valyuta kodu (ISO-4217)",
             RootParamCategory.Advanced, RootParamType.String, "AZN", null, null,
             HelpAz: "Məbləğlərin yanında görünən üç hərfli kod: AZN, TRY, USD. Dəyişiklik proqram yenidən açılanda tətbiq olunur."),

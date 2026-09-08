@@ -593,7 +593,11 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.Application.Shifts.IShiftSwapNotifier,
                     KompasOS.Infrastructure.Database.InMemoryShiftSwapNotifier>();
                 services.AddSingleton<KompasOS.Core.Application.Shifts.IFeatureModuleToggles,
-                    KompasOS.Infrastructure.Database.InMemoryFeatureModuleToggles>();
+                    // #35 — ƏVVƏL `InMemoryFeatureModuleToggles` idi: vəziyyət RAM-da saxlanılırdı
+                    // (proses bağlananda itirdi) və onu dolduran `Set(...)` metodunu heç kim
+                    // çağırmırdı — yəni lüğət HƏMİŞƏ boş, hər modul HƏMİŞƏ açıq idi. Admin
+                    // `feature_toggles` cədvəlində modulu söndürsə də proqram onu görmürdü.
+                    KompasOS.Infrastructure.Database.SupabaseFeatureModuleToggles>();
                 services.AddSingleton<KompasOS.Core.Application.Shifts.ShiftPlanningUseCase>();
                 services.AddSingleton<KompasOS.Core.Application.Shifts.ShiftSwapUseCase>();
 
@@ -944,7 +948,12 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.CanaryRolloutUseCase>();
 
                 // CSHARP-5: Payslip PDF
-                services.AddSingleton<KompasOS.Core.UseCases.IPayslipDataStore, KompasOS.Infrastructure.Database.InMemoryPayslipDataStore>();
+                // #61 — ƏVVƏL burada `InMemoryPayslipDataStore` vardı və o, UYDURMA maaş
+                // qaytarırdı («Test İşçi», 800 baza, 120 bonus). Payslip ekranı yazılan gün
+                // hər işçi öz OLMAYAN maaşını PDF kimi alacaqdı. Maaş cədvəli sxemdə yoxdur
+                // (bax UnavailableEmployeeCompensationStore araşdırması), ona görə port
+                // AÇIQ imtina edir — yalan rəqəmdən boş ekran yaxşıdır.
+                services.AddSingleton<KompasOS.Core.UseCases.IPayslipDataStore, KompasOS.Infrastructure.Database.UnavailablePayslipDataStore>();
                 services.AddSingleton<KompasOS.Core.UseCases.IPayslipRenderer, KompasOS.Infrastructure.Database.QuestPdfPayslipRenderer>();
                 services.AddSingleton<KompasOS.Core.UseCases.PayslipUseCase>();
 
@@ -1269,7 +1278,11 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.ISupportThrottleRepository, KompasOS.Infrastructure.Database.SupabaseSupportThrottleRepository>();
                 services.AddSingleton<KompasOS.Core.UseCases.IReportingLimits, KompasOS.Infrastructure.Database.SystemLimitsReportingLimits>();
                 services.AddSingleton<KompasOS.Core.UseCases.IPerformanceReviewRepository, KompasOS.Infrastructure.Database.SupabasePerformanceReviewRepository>();
-                services.AddSingleton<KompasOS.Core.UseCases.IKpiCatalogProvider, KompasOS.Infrastructure.Database.InMemoryKpiCatalogProvider>();
+                // ƏVVƏL `InMemoryKpiCatalogProvider` idi: kodda SABİT dörd KPI qaytarırdı,
+                // halbuki həm aqreqatın, həm use-case-in şərhi «Root konfiqurasiyalıdır»
+                // (PERFORMANCE_REVIEW_KPI_CATALOG) deyirdi. Müştəri öz göstəricilərini təyin
+                // edə bilmirdi — paneldə dəyər yazılır, formada heç nə dəyişmirdi.
+                services.AddSingleton<KompasOS.Core.UseCases.IKpiCatalogProvider, KompasOS.Infrastructure.Database.SystemLimitsKpiCatalogProvider>();
                 services.AddSingleton<KompasOS.Core.UseCases.IPerformanceReviewNotifier, KompasOS.Infrastructure.Database.NoOpPerformanceReviewNotifier>();
                 services.AddSingleton<KompasOS.Core.UseCases.IAttritionSignalProvider, KompasOS.Infrastructure.Database.SupabaseAttritionSignalProvider>();
                 services.AddSingleton<KompasOS.Core.UseCases.IAttritionRiskScoreRepository, KompasOS.Infrastructure.Database.SupabaseAttritionRiskScoreRepository>();
@@ -1326,8 +1339,14 @@ public partial class App : Application
                 services.AddHostedService<KompasOS.Infrastructure.Updates.AutoUpdateWorker>();
 
                 // Wave 4 — qalan UI stub-lar (yalnız ui-remaining LocalAdapters — data agent yazmadı)
-                services.AddSingleton<KompasOS.UI.LocalAdapters.ISupportInboxSource, KompasOS.UI.LocalAdapters.InMemorySupportInboxSource>();
-                services.AddSingleton<KompasOS.UI.LocalAdapters.ICrashSource, KompasOS.UI.LocalAdapters.InMemoryCrashSource>();
+                // #24/#40/#41 — ƏVVƏL hər ikisi `InMemory*` idi və UYDURMA data qaytarırdı:
+                // Dəstək Qutusu kodda seed edilmiş saxta biletləri, Developer Console isə sabit
+                // yeddi «fp-a1 / NullReferenceException» sətrini göstərirdi. Real müştəri
+                // müraciəti və real çökmə heç vaxt görünmürdü; cavab yazmaq da yalnız RAM-a
+                // düşürdü. Hər iki cədvəl (`support_tickets`/`support_messages`, `crash_reports`)
+                // canlı sxemdə VAR — yəni saxta datanın texniki səbəbi yox idi.
+                services.AddSingleton<KompasOS.UI.LocalAdapters.ISupportInboxSource, KompasOS.UI.LocalAdapters.SupabaseSupportInboxSource>();
+                services.AddSingleton<KompasOS.UI.LocalAdapters.ICrashSource, KompasOS.UI.LocalAdapters.SupabaseCrashSource>();
 
                 // Wave 4 — 7 yeni ViewModel + View
                 services.AddTransient<KompasOS.UI.ViewModels.Audit.AuditLogViewerViewModel>();
