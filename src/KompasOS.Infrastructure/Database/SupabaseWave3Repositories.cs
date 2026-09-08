@@ -726,6 +726,32 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// <c>telegram_message_id</c> QƏSDƏN toxunulmur və NULL qalır: bot Telegram-ın cavab
+    /// gövdəsini oxumur, yəni nömrəni bilmir. O sütun Telegram-dan GƏLƏN cavabları müraciətə
+    /// bağlamaq üçündür (reply-korrelyasiyası) və həmin oxuyucu hələ portlanmayıb. Uydurma
+    /// dəyər yazmaq daha pis olardı — sonradan səhv müraciətə bağlanardı.
+    /// </summary>
+    public async Task RecordTelegramDeliveryAsync(
+        Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        // Burada istisna ATILMIR: çağıran (`SupportChatUseCase.PushToTelegramAsync`) onu
+        // onsuz da udur, çünki mesaj DB-də var və Telegram xarici rahatlıq kanalıdır.
+        // İstisna atsaydıq, sadəcə həmin `catch`-ə düşərdi — yəni eyni nəticə, artıq səs-küy.
+        if (src is null) return;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"UPDATE kompasos.support_messages
+              SET telegram_ref = @ref, telegram_sent_at = @at
+              WHERE id = @id", conn);
+        cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = messageId;
+        cmd.Parameters.Add("@ref", NpgsqlDbType.Text).Value = reference;
+        cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = sentAt;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     private static string ChannelToDb(SupportChannel c) => c switch
     {
         SupportChannel.Technical => "TECHNICAL",

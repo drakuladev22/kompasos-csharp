@@ -503,6 +503,10 @@ public class Wave3And4RegressionTests
         public Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default)
             => Task.CompletedTask;
         public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
+
+        // Bu test yarış-şərtlərini ölçür; Telegram izi onun mövzusu deyil.
+        public Task RecordTelegramDeliveryAsync(Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+            => Task.CompletedTask;
     }
 
     private sealed class AtomicThrottleRepo : ISupportThrottleRepository

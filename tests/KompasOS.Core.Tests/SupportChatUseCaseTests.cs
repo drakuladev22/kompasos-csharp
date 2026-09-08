@@ -125,6 +125,13 @@ public class SupportChatUseCaseTests
         public List<(Guid TicketId, string Subject)> OpenedTickets { get; } = new();
         public List<(Guid TicketId, Guid? SenderId)> AppendedMessages { get; } = new();
         public List<(Guid TicketId, SupportTicketStatus Status)> StatusChanges { get; } = new();
+        public List<(Guid MessageId, string Reference, DateTimeOffset SentAt)> TelegramDeliveries { get; } = new();
+
+        public Task RecordTelegramDeliveryAsync(Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+        {
+            TelegramDeliveries.Add((messageId, reference, sentAt));
+            return Task.CompletedTask;
+        }
 
         public Task<Guid?> FindOpenTicketAsync(Guid t, SupportChannel c, Guid by, CancellationToken ct = default) =>
             Task.FromResult(Existing.TryGetValue((t, c, by), out var id) ? id : (Guid?)null);

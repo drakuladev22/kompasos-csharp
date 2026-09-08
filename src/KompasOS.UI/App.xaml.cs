@@ -1275,7 +1275,26 @@ public partial class App : Application
                 services.AddHostedService<KompasOS.Infrastructure.Persistence.CurrencyDisplayWorker>();
                 services.AddSingleton<KompasOS.Core.UseCases.AuditQueryUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.DeveloperConsoleUseCase>();
-                services.AddSingleton<KompasOS.Core.UseCases.SupportChatUseCase>();
+                // TEXNİKİ DƏSTƏK → TELEQRAM KÖRPÜSÜ.
+                // Əvvəl `AddSingleton<SupportChatUseCase>()` idi: MS.DI defolt dəyəri olan
+                // parametrləri DOLDURMUR, ona görə `telegram`/`limits`/`profiles` həmişə
+                // `null` qalırdı. Yəni port qeydiyyatlı olsa belə körpü bağlanmazdı —
+                // açıq fabrik bunu görünən edir.
+                services.AddSingleton<KompasOS.Core.UseCases.ISupportSenderProfileSource>(sp =>
+                    new KompasOS.Infrastructure.Database.SupabaseSupportSenderProfileSource(
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IConfigManager>(),
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Database.SupabaseSupportSenderProfileSource>>()));
+
+                services.AddSingleton<KompasOS.Core.UseCases.SupportChatUseCase>(sp =>
+                    new KompasOS.Core.UseCases.SupportChatUseCase(
+                        sp.GetRequiredService<KompasOS.Core.UseCases.ISupportTicketRepository>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.ISupportThrottleRepository>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IPermissionService>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.IAuditLog>(),
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.ITelegramSupportBot>(),
+                        sp.GetRequiredService<KompasOS.Core.Domain.Policies.ISystemLimits>(),
+                        sp.GetRequiredService<KompasOS.Core.UseCases.ISupportSenderProfileSource>()));
                 services.AddSingleton<KompasOS.Core.UseCases.FaceControlUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FaceEnrollmentUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.FaceDuplicatesUseCase>();

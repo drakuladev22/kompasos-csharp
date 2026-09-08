@@ -534,6 +534,13 @@ public static class RootControlCatalog
             RootParamCategory.Advanced, RootParamType.Int, "60", "10", "3600"),
         new("TELEGRAM_REQUEST_TIMEOUT_SECONDS", "Telegram — sorğu taymautu (san)",
             RootParamCategory.Advanced, RootParamType.Int, "15", "1", "300"),
+        new("TELEGRAM_NOTIFY_MODE", "Telegram — texniki dəstək bildirişi",
+            RootParamCategory.Advanced, RootParamType.Enum, "HAMISI",
+            EnumOptionsCsv: "HAMISI,YALNIZ TƏCİLİ,DEAKTİV",
+            HelpAz: "YALNIZ TELEGRAM-A TƏSİR EDİR. Müraciət hər rejimdə proqramdakı «Texniki "
+                  + "Dəstək» bölməsinə düşür — bu parametr mesajı SİLMİR, yalnız telefona "
+                  + "bildiriş gedib-getməyəcəyini təyin edir. «DEAKTİV» seçən Root mesajları "
+                  + "itirmir, sadəcə onları proqramdan oxuyur."),
         new("UPDATE_DOWNLOAD_TIMEOUT_SECONDS", "Yeniləmə — endirmə taymautu (san)",
             RootParamCategory.Advanced, RootParamType.Decimal, "300.0", "30", "7200"),
         new("SCHEDULER_NIGHTLY_HOUR", "Planlayıcı — gecə işlərinin saatı",

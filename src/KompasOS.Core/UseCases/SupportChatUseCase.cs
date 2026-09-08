@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Domain.Support;
 using KompasOS.Core.Interfaces;
 
@@ -31,19 +32,41 @@ public sealed class SupportChatUseCase
     private readonly IServerClock _clock;
     private readonly IPermissionService _permissions;
     private readonly IAuditLog _audit;
+    private readonly ITelegramSupportBot? _telegram;
+    private readonly ISystemLimits? _limits;
+    private readonly ISupportSenderProfileSource? _profiles;
 
+    /// <param name="telegram">
+    /// Telegram şlüzü. <c>null</c> = bot qurulmayıb — bu, XƏTA DEYİL: müştərilərin bir hissəsi
+    /// Telegram istifadə etmir və müraciət onsuz da proqram daxilində tam işləyir.
+    /// </param>
+    /// <param name="limits">
+    /// <c>TELEGRAM_NOTIFY_MODE</c> mənbəyi. <c>null</c> olduqda
+    /// <see cref="TelegramNotifyMode.All"/> qəbul edilir (bax
+    /// <see cref="TelegramNotifyModeExtensions.ParseOrAll"/> — «çatmayan bildiriş daha bahalıdır»).
+    /// </param>
+    /// <param name="profiles">
+    /// Telegram başlığındakı üç sətrin (filial, ad, vəzifə) mənbəyi. <c>null</c> olduqda başlıq
+    /// tire ilə göndərilir — mesajın özü daha vacibdir, başlığa görə göndərişi ləğv etmirik.
+    /// </param>
     public SupportChatUseCase(
         ISupportTicketRepository tickets,
         ISupportThrottleRepository throttle,
         IServerClock clock,
         IPermissionService permissions,
-        IAuditLog audit)
+        IAuditLog audit,
+        ITelegramSupportBot? telegram = null,
+        ISystemLimits? limits = null,
+        ISupportSenderProfileSource? profiles = null)
     {
         _tickets = tickets;
         _throttle = throttle;
         _clock = clock;
         _permissions = permissions;
         _audit = audit;
+        _telegram = telegram;
+        _limits = limits;
+        _profiles = profiles;
     }
 
     /// <summary>
@@ -119,7 +142,124 @@ public sealed class SupportChatUseCase
             await _tickets.SetStatusAsync(ticketId.Value, SupportTicketStatus.Open, now, ct).ConfigureAwait(false);
             thread = await _tickets.GetThreadAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
         }
+
+        // TELEGRAM İTƏLƏMƏSİ — mesaj DB-yə yazıldıqdan SONRA.
+        // Sıra vacibdir: əvvəl göndərsəydik və yazma sınsaydı, hazırlayıcı proqramda
+        // qarşılığı olmayan bir bildiriş alardı və müraciəti tapa bilməzdi.
+        if (thread is not null)
+            await PushToTelegramAsync(scope, thread, messageId, cleaned, actorId, ct).ConfigureAwait(false);
+
         return new SupportChatResult(SupportChatOutcome.Ok, thread);
+    }
+
+    /// <summary>
+    /// Texniki müraciəti Telegram-a itələyir — <b>UĞURSUZLUQ İŞİ DAYANDIRMIR</b>.
+    ///
+    /// <para>
+    /// <b>NƏ SINMIŞDI:</b> <see cref="ITelegramSupportBot"/> portu, onun Postgres-dən
+    /// konfiqurasiya oxuyan implementasiyası, <c>support_messages.telegram_ref</c> /
+    /// <c>telegram_sent_at</c> sütunları, hətta <c>SupportChannelExtensions.NotifiesTelegram</c>
+    /// qapısı — hamısı mövcud idi, LAKİN heç bir yerdən ÇAĞIRILMIRDI. Yəni «texniki dəstək
+    /// mesajı həm proqrama, həm Telegram-a düşür» davranışı C# portunda tamamilə itmişdi;
+    /// ekran isə «Telegram: göndərilmədi» göstərdiyi üçün nasazlıq normal görünürdü.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>NİYƏ İSTİSNA UDULUR</b> — bu, CLAUDE.md §5-dəki «audit istisna udmur» qaydasının
+    /// əksi deyil, tamamlayıcısıdır: audit MƏCBURİ daxili zəmanətdir, Telegram isə XARİCİ
+    /// rahatlıq kanalıdır. İnternet kəsiləndə işçinin müraciəti <c>support_messages</c>-də
+    /// QALIR və proqramdakı bölmədə görünür — heç nə itmir. Tranzaksiyanı geri qaytarsaydıq,
+    /// əksinə, işçi Telegram işləyənə qədər ümumiyyətlə mesaj yaza bilməzdi.
+    /// Göndərilməmə GİZLƏDİLMİR: <c>telegram_sent_at</c> NULL qalır və ekran bunu
+    /// «Telegram: göndərilmədi» kimi göstərir.
+    /// </para>
+    /// </summary>
+    private async Task PushToTelegramAsync(
+        TenantScope scope, SupportThread thread, Guid messageId, string body,
+        Guid? authorId, CancellationToken ct)
+    {
+        if (_telegram is null) return;
+        if (!await ShouldNotifyAsync(scope, thread, ct).ConfigureAwait(false)) return;
+
+        var (storeName, senderName, position) =
+            await ResolveProfileAsync(scope, thread.OpenedBy ?? authorId, ct).ConfigureAwait(false);
+
+        try
+        {
+            var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
+            var reference = await _telegram
+                .SendAsync(body, storeName, senderName, position, now, ct)
+                .ConfigureAwait(false);
+
+            if (reference is null) return;   // Bot səbəbi ÖZÜ loglayır — burada təkrar susmuruq.
+            await _tickets.RecordTelegramDeliveryAsync(messageId, reference, now, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Çağıranın ləğvi «uğursuzluq» deyil — kooperativ dayanma yuxarı ötürülür.
+            throw;
+        }
+        catch (Exception)
+        {
+            // Səbəb bot-un öz jurnalındadır; burada mesajın DB-də qalması kifayətdir.
+        }
+    }
+
+    /// <summary>
+    /// Telegram qapısı — ÜÇ şərtin HAMISI ödənməlidir.
+    ///
+    /// <para>
+    /// Kanal yoxlaması <see cref="SupportChannelExtensions.NotifiesTelegram"/>-dadır (tərifin
+    /// öz yerində; CLAUDE.md §5 «qayda iki yerdə» prinsipi: burada TƏTBİQ, orada TƏRİF).
+    /// </para>
+    /// </summary>
+    private async Task<bool> ShouldNotifyAsync(TenantScope scope, SupportThread thread, CancellationToken ct)
+    {
+        if (!thread.Channel.NotifiesTelegram()) return false;
+
+        // Bağlanmış söhbətə yazılan qeyd Telegram-a TƏKRAR düşmür — məsələ həll olunub,
+        // bildiriş isə yenidən diqqət tələb edərdi.
+        if (!thread.IsOpen) return false;
+
+        if (_limits is null) return true;
+
+        var raw = await _limits
+            .GetStringAsync(scope, SystemLimitKey.TelegramNotifyMode, ct)
+            .ConfigureAwait(false);
+        return TelegramNotifyModeExtensions.ParseOrAll(raw).Allows(thread.IsUrgent);
+    }
+
+    /// <summary>
+    /// Telegram başlığındakı üç sətir.
+    ///
+    /// <para>
+    /// Mənbə SÖHBƏTİN SAHİBİDİR, mesajın müəllifi deyil: hazırlayıcı öz cavabını Telegram-da
+    /// görəndə də başlıqda MÜRACİƏT EDƏNİ görməlidir — əks halda qrup söhbətində «kimin işi
+    /// idi?» sualı cavabsız qalardı.
+    /// </para>
+    /// </summary>
+    private async Task<(string StoreName, string SenderName, string Position)> ResolveProfileAsync(
+        TenantScope scope, Guid? employeeId, CancellationToken ct)
+    {
+        const string Unknown = "—";
+        if (_profiles is null || employeeId is null) return (Unknown, Unknown, Unknown);
+        try
+        {
+            var p = await _profiles.GetAsync(scope, employeeId.Value, ct).ConfigureAwait(false);
+            if (p is null) return (Unknown, Unknown, Unknown);
+            return (Dash(p.StoreName), Dash(p.FullName), Dash(p.Position));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Profil oxunmadısa da mesaj GETMƏLİDİR — başlıq bəzəkdir, məzmun işdir.
+            return (Unknown, Unknown, Unknown);
+        }
+
+        static string Dash(string? s) => string.IsNullOrWhiteSpace(s) ? "—" : s.Trim();
     }
 
     /// <summary>Söhbətin statusunu dəyişir və audit-ə düşür — dörd düymənin hamısı bu metoddan keçir.</summary>
@@ -231,7 +371,39 @@ public interface ISupportTicketRepository
         bool isFromDeveloper, bool fromTelegram, DateTimeOffset createdAt, CancellationToken ct = default);
     Task SetStatusAsync(Guid ticketId, SupportTicketStatus status, DateTimeOffset at, CancellationToken ct = default);
     Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Telegram çatdırılmasının izini mesaj sətrinə yazır (<c>telegram_ref</c>,
+    /// <c>telegram_sent_at</c>).
+    ///
+    /// <para>
+    /// <b>Niyə default implementasiya YOXDUR:</b> sükutlu no-op burada «göndərildi, amma iz
+    /// qalmadı» vəziyyəti yaradardı — ekran «göndərilmədi» göstərər, hazırlayıcı isə mesajı
+    /// Telegram-da görərdi. İki tərəfin bir-birinə zidd məlumat görməsi ən çətin tapılan
+    /// nasazlıq növüdür, ona görə hər implementasiya bunu AÇIQ şəkildə cavablandırmalıdır.
+    /// </para>
+    /// </summary>
+    Task RecordTelegramDeliveryAsync(
+        Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Telegram başlığı üçün göndərənin üç sətri.
+///
+/// <para>
+/// <b>Niyə use-case faylının yanında, <c>Core/Interfaces/</c>-də deyil:</b> port
+/// <see cref="SupportSenderProfile"/> qaytarır, o isə bu use-case-in öz strukturudur —
+/// <c>Core/Interfaces/</c>-ə qoysaydıq Core → UseCase asılılığı yaranardı (CLAUDE.md §3).
+/// </para>
+/// </summary>
+public interface ISupportSenderProfileSource
+{
+    Task<SupportSenderProfile?> GetAsync(
+        TenantScope tenantScope, Guid employeeId, CancellationToken ct = default);
+}
+
+/// <summary>Filial adı, işçinin tam adı, vəzifəsi — Telegram mesajının başlığı.</summary>
+public sealed record SupportSenderProfile(string StoreName, string FullName, string Position);
 
 /// <summary>
 /// Faza 12.1 — mesaj sürət sayğacının iki primitivi. Riyaziyyat DB trigger-indədir

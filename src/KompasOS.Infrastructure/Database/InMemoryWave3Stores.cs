@@ -166,6 +166,12 @@ public sealed class InMemoryAuditLogReader : IAuditLogReader
 /// </summary>
 public sealed class InMemorySupportTicketRepository : ISupportTicketRepository
 {
+    /// <summary>
+    /// Çatdırılma izləri — mesaj id-si → (istinad, vaxt). Ayrıca lüğətdir, çünki
+    /// <see cref="SupportMessage"/> record-dur və sahəni yerində dəyişmək olmur.
+    /// </summary>
+    public ConcurrentDictionary<Guid, (string Reference, DateTimeOffset SentAt)> TelegramDeliveries { get; } = new();
+
     private sealed class TicketRow
     {
         public Guid TicketId;
@@ -239,6 +245,17 @@ public sealed class InMemorySupportTicketRepository : ISupportTicketRepository
     public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default)
     {
         if (_tickets.TryGetValue(ticketId, out var row)) row.Urgent = true;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// İzi lüğətdə saxlayır ki, testlər «Telegram-a getdi» faktını yoxlaya bilsin. Sükutlu
+    /// no-op olsaydı, körpünün işlədiyini sübut edən yeganə yol real Telegram olardı.
+    /// </summary>
+    public Task RecordTelegramDeliveryAsync(
+        Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
+    {
+        TelegramDeliveries[messageId] = (reference, sentAt);
         return Task.CompletedTask;
     }
 }

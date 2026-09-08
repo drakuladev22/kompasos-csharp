@@ -201,6 +201,13 @@ public static class SystemLimitUsage
         SystemLimitKey.LicenseMaxOfflineGraceDays,
         SystemLimitKey.LicenseMinOfflineGraceDays,
         SystemLimitKey.TelegramRequestTimeoutSeconds,
+        // TELEGRAM_NOTIFY_MODE → SupportChatUseCase.ShouldNotifyAsync.
+        //
+        // Bu açar UZUN MÜDDƏT «tənzimləmə var, təsiri yoxdur» halında idi və səbəbi daha
+        // dərində idi: texniki dəstək → Telegram körpüsünün ÖZÜ yox idi. Root panelə «yalnız
+        // təcili» yazan operator bildirişlərin seçildiyini düşünürdü, halbuki heç bir texniki
+        // mesaj Telegram-a getmirdi. Körpü qurulduqdan sonra açar real qapıya çevrildi.
+        SystemLimitKey.TelegramNotifyMode,
         //   UPDATE_DOWNLOAD_TIMEOUT_SECONDS → AutoUpdateService (installer endirməsinin ÜMUMİ həddi)
         SystemLimitKey.UpdateDownloadTimeoutSeconds,
     }.ToFrozenSet();
