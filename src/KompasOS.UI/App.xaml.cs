@@ -1401,6 +1401,12 @@ public partial class App : Application
                 // Wave 5 — Master License Panel UC + Vendor portları
                 services.AddSingleton<KompasOS.Core.Application.Vendor.MasterLicensePanelUseCase>();
                 services.AddSingleton<KompasOS.Core.Application.Vendor.VendorTelemetryUseCase>();
+                // #19 — telemetriyanı HAZIRLAYAN və GÖNDƏRƏN halqa. Use-case, anbar və vendor
+                // paneli hazır idi, lakin `ReportAsync`-i çağıran HEÇ NƏ yox idi: panel həmişə
+                // boş qalırdı. Sayğaclar dörd ayrı `count(...)` sorğusundan gəlir — PII yoxdur.
+                services.AddSingleton<KompasOS.Core.UseCases.ITelemetryMetricsSource,
+                                      KompasOS.Infrastructure.Vendor.SupabaseTelemetryMetricsSource>();
+                services.AddHostedService<KompasOS.Infrastructure.Vendor.TelemetryReportWorker>();
                 // ─────────────────────────────────────────────────────────────────────
                 // VENDOR PORTLARI — REAL implementasiyalar.
                 //
