@@ -184,6 +184,8 @@ public sealed class InMemorySupportTicketRepository : ISupportTicketRepository
         public SupportTicketStatus Status = SupportTicketStatus.Open;
         public DateTimeOffset UpdatedAt;
         public List<SupportMessage> Messages = new();
+        public Guid? FromStoreId;
+        public Guid? ToStoreId;
     }
 
     private readonly ConcurrentDictionary<Guid, TicketRow> _tickets = new();
@@ -200,10 +202,13 @@ public sealed class InMemorySupportTicketRepository : ISupportTicketRepository
     }
 
     public Task OpenTicketAsync(Guid ticketId, Guid tenantId, Guid openedBy, string subject,
-        SupportChannel channel, bool urgent, DateTimeOffset createdAt, CancellationToken ct = default)
+        SupportChannel channel, bool urgent, DateTimeOffset createdAt,
+        Guid? fromStoreId, Guid? toStoreId, CancellationToken ct = default)
     {
         _tickets[ticketId] = new TicketRow
         {
+            FromStoreId = fromStoreId,
+            ToStoreId = toStoreId,
             TicketId = ticketId, TenantId = tenantId, OpenedBy = openedBy,
             Subject = subject, Channel = channel, Urgent = urgent,
             CreatedAt = createdAt, UpdatedAt = createdAt, Status = SupportTicketStatus.Open,
@@ -245,6 +250,35 @@ public sealed class InMemorySupportTicketRepository : ISupportTicketRepository
     public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default)
     {
         if (_tickets.TryGetValue(ticketId, out var row)) row.Urgent = true;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>İstiqamətsiz: (A,B) və (B,A) eyni danışıqdır.</summary>
+    public Task<Guid?> FindOpenBranchTicketAsync(
+        Guid tenantId, Guid fromStoreId, Guid toStoreId, CancellationToken ct = default)
+    {
+        var found = _tickets.Values
+            .Where(t => t.TenantId == tenantId
+                        && t.Channel == SupportChannel.Branch
+                        && t.Status.IsOpen()
+                        && ((t.FromStoreId == fromStoreId && t.ToStoreId == toStoreId)
+                         || (t.FromStoreId == toStoreId && t.ToStoreId == fromStoreId)))
+            .OrderByDescending(t => t.CreatedAt)
+            .FirstOrDefault();
+        return Task.FromResult(found?.TicketId);
+    }
+
+    /// <summary>Dəst — təkrar əlavə sükutla keçilir (unikal indeksin in-memory qarşılığı).</summary>
+    public ConcurrentDictionary<Guid, HashSet<Guid>> Participants { get; } = new();
+
+    public Task AddParticipantsAsync(Guid ticketId, Guid tenantId, IReadOnlyList<Guid> storeIds,
+        Guid? addedBy, DateTimeOffset at, CancellationToken ct = default)
+    {
+        var set = Participants.GetOrAdd(ticketId, _ => new HashSet<Guid>());
+        lock (set)
+        {
+            foreach (var s in storeIds ?? Array.Empty<Guid>()) set.Add(s);
+        }
         return Task.CompletedTask;
     }
 

@@ -534,6 +534,19 @@ public static class RootControlCatalog
             RootParamCategory.Advanced, RootParamType.Int, "60", "10", "3600"),
         new("TELEGRAM_REQUEST_TIMEOUT_SECONDS", "Telegram — sorğu taymautu (san)",
             RootParamCategory.Advanced, RootParamType.Int, "15", "1", "300"),
+        new("INTER_BRANCH_CHAT_ENABLED", "Filiallar arası danışıq",
+            RootParamCategory.Advanced, RootParamType.Bool, "1",
+            HelpAz: "Söndürüldükdə YENİ filial danışığı başlamır. MÖVCUD yazışmalar SİLİNMİR "
+                  + "və arxivdə oxunmağa açıq qalır — bu açar tarixçəyə toxunmur."),
+        new("INTER_BRANCH_ALLOWED_ROLES", "Filiallar arası danışığı kim başlada bilər",
+            RootParamCategory.Advanced, RootParamType.Enum, "HAMISI",
+            EnumOptionsCsv: "HAMISI,MAĞAZA MÜDİRİ,ADMİN,CEO",
+            HelpAz: "Seçilən roldan YUXARI olanlar da başlada bilər. Bu hədd «Dəstəklə "
+                  + "əlaqə» icazəsini ƏVƏZ ETMİR, onun üstünə gəlir."),
+        new("CHAT_POLL_INTERVAL_SECONDS", "Söhbət — yenilənmə aralığı (san)",
+            RootParamCategory.Advanced, RootParamType.Int, "15", "5", "300",
+            HelpAz: "Söhbət ekranı yeni mesajları bu aralıqla soruşur. Qısa aralıq daha "
+                  + "cəld görünür, lakin hər terminal üçün sorğu sayını artırır."),
         new("TELEGRAM_NOTIFY_MODE", "Telegram — texniki dəstək bildirişi",
             RootParamCategory.Advanced, RootParamType.Enum, "HAMISI",
             EnumOptionsCsv: "HAMISI,YALNIZ TƏCİLİ,DEAKTİV",

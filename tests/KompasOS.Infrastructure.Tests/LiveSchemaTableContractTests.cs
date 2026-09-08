@@ -59,6 +59,15 @@ public class LiveSchemaTableContractTests
     public static readonly IReadOnlyDictionary<string, string> DocumentedMissingTables =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["kompasos.support_participants"] =
+                "FAZA 2 (filiallar arası danışıq): danışığa qoşulmuş filiallar — BRANCH kanalının "
+                + "görünürlük qaydasının mənbəyi. DDL HAZIRDIR — "
+                + "installer/migrations/009-support-branch-channel.sql. "
+                + "DİGƏRLƏRİNDƏN FƏRQLİ OLARAQ burada susdurucu fallback YOXDUR: cədvəl olmasa "
+                + "AddParticipantsAsync 42P01 ilə UCADAN dayanır və danışıq AÇILMIR. Bu, bilərəkdəndir — "
+                + "iştirakçı sətri yazılmasa qarşı filial öz danışığını görməzdi, yəni «göndərildi, "
+                + "amma heç kim almadı» vəziyyəti yaranardı. Yeni kanal olduğu üçün bu sərtlik heç bir "
+                + "mövcud axını sındırmır. Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
             ["kompasos.attendance_events"] =
                 "K-03: qarşılığı yoxdur (attendance_records gündə bir sətirdir, hadisə növü sütunu yoxdur). "
                 + "Hadisə offline buferdə SAXLANILIR və CRITICAL log-a düşür; drain onu 'sinxronlaşdı' işarələmir.",

@@ -182,6 +182,13 @@ public static class DefaultLimits
         [SystemLimitKey.TelegramPollIntervalSeconds] = "20",
         [SystemLimitKey.SupportAutoCloseDays] = "3",
         [SystemLimitKey.SupportWaitingReminderDays] = "2",
+        // Filiallar arası danışıq DEFOLT AÇIQDIR: funksiya söndürülmüş gəlsəydi, sahibkar
+        // onu Root paneldə tapana qədər «işləmir» kimi qəbul edərdi.
+        [SystemLimitKey.InterBranchChatEnabled] = "1",
+        [SystemLimitKey.InterBranchAllowedRoles] = "HAMISI",
+        // 15 saniyə: kiosk şəbəkəsində hiss olunmayacaq gecikmə, lakin 20 terminal üçün
+        // dəqiqədə 80 sorğu deməkdir — daha qısa interval pooler-i lazımsız yükləyərdi.
+        [SystemLimitKey.ChatPollIntervalSeconds] = "15",
         [SystemLimitKey.SyncConflictPageSize] = "100",
         [SystemLimitKey.ShiftSwapHistoryPageSize] = "50",
         [SystemLimitKey.FineAppealHistoryPageSize] = "50",

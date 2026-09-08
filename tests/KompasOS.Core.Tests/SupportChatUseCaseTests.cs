@@ -136,13 +136,21 @@ public class SupportChatUseCaseTests
         public Task<Guid?> FindOpenTicketAsync(Guid t, SupportChannel c, Guid by, CancellationToken ct = default) =>
             Task.FromResult(Existing.TryGetValue((t, c, by), out var id) ? id : (Guid?)null);
 
-        public Task OpenTicketAsync(Guid tid, Guid t, Guid by, string subject, SupportChannel c, bool urgent, DateTimeOffset at, CancellationToken ct = default)
+        public Task OpenTicketAsync(Guid tid, Guid t, Guid by, string subject, SupportChannel c, bool urgent, DateTimeOffset at,
+            Guid? fromStoreId, Guid? toStoreId, CancellationToken ct = default)
         {
             OpenedTickets.Add((tid, subject));
             Threads[tid] = new SupportThread(tid, subject, SupportTicketStatus.Open, at,
-                new List<SupportMessage>(), c, OpenedBy: by, IsUrgent: urgent);
+                new List<SupportMessage>(), c, OpenedBy: by, IsUrgent: urgent,
+                FromStoreId: fromStoreId, ToStoreId: toStoreId);
             return Task.CompletedTask;
         }
+
+        public Task<Guid?> FindOpenBranchTicketAsync(Guid tenantId, Guid fromStoreId, Guid toStoreId, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(null);
+
+        public Task AddParticipantsAsync(Guid ticketId, Guid tenantId, IReadOnlyList<Guid> storeIds,
+            Guid? addedBy, DateTimeOffset at, CancellationToken ct = default) => Task.CompletedTask;
 
         public Task<SupportThread?> GetThreadAsync(Guid ticketId, CancellationToken ct = default) =>
             Task.FromResult(Threads.TryGetValue(ticketId, out var th) ? th : null);

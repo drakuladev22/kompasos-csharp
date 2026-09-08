@@ -562,7 +562,8 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
     }
 
     public async Task OpenTicketAsync(Guid ticketId, Guid tenantId, Guid openedBy, string subject,
-        SupportChannel channel, bool urgent, DateTimeOffset createdAt, CancellationToken ct = default)
+        SupportChannel channel, bool urgent, DateTimeOffset createdAt,
+        Guid? fromStoreId, Guid? toStoreId, CancellationToken ct = default)
     {
         var src = await GetSourceAsync(ct).ConfigureAwait(false);
         if (src is null)
@@ -572,17 +573,78 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
         // `created_at` göndərilmir — TIME-1 trigger-i.
         await using var cmd = new NpgsqlCommand(
             @"INSERT INTO kompasos.support_tickets
-                (id, tenant_id, opened_by, subject, channel, is_urgent, status)
+                (id, tenant_id, opened_by, subject, channel, is_urgent, status,
+                 from_store_id, to_store_id)
               VALUES (@id, @tenant, @opener, @subject,
                       @channel::kompasos.support_channel, @urgent,
-                      'OPEN'::kompasos.ticket_status)", conn);
+                      'OPEN'::kompasos.ticket_status, @from, @to)", conn);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = ticketId;
         cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@opener", NpgsqlDbType.Uuid).Value = openedBy;
         cmd.Parameters.Add("@subject", NpgsqlDbType.Text).Value = subject;
         cmd.Parameters.Add("@channel", NpgsqlDbType.Text).Value = ChannelToDb(channel);
         cmd.Parameters.Add("@urgent", NpgsqlDbType.Boolean).Value = urgent;
+        cmd.Parameters.Add("@from", NpgsqlDbType.Uuid).Value = (object?)fromStoreId ?? DBNull.Value;
+        cmd.Parameters.Add("@to", NpgsqlDbType.Uuid).Value = (object?)toStoreId ?? DBNull.Value;
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// İSTİQAMƏTSİZ axtarış: <c>(A,B)</c> və <c>(B,A)</c> eyni danışıqdır. Simmetrik
+    /// şərt olmasaydı, B filialı cavab yazanda öz sətrini açar və eyni mövzu iki ayrı
+    /// yazışmaya bölünərdi — «bütün loglar bir yerdə» tələbi məhz burada pozulardı.
+    /// </summary>
+    public async Task<Guid?> FindOpenBranchTicketAsync(
+        Guid tenantId, Guid fromStoreId, Guid toStoreId, CancellationToken ct = default)
+    {
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return null;
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id FROM kompasos.support_tickets
+              WHERE tenant_id = @tenant
+                AND channel = 'BRANCH'::kompasos.support_channel
+                AND status <> 'CLOSED'::kompasos.ticket_status
+                AND ((from_store_id = @a AND to_store_id = @b)
+                  OR (from_store_id = @b AND to_store_id = @a))
+              ORDER BY created_at DESC LIMIT 1", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@a", NpgsqlDbType.Uuid).Value = fromStoreId;
+        cmd.Parameters.Add("@b", NpgsqlDbType.Uuid).Value = toStoreId;
+        var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return result is Guid g ? g : (Guid?)null;
+    }
+
+    public async Task AddParticipantsAsync(Guid ticketId, Guid tenantId, IReadOnlyList<Guid> storeIds,
+        Guid? addedBy, DateTimeOffset at, CancellationToken ct = default)
+    {
+        if (storeIds is null || storeIds.Count == 0) return;
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — iştirakçı filiallar yazıla bilmədi.");
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+
+        // ON CONFLICT DO NOTHING — `uq_support_participants_ticket_store` indeksinə söykənir.
+        // Təkrar qoşulma xəta DEYİL: eyni filial danışığa iki dəfə əlavə olunmaq istənəndə
+        // doğru davranış «artıq oradadır», dayanmaq deyil.
+        await using var cmd = new NpgsqlCommand(
+            @"INSERT INTO kompasos.support_participants
+                (tenant_id, ticket_id, store_id, joined_at, added_by)
+              VALUES (@tenant, @ticket, @store, @at, @by)
+              ON CONFLICT (ticket_id, store_id) DO NOTHING", conn);
+        cmd.Parameters.Add("@tenant", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@ticket", NpgsqlDbType.Uuid).Value = ticketId;
+        var storeParam = cmd.Parameters.Add("@store", NpgsqlDbType.Uuid);
+        cmd.Parameters.Add("@at", NpgsqlDbType.TimestampTz).Value = at;
+        cmd.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = (object?)addedBy ?? DBNull.Value;
+
+        foreach (var storeId in storeIds)
+        {
+            storeParam.Value = storeId;
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Wave 7-dən əvvəlki tenant-siz oxu — cross-tenant sızma riski var.</summary>
@@ -680,10 +742,19 @@ public sealed class SupabaseSupportTicketRepository : ISupportTicketRepository
             throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb — mesaj əlavə edilə bilmədi.");
         await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
         await EnsureTablesAsync(conn, ct).ConfigureAwait(false);
+        // `sender_store_id` PARAMETR OLARAQ ÖTÜRÜLMÜR, alt-sorğu ilə işçinin öz sətrindən
+        // oxunur. İki səbəb:
+        //   1. ETİBAR — filial ekrandan gəlsəydi, göndərən özünü başqa filialın adından
+        //      yaza bilərdi və yazışma audit baxımından yalançı olardı.
+        //   2. PORT SABİTLİYİ — `AppendMessageAsync` imzası dəyişmir, yəni beş
+        //      implementasiyanın hamısı toxunulmadan qalır.
+        // Skalyar alt-sorğu `@sender` NULL olduqda (Telegram-dan gələn mesaj) NULL qaytarır
+        // — `FROM employees` yazsaydıq həmin halda sətir ÜMUMİYYƏTLƏ əlavə olunmazdı.
         await using var cmd = new NpgsqlCommand(
             @"INSERT INTO kompasos.support_messages
-                (id, ticket_id, sender_id, body, is_from_developer, from_telegram)
-              VALUES (@id, @ticket, @sender, @body, @dev, @tg)", conn);
+                (id, ticket_id, sender_id, body, is_from_developer, from_telegram, sender_store_id)
+              VALUES (@id, @ticket, @sender, @body, @dev, @tg,
+                      (SELECT e.store_id FROM kompasos.employees e WHERE e.id = @sender))", conn);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = messageId;
         cmd.Parameters.Add("@ticket", NpgsqlDbType.Uuid).Value = ticketId;
         cmd.Parameters.Add("@sender", NpgsqlDbType.Uuid).Value = (object?)senderId ?? DBNull.Value;

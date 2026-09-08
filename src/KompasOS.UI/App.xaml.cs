@@ -1280,6 +1280,11 @@ public partial class App : Application
                 // parametrləri DOLDURMUR, ona görə `telegram`/`limits`/`profiles` həmişə
                 // `null` qalırdı. Yəni port qeydiyyatlı olsa belə körpü bağlanmazdı —
                 // açıq fabrik bunu görünən edir.
+                services.AddSingleton<KompasOS.Core.UseCases.IBranchConversationSource>(sp =>
+                    new KompasOS.Infrastructure.Database.SupabaseBranchConversationSource(
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IConfigManager>(),
+                        sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Database.SupabaseBranchConversationSource>>()));
+
                 services.AddSingleton<KompasOS.Core.UseCases.ISupportSenderProfileSource>(sp =>
                     new KompasOS.Infrastructure.Database.SupabaseSupportSenderProfileSource(
                         sp.GetRequiredService<KompasOS.Core.Interfaces.IConfigManager>(),
@@ -1464,6 +1469,7 @@ public partial class App : Application
                 // Wave 4 — 7 yeni ViewModel + View
                 services.AddTransient<KompasOS.UI.ViewModels.Audit.AuditLogViewerViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Support.SupportInboxViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Support.InterBranchChatViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Developer.DeveloperConsoleViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Dashboard.DashboardBuilderViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Digest.ExecutiveDigestConfigViewModel>();
@@ -1471,6 +1477,7 @@ public partial class App : Application
                 services.AddTransient<KompasOS.UI.ViewModels.Plugins.PluginInstallWizardViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Audit.AuditLogViewerView>();
                 services.AddTransient<KompasOS.UI.Views.Support.SupportInboxView>();
+                services.AddTransient<KompasOS.UI.Views.Support.InterBranchChatView>();
                 services.AddTransient<KompasOS.UI.Views.Developer.DeveloperConsoleView>();
                 services.AddTransient<KompasOS.UI.Views.Dashboard.DashboardBuilderView>();
                 services.AddTransient<KompasOS.UI.Views.Digest.ExecutiveDigestConfigView>();

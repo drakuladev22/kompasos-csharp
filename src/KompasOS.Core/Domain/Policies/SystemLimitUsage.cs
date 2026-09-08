@@ -208,6 +208,13 @@ public static class SystemLimitUsage
         // təcili» yazan operator bildirişlərin seçildiyini düşünürdü, halbuki heç bir texniki
         // mesaj Telegram-a getmirdi. Körpü qurulduqdan sonra açar real qapıya çevrildi.
         SystemLimitKey.TelegramNotifyMode,
+        // FAZA 2 — filiallar arası danışıq.
+        //   INTER_BRANCH_CHAT_ENABLED  → SupportChatUseCase.SendToBranchAsync (modul qapısı)
+        //   INTER_BRANCH_ALLOWED_ROLES → InterBranchChatPolicy.CanStart (rol həddi)
+        //   CHAT_POLL_INTERVAL_SECONDS → InterBranchChatViewModel (poll taymeri)
+        SystemLimitKey.InterBranchChatEnabled,
+        SystemLimitKey.InterBranchAllowedRoles,
+        SystemLimitKey.ChatPollIntervalSeconds,
         //   UPDATE_DOWNLOAD_TIMEOUT_SECONDS → AutoUpdateService (installer endirməsinin ÜMUMİ həddi)
         SystemLimitKey.UpdateDownloadTimeoutSeconds,
     }.ToFrozenSet();

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Attendance;
@@ -119,7 +120,7 @@ public sealed class SupportChatUseCase
                 return new SupportChatResult(SupportChatOutcome.InvalidSubject, null);
             ticketId = Guid.NewGuid();
             await _tickets.OpenTicketAsync(ticketId.Value, tenantId, actorId,
-                subjectResolved, channel, urgent, now, ct).ConfigureAwait(false);
+                subjectResolved, channel, urgent, now, null, null, ct).ConfigureAwait(false);
         }
         else if (urgent)
         {
@@ -262,6 +263,187 @@ public sealed class SupportChatUseCase
         static string Dash(string? s) => string.IsNullOrWhiteSpace(s) ? "—" : s.Trim();
     }
 
+    /// <summary>
+    /// FİLİALLAR ARASI danışıq — <b>A filialından B filialına</b>.
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca metod, <see cref="SendAsync"/>-ə iki parametr əlavə etmək DEYİL:</b>
+    /// bu marşrutun qapıları FƏRQLİDİR — modul açarı, rol həddi və «aktor həqiqətən mənbə
+    /// filialın işçisidirmi» yoxlaması yalnız burada var. Onları ümumi metoda salsaydıq, hər
+    /// texniki müraciət də üç lazımsız qapıdan keçər və biri səhv işləyəndə texniki dəstək
+    /// də sükutla bağlanardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Mövcud danışıq İKİ FİLİAL cütü ilə tapılır, «kim açdı» ilə DEYİL:</b> A filialının
+    /// müdiri danışığı başlayıb, sonra növbəçi satıcı davam edirsə, bu, EYNİ söhbətdir.
+    /// Aktora görə axtarsaydıq hər işçi öz ayrıca sətrini açar və B filialı eyni mövzuda
+    /// beş fərqli yazışma görərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Telegram-a ÇIXMIR</b> — <c>SupportChannel.Branch.NotifiesTelegram()</c> false
+    /// qaytarır, yəni şirkətdaxili trafik hazırlayıcının qrupuna düşmür.
+    /// </para>
+    /// </summary>
+    public async Task<SupportChatResult> SendToBranchAsync(
+        Guid tenantId,
+        Guid actorId,
+        SystemRole actorRole,
+        string body,
+        Guid fromStoreId,
+        Guid toStoreId,
+        string subject = "",
+        bool urgent = false,
+        CancellationToken ct = default)
+    {
+        var scope = TenantScope.Create(tenantId);
+
+        var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+            return new SupportChatResult(SupportChatOutcome.UntrustedClock, null);
+
+        // ── Qapı 1: modul açarı ──
+        if (!await BranchChatEnabledAsync(scope, ct).ConfigureAwait(false))
+            return new SupportChatResult(SupportChatOutcome.ModuleDisabled, null);
+
+        // ── Qapı 2: rol həddi (icazə flag-ını ƏVƏZ ETMİR, üstünə gəlir) ──
+        var allowedRoles = _limits is null
+            ? InterBranchChatPolicy.EveryoneValue
+            : await _limits.GetStringAsync(scope, SystemLimitKey.InterBranchAllowedRoles, ct).ConfigureAwait(false);
+        if (!InterBranchChatPolicy.CanStart(allowedRoles, actorRole))
+        {
+            await _audit.WriteAsync("support.branch.role_denied", actorId, scope, ct).ConfigureAwait(false);
+            return new SupportChatResult(SupportChatOutcome.RoleNotAllowed, null);
+        }
+
+        // ── Qapı 3: icazə flag-ı ──
+        if (!await _permissions.HasPermissionAsync(scope, actorId, PermissionCatalog.DbKey(Permission.CanContactSupport), ct)
+                .ConfigureAwait(false))
+        {
+            await _audit.WriteAsync("support.branch.denied", actorId, scope, ct).ConfigureAwait(false);
+            return new SupportChatResult(SupportChatOutcome.Denied, null);
+        }
+
+        // ── Qapı 4: tərəflərin formasi ──
+        // DB CHECK-i (`chk_support_branch_target`) eyni qaydanı tətbiq edir; burada onu
+        // ƏVVƏLCƏDƏN tuturuq ki, istifadəçi 23514 xam xətası deyil, anlaşılan səbəb görsün.
+        if (fromStoreId == Guid.Empty || toStoreId == Guid.Empty || fromStoreId == toStoreId)
+            return new SupportChatResult(SupportChatOutcome.InvalidBranchTarget, null);
+
+        // ── Qapı 5: aktor HƏQİQƏTƏN mənbə filialın işçisidirmi ──
+        //
+        // Mənbə filial ekrandan gəlir, yəni çağıran tərəfdən verilən dəyərdir. Onu olduğu
+        // kimi qəbul etsəydik, hər kəs istənilən filialın adından yaza bilərdi — və yazışma
+        // audit baxımından yalançı olardı. Ona görə filial BAZADAN, işçinin öz sətrindən
+        // oxunur.
+        if (!await BelongsToStoreAsync(scope, actorId, fromStoreId, ct).ConfigureAwait(false))
+        {
+            await _audit.WriteAsync("support.branch.wrong_store", actorId, scope, ct).ConfigureAwait(false);
+            return new SupportChatResult(SupportChatOutcome.NotMemberOfSourceStore, null);
+        }
+
+        // ── Sürət qapısı — göndərmədən ƏVVƏL ──
+        var lockedUntil = await _throttle.LockoutUntilAsync(scope, actorId, ct).ConfigureAwait(false);
+        if (lockedUntil is DateTimeOffset until && until > now)
+            return new SupportChatResult(SupportChatOutcome.RateLimited, null, until);
+
+        var cleaned = CleanBody(body);
+        if (cleaned is null)
+            return new SupportChatResult(SupportChatOutcome.InvalidBody, null);
+
+        var ticketId = await _tickets
+            .FindOpenBranchTicketAsync(tenantId, fromStoreId, toStoreId, ct).ConfigureAwait(false);
+
+        if (ticketId is null)
+        {
+            var subjectResolved = string.IsNullOrWhiteSpace(subject)
+                ? DeriveSubjectFrom(cleaned)
+                : subject.Trim();
+            if (subjectResolved.Length < MinSubjectLength || subjectResolved.Length > MaxSubjectLength)
+                return new SupportChatResult(SupportChatOutcome.InvalidSubject, null);
+
+            ticketId = Guid.NewGuid();
+            await _tickets.OpenTicketAsync(ticketId.Value, tenantId, actorId, subjectResolved,
+                SupportChannel.Branch, urgent, now, fromStoreId, toStoreId, ct).ConfigureAwait(false);
+
+            // İştirakçılar görünürlük qaydasının mənbəyidir (RLS onlara baxır). Bilet
+            // açılandan DƏRHAL sonra yazılır — əks halda qarşı filial öz danışığını görməzdi.
+            await _tickets.AddParticipantsAsync(ticketId.Value, tenantId,
+                new[] { fromStoreId, toStoreId }, actorId, now, ct).ConfigureAwait(false);
+
+            await _audit.WriteAsync($"support.branch.opened:{ticketId}", actorId, scope, ct).ConfigureAwait(false);
+        }
+        else if (urgent)
+        {
+            await _tickets.RaiseUrgencyAsync(ticketId.Value, ct).ConfigureAwait(false);
+        }
+
+        var messageId = Guid.NewGuid();
+        await _tickets.AppendMessageAsync(messageId, ticketId.Value, actorId,
+            cleaned, isFromDeveloper: false, fromTelegram: false, now, ct).ConfigureAwait(false);
+
+        await _throttle.RegisterMessageAsync(scope, actorId, now, ct).ConfigureAwait(false);
+
+        var thread = await _tickets.GetThreadAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
+        if (thread is not null && thread.Status != SupportTicketStatus.Open)
+        {
+            await _tickets.SetStatusAsync(ticketId.Value, SupportTicketStatus.Open, now, ct).ConfigureAwait(false);
+            thread = await _tickets.GetThreadAsync(scope, ticketId.Value, ct).ConfigureAwait(false);
+        }
+
+        return new SupportChatResult(SupportChatOutcome.Ok, thread);
+    }
+
+    /// <summary>
+    /// <c>INTER_BRANCH_CHAT_ENABLED</c>. Mənbə yoxdursa AÇIQ sayılır — funksiyanı sükutla
+    /// söndürmək, onu sükutla açmaqdan daha pisdir (yazışma onsuz da şirkətdaxilidir).
+    /// </summary>
+    private async Task<bool> BranchChatEnabledAsync(TenantScope scope, CancellationToken ct)
+    {
+        if (_limits is null) return true;
+        return await _limits.GetBoolAsync(scope, SystemLimitKey.InterBranchChatEnabled, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Aktorun filialı BAZADAN oxunur — ekrandan gələn dəyərə etibar edilmir.
+    ///
+    /// <para>
+    /// <b>İki qanuni hal var:</b>
+    /// </para>
+    /// <list type="number">
+    ///   <item>
+    ///     İşçi bir filiala BAĞLIDIR (<c>employees.store_id</c> doludur) — o zaman yalnız
+    ///     ÖZ filialının adından yaza bilər. Əks halda satıcı qonşu mağazanın adından
+    ///     yazışma aparar və audit izi yalançı olardı.
+    ///   </item>
+    ///   <item>
+    ///     İşçi HEÇ BİR filiala bağlı deyil (<c>store_id IS NULL</c> — CEO, Admin, HR kimi
+    ///     mərkəzi ofis rolları) — o zaman istənilən filialın adından yaza bilər.
+    ///     <b>Bu, boşluq deyil:</b> «bağlı deyil» faktı da SERVER sətrindən oxunur, çağıranın
+    ///     iddiasından yox. Mərkəzi ofisi bloklasaydıq, CEO filiallar arası yazışmaya
+    ///     ümumiyyətlə qoşula bilməzdi.
+    ///   </item>
+    /// </list>
+    ///
+    /// <para>
+    /// Profil mənbəyi qoşulmayıbsa (in-memory/test qurğusu) yoxlama keçilir — alternativ
+    /// «heç kim yaza bilməsin» olardı və funksiyanı tamamilə ölü edərdi. Real quraşdırmada
+    /// mənbə həmişə qoşuludur (DI).
+    /// </para>
+    /// </summary>
+    private async Task<bool> BelongsToStoreAsync(
+        TenantScope scope, Guid actorId, Guid storeId, CancellationToken ct)
+    {
+        if (_profiles is null) return true;
+        var profile = await _profiles.GetAsync(scope, actorId, ct).ConfigureAwait(false);
+
+        // İşçi sətri tapılmadısa yazmağa icazə YOXDUR — naməlum aktor filial adından danışa bilməz.
+        if (profile is null) return false;
+
+        return profile.StoreId is null || profile.StoreId.Value == storeId;
+    }
+
     /// <summary>Söhbətin statusunu dəyişir və audit-ə düşür — dörd düymənin hamısı bu metoddan keçir.</summary>
     public async Task<SupportChatResult> SetStatusAsync(
         Guid tenantId, Guid actorId, Guid ticketId, SupportTicketStatus target, CancellationToken ct = default)
@@ -322,6 +504,18 @@ public enum SupportChatOutcome
     InvalidSubject = 5,
     NotFound = 6,
     InvalidState = 7,
+
+    /// <summary>Filiallar arası danışıq Root paneldən söndürülüb.</summary>
+    ModuleDisabled = 8,
+
+    /// <summary>Rol həddi (<c>INTER_BRANCH_ALLOWED_ROLES</c>) bu rola danışıq başlatmağa icazə vermir.</summary>
+    RoleNotAllowed = 9,
+
+    /// <summary>Hədəf filial boşdur və ya mənbə ilə eynidir.</summary>
+    InvalidBranchTarget = 10,
+
+    /// <summary>Aktor göstərilən mənbə filialın işçisi deyil.</summary>
+    NotMemberOfSourceStore = 11,
 }
 
 public sealed record SupportChatResult(
@@ -343,8 +537,25 @@ public sealed record SupportChatResult(
 public interface ISupportTicketRepository
 {
     Task<Guid?> FindOpenTicketAsync(Guid tenantId, SupportChannel channel, Guid openedBy, CancellationToken ct = default);
+    /// <param name="fromStoreId">Mənbə filial — <c>BRANCH</c> kanalında MƏCBURİ, digərlərində NULL.</param>
+    /// <param name="toStoreId">Hədəf filial — YALNIZ <c>BRANCH</c> kanalında dolu olur.</param>
     Task OpenTicketAsync(Guid ticketId, Guid tenantId, Guid openedBy, string subject,
-        SupportChannel channel, bool urgent, DateTimeOffset createdAt, CancellationToken ct = default);
+        SupportChannel channel, bool urgent, DateTimeOffset createdAt,
+        Guid? fromStoreId, Guid? toStoreId, CancellationToken ct = default);
+
+    /// <summary>
+    /// İki filial arasındakı AÇIQ danışığı tapır (istiqamətdən asılı olmayaraq: A→B və B→A
+    /// EYNİ söhbətdir — əks halda hər cavab yeni sətir açar və tarixçə ikiyə bölünərdi).
+    /// </summary>
+    Task<Guid?> FindOpenBranchTicketAsync(
+        Guid tenantId, Guid fromStoreId, Guid toStoreId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Danışığa iştirakçı filial(lar) əlavə edir. Təkrar çağırış səssizcə keçilir —
+    /// <c>uq_support_participants_ticket_store</c> unikal indeksi onsuz da dublikatı rədd edir.
+    /// </summary>
+    Task AddParticipantsAsync(Guid ticketId, Guid tenantId, IReadOnlyList<Guid> storeIds,
+        Guid? addedBy, DateTimeOffset at, CancellationToken ct = default);
 
     /// <summary>Wave 7-dən əvvəlki tenant-siz oxu — cross-tenant sızma riski var.</summary>
     [Obsolete("Wave 7: tenant scope məcburidir — TenantScope overload-una keç (TENANT_ISOLATION_ANALYSIS §2.2)")]
@@ -402,8 +613,17 @@ public interface ISupportSenderProfileSource
         TenantScope tenantScope, Guid employeeId, CancellationToken ct = default);
 }
 
-/// <summary>Filial adı, işçinin tam adı, vəzifəsi — Telegram mesajının başlığı.</summary>
-public sealed record SupportSenderProfile(string StoreName, string FullName, string Position);
+/// <summary>
+/// Filial adı, işçinin tam adı, vəzifəsi — Telegram mesajının başlığı.
+///
+/// <para>
+/// <c>StoreId</c> başlıq üçün lazım deyil, LAKİN filiallar arası danışıqda aktorun mənbə
+/// filiala aid olduğunu SERVERDƏN yoxlamağın yeganə yoludur. Ayrı port yaratmaq eyni sətri
+/// ikinci dəfə oxumaq olardı.
+/// </para>
+/// </summary>
+public sealed record SupportSenderProfile(
+    string StoreName, string FullName, string Position, Guid? StoreId = null);
 
 /// <summary>
 /// Faza 12.1 — mesaj sürət sayğacının iki primitivi. Riyaziyyat DB trigger-indədir

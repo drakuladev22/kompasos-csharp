@@ -488,7 +488,8 @@ public class Wave3And4RegressionTests
         public Task<Guid?> FindOpenTicketAsync(Guid tenant, SupportChannel channel, Guid by, CancellationToken ct = default)
             => Task.FromResult(_open.TryGetValue((tenant, channel, by), out var id) ? id : (Guid?)null);
         public Task OpenTicketAsync(Guid ticketId, Guid tenantId, Guid openedBy, string subject,
-            SupportChannel channel, bool urgent, DateTimeOffset createdAt, CancellationToken ct = default)
+            SupportChannel channel, bool urgent, DateTimeOffset createdAt,
+            Guid? fromStoreId, Guid? toStoreId, CancellationToken ct = default)
         {
             _open.TryAdd((tenantId, channel, openedBy), ticketId);
             _threads[ticketId] = new SupportThread(ticketId, subject, SupportTicketStatus.Open, createdAt,
@@ -504,9 +505,13 @@ public class Wave3And4RegressionTests
             => Task.CompletedTask;
         public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
 
-        // Bu test yarış-şərtlərini ölçür; Telegram izi onun mövzusu deyil.
+        // Bu test yarış-şərtlərini ölçür; Telegram izi və filial danışığı onun mövzusu deyil.
         public Task RecordTelegramDeliveryAsync(Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
             => Task.CompletedTask;
+        public Task<Guid?> FindOpenBranchTicketAsync(Guid tenantId, Guid fromStoreId, Guid toStoreId, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(null);
+        public Task AddParticipantsAsync(Guid ticketId, Guid tenantId, IReadOnlyList<Guid> storeIds,
+            Guid? addedBy, DateTimeOffset at, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class AtomicThrottleRepo : ISupportThrottleRepository

@@ -164,6 +164,13 @@ public static class ProductionRoutePolicies
             RouteAccessPolicy.AnyOf(Permission.CanViewAuditLogs)),
         new("support-inbox", typeof(Views.Support.SupportInboxView),
             RouteAccessPolicy.AnyOf(Permission.CanViewTechnicalSupport)),
+
+        // Filiallar arası söhbət — «Dəstəklə əlaqə» icazəsi ilə açılır, çünki bu, işçinin
+        // ÖZ yazışmasıdır, hazırlayıcı inbox-u deyil. `CanViewTechnicalSupport` QƏSDƏN
+        // əlavə edilmir: o, BAŞQALARININ müraciətlərini oxumaq hüququdur və mağaza
+        // müdirinə filiallar arası yazışmaq üçün onu vermək səlahiyyət genişlənməsi olardı.
+        new("branch-chat", typeof(Views.Support.InterBranchChatView),
+            RouteAccessPolicy.AnyOf(Permission.CanContactSupport)),
         new("dashboard-builder", typeof(Views.Dashboard.DashboardBuilderView),
             RouteAccessPolicy.AnyOf(Permission.CanViewDashboardBuilder, Permission.CanEditDashboardWidgets)),
         new("digest-config", typeof(Views.Digest.ExecutiveDigestConfigView),

@@ -220,7 +220,7 @@ public class SupportTelegramBridgeTests
             Task.FromResult<Guid?>(null);
 
         public Task OpenTicketAsync(Guid tid, Guid t, Guid by, string subject, SupportChannel c,
-            bool urgent, DateTimeOffset at, CancellationToken ct = default)
+            bool urgent, DateTimeOffset at, Guid? fromStoreId, Guid? toStoreId, CancellationToken ct = default)
         {
             Threads[tid] = new SupportThread(tid, subject, SupportTicketStatus.Open, at,
                 new List<SupportMessage>(), c, OpenedBy: by, IsUrgent: urgent);
@@ -241,6 +241,12 @@ public class SupportTelegramBridgeTests
             => Task.CompletedTask;
 
         public Task RaiseUrgencyAsync(Guid ticketId, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<Guid?> FindOpenBranchTicketAsync(Guid tenantId, Guid fromStoreId, Guid toStoreId, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(null);
+
+        public Task AddParticipantsAsync(Guid ticketId, Guid tenantId, IReadOnlyList<Guid> storeIds,
+            Guid? addedBy, DateTimeOffset at, CancellationToken ct = default) => Task.CompletedTask;
 
         public Task RecordTelegramDeliveryAsync(Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default)
         {

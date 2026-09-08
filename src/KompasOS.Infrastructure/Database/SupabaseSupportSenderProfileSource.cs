@@ -48,7 +48,8 @@ public sealed class SupabaseSupportSenderProfileSource : TenantScopedRepositoryB
     internal const string SelectSql = @"
         SELECT COALESCE(s.name, ''),
                TRIM(e.first_name || ' ' || e.last_name),
-               COALESCE(p.name_az, '')
+               COALESCE(p.name_az, ''),
+               e.store_id
           FROM kompasos.employees e
           LEFT JOIN kompasos.stores    s ON s.id = e.store_id
           LEFT JOIN kompasos.positions p ON p.id = e.position_id
@@ -81,6 +82,9 @@ public sealed class SupabaseSupportSenderProfileSource : TenantScopedRepositoryB
         return new SupportSenderProfile(
             StoreName: r.GetString(0),
             FullName: r.GetString(1),
-            Position: r.GetString(2));
+            Position: r.GetString(2),
+            // Filiallar arası danışıqda aktorun mənbə filiala aid olduğunu SERVERDƏN
+            // yoxlamağın yeganə yolu budur — ekrandan gələn dəyərə etibar edilmir.
+            StoreId: r.IsDBNull(3) ? (Guid?)null : r.GetGuid(3));
     }
 }
