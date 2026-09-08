@@ -80,6 +80,10 @@ public class MissingPortDependencyInjectionTests
         services.AddSingleton(_ => (IDomainEventDispatcher)null!);
         services.AddSingleton(_ => (IAuditLog)null!);
         services.AddSingleton(_ => (IEmployeeRepository)null!);
+        // #61 — `BulkOperationsUseCase` artıq `can_perform_bulk_operations` bayrağını yoxlayır.
+        // Digər portlar `null!` kimi qeyd olunur (qraf üçün mövzudan kənardır), lakin bu use-case
+        // konstruktorda `ArgumentNullException` atır — icazə portu heç vaxt boş ola bilməz.
+        services.AddSingleton<IPermissionService>(new StubPermissions());
 
         services.AddSingleton<MasterLicensePanelUseCase>();
         services.AddSingleton<BulkOperationsUseCase>();
@@ -89,6 +93,19 @@ public class MissingPortDependencyInjectionTests
             ValidateOnBuild = true,
             ValidateScopes = true,
         });
+    }
+
+    /// <summary>Qraf yoxlaması üçün minimal qoşqu — qərar vermir, sadəcə <c>null</c> deyil.</summary>
+    private sealed class StubPermissions : IPermissionService
+    {
+        public Task<bool> HasPermissionAsync(Guid userId, string permissionKey, CancellationToken ct = default)
+            => Task.FromResult(false);
+        public Task<bool> CanGrantAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.FromResult(false);
+        public Task GrantPermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
+        public Task RevokePermissionAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken ct = default)
+            => Task.CompletedTask;
     }
 
     private sealed class StubConfigManager : IConfigManager

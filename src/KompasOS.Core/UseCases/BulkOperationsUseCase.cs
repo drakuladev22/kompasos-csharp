@@ -48,14 +48,33 @@ public sealed class BulkOperationsUseCase
         IEmployeeCompensationStore compensation,
         IServerClock clock,
         IDomainEventDispatcher events,
-        IAuditLog audit)
+        IAuditLog audit,
+        IPermissionService permissions)
     {
         _employees = employees;
         _compensation = compensation;
         _clock = clock;
         _events = events;
         _audit = audit;
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
     }
+
+    /// <summary>
+    /// #61 — <c>can_perform_bulk_operations</c> qapısı.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> bayraq kataloqda vardı, kod ona heç vaxt baxmırdı. Yeganə qapılar
+    /// Self-Escalation və Strict Hierarchy Guard idi — onlar «KİMƏ» sualına cavab verir,
+    /// «kim ümumiyyətlə toplu əməliyyat apara bilər» sualı isə cavabsız qalırdı. Nəticədə
+    /// hər hansı yuxarı pilləli aktor 500 işçinin maaşını bir çağırışla dəyişə bilərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>İki qat birlikdə qalır:</b> bayraq girişi, iyerarxiya isə hər SƏTRİ qoruyur.
+    /// Yalnız bayraq qalsaydı, icazəli aktor özündən yuxarını da dəyişə bilərdi.
+    /// </para>
+    /// </summary>
+    private readonly IPermissionService _permissions;
 
     public async Task<BulkOperationResult> ExecuteAsync(
         Guid tenantId, Guid actorId, IReadOnlyList<BulkOperationItem> items,
@@ -63,6 +82,16 @@ public sealed class BulkOperationsUseCase
     {
         // Wave 7 audit tenant izolyasiyası: audit sətri real tenant-a bağlanır (əvvəl Root → tenant_id NULL).
         var auditScope = TenantScope.Create(tenantId);
+
+        // Qapı hər şeydən ƏVVƏL: icazəsi olmayan aktor sətirlərin sayını da öyrənməməlidir.
+        if (!await _permissions
+            .HasPermissionAsync(auditScope, actorId, Permission.CanPerformBulkOperations, ct)
+            .ConfigureAwait(false))
+        {
+            await _audit.WriteAsync("bulk.denied", actorId, auditScope, ct).ConfigureAwait(false);
+            throw new UnauthorizedAccessException(
+                "Toplu əməliyyat üçün `can_perform_bulk_operations` icazəsi tələb olunur.");
+        }
 
         if (items.Count == 0)
             throw new InvalidOperationException("Toplu əməliyyat üçün ən azı bir sətir lazımdır.");

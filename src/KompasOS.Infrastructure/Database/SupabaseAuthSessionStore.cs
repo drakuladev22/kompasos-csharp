@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
@@ -68,6 +69,18 @@ public sealed class SupabaseAuthSessionStore : TenantScopedRepositoryBase, IAuth
          WHERE id = @id AND tenant_id = @tenantId";
 
     /// <summary>
+    /// #61 — AÇIQ sessiyalar. Üç şərt SQL-dədir, kodda yox: ləğv olunmamış, mütləq müddəti
+    /// keçməmiş və hərəkətsizlik müddəti bitməmiş. Süzgəci kodda etsəydik, illər sonra ekran
+    /// minlərlə ölü sətri şəbəkədən keçirərdi.
+    /// </summary>
+    public const string SelectActiveSql = SelectColumns + @"
+         WHERE tenant_id = @tenantId
+           AND revoked_at IS NULL
+           AND absolute_expiry > @now
+           AND expires_at > @now
+         ORDER BY last_seen_at DESC";
+
+    /// <summary>
     /// Upsert — issue/touch/revoke hamısı bu yoldan keçir.
     /// <para>
     /// <b>Niyə <c>tenant_id</c> <c>DO UPDATE</c> siyahısında YOXDUR:</b> sessiyanın kirayəçisi
@@ -128,6 +141,32 @@ public sealed class SupabaseAuthSessionStore : TenantScopedRepositoryBase, IAuth
         cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await r.ReadAsync(cancellationToken).ConfigureAwait(false) ? Read(r) : null;
+    }
+
+    public async Task<IReadOnlyList<AuthSession>> ListActiveAsync(
+        Guid tenantId, DateTimeOffset nowUtc, int limit = 200,
+        CancellationToken cancellationToken = default)
+    {
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) return Array.Empty<AuthSession>();
+
+        // Limit sərhədi koda qoyulur: mənfi/nəhəng dəyər sorğunu sındırardı.
+        var safeLimit = limit is > 0 and <= 1000 ? limit : 200;
+
+        var scope = TenantScope.Create(tenantId);
+        await using var session = await src.OpenScopedAsync(scope, cancellationToken).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, cancellationToken).ConfigureAwait(false);
+
+        await using var cmd = new NpgsqlCommand(
+            SelectActiveSql + " LIMIT " + safeLimit.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+        cmd.Parameters.Add("@now", NpgsqlDbType.TimestampTz).Value = nowUtc;
+
+        var rows = new List<AuthSession>();
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await r.ReadAsync(cancellationToken).ConfigureAwait(false)) rows.Add(Read(r));
+        return rows;
     }
 
     public async Task SaveAsync(AuthSession authSession, CancellationToken cancellationToken = default)

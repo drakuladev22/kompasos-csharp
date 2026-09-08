@@ -241,7 +241,8 @@ public class BulkOperationsUseCaseTests
     {
         return new BulkOperationsUseCase(
             repo, compensation ?? new CompensationStore(),
-            new StaticClock(T0, trust), new NoopDispatcher(), audit ?? new CapturingAudit());
+            new StaticClock(T0, trust), new NoopDispatcher(), audit ?? new CapturingAudit(),
+            AlwaysAllowPermissions.Instance);
     }
 
     /// <summary>

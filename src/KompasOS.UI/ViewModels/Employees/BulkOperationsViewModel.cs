@@ -1,0 +1,301 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using KompasOS.Core.Application.Employees;
+using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Employees;
+using KompasOS.Core.Domain.ValueObjects;
+using KompasOS.Core.Interfaces;
+using KompasOS.Core.UseCases;
+using KompasOS.UI.Services;
+using Microsoft.Extensions.Logging;
+
+namespace KompasOS.UI.ViewModels.Employees;
+
+/// <summary>
+/// TOPLU ƏMƏLİYYATLAR — çox işçi üzərində filial/maaş/vəzifə dəyişikliyi (#61).
+///
+/// <para>
+/// <b>Nə sınmışdı:</b> <see cref="BulkOperationsUseCase"/> tam yazılmışdı (hər sətir üçün
+/// ayrıca Self-Escalation və Strict Hierarchy Guard, qismən uğur hesabatı, kompensasiya
+/// portu) və DI-da qeydiyyatlı idi — lakin heç bir ekran onu çağırmırdı və
+/// <c>can_perform_bulk_operations</c> bayrağı bütün kod bazasında bir dəfə də yoxlanmırdı.
+/// </para>
+///
+/// <para>
+/// <b>Qismən uğur GİZLƏDİLMİR:</b> use-case sətir-sətir işləyir və uğursuzları SƏBƏBİ ilə
+/// qaytarır. Ekran «tamamlandı» yazmır — neçə sətrin keçdiyini, neçəsinin niyə keçmədiyini
+/// göstərir. Əks halda operator 50 işçidən 3-ünün dəyişmədiyini heç vaxt bilməzdi.
+/// </para>
+/// </summary>
+public partial class BulkOperationsViewModel : ObservableObject
+{
+    private readonly BulkOperationsUseCase _bulk;
+    private readonly IEmployeeDirectory _employees;
+    private readonly IBenchmarkMetricProvider _stores;
+    private readonly ICurrentActorContext _actor;
+    private readonly ILogger<BulkOperationsViewModel> _log;
+
+    public ObservableCollection<BulkCandidateViewModel> Candidates { get; } = new();
+    public ObservableCollection<StoreOption> Stores { get; } = new();
+    public ObservableCollection<RoleChoice> RoleChoices { get; } = new();
+    public ObservableCollection<BulkFailureRow> Failures { get; } = new();
+
+    /// <summary>Əməliyyat növləri — <see cref="BulkOperationType"/>-dan törəyir.</summary>
+    public ObservableCollection<OperationOption> Operations { get; } = new();
+
+    [ObservableProperty] private OperationOption? _selectedOperation;
+    [ObservableProperty] private StoreOption? _targetStore;
+    [ObservableProperty] private RoleChoice? _targetRole;
+    [ObservableProperty] private string _newSalary = string.Empty;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string? _statusMessage;
+
+    public BulkOperationsViewModel(
+        BulkOperationsUseCase bulk,
+        IEmployeeDirectory employees,
+        IBenchmarkMetricProvider stores,
+        ICurrentActorContext actor,
+        ILogger<BulkOperationsViewModel> log)
+    {
+        _bulk = bulk ?? throw new ArgumentNullException(nameof(bulk));
+        _employees = employees ?? throw new ArgumentNullException(nameof(employees));
+        _stores = stores ?? throw new ArgumentNullException(nameof(stores));
+        _actor = actor ?? throw new ArgumentNullException(nameof(actor));
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+
+        Operations.Add(new OperationOption(BulkOperationType.Transfer, "Filial dəyişikliyi"));
+        Operations.Add(new OperationOption(BulkOperationType.SalaryChange, "Maaş dəyişikliyi"));
+        Operations.Add(new OperationOption(BulkOperationType.RoleChange, "Vəzifə dəyişikliyi"));
+        SelectedOperation = Operations[0];
+
+        foreach (var role in Enum.GetValues<SystemRole>())
+            RoleChoices.Add(new RoleChoice(role));
+    }
+
+    [RelayCommand]
+    public async Task LoadAsync()
+    {
+        var scope = _actor.CurrentScope;
+        if (scope.IsRoot)
+        {
+            StatusMessage = "Toplu əməliyyat bir şirkətin işçiləri üzərindədir — Root sessiyasında açıla bilmir.";
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            StatusMessage = "Yüklənir…";
+
+            await LoadStoresAsync(scope).ConfigureAwait(true);
+            await LoadCandidatesAsync(scope).ConfigureAwait(true);
+
+            StatusMessage = $"{Candidates.Count} işçi seçimə açıqdır.";
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "BULK_LOAD_FAILED");
+            StatusMessage = "Siyahı yüklənmədi — jurnala baxın.";
+        }
+        finally { IsBusy = false; }
+    }
+
+    private async Task LoadStoresAsync(TenantScope scope)
+    {
+        Stores.Clear();
+        var storeScope = _actor.CurrentStoreScope;
+        foreach (var kv in (await _stores.ActiveStoresAsync(scope).ConfigureAwait(true))
+                 .OrderBy(k => k.Value, StringComparer.CurrentCulture))
+        {
+            if (!storeScope.CoversStore(kv.Key)) continue;
+            Stores.Add(new StoreOption(kv.Key, kv.Value));
+        }
+        TargetStore ??= Stores.FirstOrDefault();
+    }
+
+    private async Task LoadCandidatesAsync(TenantScope scope)
+    {
+        Candidates.Clear();
+        var storeScope = _actor.CurrentStoreScope;
+
+        foreach (var e in (await _employees.ListActiveAsync(scope).ConfigureAwait(true))
+                 .OrderBy(e => e.FullName, StringComparer.CurrentCulture))
+        {
+            // Self-Escalation Guard-ın ekran güzgüsü: aktor öz-özü üzərində toplu əməliyyat
+            // apara bilməz — use-case onsuz da rədd edir, siyahıda göstərmək isə operatoru
+            // mənasız bir sətir seçməyə dəvət edərdi.
+            if (e.Id == _actor.ActorId) continue;
+
+            // Strict Hierarchy Guard-ın güzgüsü: yalnız CİDDİ şəkildə aşağı pillə.
+            if ((int)e.Role <= (int)_actor.ActorRole) continue;
+
+            if (e.StoreId is Guid sid && !storeScope.CoversStore(sid)) continue;
+
+            Candidates.Add(new BulkCandidateViewModel(e));
+        }
+    }
+
+    [RelayCommand]
+    public async Task ExecuteAsync()
+    {
+        if (SelectedOperation is not { } operation)
+        {
+            StatusMessage = "Əməliyyat növünü seçin.";
+            return;
+        }
+
+        var selected = Candidates.Where(c => c.IsSelected).ToList();
+        if (selected.Count == 0)
+        {
+            StatusMessage = "Ən azı bir işçi seçin.";
+            return;
+        }
+
+        if (!TryBuildItems(operation.Type, selected, out var items, out var validationError))
+        {
+            StatusMessage = validationError;
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            Failures.Clear();
+
+            var result = await _bulk.ExecuteAsync(
+                _actor.CurrentScope.TenantId, _actor.ActorId, items).ConfigureAwait(true);
+
+            foreach (var f in result.Failures)
+            {
+                var name = Candidates.FirstOrDefault(c => c.Id == f.EmployeeId)?.FullName
+                           ?? f.EmployeeId.ToString();
+                Failures.Add(new BulkFailureRow(name, f.Reason));
+            }
+
+            // Rəqəmlər OLDUĞU KİMİ göstərilir — «tamamlandı» sözü qismən uğuru gizlədərdi.
+            StatusMessage =
+                $"{result.TotalCount} sətir: {result.SuccessCount} uğurlu, {result.FailureCount} uğursuz.";
+
+            if (result.SuccessCount > 0) await LoadAsync().ConfigureAwait(true);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            StatusMessage = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            StatusMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "BULK_EXECUTE_FAILED");
+            StatusMessage = "Əməliyyat alınmadı — jurnala baxın.";
+        }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Sətirləri qurur. <b>Validasiya BURADA, göndərişdən ƏVVƏL</b>: yarımçıq giriş ilə
+    /// 50 sətir göndərsəydik, hamısı «uğursuz» qayıdar və operator səbəbi sətir-sətir
+    /// oxumalı olardı.
+    /// </summary>
+    internal bool TryBuildItems(
+        BulkOperationType type, IReadOnlyList<BulkCandidateViewModel> selected,
+        out IReadOnlyList<BulkOperationItem> items, out string error)
+    {
+        items = Array.Empty<BulkOperationItem>();
+        error = string.Empty;
+
+        switch (type)
+        {
+            case BulkOperationType.Transfer:
+                if (TargetStore is null) { error = "Hədəf filialı seçin."; return false; }
+                items = selected
+                    .Select(c => new BulkOperationItem(c.Id, type, NewStoreId: TargetStore.Id))
+                    .ToList();
+                return true;
+
+            case BulkOperationType.SalaryChange:
+                if (!decimal.TryParse(NewSalary.Trim(), NumberStyles.Number,
+                        CultureInfo.InvariantCulture, out var amount) || amount <= 0)
+                {
+                    error = "Maaş müsbət rəqəm olmalıdır (məs. 1200.00).";
+                    return false;
+                }
+                items = selected
+                    .Select(c => new BulkOperationItem(c.Id, type, NewSalary: new Money(amount)))
+                    .ToList();
+                return true;
+
+            case BulkOperationType.RoleChange:
+                if (TargetRole is null) { error = "Hədəf vəzifəni seçin."; return false; }
+                items = selected
+                    .Select(c => new BulkOperationItem(
+                        c.Id, type, NewPosition: Position.CreateSystemRole(TargetRole.Role)))
+                    .ToList();
+                return true;
+
+            default:
+                // Enum genişlənsə ekran SÜKUTLA boş siyahı göndərməməlidir.
+                error = $"Dəstəklənməyən əməliyyat növü: {type}";
+                return false;
+        }
+    }
+
+    [RelayCommand]
+    public void SelectAll()
+    {
+        foreach (var c in Candidates) c.IsSelected = true;
+        StatusMessage = $"{Candidates.Count} işçi seçildi.";
+    }
+
+    [RelayCommand]
+    public void ClearSelection()
+    {
+        foreach (var c in Candidates) c.IsSelected = false;
+        StatusMessage = "Seçim təmizləndi.";
+    }
+
+    public sealed record StoreOption(Guid Id, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
+    public sealed record OperationOption(BulkOperationType Type, string LabelAz)
+    {
+        public override string ToString() => LabelAz;
+    }
+
+    public sealed record RoleChoice(SystemRole Role)
+    {
+        public override string ToString() => Role.ToString();
+    }
+}
+
+/// <summary>Seçilə bilən işçi sətri.</summary>
+public partial class BulkCandidateViewModel : ObservableObject
+{
+    public BulkCandidateViewModel(EmployeeSummary summary)
+    {
+        Id = summary.Id;
+        FullName = summary.FullName;
+        RoleName = summary.Role.ToString();
+        PositionAz = summary.Position ?? summary.Role.ToString();
+    }
+
+    public Guid Id { get; }
+    public string FullName { get; }
+    public string RoleName { get; }
+    public string PositionAz { get; }
+
+    [ObservableProperty] private bool _isSelected;
+}
+
+/// <summary>Uğursuz sətrin SƏBƏBİ — hesabatın ən vacib hissəsi.</summary>
+public sealed record BulkFailureRow(string EmployeeName, string Reason);

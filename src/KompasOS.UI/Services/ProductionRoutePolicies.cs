@@ -201,6 +201,16 @@ public static class ProductionRoutePolicies
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
 
+        // #61 — açıq sessiyalar. Ekran həssas məlumat göstərir (kim harada daxildir),
+        // ona görə OXU da eyni bayraq arxasındadır — «görmək = səlahiyyət».
+        new("sessions", typeof(Views.Security.SessionManagementView),
+            RouteAccessPolicy.AnyOf(Permission.CanRevokeSessions)),
+
+        // #61 — toplu əməliyyatlar. Bayraq girişi, Strict Hierarchy Guard isə hər SƏTRİ
+        // qoruyur — ikisi fərqli suala cavab verir və ikisi də lazımdır.
+        new("bulk-operations", typeof(Views.Employees.BulkOperationsView),
+            RouteAccessPolicy.AnyOf(Permission.CanPerformBulkOperations)),
+
         // #61 — «Nə Yeni?» versiya jurnalı. Qapı OXU bayrağıdır; nəşr formu ekranın
         // içində ayrıca `can_publish_whats_new` ilə gizlədilir (iki fərqli hüquq).
         new("whats-new", typeof(Views.WhatsNew.WhatsNewView),

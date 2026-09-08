@@ -275,6 +275,10 @@ public partial class ShellViewModel : ObservableObject
             org.Add(new NavItem("devices", "Cihazlar", "MonitorMultiple"));
         }
 
+        // #61 — toplu əməliyyatlar. HR işidir, ona görə «İnsanlar» qrupundadır.
+        if (Has(Permission.CanPerformBulkOperations))
+            people.Add(new NavItem("bulk-operations", "Toplu Əməliyyatlar", "AccountMultipleCheck"));
+
         // #61 — «Nə Yeni?» versiya jurnalı. Marşrutla EYNİ şərt: iki bayraqdan biri.
         if (Has(Permission.CanViewWhatsNew) || Has(Permission.CanPublishWhatsNew))
             system.Add(new NavItem("whats-new", "Nə Yeni?", "NewBox"));
@@ -290,6 +294,10 @@ public partial class ShellViewModel : ObservableObject
         // #61 — işdən çıxma riski. HR analitikasıdır, ona görə «İnsanlar» qrupundadır.
         if (Has(Permission.CanViewAttritionRisk))
             people.Add(new NavItem("attrition-risk", "İşdən Çıxma Riski", "AccountAlertOutline"));
+
+        // #61 — açıq sessiyalar. Təhlükəsizlik ekranıdır, «Sistem» qrupundadır.
+        if (Has(Permission.CanRevokeSessions))
+            system.Add(new NavItem("sessions", "Açıq Sessiyalar", "AccountKeyOutline"));
 
         // #61 — fövqəladə giriş. Marşrutla EYNİ şərt: iki bayraqdan biri kifayətdir.
         if (Has(Permission.CanManageBreakGlass) || Has(Permission.CanApproveBreakGlass))
