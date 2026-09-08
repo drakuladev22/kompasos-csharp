@@ -103,7 +103,7 @@ public partial class DashboardBuilderViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Dashboard layout yüklənmədi");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }
@@ -148,7 +148,7 @@ public partial class DashboardBuilderViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Dashboard reset uğursuz");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }
@@ -168,7 +168,7 @@ public partial class DashboardBuilderViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Dashboard save uğursuz");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }

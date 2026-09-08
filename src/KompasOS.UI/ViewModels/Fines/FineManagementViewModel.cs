@@ -145,7 +145,7 @@ public partial class FineManagementViewModel : ObservableObject
     private async Task PublishBatchAsync()
     {
         if (!CanPublish || _all.Count == 0) return;
-        var ok = MessageBox.Show(
+        var ok = KompasDialog.Show(
             $"{_all.Count} cərimə bütün filiallara göndərilsin? Bu, hamısını EYNI batch-lə nəşr edir və işçilərə görünəcək.",
             "Bütün Filiallara Göndər",
             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
@@ -213,7 +213,7 @@ public partial class FineManagementViewModel : ObservableObject
     private void HandleError(string action, Exception ex)
     {
         _log.LogWarning(ex, "Fine management: {Action} uğursuz", action);
-        MessageBox.Show(ex.Message, $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(UserFacingError.Describe(ex), $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

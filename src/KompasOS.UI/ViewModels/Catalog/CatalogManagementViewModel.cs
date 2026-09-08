@@ -10,6 +10,7 @@ using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Catalog;
 
@@ -330,16 +331,16 @@ public partial class CatalogManagementViewModel : ObservableObject
     }
 
     private static bool Confirm(string msg) =>
-        MessageBox.Show(msg, "Təsdiqləyin", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+        KompasDialog.Show(msg, "Təsdiqləyin", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
             == MessageBoxResult.Yes;
 
     private static void Warn(string msg) =>
-        MessageBox.Show(msg, "Yoxlama", MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(msg, "Yoxlama", MessageBoxButton.OK, MessageBoxImage.Warning);
 
     private void HandleError(string action, Exception ex)
     {
         _log.LogWarning(ex, "Kataloq əməliyyatı uğursuz: {Action}", action);
-        MessageBox.Show(ex.Message, $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(UserFacingError.Describe(ex), $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

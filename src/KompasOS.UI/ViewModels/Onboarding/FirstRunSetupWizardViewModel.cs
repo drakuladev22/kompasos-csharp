@@ -188,7 +188,7 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Onboard vəziyyəti alınmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }
@@ -332,7 +332,7 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
                                 $"DİQQƏT: şirkət kimliyi ({tenantId}) konfiqurasiyaya YAZILA BİLMƏDİ. " +
                                 "Bu kimlik `KOMPASOS_ONBOARD_TENANT_ID` ilə `--onboard-config` " +
                                 "əmrinə verilməsə, yaradılan hesabla giriş mümkün olmayacaq. " +
-                                $"Səbəb: {ex.Message}";
+                                UserFacingError.Describe(ex, "Səbəb");
                         }
                     }
                     break;
@@ -362,7 +362,7 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Onboard uğursuz oldu");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }

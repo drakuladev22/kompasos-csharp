@@ -175,7 +175,7 @@ public partial class EmployeesListViewModel : ObservableObject
         {
             _log.LogWarning(ex, "Yeni işçi forması açılmadı");
             // «Log-a baxın» istifadəçiyə heç nə demir — səbəb mətni göstərilir.
-            StatusMessage = "Yeni işçi forması açılmadı: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Yeni işçi forması açılmadı");
         }
         finally { IsBusy = false; }
     }

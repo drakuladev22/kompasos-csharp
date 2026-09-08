@@ -128,7 +128,7 @@ public partial class PositionManagementViewModel : ObservableObject
         {
             _log.LogWarning(ex, "Rol siyahısı yüklənmədi");
             // «Log-a baxın» istifadəçiyə heç nə demir — səbəb mətni göstərilir.
-            StatusMessage = "Rollar yüklənmədi: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Rollar yüklənmədi");
         }
         finally { IsBusy = false; }
     }
@@ -180,11 +180,11 @@ public partial class PositionManagementViewModel : ObservableObject
         if (row is null) return;
         if (!row.IsEditable)
         {
-            MessageBox.Show("Sistem rolu deaktiv edilə bilməz.", "İcazə verilmir",
+            KompasDialog.Show("Sistem rolu deaktiv edilə bilməz.", "İcazə verilmir",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        var confirm = MessageBox.Show(
+        var confirm = KompasDialog.Show(
             $"«{row.NameAz}» rolu deaktiv edilsin? Bu rolda olan işçilər yenidən təyin olunmalıdır.",
             "Rolu deaktiv et", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (confirm != MessageBoxResult.Yes) return;
@@ -239,7 +239,7 @@ public partial class PositionManagementViewModel : ObservableObject
     private void Warn(Exception ex, string title)
     {
         _log.LogWarning(ex, title);
-        MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(UserFacingError.Describe(ex), title, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

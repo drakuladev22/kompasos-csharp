@@ -13,6 +13,7 @@ using KompasOS.Core.UseCases;
 using KompasOS.UI.LocalAdapters;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Developer;
 
@@ -86,7 +87,7 @@ public partial class DeveloperConsoleViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Developer console səlahiyyət yoxlanışı alınmadı");
-            StatusMessage = $"Səlahiyyət yoxlanmadı — ekran bağlıdır: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Səlahiyyət yoxlanmadı — ekran bağlıdır");
             return;
         }
 
@@ -111,7 +112,7 @@ public partial class DeveloperConsoleViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Developer console yüklənmədi");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }
@@ -130,7 +131,7 @@ public partial class DeveloperConsoleViewModel : ObservableObject
             return;
         }
 
-        var confirm = MessageBox.Show(
+        var confirm = KompasDialog.Show(
             $"«{SelectedCommand}» komandasını icra et?\n\n" +
             "TƏHLÜKƏLİ: bütün istifadəçilər üçün ani effekt yarada bilər.\n" +
             "Hər icra audit sətri yaradır və Root-un identifikatoru ilə imzalanır.",
@@ -158,7 +159,7 @@ public partial class DeveloperConsoleViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Komanda icrası uğursuz");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }

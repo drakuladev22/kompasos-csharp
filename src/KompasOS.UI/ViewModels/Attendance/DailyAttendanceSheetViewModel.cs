@@ -185,7 +185,7 @@ public sealed partial class DailyAttendanceSheetViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Gündəlik tabel ekranı yüklənmədi");
-            StatusMessage = $"Yüklənmədi: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Yüklənmədi");
         }
         finally { IsBusy = false; }
     }
@@ -229,7 +229,7 @@ public sealed partial class DailyAttendanceSheetViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Tabel yenidən yüklənmədi");
-            StatusMessage = $"Yüklənmədi: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Yüklənmədi");
         }
     }
 
@@ -240,7 +240,7 @@ public sealed partial class DailyAttendanceSheetViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Tabel yenilənmədi");
-            StatusMessage = $"Yenilənmədi: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Yenilənmədi");
         }
         finally { IsBusy = false; }
     }
@@ -365,7 +365,7 @@ public sealed partial class DailyAttendanceSheetViewModel : ObservableObject
 
         if (MismatchCount > 0)
         {
-            var proceed = System.Windows.MessageBox.Show(
+            var proceed = KompasDialog.Show(
                 $"{MismatchCount} sətirdə plan ilə fakt uyğun gəlmir.\n\n" +
                 "İmzaladıqdan sonra tabel yalnız İKİ ŞƏXS təsdiqi ilə geri açıla bilər.\n" +
                 "Davam edilsin?",
@@ -464,7 +464,7 @@ public sealed partial class DailyAttendanceSheetViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "Tabel əməliyyatı alınmadı");
-            StatusMessage = $"Əməliyyat alınmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Əməliyyat alınmadı");
         }
         finally { IsBusy = false; }
     }

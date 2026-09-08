@@ -83,7 +83,7 @@ public partial class AnalyticsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Analitika yüklənə bilmədi: {ex.Message}";
+            ErrorMessage = UserFacingError.Describe(ex, "Analitika yüklənə bilmədi");
             Summary = string.Empty;
         }
         finally

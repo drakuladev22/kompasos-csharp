@@ -126,7 +126,7 @@ public partial class KioskViewModel : ObservableObject
 
     /// <summary>Test seam — şift bağlamanın geri qaytarılmayan təsdiqi (bax <see cref="PromptText"/>).</summary>
     internal Func<bool> ConfirmEndShift { get; set; } = () =>
-        MessageBox.Show(
+        KompasDialog.Show(
             "Şifti sonlandırmaq istədiyinizə əminsiniz? Bu əməliyyat geri qaytarıla bilməz.",
             "Şifti sonlandır",
             MessageBoxButton.YesNo,
@@ -569,7 +569,7 @@ public partial class KioskViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "KIOSK_FINES_LOAD_FAILED emp={Emp}", employeeId);
-            FinesStatus = "Cərimələr yüklənmədi: " + ex.Message;
+            FinesStatus = UserFacingError.Describe(ex, "Cərimələr yüklənmədi");
         }
     }
 
@@ -630,7 +630,7 @@ public partial class KioskViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogCritical(ex, "KIOSK_MAIN_UNHANDLED {Tag} — ekran çökmədən davam edir", tag);
-            StatusMessage = "Sistem xətası baş verdi — rəhbərə bildirin: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Sistem xətası baş verdi — rəhbərə bildirin");
         }
         finally { IsBusy = false; }
     }
@@ -665,7 +665,7 @@ public partial class KioskViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "KIOSK_ATTENDANCE_LOG_FAILED {Type} emp={Emp}", type, _actor.ActorId);
-            return ex.Message;
+            return UserFacingError.Describe(ex);
         }
     }
 }

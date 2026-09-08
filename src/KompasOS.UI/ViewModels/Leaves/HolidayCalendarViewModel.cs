@@ -95,7 +95,7 @@ public partial class HolidayCalendarViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "HOLIDAY_CALENDAR_LOAD_FAILED year={Year}", Year);
-            StatusMessage = $"Təqvim oxunmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Təqvim oxunmadı");
         }
         finally
         {
@@ -157,7 +157,7 @@ public partial class HolidayCalendarViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "HOLIDAY_CALENDAR_MUTATION_FAILED");
-            message = $"Əməliyyat alınmadı: {ex.Message}";
+            message = UserFacingError.Describe(ex, "Əməliyyat alınmadı");
         }
         finally
         {

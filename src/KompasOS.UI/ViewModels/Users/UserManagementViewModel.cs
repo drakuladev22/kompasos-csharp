@@ -256,7 +256,7 @@ public partial class UserManagementViewModel : ObservableObject
             .ToList();
         if (candidates.Count == 0)
         {
-            MessageBox.Show("Aşağı pilləli rol yoxdur.", "Vəzifə dəyişikliyi",
+            KompasDialog.Show("Aşağı pilləli rol yoxdur.", "Vəzifə dəyişikliyi",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -273,7 +273,7 @@ public partial class UserManagementViewModel : ObservableObject
         if (!Enum.TryParse<SystemRole>(picked.Trim(), true, out var target)
             || !candidates.Contains(target))
         {
-            MessageBox.Show("Rol tanınmadı və ya bu aktora icazə verilmir.", "Vəzifə dəyişikliyi",
+            KompasDialog.Show("Rol tanınmadı və ya bu aktora icazə verilmir.", "Vəzifə dəyişikliyi",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -323,7 +323,7 @@ public partial class UserManagementViewModel : ObservableObject
     private void Warn(Exception ex, string title)
     {
         _log.LogWarning(ex, title);
-        MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(UserFacingError.Describe(ex), title, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

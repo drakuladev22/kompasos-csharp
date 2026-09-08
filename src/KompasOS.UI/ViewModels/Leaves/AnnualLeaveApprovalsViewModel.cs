@@ -140,7 +140,7 @@ public partial class AnnualLeaveApprovalsViewModel : ObservableObject
             // və ikincisi görünməsə işçinin sorğusu izsiz itər.
             _log.LogError(ex, "ANNUAL_LEAVE_PENDING_LOAD_FAILED");
             _loadFailed = true;
-            StatusMessage = $"Sorğular oxunmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Sorğular oxunmadı");
         }
         finally
         {
@@ -266,7 +266,7 @@ public partial class AnnualLeaveApprovalsViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "ANNUAL_LEAVE_DECISION_FAILED request={Request}", row.Request.Id);
-            decisionMessage = $"Qərar yazılmadı: {ex.Message}";
+            decisionMessage = UserFacingError.Describe(ex, "Qərar yazılmadı");
         }
         finally
         {

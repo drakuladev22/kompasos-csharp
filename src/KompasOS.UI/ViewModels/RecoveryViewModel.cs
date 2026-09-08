@@ -343,7 +343,7 @@ public partial class RecoveryViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "RECOVERY_OPEN_PATH_FAILED {Path}", path);
-            Report($"Açıla bilmədi: {path}\nSəbəb: {ex.Message}");
+            Report($"Açıla bilmədi: {path}\nSəbəb: {UserFacingError.Describe(ex)}");
         }
     }
 

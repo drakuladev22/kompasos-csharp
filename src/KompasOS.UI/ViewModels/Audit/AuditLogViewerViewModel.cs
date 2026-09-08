@@ -135,7 +135,7 @@ public partial class AuditLogViewerViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Audit log sorğusu uğursuz");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }

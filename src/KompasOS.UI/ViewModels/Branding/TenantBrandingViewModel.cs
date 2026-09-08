@@ -12,6 +12,7 @@ using KompasOS.Core.Domain.Branding;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Branding;
 
@@ -92,7 +93,7 @@ public partial class TenantBrandingViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Brendinq yüklənmədi");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }
@@ -139,7 +140,7 @@ public partial class TenantBrandingViewModel : ObservableObject
             var bytes = File.ReadAllBytes(dlg.FileName);
             if (bytes.Length > TenantBranding.MaxLogoBytes)
             {
-                MessageBox.Show(
+                KompasDialog.Show(
                     $"Loqo {TenantBranding.MaxLogoBytes / 1024} KB-dan böyük ola bilməz.",
                     "Loqo çox böyükdür", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
@@ -149,7 +150,7 @@ public partial class TenantBrandingViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Loqo oxunmadı", MessageBoxButton.OK, MessageBoxImage.Error);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Loqo oxunmadı", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -173,7 +174,7 @@ public partial class TenantBrandingViewModel : ObservableObject
     {
         if (!string.IsNullOrWhiteSpace(AccentColor) && !HexRe.IsMatch(AccentColor!))
         {
-            MessageBox.Show("Vurğu rəngi #RRGGBB formatında olmalıdır (məs. #DFFF4F).",
+            KompasDialog.Show("Vurğu rəngi #RRGGBB formatında olmalıdır (məs. #DFFF4F).",
                 "Rəng formatı", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -213,7 +214,7 @@ public partial class TenantBrandingViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Brendinq yazılmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }

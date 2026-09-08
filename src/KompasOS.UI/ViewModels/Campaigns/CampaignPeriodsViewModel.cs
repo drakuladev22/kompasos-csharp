@@ -9,6 +9,7 @@ using KompasOS.Core.Domain.Campaigns;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Campaigns;
 
@@ -141,7 +142,7 @@ public partial class CampaignPeriodsViewModel : ObservableObject
     private async Task EndAsync(CampaignPeriodRowViewModel? row)
     {
         if (row is null || !CanManage) return;
-        var ok = MessageBox.Show(
+        var ok = KompasDialog.Show(
             $"«{row.Name}» kampaniyası sona çatdırılsın (deaktiv)? Keçmiş statistika saxlanılır.",
             "Sona çatdır",
             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
@@ -159,12 +160,12 @@ public partial class CampaignPeriodsViewModel : ObservableObject
     }
 
     private static void Warn(string msg) =>
-        MessageBox.Show(msg, "Yoxlama", MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(msg, "Yoxlama", MessageBoxButton.OK, MessageBoxImage.Warning);
 
     private void HandleError(string action, Exception ex)
     {
         _log.LogWarning(ex, "Kampaniya: {Action} uğursuz", action);
-        MessageBox.Show(ex.Message, $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(UserFacingError.Describe(ex), $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

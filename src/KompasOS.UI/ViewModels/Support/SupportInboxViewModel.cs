@@ -184,7 +184,7 @@ public partial class SupportInboxViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Support inbox yüklənmədi");
-            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = UserFacingError.Describe(ex);
         }
         finally { if (!load.IsStale) IsBusy = false; }
     }
@@ -205,7 +205,7 @@ public partial class SupportInboxViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Müraciət mesajları yüklənmədi");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
     }
 
@@ -257,7 +257,7 @@ public partial class SupportInboxViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Cavab əlavə edilmədi");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
     }
 
@@ -296,7 +296,7 @@ public partial class SupportInboxViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Status dəyişikliyi uğursuz");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
     }
 }

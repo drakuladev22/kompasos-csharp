@@ -141,7 +141,7 @@ public partial class PluginInstallWizardViewModel : ObservableObject
         {
             _log.LogWarning(ex, "SHA-256 hesablanmadı");
             PackageSha256 = null;
-            StatusMessage = $"Hash hesablanmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Hash hesablanmadı");
         }
         finally { IsBusy = false; }
     }
@@ -189,7 +189,7 @@ public partial class PluginInstallWizardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Zip oxunmadı");
-            StatusMessage = $"Zip oxunmadı: {ex.Message}. Sahələri əl ilə doldurun.";
+            StatusMessage = $"Zip oxunmadı: {UserFacingError.Describe(ex)}. Sahələri əl ilə doldurun.";
         }
 
         // Ad hələ boşdursa fayl adından fallback ver.
@@ -270,7 +270,7 @@ public partial class PluginInstallWizardViewModel : ObservableObject
         {
             _log.LogWarning(ex, "Pre-flight imza yoxlaması uğursuz");
             PreflightVerified = false;
-            PreflightMessage = $"Yoxlama xətası: {ex.Message}";
+            PreflightMessage = UserFacingError.Describe(ex, "Yoxlama xətası");
         }
         finally { IsBusy = false; }
     }
@@ -328,7 +328,7 @@ public partial class PluginInstallWizardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Plugin quraşdırma uğursuz");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }

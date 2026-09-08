@@ -184,7 +184,7 @@ public partial class TaskBoardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_BOARD_LOAD_FAILED");
-            StatusMessage = "Tapşırıqlar yüklənmədi: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Tapşırıqlar yüklənmədi");
         }
         finally
         {
@@ -386,7 +386,7 @@ public partial class TaskBoardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_ASSIGN_FAILED");
-            StatusMessage = "Tapşırıq yaradılmadı: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Tapşırıq yaradılmadı");
         }
         finally { IsBusy = false; }
     }

@@ -16,6 +16,7 @@ using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Reports;
 
@@ -206,7 +207,7 @@ public partial class MonthlyReportsViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Aylıq hesabat ekranı yüklənmədi");
-            StatusMessage = $"Siyahılar yüklənmədi: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Siyahılar yüklənmədi");
         }
         finally { IsBusy = false; }
     }
@@ -625,7 +626,7 @@ public partial class MonthlyReportsViewModel : ObservableObject
             // ReportRangeTooLongException da bu ailədəndir — mesajı olduğu kimi ötürülür.
             _log.LogInformation(ex, "Hesabat dövrü qəbul edilmədi");
             StatusMessage = ex.Message;
-            MessageBox.Show(ex.Message, "Dövr seçimi", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(ex.Message, "Dövr seçimi", MessageBoxButton.OK, MessageBoxImage.Warning);
             return null;
         }
     }
@@ -712,7 +713,7 @@ public partial class MonthlyReportsViewModel : ObservableObject
     {
         _log.LogWarning(ex, "Aylıq hesabat: {Action} uğursuz", action);
         StatusMessage = $"{action} uğursuz oldu: {ex.Message}";
-        MessageBox.Show(ex.Message, $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(ex.Message, $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

@@ -91,7 +91,7 @@ public partial class TaskReviewViewModel : ObservableObject
 
     /// <summary>Təsdiq üçün son soruşma — test seaması (prodda <see cref="MessageBox"/>).</summary>
     public Func<string, string, bool> ConfirmDialog { get; set; } = (text, caption) =>
-        MessageBox.Show(text, caption, MessageBoxButton.YesNo, MessageBoxImage.Question,
+        KompasDialog.Show(text, caption, MessageBoxButton.YesNo, MessageBoxImage.Question,
             MessageBoxResult.No) == MessageBoxResult.Yes;
 
     // ─────────────────────────── yükləmə ───────────────────────────
@@ -166,7 +166,7 @@ public partial class TaskReviewViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_REVIEW_LOAD_FAILED");
-            StatusMessage = "Təsdiq növbəsi yüklənmədi: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Təsdiq növbəsi yüklənmədi");
         }
         finally
         {
@@ -238,7 +238,7 @@ public partial class TaskReviewViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "TASK_REVIEW_DECISION_FAILED");
-            StatusMessage = "Qərar yazılmadı: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Qərar yazılmadı");
         }
         finally { IsBusy = false; }
     }

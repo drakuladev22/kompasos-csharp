@@ -131,7 +131,7 @@ public partial class FaceEnrollmentViewModel : ObservableObject
             // oxunur və üz nəzarətinin faktiki söndüyünü gizlədərdi — Y-10-un ilk növbədə
             // görünməz qalmasının səbəbi məhz bu idi.
             _log.LogError(ex, "FACE_ENROLLMENT_LOAD_FAILED");
-            StatusMessage = $"Siyahı oxunmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Siyahı oxunmadı");
         }
         finally
         {
@@ -179,7 +179,7 @@ public partial class FaceEnrollmentViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "FACE_ENROLLMENT_FAILED employee={Emp}", row.Employee.EmployeeId);
-            resultMessage = $"Qeydiyyat alınmadı: {ex.Message}";
+            resultMessage = UserFacingError.Describe(ex, "Qeydiyyat alınmadı");
         }
         finally
         {

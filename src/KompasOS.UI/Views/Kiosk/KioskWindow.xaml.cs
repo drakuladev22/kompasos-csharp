@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using KompasOS.UI.ViewModels;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.Views.Kiosk;
 
@@ -31,7 +32,7 @@ public partial class KioskWindow : Window
     /// </summary>
     public void AllowCloseAndClose()
     {
-        var ok = MessageBox.Show(
+        var ok = KompasDialog.Show(
             this,
             "Kiosk rejimini bağlamaq istədiyinizə əminsinizmi?\nBu əməliyyat mağaza menecerinin qərarıdır.",
             "Kiosk-dan çıxış",

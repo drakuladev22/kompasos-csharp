@@ -10,6 +10,7 @@ using KompasOS.Core.Domain.Webhooks;
 using KompasOS.UI.Services;
 using KompasOS.UI.Views.Webhooks;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Webhooks;
 
@@ -115,12 +116,12 @@ public partial class WebhookRegistryViewModel : ObservableObject
         }
         catch (InvalidOperationException domainEx)
         {
-            MessageBox.Show(domainEx.Message, "Yanlış giriş", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(domainEx.Message, "Yanlış giriş", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Webhook qeydə alınmadı");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -146,7 +147,7 @@ public partial class WebhookRegistryViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Webhook açar yeniləməsi uğursuz");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -166,7 +167,7 @@ public partial class WebhookRegistryViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Webhook toggle uğursuz");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -179,19 +180,19 @@ public partial class WebhookRegistryViewModel : ObservableObject
                 if (!string.IsNullOrEmpty(successMessage)) StatusMessage = successMessage;
                 break;
             case WebhookOutcome.NotAuthorized:
-                MessageBox.Show("Bu ekran yalnız Root üçündür (can_manage_webhooks, ROOT_ONLY).",
+                KompasDialog.Show("Bu ekran yalnız Root üçündür (can_manage_webhooks, ROOT_ONLY).",
                     "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case WebhookOutcome.UntrustedClock:
-                MessageBox.Show("Server saatı etibarlı deyil — əməliyyat dayandırıldı.",
+                KompasDialog.Show("Server saatı etibarlı deyil — əməliyyat dayandırıldı.",
                     "Saat problemi", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case WebhookOutcome.InvalidInput:
-                MessageBox.Show("Daxil edilmiş dəyərlər aqreqat qaydalarına uyğun deyil (URL/imza/hadisə adı).",
+                KompasDialog.Show("Daxil edilmiş dəyərlər aqreqat qaydalarına uyğun deyil (URL/imza/hadisə adı).",
                     "Yanlış giriş", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case WebhookOutcome.NotFound:
-                MessageBox.Show("Webhook tapılmadı.", "Tapılmadı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                KompasDialog.Show("Webhook tapılmadı.", "Tapılmadı", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
         }
     }

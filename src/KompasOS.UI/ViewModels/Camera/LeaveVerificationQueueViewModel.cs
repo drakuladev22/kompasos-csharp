@@ -546,7 +546,7 @@ public partial class LeaveVerificationQueueViewModel : ObservableObject
         _log.LogWarning(ex, "{Action} uğursuz", action);
         // Domen istisnalarının mətni ONSUZ DA istifadəçi üçün yazılıb (məs. cüt nəzarət
         // tələbi) — olduğu kimi göstərilir.
-        StatusMessage = ex.Message;
+        StatusMessage = UserFacingError.Describe(ex);
         LastOutcome = null;
     }
 }

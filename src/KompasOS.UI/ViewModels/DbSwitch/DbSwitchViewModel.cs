@@ -10,6 +10,7 @@ using KompasOS.Core.Domain.Infrastructure;
 using KompasOS.Core.Interfaces;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.DbSwitch;
 
@@ -137,7 +138,7 @@ public partial class DbSwitchViewModel : ObservableObject
     {
         if (SelectedDestination is null)
         {
-            MessageBox.Show("Hədəf endpoint seçilməlidir.", "Test",
+            KompasDialog.Show("Hədəf endpoint seçilməlidir.", "Test",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -146,7 +147,7 @@ public partial class DbSwitchViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = $"«{SelectedDestination.DisplayName}» üçün pre-flight barmaq izi hesablanır…";
             var checksum = await _migrator.ChecksumAsync(_actor.CurrentScope, SelectedDestination.Endpoint);
-            MessageBox.Show(
+            KompasDialog.Show(
                 $"Endpoint əlçatandır. Pre-flight checksum: {checksum}",
                 "Bağlantı uğurludur", MessageBoxButton.OK, MessageBoxImage.Information);
             StatusMessage = $"«{SelectedDestination.DisplayName}» — əlçatan.";
@@ -154,7 +155,7 @@ public partial class DbSwitchViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Endpoint testi uğursuz");
-            MessageBox.Show($"Bağlantı alınmadı: {ex.Message}", "Test uğursuz",
+            KompasDialog.Show(UserFacingError.Describe(ex, "Bağlantı alınmadı"), "Test uğursuz",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             StatusMessage = "Endpoint əlçatan deyil.";
         }
@@ -166,19 +167,19 @@ public partial class DbSwitchViewModel : ObservableObject
     {
         if (SelectedSource is null || SelectedDestination is null)
         {
-            MessageBox.Show("Mənbə və hədəf endpoint seçilməlidir.", "Keçid",
+            KompasDialog.Show("Mənbə və hədəf endpoint seçilməlidir.", "Keçid",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (SelectedSource.Endpoint.Id == SelectedDestination.Endpoint.Id)
         {
-            MessageBox.Show("Mənbə və hədəf endpoint eyni ola bilməz.", "Keçid",
+            KompasDialog.Show("Mənbə və hədəf endpoint eyni ola bilməz.", "Keçid",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (IsReadOnlyLocked)
         {
-            MessageBox.Show("Sistem artıq read-only rejimindədir — yeni keçid başladıla bilməz.",
+            KompasDialog.Show("Sistem artıq read-only rejimindədir — yeni keçid başladıla bilməz.",
                 "Bloklandı", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -191,7 +192,7 @@ public partial class DbSwitchViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Plan yaradıla bilmədi",
+            KompasDialog.Show(UserFacingError.Describe(ex), "Plan yaradıla bilmədi",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -204,7 +205,7 @@ public partial class DbSwitchViewModel : ObservableObject
                 ? "Pre-flight xəbərdarlıqları yoxdur."
                 : "Diqqət:\n • " + string.Join("\n • ", warnings);
 
-            var firstConfirm = MessageBox.Show(
+            var firstConfirm = KompasDialog.Show(
                 $"«{SelectedSource.DisplayName}» → «{SelectedDestination.DisplayName}» keçidi başlansın?\n\n" +
                 $"Pəncərə: {WindowMinutes} dəq, drain: {DrainTimeoutSeconds}s.\n\n" +
                 preflightText,
@@ -223,7 +224,7 @@ public partial class DbSwitchViewModel : ObservableObject
             if (reason is null) return;
             if (!reason.Contains("TƏSDİQ", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show("Təsdiq mətni tanınmadı — keçid ləğv edildi.",
+                KompasDialog.Show("Təsdiq mətni tanınmadı — keçid ləğv edildi.",
                     "Ləğv edildi", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -238,18 +239,18 @@ public partial class DbSwitchViewModel : ObservableObject
                 : report.Status == MigrationStatus.RolledBack
                     ? $"Keçid geri qaytarıldı: {report.RollbackReason}. Aktiv mənbə qaldı."
                     : $"UĞURSUZ: {report.RollbackReason}";
-            MessageBox.Show(LastReport, "Miqrasiya hesabatı",
+            KompasDialog.Show(LastReport, "Miqrasiya hesabatı",
                 MessageBoxButton.OK,
                 report.Succeeded ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
         catch (UnauthorizedAccessException uex)
         {
-            MessageBox.Show(uex.Message, "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(uex.Message, "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "DB keçidi uğursuz oldu");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {

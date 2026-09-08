@@ -119,7 +119,7 @@ public partial class SyncConflictsViewModel : ObservableObject
 
         if (resolution.RequiresTargetWrite() && target.IsAppendOnly)
         {
-            MessageBox.Show(
+            KompasDialog.Show(
                 $"«{target.TableName}» append-only cədvəldir — «Local qaldı» seçimi tətbiq edilə bilməz.",
                 "Yoxlama", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
@@ -151,7 +151,7 @@ public partial class SyncConflictsViewModel : ObservableObject
     private void HandleError(string action, Exception ex)
     {
         _log.LogWarning(ex, "Konflikt həlli uğursuz: {Action}", action);
-        MessageBox.Show(ex.Message, $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(UserFacingError.Describe(ex), $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

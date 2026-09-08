@@ -14,6 +14,7 @@ using KompasOS.UI.Views.Kiosk;
 using KompasOS.UI.Views.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Services;
 
 namespace KompasOS.UI.ViewModels;
 
@@ -304,7 +305,7 @@ public partial class KioskShellViewModel : ObservableObject
     /// <summary>Gözlənilməz xətanı işçinin GÖRDÜYÜ ekrana yazır — yalnız log kifayət deyil.</summary>
     private void ShowFatalNotice(Exception ex)
     {
-        var text = "Sistem xətası baş verdi — rəhbərə bildirin: " + ex.Message;
+        var text = UserFacingError.Describe(ex, "Sistem xətası baş verdi — rəhbərə bildirin");
         if (_homeVm is not null) _homeVm.FinesStatus = text;
         else _pinPadVm?.ShowError(text);
     }
@@ -326,7 +327,7 @@ public partial class KioskShellViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "KIOSK_ATTENDANCE_LOG_FAILED {Type} emp={Emp}", evt.Type, evt.EmployeeId);
-            return ex.Message;
+            return UserFacingError.Describe(ex);
         }
     }
 
@@ -394,7 +395,7 @@ public partial class KioskShellViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "KIOSK_CHECKIN_FAILED emp={Emp}", session.EmployeeId);
-            return ex.Message;
+            return UserFacingError.Describe(ex);
         }
     }
 
@@ -478,7 +479,7 @@ public partial class KioskShellViewModel : ObservableObject
             // Loader hər kartı ayrıca tutur; bura yalnız kontekst qurulmasının özü uğursuz
             // olanda düşür (məs. TenantId boşdur). Sükutla udulmur — log + görünən mətn.
             _log.LogError(ex, "KIOSK_HOME_LOAD_FAILED emp={Emp}", session.EmployeeId);
-            vm.FinesStatus = "Məlumatlar yüklənmədi: " + ex.Message;
+            vm.FinesStatus = UserFacingError.Describe(ex, "Məlumatlar yüklənmədi");
         }
     }
 
@@ -575,7 +576,7 @@ public partial class KioskShellViewModel : ObservableObject
             // K-11: `finally` var idi, `catch` YOX idi — DB xətası terminalı çökdürürdü.
             _log.LogError(ex, "KIOSK_BREAK_FAILED emp={Emp}", _session?.EmployeeId);
             if (_homeVm is not null)
-                _homeVm.FinesStatus = "Fasilə axını tamamlanmadı: " + ex.Message;
+                _homeVm.FinesStatus = UserFacingError.Describe(ex, "Fasilə axını tamamlanmadı");
         }
         finally { _sessionGate.Release(); }
     }
@@ -652,7 +653,7 @@ public partial class KioskShellViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "KIOSK_LEAVE_OPEN_FAILED emp={Emp}", session.EmployeeId);
-            return "\n\n⚠️ İcazə sorğusu yaradılmadı: " + ex.Message;
+            return UserFacingError.Describe(ex, "\n\n⚠️ İcazə sorğusu yaradılmadı");
         }
     }
 
@@ -682,7 +683,7 @@ public partial class KioskShellViewModel : ObservableObject
         {
             _log.LogError(ex, "KIOSK_LEAVE_CLAIM_FAILED emp={Emp}", session.EmployeeId);
             if (_homeVm is not null)
-                _homeVm.FinesStatus = "Qayıdış qeydə alınmadı: " + ex.Message;
+                _homeVm.FinesStatus = UserFacingError.Describe(ex, "Qayıdış qeydə alınmadı");
         }
     }
 
@@ -769,7 +770,7 @@ public partial class KioskShellViewModel : ObservableObject
             // K-11: guard-sız idi. Sessiya buraxılır — yarımçıq vəziyyətdə qalmaq
             // növbəti işçinin başqasının adı ilə işləməsi deməkdir.
             _log.LogError(ex, "KIOSK_LOGOUT_FAILED emp={Emp}", _session?.EmployeeId);
-            notice = ex.Message;
+            notice = UserFacingError.Describe(ex);
             _session = null;
             _sessionPinHashForBreak = null;
             _sessionPinPepper = string.Empty;

@@ -136,7 +136,7 @@ public partial class AdminDashboardViewModel : ObservableObject
         {
             // Bölmə guard-larından kənar gözlənilməz hal (məs. scope qurulması).
             _log.LogError(ex, "ADMIN_DASHBOARD_LOAD_FAILED");
-            StatusMessage = $"Panel yüklənmədi: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Panel yüklənmədi");
         }
         finally { IsBusy = false; }
     }
@@ -155,7 +155,7 @@ public partial class AdminDashboardViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "ADMIN_DASHBOARD_DB_HEALTH_FAILED");
-            DbHealthMessage = $"✗ DB yoxlanışı alınmadı: {ex.Message}";
+            DbHealthMessage = UserFacingError.Describe(ex, "✗ DB yoxlanışı alınmadı");
             DbHealthKind = StatusKind.Problem;
             DbHealthLabel = "Offline";
             return false;

@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.AnnualLeave;
 using KompasOS.Core.Domain.Fines;
+using KompasOS.UI.Services;
 
 namespace KompasOS.UI.ViewModels.Kiosk;
 
@@ -377,7 +378,7 @@ public partial class EmployeeHomeViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException ex) { ActionStatus = ex.Message; }
         catch (InvalidOperationException ex) { ActionStatus = ex.Message; }
-        catch (Exception ex) { ActionStatus = "Əməliyyat alınmadı: " + ex.Message; }
+        catch (Exception ex) { ActionStatus = UserFacingError.Describe(ex, "Əməliyyat alınmadı"); }
         finally { IsActionBusy = false; }
     }
 

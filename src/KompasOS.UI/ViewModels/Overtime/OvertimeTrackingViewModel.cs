@@ -103,7 +103,7 @@ public partial class OvertimeTrackingViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Overtime siyahısı alınmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }
@@ -128,7 +128,7 @@ public partial class OvertimeTrackingViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Overtime yenidən hesablanmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }

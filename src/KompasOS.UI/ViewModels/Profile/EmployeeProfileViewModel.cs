@@ -16,6 +16,7 @@ using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Profile;
 
@@ -290,7 +291,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Bildiriş e-poçtu saxlanılmadı");
-            StatusMessage = $"Saxlanılmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Saxlanılmadı");
         }
         finally
         {
@@ -319,7 +320,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
     {
         if (!IsSelf)
         {
-            MessageBox.Show("Foto yalnız öz profilində dəyişdirilə bilər.",
+            KompasDialog.Show("Foto yalnız öz profilində dəyişdirilə bilər.",
                 "İcazə", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -337,7 +338,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp"))
         {
-            MessageBox.Show("Yalnız .jpg / .png / .webp qəbul olunur.",
+            KompasDialog.Show("Yalnız .jpg / .png / .webp qəbul olunur.",
                 "Yanlış format", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -346,7 +347,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
         var maxBytes = await ResolveMaxPhotoBytesAsync().ConfigureAwait(true);
         if (info.Length > maxBytes)
         {
-            MessageBox.Show(
+            KompasDialog.Show(
                 $"Fayl ölçüsü {maxBytes / (1024 * 1024)} MB-dan çox ola bilməz "
                 + $"(indi {info.Length / 1024} KB).",
                 "Çox böyük", MessageBoxButton.OK, MessageBoxImage.Warning);

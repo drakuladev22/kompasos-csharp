@@ -12,6 +12,7 @@ using KompasOS.Core.Interfaces;
 using KompasOS.UI.Services;
 using KompasOS.UI.Views.Erp;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Erp;
 
@@ -121,7 +122,7 @@ public partial class ErpConnectionViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "ERP server yaradılmadı");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -149,7 +150,7 @@ public partial class ErpConnectionViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "ERP server yenilənmədi");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -169,7 +170,7 @@ public partial class ErpConnectionViewModel : ObservableObject
                 return;
             }
             var ok = result.Test?.Ok == true;
-            MessageBox.Show(
+            KompasDialog.Show(
                 result.Test?.Message ?? (ok ? "Uğurlu" : "Uğursuz"),
                 ok ? "Bağlantı uğurludur" : "Bağlantı uğursuz",
                 MessageBoxButton.OK,
@@ -181,7 +182,7 @@ public partial class ErpConnectionViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "ERP test uğursuz");
-            MessageBox.Show(ex.Message, "Test xətası", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Test xətası", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -190,7 +191,7 @@ public partial class ErpConnectionViewModel : ObservableObject
     private async Task RollbackAsync(ErpServerRowViewModel row)
     {
         if (row is null) return;
-        var confirm = MessageBox.Show(
+        var confirm = KompasDialog.Show(
             $"«{row.Server.ServerName}» üçün sonuncu işlək konfiqurasiya bərpa edilsin?\n" +
             "Cari sətir arxivdə qalır. Test tələb olunmur — «indi heç nə işləmir» halında lazımdır.",
             "Konfiqurasiyanı geri qaytar",
@@ -209,7 +210,7 @@ public partial class ErpConnectionViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "ERP rollback uğursuz");
-            MessageBox.Show(ex.Message, "Rollback xətası", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Rollback xətası", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -222,31 +223,31 @@ public partial class ErpConnectionViewModel : ObservableObject
                 StatusMessage = successMessage;
                 break;
             case ErpOutcome.NotAuthorized:
-                MessageBox.Show(
+                KompasDialog.Show(
                     "Bu əməliyyat üçün «can_manage_erp_servers» icazəniz yoxdur (Root/CEO tələb olunur).",
                     "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case ErpOutcome.UntrustedClock:
-                MessageBox.Show(
+                KompasDialog.Show(
                     "Server saatı etibarlı deyil — əməliyyat dayandırıldı. Sistem saatını sinxronlaşdırın.",
                     "Saat problemi", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case ErpOutcome.InvalidInput:
-                MessageBox.Show("Daxil edilmiş dəyərlər natamamdır və ya səhvdir.",
+                KompasDialog.Show("Daxil edilmiş dəyərlər natamamdır və ya səhvdir.",
                     "Yanlış giriş", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case ErpOutcome.TestFailed:
-                MessageBox.Show(
+                KompasDialog.Show(
                     test?.Message ?? "Test uğursuz oldu — server DRAFT statusunda qalır.",
                     "Bağlantı testi uğursuz", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case ErpOutcome.NotActivatable:
-                MessageBox.Show(
+                KompasDialog.Show(
                     "Tipə görə minimum konfiqurasiya tamamlanmayıb (HTTP/COM üçün 'infobase', FILE_EXCHANGE üçün 'host' məcburi).",
                     "Aktivləşdirmə mümkün olmadı", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case ErpOutcome.NotFound:
-                MessageBox.Show("Server və ya backup tapılmadı.",
+                KompasDialog.Show("Server və ya backup tapılmadı.",
                     "Tapılmadı", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
         }

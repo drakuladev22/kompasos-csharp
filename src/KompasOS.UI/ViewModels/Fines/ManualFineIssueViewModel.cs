@@ -197,7 +197,7 @@ public partial class ManualFineIssueViewModel : ObservableObject
             // Boş siyahı SÜKUTLA göstərilmir: «işçi yoxdur» ilə «oxuya bilmədik» fərqli
             // hallardır və ikincisi görünməsə operator səbəbsiz gözləyərdi.
             _log.LogError(ex, "MANUAL_FINE_LOAD_FAILED");
-            StatusMessage = $"Siyahılar yüklənmədi: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Siyahılar yüklənmədi");
         }
         finally
         {
@@ -264,7 +264,7 @@ public partial class ManualFineIssueViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "MANUAL_FINE_ISSUE_FAILED");
-            StatusMessage = $"Cərimə yazılmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Cərimə yazılmadı");
         }
         finally
         {

@@ -154,7 +154,7 @@ public partial class AttendanceApprovalQueueViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "ATTENDANCE_APPROVE_FAILED attendance={Id}", row.AttendanceId);
-            StatusMessage = "Təsdiq alınmadı: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Təsdiq alınmadı");
         }
         finally { IsBusy = false; }
     }
@@ -186,7 +186,7 @@ public partial class AttendanceApprovalQueueViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "ATTENDANCE_REJECT_FAILED attendance={Id}", row.AttendanceId);
-            StatusMessage = "Rədd alınmadı: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Rədd alınmadı");
         }
         finally { IsBusy = false; }
     }

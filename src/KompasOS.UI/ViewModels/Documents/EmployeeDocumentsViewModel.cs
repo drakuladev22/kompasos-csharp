@@ -229,7 +229,7 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
         if (row is null) return;
         if (!row.Document.IsActive)
         {
-            MessageBox.Show("Sənəd artıq deaktivdir.", "Deaktiv sənəd",
+            KompasDialog.Show("Sənəd artıq deaktivdir.", "Deaktiv sənəd",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -268,7 +268,7 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
     private void Warn(Exception ex, string title)
     {
         _log.LogWarning(ex, title);
-        MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(UserFacingError.Describe(ex), title, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

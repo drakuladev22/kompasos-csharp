@@ -286,7 +286,7 @@ public partial class ShiftMatrixViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "SHIFT_MATRIX_MUTATE_FAILED");
-            StatusMessage = $"Dəyişiklik alınmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Dəyişiklik alınmadı");
         }
         finally { IsBusy = false; }
     }

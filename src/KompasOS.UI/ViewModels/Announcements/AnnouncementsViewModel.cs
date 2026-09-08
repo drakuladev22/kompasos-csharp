@@ -149,7 +149,7 @@ public partial class AnnouncementsViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "ANNOUNCEMENTS_LOAD_FAILED");
-            StatusMessage = "Elanlar yüklənmədi: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Elanlar yüklənmədi");
         }
         finally { IsBusy = false; }
     }
@@ -169,7 +169,7 @@ public partial class AnnouncementsViewModel : ObservableObject
         {
             _log.LogWarning(ex, "ANNOUNCEMENT_DATE_RANGE_PROBE_FAILED");
             SupportsDateRange = false;
-            DateRangeNotice = "Bayram aralığı sahələri açıla bilmədi: " + ex.Message;
+            DateRangeNotice = UserFacingError.Describe(ex, "Bayram aralığı sahələri açıla bilmədi");
         }
 
         if (!SupportsDateRange)
@@ -281,7 +281,7 @@ public partial class AnnouncementsViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "ANNOUNCEMENT_BROADCAST_FAILED");
-            StatusMessage = "Elan yayımlanmadı: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Elan yayımlanmadı");
         }
         finally { IsBusy = false; }
     }
@@ -314,7 +314,7 @@ public partial class AnnouncementsViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "ANNOUNCEMENT_WITHDRAW_FAILED id={Id}", row.Id);
-            StatusMessage = "Elan geri çəkilmədi: " + ex.Message;
+            StatusMessage = UserFacingError.Describe(ex, "Elan geri çəkilmədi");
         }
         finally { IsBusy = false; }
     }

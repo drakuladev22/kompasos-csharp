@@ -156,7 +156,7 @@ public partial class MultiStoreBenchmarkViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Benchmark yüklənmədi");
-            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = UserFacingError.Describe(ex);
         }
         finally { if (!load.IsStale) IsBusy = false; }
     }

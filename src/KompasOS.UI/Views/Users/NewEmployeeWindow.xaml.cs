@@ -8,6 +8,7 @@ using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.Views.Users;
 
@@ -140,7 +141,7 @@ public partial class NewEmployeeWindow : Window
                 _tenantId, _actor, draft, initialPasswordHash: null, initialPinHash: pinHash);
             GeneratedPin = pin;
 
-            MessageBox.Show(
+            KompasDialog.Show(
                 $"«{CreatedEmployee.FullName}» yaradıldı.\n\n" +
                 $"Müvəqqəti PIN: {pin}\n\n" +
                 "Bu PIN yalnız BİR DƏFƏ göstərilir. İşçiyə şifahi/etibarlı kanal ilə çatdırın; " +
@@ -157,7 +158,7 @@ public partial class NewEmployeeWindow : Window
             // detal Serilog-a düşür (log fayla operator əli çatmır).
             System.Diagnostics.Trace.WriteLine($"[NewEmployeeWindow.Create] {ex}");
             ValidationText.Text = "Yaratma uğursuz oldu. Ətraflı üçün texniki loga bax.";
-            MessageBox.Show("Yaratma uğursuz oldu. Sistem administratoru ilə əlaqə saxla.",
+            KompasDialog.Show("Yaratma uğursuz oldu. Sistem administratoru ilə əlaqə saxla.",
                 "Yaratma uğursuz oldu",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }

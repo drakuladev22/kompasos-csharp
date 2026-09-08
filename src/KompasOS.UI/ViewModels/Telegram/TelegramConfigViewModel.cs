@@ -9,6 +9,7 @@ using KompasOS.Core.Application.Notifications;
 using KompasOS.Core.Domain.Notifications;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Telegram;
 
@@ -117,7 +118,7 @@ public partial class TelegramConfigViewModel : ObservableObject
 
             if (!IsConfigured && string.IsNullOrEmpty(tokenPlain))
             {
-                MessageBox.Show(
+                KompasDialog.Show(
                     "İlk konfiqurasiya üçün bot token daxil edilməlidir.",
                     "Token tələb olunur", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
@@ -144,7 +145,7 @@ public partial class TelegramConfigViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Telegram konfiqurasiyası yadda saxlanmadı");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
@@ -161,22 +162,22 @@ public partial class TelegramConfigViewModel : ObservableObject
         {
             case TelegramConfigOutcome.Ok: return;
             case TelegramConfigOutcome.NotAuthorized:
-                MessageBox.Show(
+                KompasDialog.Show(
                     "Bu ekran yalnız Root üçündür (can_manage_telegram_config).",
                     "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case TelegramConfigOutcome.UntrustedClock:
-                MessageBox.Show(
+                KompasDialog.Show(
                     "Server saatı etibarlı deyil — əməliyyat dayandırıldı.",
                     "Saat problemi", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case TelegramConfigOutcome.InvalidInput:
-                MessageBox.Show(
+                KompasDialog.Show(
                     $"Bot token minimum {TelegramConfig.MinTokenLength} simvol olmalıdır, chat ID boş ola bilməz.",
                     "Yanlış giriş", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case TelegramConfigOutcome.NotConfigured:
-                MessageBox.Show(
+                KompasDialog.Show(
                     "Konfiqurasiya yoxdur — əvvəlcə token/chat ID daxil edin.",
                     "Qurulmayıb", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;

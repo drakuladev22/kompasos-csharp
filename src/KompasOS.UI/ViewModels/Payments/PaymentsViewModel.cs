@@ -343,7 +343,7 @@ public partial class PaymentsViewModel : ObservableObject
         {
             // SƏBƏB GİZLƏDİLMİR: testin yeganə məqsədi səhvin nə olduğunu göstərməkdir.
             _log.LogWarning(ex, "SMTP_TEST_FAILED");
-            SmtpStatusMessage = $"Test məktubu göndərilmədi: {ex.Message}";
+            SmtpStatusMessage = UserFacingError.Describe(ex, "Test məktubu göndərilmədi");
         }
         finally { IsBusy = false; }
     }

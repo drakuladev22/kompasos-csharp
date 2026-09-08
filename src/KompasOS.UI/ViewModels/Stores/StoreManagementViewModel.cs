@@ -9,6 +9,7 @@ using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Stores;
 
@@ -129,7 +130,7 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Filial reyestri yüklənmədi");
-            StatusMessage = $"Yüklənmədi: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Yüklənmədi");
         }
         finally { IsBusy = false; }
     }
@@ -272,7 +273,7 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         var target = SelectedStore;
         var reactivating = !target.IsActive;
 
-        var confirm = System.Windows.MessageBox.Show(
+        var confirm = KompasDialog.Show(
             reactivating
                 ? $"«{target.Name}» filialı yenidən aktiv edilsin?"
                 : $"«{target.Name}» filialı deaktiv edilsin?\n\n" +
@@ -313,7 +314,7 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "Filial əməliyyatı alınmadı");
-            StatusMessage = $"Əməliyyat alınmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Əməliyyat alınmadı");
         }
         finally { IsBusy = false; }
     }

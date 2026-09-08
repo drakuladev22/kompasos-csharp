@@ -113,7 +113,7 @@ public partial class PosThresholdViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "İşçi siyahısı alınmadı");
-            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = UserFacingError.Describe(ex);
         }
         finally { if (!load.IsStale) IsBusy = false; }
     }
@@ -235,7 +235,7 @@ public partial class PosThresholdViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "POS həddi alınmadı");
-            if (!load.IsStale) StatusMessage = $"Xəta: {ex.Message}";
+            if (!load.IsStale) StatusMessage = UserFacingError.Describe(ex);
         }
         finally { if (!load.IsStale) IsBusy = false; }
     }
@@ -246,7 +246,7 @@ public partial class PosThresholdViewModel : ObservableObject
         if (SelectedEmployee is null) return;
         if (MaxDiscountPct < 0m || MaxDiscountPct > PosPermissionThreshold.MaxDiscountHardCeiling)
         {
-            MessageBox.Show(
+            KompasDialog.Show(
                 $"Endirim faizi 0–{PosPermissionThreshold.MaxDiscountHardCeiling} arasında olmalıdır.",
                 "Yanlış dəyər", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
@@ -267,17 +267,17 @@ public partial class PosThresholdViewModel : ObservableObject
         catch (UnauthorizedAccessException uex)
         {
             StatusMessage = uex.Message;
-            MessageBox.Show(uex.Message, "Səlahiyyət", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(uex.Message, "Səlahiyyət", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (InvalidOperationException iex)
         {
             StatusMessage = iex.Message;
-            MessageBox.Show(iex.Message, "Qayda pozuntusu", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(iex.Message, "Qayda pozuntusu", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "POS həddi yazılmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }
@@ -308,12 +308,12 @@ public partial class PosThresholdViewModel : ObservableObject
         catch (UnauthorizedAccessException uex)
         {
             StatusMessage = uex.Message;
-            MessageBox.Show(uex.Message, "Səlahiyyət", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(uex.Message, "Səlahiyyət", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "POS həddi geri alınmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }

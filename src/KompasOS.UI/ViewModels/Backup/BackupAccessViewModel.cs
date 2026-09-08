@@ -116,7 +116,7 @@ public partial class BackupAccessViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CreateNow()
     {
-        var confirm = MessageBox.Show(
+        var confirm = KompasDialog.Show(
             "İndi manual ehtiyat nüsxə yaradılsın? Planlaşdırılmış gecə nüsxəsindən əlavə olacaq.",
             "İndi Nüsxə Yarat", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (confirm != MessageBoxResult.Yes) return;
@@ -151,7 +151,7 @@ public partial class BackupAccessViewModel : ObservableObject
         if (typed is null) return;
         if (!string.Equals(typed, RestoreConfirmationPhrase, StringComparison.Ordinal))
         {
-            MessageBox.Show(
+            KompasDialog.Show(
                 $"Təsdiq ifadəsi HƏRFİ-HƏRF «{RestoreConfirmationPhrase}» olmalıdır. Bərpa ləğv edildi.",
                 "Təsdiq uyğun gəlmir", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
@@ -193,7 +193,7 @@ public partial class BackupAccessViewModel : ObservableObject
     private void Warn(Exception ex, string title)
     {
         _log.LogWarning(ex, title);
-        MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(UserFacingError.Describe(ex), title, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

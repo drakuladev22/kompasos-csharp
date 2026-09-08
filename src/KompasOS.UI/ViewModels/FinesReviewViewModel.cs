@@ -261,7 +261,7 @@ public partial class FinesReviewViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanReview))]
     private async Task Approve(FineRowViewModel row)
     {
-        var confirm = MessageBox.Show(
+        var confirm = KompasDialog.Show(
             $"«{row.EmployeeName}» üçün {row.Amount} cərimə bütün filiallara göndərilsin (nəşr edilsin)?",
             "Cəriməni təsdiqlə",
             MessageBoxButton.YesNo,
@@ -279,7 +279,7 @@ public partial class FinesReviewViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Cərimə təsdiqi uğursuz oldu");
-            MessageBox.Show(ex.Message, "Təsdiq uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Təsdiq uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -304,7 +304,7 @@ public partial class FinesReviewViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Cərimə rəddi uğursuz oldu");
-            MessageBox.Show(ex.Message, "Rədd uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Rədd uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -355,7 +355,7 @@ public partial class FinesReviewViewModel : ObservableObject
                     System.Globalization.NumberStyles.Number,
                     System.Globalization.CultureInfo.InvariantCulture, out var parsed) || parsed <= 0m)
             {
-                MessageBox.Show(
+                KompasDialog.Show(
                     "Məbləğ düzgün deyil — müsbət rəqəm gözlənilir (məs. 12.50).",
                     "Yanlış məbləğ", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
@@ -420,12 +420,12 @@ public partial class FinesReviewViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException ex)
         {
-            MessageBox.Show(ex.Message, label, MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(ex.Message, label, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "{Label} uğursuz oldu", label);
-            MessageBox.Show(ex.Message, $"{label} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), $"{label} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }

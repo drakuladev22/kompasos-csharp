@@ -9,6 +9,7 @@ using KompasOS.Core.Application.Plugins;
 using KompasOS.Core.Domain.Plugins;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Plugins;
 
@@ -104,7 +105,7 @@ public partial class PluginManagementViewModel : ObservableObject
     private async Task ApproveAsync(PluginRowViewModel row)
     {
         if (row is null) return;
-        var confirm = MessageBox.Show(
+        var confirm = KompasDialog.Show(
             $"«{row.Plugin.Manifest.Name} v{row.Plugin.Manifest.Version}» ({row.Plugin.Manifest.Publisher}) plugin-i icra üçün təsdiqlənsin?\n" +
             "Aktivləşdikdən sonra sandbox içərisində icra oluna biləcək.",
             "Plugin təsdiqi",
@@ -123,7 +124,7 @@ public partial class PluginManagementViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Plugin təsdiqi uğursuz");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -132,7 +133,7 @@ public partial class PluginManagementViewModel : ObservableObject
     private async Task DisableAsync(PluginRowViewModel row)
     {
         if (row is null) return;
-        var confirm = MessageBox.Show(
+        var confirm = KompasDialog.Show(
             $"«{row.Plugin.Manifest.Name}» plugin-i deaktiv edilsin? Kod diskdə qalır, amma icra olunmayacaq.",
             "Plugin-i söndür",
             MessageBoxButton.YesNo,
@@ -150,7 +151,7 @@ public partial class PluginManagementViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Plugin deaktivasiyası uğursuz");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -159,7 +160,7 @@ public partial class PluginManagementViewModel : ObservableObject
     private async Task RemoveAsync(PluginRowViewModel row)
     {
         if (row is null) return;
-        var confirm = MessageBox.Show(
+        var confirm = KompasDialog.Show(
             $"«{row.Plugin.Manifest.Name}» reyestrdən tamamilə silinsin?\n" +
             "Bu, geri qaytarılmır — yenidən quraşdırma tələb edir.",
             "Plugin-i sil",
@@ -178,7 +179,7 @@ public partial class PluginManagementViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Plugin silinməsi uğursuz");
-            MessageBox.Show(ex.Message, "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
+            KompasDialog.Show(UserFacingError.Describe(ex), "Xəta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { IsBusy = false; }
     }
@@ -191,23 +192,23 @@ public partial class PluginManagementViewModel : ObservableObject
                 if (!string.IsNullOrEmpty(successMessage)) StatusMessage = successMessage;
                 break;
             case PluginOutcome.NotAuthorized:
-                MessageBox.Show("Yalnız Root plugin idarə edə bilər (can_manage_plugins, ROOT_ONLY).",
+                KompasDialog.Show("Yalnız Root plugin idarə edə bilər (can_manage_plugins, ROOT_ONLY).",
                     "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case PluginOutcome.UntrustedClock:
-                MessageBox.Show("Server saatı etibarlı deyil — əməliyyat dayandırıldı.",
+                KompasDialog.Show("Server saatı etibarlı deyil — əməliyyat dayandırıldı.",
                     "Saat problemi", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case PluginOutcome.SignatureRejected:
-                MessageBox.Show("Paketin imzası rədd edildi — quraşdırma baş tutmadı.",
+                KompasDialog.Show("Paketin imzası rədd edildi — quraşdırma baş tutmadı.",
                     "İmza etibarsız", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case PluginOutcome.InvalidInput:
-                MessageBox.Show("Plugin manifesti və ya yolu yanlışdır.",
+                KompasDialog.Show("Plugin manifesti və ya yolu yanlışdır.",
                     "Yanlış giriş", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case PluginOutcome.NotFound:
-                MessageBox.Show("Plugin tapılmadı.", "Tapılmadı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                KompasDialog.Show("Plugin tapılmadı.", "Tapılmadı", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
         }
     }

@@ -3229,6 +3229,13 @@ public partial class App : Application
     /// </summary>
     private const int NotificationInboxLimit = 20;
 
+    /// <summary>
+    /// Ekranın yüklənməsini gözləmə həddi. <b>Root parametri DEYİL:</b> bu, diaqnostika
+    /// alətinin öz səbri — məhsulun davranışına təsir etmir. Hədd olmasa sınmış bir ekran
+    /// bütün qaçışı əbədi dayandırardı.
+    /// </summary>
+    private static readonly TimeSpan CaptureSettleTimeout = TimeSpan.FromSeconds(15);
+
     private async System.Threading.Tasks.Task CaptureAllViewsAsync(MainWindow main, NavigationService nav, string outDir)
     {
         var actor = _host!.Services.GetRequiredService<ICurrentActorContext>();
@@ -3244,18 +3251,12 @@ public partial class App : Application
             .Where(r => r.Policy.PreAuthAllowed)
             .Select(r => r.Route)
             .ToArray();
+        // Rədd edilən marşrutlar — sonda TOPLU şəkildə bildirilir (bax `CaptureRouteAsync`).
+        var skipped = new List<string>();
+
         await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
         foreach (var route in preAuthRoutes)
-        {
-            try
-            {
-                await main.Dispatcher.InvokeAsync(() => nav.NavigateTo(route));
-                await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(1200));
-                await main.Dispatcher.InvokeAsync(() => CaptureWindowToPng(main, System.IO.Path.Combine(outDir, $"{route}.png")));
-                _logger?.LogInformation("Captured (pre-auth): {Route}", route);
-            }
-            catch (Exception ex) { _logger?.LogError(ex, "Capture uğursuz: {Route}", route); }
-        }
+            await CaptureRouteAsync(main, nav, outDir, route, "pre-auth", skipped);
 
         // İndi auth stub — qalan route-lar üçün actor set olunur.
         // Bu YALNIZ --capture-screens rejimidir; digər axınlarda mövcud login qapısı işləyir.
@@ -3286,21 +3287,243 @@ public partial class App : Application
 
         await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
         foreach (var route in routes)
+            await CaptureRouteAsync(main, nav, outDir, route, "root", skipped);
+
+        // ── İKİNCİ KEÇİD — KAMERA OPERATORU ──────────────────────────────────
+        //
+        // Root bəzi ekranları STRUKTUR olaraq görə BİLMƏZ və bu, qüsur deyil: `can_issue_fines`,
+        // `can_verify_returns`, `can_override_return_time` anti-fraud vəzifə ayrılığına görə
+        // yalnız kamera rolundadır (CLAUDE.md §5). Yəni tək Root keçidi ilə skrinşot dəsti
+        // HEÇ VAXT tam ola bilməzdi — «cərimə ver» və «qayıdış təsdiqi» ekranları əbədi
+        // çatışmazdı və səbəbi də görünməzdi.
+        //
+        // Rol dəyişikliyi YALNIZ YADDAŞDADIR (`SetAuthenticatedActor`) — bazaya heç nə
+        // yazılmır və icazə qapısı da yan keçilmir: qapı sadəcə DOĞRU rolla yoxlanılır.
+        // PRE-AUTH marşrutları TƏKRARLANMIR. `login` autentifikasiyadan SONRA açılsaydı,
+        // şəkil mümkün olmayan vəziyyəti göstərərdi: login formu + daxil olmuş istifadəçinin
+        // başlığı və menyusu. Onun pre-auth fazasında açılmaması REAL səbəbdəndir (boş
+        // kirayəçidə ekran ilk quraşdırma sihirbazına yönləndirir) və elə o səbəb jurnalda
+        // qalmalıdır — yanlış şəkil yox.
+        var preAuthSet = new HashSet<string>(preAuthRoutes, StringComparer.Ordinal);
+        if (skipped.Any(r => !preAuthSet.Contains(r)))
         {
-            try
-            {
-                await main.Dispatcher.InvokeAsync(() => nav.NavigateTo(route));
-                await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(1200));
-                await main.Dispatcher.InvokeAsync(() => CaptureWindowToPng(main, System.IO.Path.Combine(outDir, $"{route}.png")));
-                _logger?.LogInformation("Captured: {Route}", route);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex, "Capture uğursuz: {Route}", route);
-            }
+            var retry = skipped.Where(r => !preAuthSet.Contains(r)).ToArray();
+            skipped.RemoveAll(r => !preAuthSet.Contains(r));
+
+            _logger?.LogInformation(
+                "CAPTURE_SECOND_PASS role=CameraOperator routes={Routes}",
+                string.Join(", ", retry));
+
+            actor.SetAuthenticatedActor(
+                _captureActorId ?? Guid.NewGuid(),
+                KompasOS.Core.Domain.Auth.SystemRole.CameraOperator,
+                tenantScope,
+                KompasOS.Core.Domain.Auth.StoreScope.AllStores(tenantScope));
+
+            await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(1));
+            foreach (var route in retry)
+                await CaptureRouteAsync(main, nav, outDir, route, "camera", skipped);
         }
+
+        // YEKUN SƏTRİ MƏCBURİDİR: əks halda «N fayl yarandı» görünər və neçəsinin
+        // ÇƏKİLMƏDİYİ heç yerdə yazılmazdı.
+        if (skipped.Count > 0)
+        {
+            _logger?.LogWarning(
+                "CAPTURE_SKIPPED_TOTAL count={Count} routes={Routes} — bu marşrutlar HEÇ BİR "
+                + "rolla açılmadı (icazə qapısı və ya ekranın öz yönləndirməsi).",
+                skipped.Count, string.Join(", ", skipped));
+        }
+        else
+        {
+            _logger?.LogInformation("CAPTURE_SKIPPED_TOTAL count=0 — hər marşrut çəkildi.");
+        }
+
         await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(1));
         await main.Dispatcher.InvokeAsync(() => Shutdown(0));
+    }
+
+    /// <summary>
+    /// Bir marşrutu çəkir — LAKİN yalnız naviqasiya HƏQİQƏTƏN baş veribsə.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <see cref="NavigationService.NavigateTo(string)"/> icazə qapısından
+    /// keçməyəndə sükutla qayıdır (yalnız snackbar göstərir) — istisna ATMIR. Alət isə buna
+    /// baxmadan pəncərəni çəkirdi, yəni ƏVVƏLKİ ekranın pikselləri YENİ marşrutun adı ilə
+    /// fayla yazılırdı. Nəticə: <c>attendance-approval.png</c> faktiki olaraq kamera seçimi
+    /// ekranını göstərirdi. Bu, boş faylda̧n PİSDİR: fayl var, açılır, inandırıcı görünür və
+    /// YANLIŞDIR — sənədləşməyə və audit-ə məhz o düşür.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə fayl ÜMUMİYYƏTLƏ yazılmır:</b> «icazə yoxdur» yazan sintetik şəkil çəkmək də
+    /// olardı, lakin o, məhsulun real ekranı kimi arxivə düşərdi. Faylın OLMAMASI — jurnalda
+    /// isə səbəbin OLMASI — birmənalıdır.
+    /// </para>
+    /// </summary>
+    private async System.Threading.Tasks.Task CaptureRouteAsync(
+        MainWindow main, NavigationService nav, string outDir,
+        string route, string phase, List<string> skipped)
+    {
+        try
+        {
+            await main.Dispatcher.InvokeAsync(() => nav.NavigateTo(route));
+            var settled = await WaitUntilSettledAsync(main, nav);
+
+            var current = await main.Dispatcher.InvokeAsync(() => nav.CurrentRoute);
+            if (!string.Equals(current, route, StringComparison.Ordinal))
+            {
+                skipped.Add(route);
+                _logger?.LogWarning(
+                    "CAPTURE_SKIPPED route={Route} current={Current} phase={Phase} — "
+                    + "naviqasiya baş vermədi (icazə qapısı VƏ YA ekranın öz yönləndirməsi); "
+                    + "əvvəlki ekran YAZILMADI.",
+                    route, current ?? "-", phase);
+                return;
+            }
+
+            // HƏDD DOLUBSA fayl YAZILMIR. Səbəb: bu ekranlar yüklənmə uğursuzluğunda MODAL
+            // `MessageBox` açır (bax `HandleOutcome`) — dialoq bloklayır, yükləmə pərdəsi isə
+            // arxada qalır. Çəkilən şəkil ekranın öz səthini deyil, əbədi «Yüklənir…» anını
+            // göstərərdi; bu, yanlış şəkildir və arxivə məhz o düşərdi.
+            if (!settled)
+            {
+                // Modal dialoq açıq ola bilər. `KompasDialog` — sistem MessageBox-undan
+                // fərqli olaraq — adi WPF pəncərəsidir, ona görə onu TAPMAQ, çəkmək və
+                // BAĞLAMAQ mümkündür. Sistem MessageBox-u ilə bu heç cür alınmırdı: ekran
+                // əbədi «Yüklənir…» kimi qalırdı və şəkil yazıla bilmirdi.
+                var dismissed = await main.Dispatcher.InvokeAsync(
+                    () => DismissBlockingDialog(outDir, route));
+
+                if (dismissed)
+                {
+                    settled = await WaitUntilSettledAsync(main, nav);
+                }
+
+                if (!settled)
+                {
+                    skipped.Add(route);
+                    _logger?.LogWarning(
+                        "CAPTURE_SKIPPED route={Route} phase={Phase} — ekran {Timeout} saniyə "
+                        + "ərzində yüklənməsini bitirmədi; şəkil YAZILMADI.",
+                        route, phase, CaptureSettleTimeout.TotalSeconds);
+                    return;
+                }
+            }
+
+            // ƏVVƏLKİ ekranın toast-ı təmizlənir. Snackbar 3 saniyə görünür və marşrutlar
+            // ardıcıl çəkildiyi üçün rədd edilmiş bir naviqasiyanın mesajı («Bu bölmə üçün
+            // səlahiyyətiniz yoxdur») NÖVBƏTİ ekranın şəklinə düşürdü — yəni şəkil orada
+            // olmayan bir xəbərdarlığı göstərirdi.
+            await main.Dispatcher.InvokeAsync(() =>
+            {
+                _host?.Services.GetService<MaterialDesignThemes.Wpf.SnackbarMessageQueue>()?.Clear();
+            });
+            await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(150));
+
+            await main.Dispatcher.InvokeAsync(
+                () => CaptureWindowToPng(main, System.IO.Path.Combine(outDir, $"{route}.png")));
+            _logger?.LogInformation("Captured ({Phase}): {Route}", phase, route);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Capture uğursuz: {Route}", route);
+        }
+    }
+
+    /// <summary>
+    /// Ekran YÜKLƏNMƏSİNİ bitirənə qədər gözləyir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> alət naviqasiyadan sonra sabit 1200 ms gözləyib çəkirdi. Şəbəkədən
+    /// oxuyan ekranlar (cərimə icmalı, istisna qutusu, fövqəladə giriş, sənəd uyğunluğu) bu
+    /// müddətdə hazır olmurdu və şəkilə «Yüklənir…» spinneri, bəzən isə bütün ekranı örtən
+    /// yükləmə pərdəsi düşürdü. Yəni skrinşot məhsulun REAL səthini deyil, keçici anı
+    /// göstərirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə sadəcə daha uzun gözləmə DEYİL:</b> sabit 5 saniyə 66 marşrutda beş dəqiqə
+    /// əlavə vaxt deməkdir və YENƏ zəmanət vermir. ViewModel-in öz <c>IsBusy</c> bayrağı
+    /// dəqiq cavabdır — o, yükləmənin bitdiyini bilən yeganə yerdir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Refleksiya QƏSDƏNdir:</b> ViewModel-lərin ortaq bazası yoxdur (hər biri
+    /// <c>ObservableObject</c>-dan törəyir) və yalnız SKRİNŞOT ALƏTİ üçün ümumi interfeys
+    /// əlavə etmək 60+ sinifi alətin ehtiyacına uyğunlaşdırmaq olardı. Bayrağı olmayan
+    /// ekran sadəcə qısa gözləmə ilə keçir.
+    /// </para>
+    /// </summary>
+    private static async System.Threading.Tasks.Task<bool> WaitUntilSettledAsync(
+        MainWindow main, NavigationService nav)
+    {
+        // Render + ilk binding üçün minimal pauza — bayraq hələ qalxmamış oxunmasın.
+        await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(400));
+
+        // İKİ ARDICIL «məşğul deyil» oxunuşu tələb olunur. Bir oxunuş yarış açırdı:
+        // yükləmə `Loaded` hadisəsində başlayır və bayraq hələ QALXMAMIŞ oxunsaydı, alət
+        // dərhal çəkirdi — «Plugin idarəetməsi» ekranı məhz belə yükləmə pərdəsi ilə düşdü.
+        var deadline = DateTime.UtcNow + CaptureSettleTimeout;
+        var calmReadings = 0;
+        var settled = false;
+        while (DateTime.UtcNow < deadline)
+        {
+            var busy = await main.Dispatcher.InvokeAsync(() => IsViewBusy(nav.CurrentView));
+            if (busy == true) { calmReadings = 0; }
+            else if (++calmReadings >= 2) { settled = true; break; }
+            await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+
+        // Yükləmə bitdikdən sonra WPF-in siyahını çəkməsi üçün son pauza.
+        await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(500));
+        return settled;
+    }
+
+    /// <summary>
+    /// Ekranı bloklayan modal <see cref="Views.Shared.KompasDialog"/>-u tapır, ayrıca fayla
+    /// çəkir və bağlayır. Dialoq yoxdursa <c>false</c>.
+    ///
+    /// <para>
+    /// Dialoq şəkli <c>dialog-&lt;marşrut&gt;.png</c> adı ilə yazılır — marşrut fayllarından
+    /// AYRILSIN deyə: o, ekranın səthi deyil, onun üstündəki xəbərdarlıqdır.
+    /// </para>
+    /// </summary>
+    private bool DismissBlockingDialog(string outDir, string route)
+    {
+        var dialog = Current?.Windows.OfType<Views.Shared.KompasDialog>().FirstOrDefault();
+        if (dialog is null) return false;
+
+        try
+        {
+            CaptureWindowToPng(dialog, System.IO.Path.Combine(outDir, $"dialog-{route}.png"));
+            _logger?.LogInformation(
+                "CAPTURE_DIALOG route={Route} title={Title} — dialoq çəkildi və bağlandı.",
+                route, dialog.Title);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "CAPTURE_DIALOG_FAILED route={Route}", route);
+        }
+
+        dialog.Close();
+        return true;
+    }
+
+    /// <summary>Yükləmə bayrağı: <c>true</c>/<c>false</c>, bayraq yoxdursa <c>null</c>.</summary>
+    private static bool? IsViewBusy(System.Windows.Controls.UserControl? view)
+    {
+        var vm = view?.DataContext;
+        if (vm is null) return null;
+
+        foreach (var name in new[] { "IsBusy", "IsLoading" })
+        {
+            var prop = vm.GetType().GetProperty(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            if (prop?.PropertyType == typeof(bool) && prop.CanRead)
+                return (bool)prop.GetValue(vm)!;
+        }
+
+        return null;
     }
 
     private static void CaptureWindowToPng(Window window, string path)

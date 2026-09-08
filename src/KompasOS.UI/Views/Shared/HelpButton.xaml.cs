@@ -41,7 +41,7 @@ public partial class HelpButton : UserControl
             var registry = app.Services.GetService<IHelpTopicRegistry>();
             if (registry is null)
             {
-                MessageBox.Show(
+                KompasDialog.Show(
                     "Yardım xidməti hələ konfiqurasiya edilməyib.",
                     "Yardım", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
@@ -50,7 +50,7 @@ public partial class HelpButton : UserControl
             var topic = await registry.GetTopicAsync(TopicKey ?? string.Empty).ConfigureAwait(true);
             if (topic is null)
             {
-                MessageBox.Show(
+                KompasDialog.Show(
                     $"Bu ekran üçün ({TopicKey}) yardım mətni tapılmadı.",
                     "Yardım", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
@@ -65,7 +65,7 @@ public partial class HelpButton : UserControl
             // riski. Yardım axını əsas iş axınını dayandırmamalıdır — sükutla sürüşürük;
             // texniki detal Trace-ə düşür.
             System.Diagnostics.Trace.WriteLine($"[HelpButton] {ex}");
-            MessageBox.Show("Yardım açıla bilmədi.", "Yardım",
+            KompasDialog.Show("Yardım açıla bilmədi.", "Yardım",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

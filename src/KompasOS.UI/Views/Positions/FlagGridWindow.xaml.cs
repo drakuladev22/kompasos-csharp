@@ -8,6 +8,7 @@ using System.Windows.Media;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.UseCases;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.Views.Positions;
 
@@ -262,7 +263,7 @@ public partial class FlagGridWindow : Window
             }
             try
             {
-                MessageBox.Show(string.Join(Environment.NewLine, errors),
+                KompasDialog.Show(string.Join(Environment.NewLine, errors),
                     "Bəzi dəyişikliklər uğursuz oldu",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }

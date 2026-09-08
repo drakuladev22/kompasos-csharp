@@ -108,7 +108,7 @@ public partial class ExportCorrectionsViewModel : ObservableObject
             // Sükutla boş siyahı GÖSTƏRMİRİK: «düzəliş yoxdur» ilə «oxuya bilmədik»
             // tamamilə fərqli hallardır və ikincisi görünməsə HR səhv qərar verər.
             _log.LogError(ex, "EXPORT_CORRECTIONS_LOAD_FAILED");
-            StatusMessage = $"Düzəlişlər oxunmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Düzəlişlər oxunmadı");
         }
         finally
         {
@@ -181,7 +181,7 @@ public partial class ExportCorrectionsViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "EXPORT_CORRECTION_RECORD_FAILED");
-            StatusMessage = $"Düzəliş yazılmadı: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex, "Düzəliş yazılmadı");
         }
         finally
         {

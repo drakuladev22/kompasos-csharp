@@ -10,6 +10,7 @@ using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services.Employees;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Services;
 
 namespace KompasOS.UI.ViewModels.Employees;
 
@@ -300,9 +301,9 @@ public partial class EmployeeEditViewModel : ObservableObject
     /// </summary>
     private static string Explain(Exception ex) => ex switch
     {
-        UnauthorizedAccessException => ex.Message,
-        InvalidOperationException => ex.Message,
-        ArgumentException => ex.Message,
+        UnauthorizedAccessException => UserFacingError.Describe(ex),
+        InvalidOperationException => UserFacingError.Describe(ex),
+        ArgumentException => UserFacingError.Describe(ex),
         _ => "Əməliyyat texniki səbəbdən tamamlanmadı — texniki loga baxın.",
     };
 

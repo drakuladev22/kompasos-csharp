@@ -99,7 +99,7 @@ public partial class StaffingPatternViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Kadr nümunəsi yüklənmədi");
-            ErrorMessage = $"Yükləmə xətası: {ex.Message}";
+            ErrorMessage = UserFacingError.Describe(ex, "Yükləmə xətası");
         }
         finally { IsBusy = false; }
     }
@@ -120,7 +120,7 @@ public partial class StaffingPatternViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Kadr nümunəsi yenidən hesablanmadı");
-            ErrorMessage = $"Hesablama xətası: {ex.Message}";
+            ErrorMessage = UserFacingError.Describe(ex, "Hesablama xətası");
         }
         finally { IsBusy = false; }
     }

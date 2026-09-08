@@ -121,7 +121,7 @@ public partial class SalesReviewQueueViewModel : ObservableObject
         if (target is null || !CanReview) return;
         if (SelectedEmployee is null)
         {
-            MessageBox.Show("Əvvəlcə hədəf satıcını sağdakı siyahıdan seçin.",
+            KompasDialog.Show("Əvvəlcə hədəf satıcını sağdakı siyahıdan seçin.",
                 "Satıcı seçilməyib", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -155,11 +155,11 @@ public partial class SalesReviewQueueViewModel : ObservableObject
         if (target is null || !CanReview) return;
         if (target.IsUnassigned)
         {
-            MessageBox.Show("Təyin olunmamış sətir təsdiqlənə bilməz — əvvəlcə satıcı təyin edin.",
+            KompasDialog.Show("Təyin olunmamış sətir təsdiqlənə bilməz — əvvəlcə satıcı təyin edin.",
                 "Yoxlama", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        var ok = MessageBox.Show(
+        var ok = KompasDialog.Show(
             $"«{target.SuggestedEmployeeName}» kimi sistem təxmini təsdiqlənsin?",
             "Təsdiqləyin", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (ok != MessageBoxResult.Yes) return;
@@ -180,7 +180,7 @@ public partial class SalesReviewQueueViewModel : ObservableObject
     private void HandleError(string action, Exception ex)
     {
         _log.LogWarning(ex, "Sales review queue: {Action} uğursuz", action);
-        MessageBox.Show(ex.Message, $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
+        KompasDialog.Show(UserFacingError.Describe(ex), $"{action} uğursuz oldu", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

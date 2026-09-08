@@ -13,6 +13,7 @@ using KompasOS.Core.Interfaces;
 using KompasOS.Infrastructure.Database;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels;
 
@@ -117,12 +118,12 @@ public partial class RootControlViewModel : ObservableObject
     /// </para>
     /// </summary>
     public Func<string, string, bool> ConfirmDialog { get; set; } = (text, caption) =>
-        MessageBox.Show(text, caption, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+        KompasDialog.Show(text, caption, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
             == MessageBoxResult.Yes;
 
     /// <summary>Xəta dialoqu (mətn, başlıq). Eyni səbəbdən seam-dir.</summary>
     public Action<string, string> ErrorDialog { get; set; } = (text, caption) =>
-        MessageBox.Show(text, caption, MessageBoxButton.OK, MessageBoxImage.Error);
+        KompasDialog.Show(text, caption, MessageBoxButton.OK, MessageBoxImage.Error);
 
     // TƏHLÜKƏSİZLİK FIX: əvvəl burada `ActorRole = SystemRole.Root` və
     // `ActorId = Guid.NewGuid()` placeholder-ləri vardı və HEÇ VAXT real login-dən
@@ -238,7 +239,7 @@ public partial class RootControlViewModel : ObservableObject
         {
             // Shell assosiasiyası yoxdursa/siyasət bloklayırsa düymə SƏSSİZ qalmamalıdır.
             _log.LogError(ex, "ROOT_OPEN_LOGS_FAILED");
-            OperationsMessage = $"Açıla bilmədi: {ex.Message}";
+            OperationsMessage = UserFacingError.Describe(ex, "Açıla bilmədi");
         }
     }
 
@@ -353,8 +354,11 @@ public partial class RootControlViewModel : ObservableObject
 
             if (Tenants.Count == 0)
             {
+                // CƏDVƏL ADI DÜZƏLDİLDİ: mesaj `kompasos.tenants` deyirdi, belə cədvəl
+                // MÖVCUD DEYİL (bax SupabaseRootControlTenantDirectory başlığı — reyestr
+                // `vendor.tenants`-dadır). Operator boş siyahını görüb səhv sxemdə axtarardı.
                 TenantLoadError =
-                    "Heç bir şirkət tapılmadı — `kompasos.tenants` cədvəli boşdur. " +
+                    "Heç bir şirkət tapılmadı — `vendor.tenants` reyestri boşdur. " +
                     "Root parametrləri şirkət olmadan dəyişdirilə bilməz.";
                 StatusMessage = TenantLoadError;
                 return;
@@ -383,7 +387,7 @@ public partial class RootControlViewModel : ObservableObject
         {
             _log.LogError(ex, "Root Control şirkət siyahısı — gözlənilməz xəta");
             Tenants.Clear();
-            TenantLoadError = $"Şirkət siyahısı oxuna bilmədi: {ex.Message}";
+            TenantLoadError = UserFacingError.Describe(ex, "Şirkət siyahısı oxuna bilmədi");
             StatusMessage = TenantLoadError;
         }
         finally
@@ -461,7 +465,7 @@ public partial class RootControlViewModel : ObservableObject
         {
             _log.LogWarning(ex, "Root Control yükləmə xətası (tenant {Tenant})", tenant.TenantId);
             if (generation == _loadGeneration)
-                StatusMessage = $"«{tenant.CompanyName}» dəyərləri oxunmadı: {ex.Message}";
+                StatusMessage = $"«{tenant.CompanyName}» dəyərləri oxunmadı: {UserFacingError.Describe(ex)}";
         }
         finally
         {
@@ -597,7 +601,7 @@ public partial class RootControlViewModel : ObservableObject
             // Əvvəl bu metodda catch YOX idi — DB xətası tutulmamış istisna kimi çıxırdı.
             _log.LogError(ex, "Root Control yadda saxlama xətası");
             StatusMessage = "Yadda saxlanmadı — log-a baxın.";
-            ErrorDialog(ex.Message, "Yadda saxlamaq mümkün olmadı");
+            ErrorDialog(UserFacingError.Describe(ex), "Yadda saxlamaq mümkün olmadı");
         }
         finally { IsBusy = false; }
     }
@@ -655,7 +659,7 @@ public partial class RootControlViewModel : ObservableObject
 public sealed class TenantOptionViewModel
 {
     /// <summary>
-    /// ⚠️ Bu, <c>kompasos.tenants.tenant_id</c>-dir, cədvəlin <c>id</c> sütunu YOX —
+    /// ⚠️ Bu, <c>vendor.tenants.tenant_id</c>-dir, cədvəlin <c>id</c> sütunu YOX —
     /// <c>system_limits.tenant_id</c> və RLS scope məhz bununla uyğunlaşır.
     /// </summary>
     public Guid TenantId { get; }

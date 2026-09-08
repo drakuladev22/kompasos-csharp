@@ -11,6 +11,7 @@ using KompasOS.Core.Domain.Digests;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
+using KompasOS.UI.Views.Shared;
 
 namespace KompasOS.UI.ViewModels.Digest;
 
@@ -101,7 +102,7 @@ public partial class ExecutiveDigestConfigViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Digest konfiqurasiyaları alınmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }
@@ -128,7 +129,7 @@ public partial class ExecutiveDigestConfigViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Digest konfiqurasiyası yazılmadı");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
         finally { IsBusy = false; }
     }
@@ -137,7 +138,7 @@ public partial class ExecutiveDigestConfigViewModel : ObservableObject
     private async Task DeactivateAsync(DigestConfigRow? row)
     {
         if (row?.Config.Id is not Guid id) return;
-        var confirm = MessageBox.Show(
+        var confirm = KompasDialog.Show(
             $"«{row.Config.RecipientRole}» ({row.Config.Frequency}) xülasəsi deaktiv edilsin?",
             "Xülasəni söndür", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (confirm != MessageBoxResult.Yes) return;
@@ -151,7 +152,7 @@ public partial class ExecutiveDigestConfigViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Digest deactivate uğursuz");
-            StatusMessage = $"Xəta: {ex.Message}";
+            StatusMessage = UserFacingError.Describe(ex);
         }
     }
 }
