@@ -1,0 +1,75 @@
+<UserControl x:Class="KompasOS.UI.Views.Analytics.FraudConsoleView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             Background="{DynamicResource Bg.Content}">
+    <Grid Margin="{StaticResource Padding.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+            <materialDesign:PackIcon Kind="AccountSearchOutline" Width="28" Height="28"
+                                     Foreground="{DynamicResource Accent.Primary}"
+                                     VerticalAlignment="Center" />
+            <TextBlock Text="Davranış və Fırıldaq Konsolu" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}"
+                       VerticalAlignment="Center" Margin="12,0,0,0" />
+        </StackPanel>
+
+        <materialDesign:Card Grid.Row="1" Padding="{StaticResource Padding.Md}"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}" Margin="0,0,0,12">
+            <WrapPanel>
+                <Button Content="CÜTLÜKLƏRİ HESABLA" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
+                        Command="{Binding LoadCommand}"
+                        ToolTip="Eyni anda giriş edən cütlükləri tapır («dost kartı vurma» əlaməti)" />
+
+                <Button Content="DAVRANIŞ BAZASINI HESABLA" Style="{StaticResource Button.Ghost}" Margin="0,0,8,0"
+                        Command="{Binding RecalculateBaselineCommand}"
+                        ToolTip="İşçinin adi giriş vaxtını yenidən hesablayır — kollyuziya balı buna söykənir" />
+
+                <Button Content="KOLLYUZİYA BALI" Style="{StaticResource Button.Ghost}"
+                        Command="{Binding ScoreCollusionCommand}" />
+            </WrapPanel>
+        </materialDesign:Card>
+
+        <materialDesign:Card Grid.Row="2" Padding="0"
+                             UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                             Background="{DynamicResource Bg.Card}">
+            <DataGrid ItemsSource="{Binding Pairs}"
+                      SelectedItem="{Binding SelectedPair}"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal"
+                      CanUserAddRows="False"
+                      Background="Transparent"
+                      Foreground="{DynamicResource Text.Primary}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Cütlük" Binding="{Binding PairText}" Width="*" />
+                    <DataGridTextColumn Header="Filial" Binding="{Binding StoreName}" Width="160" />
+                    <DataGridTextColumn Header="Sinxron gün" Binding="{Binding SyncShareText}" Width="150" />
+                    <DataGridTextColumn Header="Median fərq" Binding="{Binding MedianGapText}" Width="120" />
+                    <DataGridTextColumn Header="Hədd (%)" Binding="{Binding ThresholdPercent}" Width="90" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </materialDesign:Card>
+
+        <TextBlock Grid.Row="3" Text="{Binding CollusionMessage}" Margin="4,10,0,0"
+                   Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" />
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,10,0,0">
+            <ProgressBar Style="{StaticResource MaterialDesignCircularProgressBar}"
+                         IsIndeterminate="True" Width="18" Height="18" Margin="0,0,10,0"
+                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Text="{Binding StatusMessage}"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+    </Grid>
+</UserControl>

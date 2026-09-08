@@ -291,6 +291,10 @@ public partial class ShellViewModel : ObservableObject
         if (Has(Permission.CanConductPerformanceReview))
             people.Add(new NavItem("performance-reviews", "Performans", "StarCheckOutline"));
 
+        // #26 — davranış/fırıldaq konsolu. Marşrutla EYNİ şərt: yalnız Root/CEO.
+        if (_actor.ActorRole is SystemRole.Root or SystemRole.Ceo)
+            people.Add(new NavItem("fraud-console", "Fırıldaq Konsolu", "AccountSearchOutline"));
+
         // #61 — işdən çıxma riski. HR analitikasıdır, ona görə «İnsanlar» qrupundadır.
         if (Has(Permission.CanViewAttritionRisk))
             people.Add(new NavItem("attrition-risk", "İşdən Çıxma Riski", "AccountAlertOutline"));

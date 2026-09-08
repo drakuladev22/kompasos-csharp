@@ -201,6 +201,12 @@ public static class ProductionRoutePolicies
         new("daily-attendance", typeof(Views.Attendance.DailyAttendanceSheetView),
             RouteAccessPolicy.AnyOf(Permission.CanFillDailyAttendance)),
 
+        // #26 — davranış və fırıldaq konsolu. Qapı ROL-ƏSASLIDIR (Root/CEO), bayraq deyil:
+        // kataloqda bu analitikaya uyğun bayraq YOXDUR. `can_view_operator_performance` adı
+        // ilə kamera operatoruna aiddir və sxemdə operator atribusiyası saxlanmır — uyğun
+        // olmayan bayrağı «yaxın mənalı» deyə işlətmək kataloqu yalançı edərdi.
+        new("fraud-console", typeof(Views.Analytics.FraudConsoleView), RouteAccessPolicy.RootCeo()),
+
         // #61 — istisna qutusu. `ExceptionDetectionWorker` hər 15 dəqiqədən bir sətir
         // yazırdı, use-case-də icazə qapısı da vardı — ekran isə yox idi.
         new("exceptions", typeof(Views.Exceptions.ExceptionInboxView),

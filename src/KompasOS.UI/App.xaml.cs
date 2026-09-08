@@ -1208,6 +1208,11 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Staffing.StaffingPatternViewModel>();
                 // Növbə matrisi (blocker #8): use-case və REAL repozitoriya onsuz da
                 // qeydiyyatdaydı, YALNIZ ekran yox idi.
+                // #26 — davranış və fırıldaq konsolu: üç use-case-i (cütlük korrelyasiyası,
+                // davranış bazası, kollyuziya balı) ilk dəfə çağıran ekran.
+                services.AddSingleton<KompasOS.UI.ViewModels.Analytics.FraudConsoleViewModel>();
+                services.AddTransient<KompasOS.UI.Views.Analytics.FraudConsoleView>();
+
                 // #61 — istisna qutusu ekranı (use-case DI-da vardı, ekranı yox idi).
                 services.AddSingleton<KompasOS.UI.ViewModels.Exceptions.ExceptionInboxViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Exceptions.ExceptionInboxView>();
