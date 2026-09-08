@@ -307,31 +307,23 @@ public sealed class SupportChatUseCase
         if (!await BranchChatEnabledAsync(scope, ct).ConfigureAwait(false))
             return new SupportChatResult(SupportChatOutcome.ModuleDisabled, null);
 
-        // ── Qapı 2: rol həddi (icazə flag-ını ƏVƏZ ETMİR, üstünə gəlir) ──
-        var allowedRoles = _limits is null
-            ? InterBranchChatPolicy.EveryoneValue
-            : await _limits.GetStringAsync(scope, SystemLimitKey.InterBranchAllowedRoles, ct).ConfigureAwait(false);
-        if (!InterBranchChatPolicy.CanStart(allowedRoles, actorRole))
-        {
-            await _audit.WriteAsync("support.branch.role_denied", actorId, scope, ct).ConfigureAwait(false);
-            return new SupportChatResult(SupportChatOutcome.RoleNotAllowed, null);
-        }
-
-        // ── Qapı 3: icazə flag-ı ──
-        if (!await _permissions.HasPermissionAsync(scope, actorId, PermissionCatalog.DbKey(Permission.CanContactSupport), ct)
+        // ── Qapı 2: icazə flag-ı ──
+        // `CanUseBranchChat`, `CanContactSupport` DEYİL — sonuncu hazırlayıcı ilə əlaqə
+        // hüququdur və mağaza pilləsində yoxdur (bax `Permission.CanUseBranchChat` şərhi).
+        if (!await _permissions.HasPermissionAsync(scope, actorId, PermissionCatalog.DbKey(Permission.CanUseBranchChat), ct)
                 .ConfigureAwait(false))
         {
             await _audit.WriteAsync("support.branch.denied", actorId, scope, ct).ConfigureAwait(false);
             return new SupportChatResult(SupportChatOutcome.Denied, null);
         }
 
-        // ── Qapı 4: tərəflərin formasi ──
+        // ── Qapı 3: tərəflərin forması ──
         // DB CHECK-i (`chk_support_branch_target`) eyni qaydanı tətbiq edir; burada onu
         // ƏVVƏLCƏDƏN tuturuq ki, istifadəçi 23514 xam xətası deyil, anlaşılan səbəb görsün.
         if (fromStoreId == Guid.Empty || toStoreId == Guid.Empty || fromStoreId == toStoreId)
             return new SupportChatResult(SupportChatOutcome.InvalidBranchTarget, null);
 
-        // ── Qapı 5: aktor HƏQİQƏTƏN mənbə filialın işçisidirmi ──
+        // ── Qapı 4: aktor HƏQİQƏTƏN mənbə filialın işçisidirmi ──
         //
         // Mənbə filial ekrandan gəlir, yəni çağıran tərəfdən verilən dəyərdir. Onu olduğu
         // kimi qəbul etsəydik, hər kəs istənilən filialın adından yaza bilərdi — və yazışma
@@ -357,6 +349,28 @@ public sealed class SupportChatUseCase
 
         if (ticketId is null)
         {
+            // ── ROL HƏDDİ — YALNIZ BURADA ──
+            //
+            // `INTER_BRANCH_ALLOWED_ROLES` sualı «kim BAŞLADA bilər»dir, «kim yaza bilər»
+            // deyil. Hədd hər mesaja tətbiq olunsaydı, mağaza müdirinin başladığı danışıqda
+            // növbəçi satıcı CAVAB VERƏ BİLMƏZDİ — qarşı filial sual verər, cavab isə
+            // müdir gələnə qədər gözləyərdi. Söhbətin yarısını bloklamaq onu söhbət
+            // olmaqdan çıxarır.
+            //
+            // İki idarəetmə səviyyəsi QƏSDƏN fərqlidir:
+            //   • `can_use_branch_chat` icazəsi — Root İŞÇİ-İŞÇİ verir/alır (kim ümumiyyətlə
+            //     iştirak edə bilər);
+            //   • bu hədd — ROL səviyyəsində «kim təşəbbüs göstərə bilər».
+            var allowedRoles = _limits is null
+                ? InterBranchChatPolicy.EveryoneValue
+                : await _limits.GetStringAsync(scope, SystemLimitKey.InterBranchAllowedRoles, ct)
+                    .ConfigureAwait(false);
+            if (!InterBranchChatPolicy.CanStart(allowedRoles, actorRole))
+            {
+                await _audit.WriteAsync("support.branch.role_denied", actorId, scope, ct).ConfigureAwait(false);
+                return new SupportChatResult(SupportChatOutcome.RoleNotAllowed, null);
+            }
+
             var subjectResolved = string.IsNullOrWhiteSpace(subject)
                 ? DeriveSubjectFrom(cleaned)
                 : subject.Trim();

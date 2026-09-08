@@ -165,12 +165,14 @@ public static class ProductionRoutePolicies
         new("support-inbox", typeof(Views.Support.SupportInboxView),
             RouteAccessPolicy.AnyOf(Permission.CanViewTechnicalSupport)),
 
-        // Filiallar arası söhbət — «Dəstəklə əlaqə» icazəsi ilə açılır, çünki bu, işçinin
-        // ÖZ yazışmasıdır, hazırlayıcı inbox-u deyil. `CanViewTechnicalSupport` QƏSDƏN
-        // əlavə edilmir: o, BAŞQALARININ müraciətlərini oxumaq hüququdur və mağaza
-        // müdirinə filiallar arası yazışmaq üçün onu vermək səlahiyyət genişlənməsi olardı.
+        // Filiallar arası söhbət — ÖZ flag-ı ilə.
+        //
+        // ƏVVƏL `CanContactSupport` yazılmışdı və bu, funksiyanı işlədəcək adamları məhz
+        // KƏNARDA qoyurdu: həmin flag yalnız Root/CEO/Admin/HrAdmin-dədir, filiallar arası
+        // danışığı isə Mağaza Müdiri və Satıcı aparır. Nəticədə ekran onlara ümumiyyətlə
+        // açılmazdı, `INTER_BRANCH_ALLOWED_ROLES = MAĞAZA MÜDİRİ` seçimi isə ölü qalardı.
         new("branch-chat", typeof(Views.Support.InterBranchChatView),
-            RouteAccessPolicy.AnyOf(Permission.CanContactSupport)),
+            RouteAccessPolicy.AnyOf(Permission.CanUseBranchChat)),
         new("dashboard-builder", typeof(Views.Dashboard.DashboardBuilderView),
             RouteAccessPolicy.AnyOf(Permission.CanViewDashboardBuilder, Permission.CanEditDashboardWidgets)),
         new("digest-config", typeof(Views.Digest.ExecutiveDigestConfigView),

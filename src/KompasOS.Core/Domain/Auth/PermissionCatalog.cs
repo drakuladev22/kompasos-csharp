@@ -28,6 +28,9 @@ public static class PermissionCatalog
         new(Permission.CanConductStoreAudit, "can_conduct_store_audit", "Mağaza auditi apar", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanConfigureExecutiveDigest, "can_configure_executive_digest", "İcra xülasəsini konfiqurasiya et", HardlockLevel.RootCeo, R(SystemRole.Root, SystemRole.Ceo)),
         new(Permission.CanContactSupport, "can_contact_support", "Texniki dəstəklə əlaqə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
+        // Mağaza pilləsi DƏ daxildir — funksiyanın bütün mənası filialların bir-biri ilə
+        // yazışmasıdır. Mağaza Müdiri/Satıcı olmadan bu flag mənasız qalardı.
+        new(Permission.CanUseBranchChat, "can_use_branch_chat", "Filiallar arası söhbət", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin, SystemRole.StoreManager, SystemRole.Seller)),
         new(Permission.CanControlUserPermissions, "can_control_user_permissions", "İstifadəçi icazələrini idarə et", HardlockLevel.Delegable, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
         new(Permission.CanEditDashboardWidgets, "can_edit_dashboard_widgets", "Widget-ləri redaktə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
         new(Permission.CanExportReports, "can_export_reports", "Hesabatları export et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),

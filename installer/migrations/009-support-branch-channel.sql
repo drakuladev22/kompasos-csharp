@@ -437,4 +437,32 @@ $function$;
 COMMENT ON FUNCTION kompasos.record_support_message_throttle(uuid, uuid, timestamptz) IS
     'Dəstək söhbətində göndərilən mesajı sürət-həddi sayğacına yazır (atomik).';
 
+
+-- ── 7) 65-ci icazə flag-ı: can_use_branch_chat ────────────────────────────
+--
+-- NİYƏ YENİ FLAG, MÖVCUD `can_contact_support` DEYİL
+-- ───────────────────────────────────────────────────
+-- `can_contact_support` yalnız Root/CEO/Admin/HR_ADMIN-ə verilir və MƏQSƏDİ hazırlayıcı
+-- ilə əlaqədir. Filiallar arası danışığı isə məhz MAĞAZA işçiləri (Mağaza Müdiri, Satıcı)
+-- aparır. Marşrutu `can_contact_support`-a bağlasaydıq, funksiyanı işlədəcək adamlar
+-- ekrana ümumiyyətlə girə bilməzdi; həmin flag-ı onlara versəydik isə hər satıcı eyni
+-- zamanda hazırlayıcıya birbaşa müraciət kanalı da alardı. İki fərqli auditoriya —
+-- iki fərqli flag.
+--
+-- ANTI-FRAUD: bu flag qadağan siyahısına DAXİL DEYİL (`is_anti_fraud = false`) —
+-- yazışma nə cərimə yaradır, nə qayıdış təsdiqləyir, nə vaxt dəyişir. Kamera rolu üçün
+-- də istisna qoyulmur (`excludes_camera_role = false`), lakin defolt dəstə də salınmır:
+-- kamera operatorunun işi növbəyə baxmaqdır, filial yazışması deyil.
+-- Bir sətirdə — baza sxemindəki seed üslubu ilə eyni. `BaseSchemaMigrationContractTests`
+-- `VALUES ('<kod>',` naxışını axtarır; sətri bölsək flag «seed olunmayıb» kimi görünərdi.
+INSERT INTO kompasos.permission_flags (code, category, name_az, description_az, hardlock_level, is_anti_fraud, is_camera_only, is_system, excludes_camera_role) VALUES ('can_use_branch_chat', 'DESTEK', 'Filiallar arası söhbət', 'Mağazaların bir-biri ilə birbaşa yazışması (BRANCH kanalı)', 0, false, false, true, false) ON CONFLICT (code) DO NOTHING;
+
+-- Rol matrisi — kodla (`PermissionCatalog`) HƏRFİ-HƏRFİNƏ eyni olmalıdır.
+INSERT INTO kompasos.position_permissions (position_id, flag_code, granted)
+SELECT p.id, 'can_use_branch_chat', true
+  FROM kompasos.positions p
+ WHERE p.tenant_id IS NULL
+   AND p.code IN ('ROOT', 'CEO', 'ADMIN', 'HR_ADMIN', 'STORE_MANAGER', 'SELLER')
+ON CONFLICT (position_id, flag_code) DO NOTHING;
+
 COMMIT;

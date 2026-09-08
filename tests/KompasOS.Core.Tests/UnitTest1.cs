@@ -14,8 +14,9 @@ public class PermissionCatalogTests
     [Fact]
     public void All64FlagsExist()
     {
-        Assert.Equal(64, PermissionCatalog.All.Count);
-        Assert.Equal(64, System.Enum.GetValues<Permission>().Length);
+        // 65 — `can_use_branch_chat` filiallar arası söhbətlə birlikdə əlavə olundu.
+        Assert.Equal(65, PermissionCatalog.All.Count);
+        Assert.Equal(65, System.Enum.GetValues<Permission>().Length);
     }
 
     [Fact]
@@ -204,9 +205,16 @@ public class PermissionGuardTests
     [Fact]
     public void SellerDefaults_ContainOnlyOne()
     {
+        // İKİ flag: hadisə bildirişi + filiallar arası söhbət.
+        //
+        // Satıcının defolt dəsti QƏSDƏN dardır (SPEC «İCAD ETMƏ» qırmızı xətti), ona görə
+        // hər əlavə burada AÇIQ sadalanır. `can_use_branch_chat` filialların bir-biri ilə
+        // yazışması üçündür — satıcı olmadan funksiyanın mənası qalmır; anti-fraud vəzifə
+        // ayrılığına toxunmur, çünki yazışma nə cərimə yaradır, nə qayıdış təsdiqləyir.
         var sellerDefaults = PermissionCatalog.DefaultsByRole[SystemRole.Seller];
-        Assert.Single(sellerDefaults);
+        Assert.Equal(2, sellerDefaults.Count);
         Assert.Contains(Permission.CanReportIncident, sellerDefaults);
+        Assert.Contains(Permission.CanUseBranchChat, sellerDefaults);
     }
 
     [Fact]

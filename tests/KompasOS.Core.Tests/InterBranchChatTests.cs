@@ -78,6 +78,21 @@ public class InterBranchChatTests
     }
 
     [Fact]
+    public async Task Rol_heddi_MOVCUD_danisiga_cavab_yazmagi_bloklamir()
+    {
+        // Hədd «kim BAŞLADA bilər» sualına aiddir. Hər mesaja tətbiq olunsaydı, müdirin
+        // başladığı danışıqda növbəçi satıcı cavab verə bilməzdi və qarşı filial müdir
+        // gələnə qədər gözləyərdi — söhbətin yarısını bloklamaq onu söhbət olmaqdan çıxarır.
+        var (uc, tickets, _) = Build(allowedRoles: InterBranchChatPolicy.AdminValue);
+        tickets.OpenBranchTicket = Guid.NewGuid();
+
+        var r = await Send(uc, role: SystemRole.Seller);
+
+        Assert.Equal(SupportChatOutcome.Ok, r.Outcome);
+        Assert.Single(tickets.Appended);
+    }
+
+    [Fact]
     public async Task Icaze_flagi_olmayan_isci_yaza_bilmir()
     {
         var (uc, tickets, _) = Build(allow: false);

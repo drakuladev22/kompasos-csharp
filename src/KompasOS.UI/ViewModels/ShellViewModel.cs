@@ -489,7 +489,7 @@ public partial class ShellViewModel : ObservableObject
         // (`CanContactSupport`). Yuxarıdakı Y-53 dərsi məhz bu uyğunsuzluqdan çıxmışdı:
         // menyu bir flag-a, marşrut başqasına baxanda istifadəçi ya elementi görüb rədd alır,
         // ya da icazəsi olduğu ekranı ümumiyyətlə tapa bilmir.
-        if (Has(Permission.CanContactSupport))
+        if (Has(Permission.CanUseBranchChat))
             system.Add(new NavItem("branch-chat", "Filiallar Arası", "ChatOutline"));
         if (Has(Permission.CanManagePlugins))
         {

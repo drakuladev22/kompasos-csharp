@@ -132,17 +132,26 @@ public class BaseSchemaMigrationContractTests
     }
 
     /// <summary>
-    /// 64 icazə flag-i həm kodda (<see cref="PermissionCatalog"/>), həm də DB seed-ində olmalıdır.
+    /// Hər icazə flag-i həm kodda (<see cref="PermissionCatalog"/>), həm də DB seed-ində olmalıdır.
     ///
     /// <para>
     /// <b>Niyə iki yerdə:</b> CLAUDE.md §5 — hər qayda həm kodda, həm DB-də. Flag DB-də yoxdursa
     /// <c>position_permissions</c>-a FK yazıla bilmir və rol defoltları sükutla boş qalır.
     /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə BÜTÜN miqrasiyalar, təkcə baza sxemi DEYİL:</b> quraşdırma müqaviləsi «baza
+    /// sxemi + bütün miqrasiyalar SIRA İLƏ»dir — operator ikisini ayrı-ayrı tətbiq etmir.
+    /// Yalnız <c>00-base-schema.sql</c>-ə baxsaydıq, sonrakı miqrasiya ilə gələn hər yeni flag
+    /// «seed olunmayıb» kimi görünərdi, halbuki təmiz quraşdırmada o, mövcuddur. Üstəlik baza
+    /// faylı ƏL İLƏ redaktə edilmir (generatorla qurulur), yəni testi razı salmağın yeganə
+    /// yolu qaydanı pozmaq olardı.
+    /// </para>
     /// </summary>
     [Fact]
     public void Every_permission_flag_in_the_catalog_is_seeded_into_the_database()
     {
-        var sql = BaseSchemaSql();
+        var sql = AllMigrationsSql();
 
         var missing = PermissionCatalog.All
             .Select(d => d.DbKey)

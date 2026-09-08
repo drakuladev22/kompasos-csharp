@@ -161,12 +161,13 @@ public class PermissionServiceSchemaTests
 
     /// <summary>
     /// Kataloq açarları <c>permission_flags.code</c> konvensiyasına uyğundur
-    /// (SPEC seed-i: 64 ədəd <c>can_*</c> snake_case kod).
+    /// (SPEC seed-i 64 ədəd idi; <c>can_use_branch_chat</c> filiallar arası söhbətlə
+    /// birlikdə əlavə olundu — bax <see cref="Permission.CanUseBranchChat"/>).
     /// </summary>
     [Fact]
     public void Catalog_DbKeys_Match_permission_flags_code_Convention()
     {
-        Assert.Equal(64, PermissionCatalog.All.Count);
+        Assert.Equal(65, PermissionCatalog.All.Count);
         Assert.All(PermissionCatalog.All, d =>
         {
             Assert.StartsWith("can_", d.DbKey);

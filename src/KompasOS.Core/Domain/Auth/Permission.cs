@@ -73,5 +73,23 @@ public enum Permission
     CanViewOperatorPerformance = 61,
     CanViewSystemHealth = 62,
     CanViewTechnicalSupport = 63,
-    CanViewWhatsNew = 64
+    CanViewWhatsNew = 64,
+
+    /// <summary>
+    /// Filiallar arası söhbət (BRANCH kanalı).
+    ///
+    /// <para>
+    /// <b>Niyə <see cref="CanContactSupport"/> yaramır:</b> həmin flag Root/CEO/Admin/HrAdmin-ə
+    /// verilir və MƏQSƏDİ hazırlayıcı ilə əlaqədir. Filiallar arası danışığı isə məhz mağaza
+    /// işçiləri (Mağaza Müdiri, Satıcı) aparır — onlara `can_contact_support` versəydik,
+    /// hər satıcı eyni zamanda hazırlayıcıya birbaşa müraciət kanalı da alardı. İki fərqli
+    /// auditoriya = iki fərqli flag.
+    /// </para>
+    ///
+    /// <para>
+    /// Anti-fraud qadağan siyahısına DAXİL DEYİL: yazışma nə cərimə yaradır, nə qayıdış
+    /// təsdiqləyir, nə vaxt dəyişir — vəzifə ayrılığına toxunmur.
+    /// </para>
+    /// </summary>
+    CanUseBranchChat = 65
 }

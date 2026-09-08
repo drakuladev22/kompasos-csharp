@@ -166,10 +166,19 @@
             <materialDesign:Card Grid.Column="2" Padding="0"
                                  UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
-                    <ItemsControl ItemsSource="{Binding Messages}"
-                                  ItemTemplate="{StaticResource MessageBubbleTemplate}" />
-                </ScrollViewer>
+                <Grid>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                        <ItemsControl ItemsSource="{Binding Messages}"
+                                      ItemTemplate="{StaticResource MessageBubbleTemplate}" />
+                    </ScrollViewer>
+
+                    <!-- Boş sağ panel İZAHSIZ qala bilməz: istifadəçi «proqram sınıqdır»
+                         ilə «hələ söhbət seçməmisən» arasındakı fərqi görməlidir. -->
+                    <shared:EmptyState IconKind="MessageTextOutline"
+                                       Title="Söhbət seçilməyib"
+                                       Message="Soldakı siyahıdan söhbət seçin — və ya yuxarıdan filial seçib ilk mesajı yazın."
+                                       Visibility="{Binding Messages.Count, Converter={StaticResource ZeroToVisibility}}" />
+                </Grid>
             </materialDesign:Card>
         </Grid>
 
