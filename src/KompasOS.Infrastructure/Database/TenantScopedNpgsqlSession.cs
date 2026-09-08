@@ -59,8 +59,17 @@ public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
     public TenantScope Scope => _scope;
 
     /// <summary>
-    /// Verilmiş <paramref name="scope"/> ilə bağlantı açır və <c>app.tenant_id</c> +
-    /// <c>app.is_master</c> GUC-larını qurur. Uğursuzluq halında bağlantı geri buraxılır.
+    /// Verilmiş <paramref name="scope"/> ilə bağlantı açır və <c>app.tenant_id</c>,
+    /// <c>app.is_master</c>, <c>app.user_id</c> GUC-larını qurur. Uğursuzluq halında
+    /// bağlantı geri buraxılır.
+    ///
+    /// <para>
+    /// <b><c>app.user_id</c> niyə əlavə olundu:</b> sxem onu gözləyir
+    /// (<c>kompasos.current_actor_id()</c>, <c>current_actor_store_id()</c> və filiallar arası
+    /// danışığın RLS siyasəti), lakin heç bir kod onu YAZMIRDI. Nəticədə həmin siyasət
+    /// fail-closed işləyər və BRANCH söhbətləri heç kimə görünməzdi — xətasız, sükutla.
+    /// Mənbə <see cref="AmbientDbActor"/>-dur; orada niyə ambient olduğu izah olunub.
+    /// </para>
     /// </summary>
     public static async Task<TenantScopedNpgsqlSession> OpenAsync(
         NpgsqlDataSource source,
@@ -83,9 +92,11 @@ public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
                     // PENTEST FIX B-1: is_local=false → GUC session-scoped (subsequent queries görür).
                     // Pool-a return-də Npgsql DISCARD ALL göndərir, GUC növbəti icarəyə leak etmir.
                     "SELECT set_config('app.tenant_id', @tenantId, false), " +
-                    "       set_config('app.is_master', 'true', false)",
+                    "       set_config('app.is_master', 'true', false), " +
+                    "       set_config('app.user_id', @userId, false)",
                     conn);
                 cmd.Parameters.AddWithValue("@tenantId", DBNull.Value);
+                cmd.Parameters.AddWithValue("@userId", ActorParam());
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
             else
@@ -93,9 +104,11 @@ public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
                 await using var cmd = new NpgsqlCommand(
                     // PENTEST FIX B-1: is_local=false → GUC session-scoped (subsequent queries görür).
                     "SELECT set_config('app.tenant_id', @tenantId, false), " +
-                    "       set_config('app.is_master', 'false', false)",
+                    "       set_config('app.is_master', 'false', false), " +
+                    "       set_config('app.user_id', @userId, false)",
                     conn);
                 cmd.Parameters.AddWithValue("@tenantId", scope.TenantId.ToString());
+                cmd.Parameters.AddWithValue("@userId", ActorParam());
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
             return new TenantScopedNpgsqlSession(conn, scope);
@@ -105,6 +118,18 @@ public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
             await conn.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Aktor yoxdursa BOŞ SƏTİR yazılır, <c>NULL</c> deyil: <c>current_actor_id()</c> hər
+    /// ikisini eyni cür (NULL) şərh edir, boş sətir isə `DISCARD ALL`-dan sonra qalan köhnə
+    /// dəyəri də üzərinə yazır — yəni hovuzdan gələn bağlantı əvvəlki icarənin aktorunu
+    /// miras ala bilmir.
+    /// </summary>
+    private static object ActorParam()
+    {
+        var actor = AmbientDbActor.Current;
+        return actor == Guid.Empty ? string.Empty : actor.ToString();
     }
 
     private TenantScopedNpgsqlSession(NpgsqlConnection conn, TenantScope scope)

@@ -86,18 +86,22 @@ public sealed class ChatArchiveUseCase
     }
 }
 
-/// <summary>Arxiv süzgəci. Bütün sahələr istəyə bağlıdır — <c>null</c> = daraltma yoxdur.</summary>
-/// <param name="IncludeDeleted">
-/// <c>true</c> olduqda soft-delete edilmiş mesajları da gətirir. Defolt <c>false</c>-dur ki,
-/// adi axtarışda silinmiş qeydlər nəticəni çirkləndirməsin — lakin onlar HEÇ VAXT itmir.
-/// </param>
+/// <summary>
+/// Arxiv süzgəci. Bütün sahələr istəyə bağlıdır — <c>null</c> = daraltma yoxdur.
+///
+/// <para>
+/// <b><c>IncludeDeleted</c> QƏSDƏN YOXDUR.</b> Əvvəl belə bir sahə elan olunmuşdu, lakin heç
+/// bir sorğu ona baxmırdı — yəni «tənzimləmə var, təsiri yoxdur» halı. Arxiv silinmiş
+/// mesajları HƏMİŞƏ göstərir; onun bütün mənası budur. Süzgəc kimi saxlasaydıq, çağıran
+/// <c>false</c> ötürüb «silinmişlər gizləndi» sanardı, praktikada isə heç nə dəyişməzdi.
+/// </para>
+/// </summary>
 public sealed record ChatArchiveFilter(
     SupportChannel? Channel = null,
     Guid? StoreId = null,
     DateTimeOffset? From = null,
     DateTimeOffset? To = null,
     string? Search = null,
-    bool IncludeDeleted = false,
     int Limit = 500);
 
 /// <summary>Arxiv siyahısının bir sətri.</summary>

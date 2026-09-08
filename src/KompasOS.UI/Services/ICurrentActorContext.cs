@@ -288,6 +288,12 @@ public sealed class CurrentActorContext : ICurrentActorContext
             // şirkətin kontekstində açardı — tenant izolyasiyasının sükutla pozulması.
             _actingTenantId = null;
         }
+
+        // DB sessiyalarının `app.user_id` GUC-u — RLS-in filial görünürlüyü buna baxır.
+        // Kilidin İÇİNDƏ deyil, ÇÖLÜNDƏ: statik yazılış onsuz da atomikdir və kilid
+        // sahəsini genişləndirmək digər sapları lazımsız gözlədərdi.
+        KompasOS.Infrastructure.Database.AmbientDbActor.Set(actorId);
+
         AuthChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -309,6 +315,11 @@ public sealed class CurrentActorContext : ICurrentActorContext
             // Şirkət seçimi də həssas sessiya vəziyyətidir — çıxışda təmizlənir.
             _actingTenantId = null;
         }
+
+        // MÜTLƏQ təmizlənir: qalsaydı, növbəti istifadəçi (və ya login ekranındakı
+        // anonim sorğular) əvvəlki işçinin filial görünürlüyünü miras alardı.
+        KompasOS.Infrastructure.Database.AmbientDbActor.Clear();
+
         AuthChanged?.Invoke(this, EventArgs.Empty);
     }
 
