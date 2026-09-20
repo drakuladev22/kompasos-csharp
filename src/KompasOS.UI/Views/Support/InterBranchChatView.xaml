@@ -235,13 +235,34 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
+            <!--
+                ENTER = GÖNDƏR, SHIFT+ENTER = yeni sətir.
+
+                Nə sınmışdı: `AcceptsReturn="True"` tək başına idi, yəni Enter abzas
+                açırdı və mesaj yalnız siçanla «Göndər» düyməsinə basmaqla gedirdi.
+                Söhbət ekranında bu, hər mesajda əlin klaviaturadan ayrılması deməkdir —
+                istifadəçi gözləntisi isə əksinədir (WhatsApp/Telegram/Slack hamısında
+                Enter göndərir).
+
+                `AcceptsReturn` SAXLANILIR: çoxsətirli mesaj hələ də mümkündür, sadəcə
+                Shift+Enter ilə. Onu `False` etsəydik uzun mesajı formatlamaq imkanı
+                tamamilə itərdi.
+
+                Bağlama `KeyBinding` ilədir, code-behind `KeyDown` ilə deyil: XAML-də
+                qalır, `SendCommand`-ın `CanExecute` məntiqi (boş mesaj, IsBusy) avtomatik
+                işləyir və View arxa kodu MVVM-dən kənara çıxmır.
+            -->
             <TextBox Grid.Column="0" Margin="0,0,12,0"
                      MinHeight="40" MaxHeight="120"
                      AcceptsReturn="True" TextWrapping="Wrap"
                      VerticalScrollBarVisibility="Auto"
-                     materialDesign:HintAssist.Hint="Mesaj yazın…"
+                     materialDesign:HintAssist.Hint="Mesaj yazın… (Enter — göndər, Shift+Enter — yeni sətir)"
                      Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                     Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" />
+                     Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}">
+                <TextBox.InputBindings>
+                    <KeyBinding Key="Enter" Command="{Binding SendCommand}" />
+                </TextBox.InputBindings>
+            </TextBox>
 
             <Button Grid.Column="1" VerticalAlignment="Bottom"
                     Style="{StaticResource MaterialDesignRaisedButton}"
