@@ -2,7 +2,6 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
-             xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d"
@@ -17,12 +16,28 @@
         Niyə hit-test IsVisible-ə bağlıdır: overlay collapsed olsa da
         `IsHitTestVisible=True` qalsaydı, altdakı düymələr kliklənə bilməzdi.
     -->
+    <!--
+        KART LƏĞV EDİLDİ (2026-09-20).
+
+        Əvvəl mərkəzdə `GlassPanel` + `Shadow.Lg` vardı: hər ekranda yükləmə zamanı
+        ortada qara haşiyəli qutu görünürdü. Problem onun ÖZÜ deyil, MİQYASI idi —
+        qutu bölmənin ölçüsündən asılı olmayaraq eyni kiçik ölçüdə qalırdı, yəni böyük
+        ekranda «yamaq» kimi oturur, kiçik paneldə isə kənara daşırdı. İki yoldan biri
+        seçilməli idi: ya qutunu bölmə ilə tam eyniləşdirmək, ya da tamamilə götürüb
+        arxanı pərdə ilə vermək.
+
+        İKİNCİSİ seçildi: yükləmə müvəqqəti vəziyyətdir — onun üçün ayrıca «pəncərə»
+        çəkmək diqqəti məzmundan yayındırır. İndi yalnız loqo + dairə + mətn pərdənin
+        üzərində «üzür», qutu və kölgə yoxdur.
+
+        Qeyd: WPF-də overlay ALTINDAKI məzmunu birbaşa blur edə bilmir (blur effekt
+        elementin ÖZÜNƏ tətbiq olunur, arxasındakına yox). Ona görə «blur» hissi pərdə
+        ilə verilir — `Overlay.Scrim` onsuz da yarı-şəffafdır (#B3 qara / #99) və
+        altdakı interfeys görünməyə davam edir.
+    -->
     <Grid Background="{DynamicResource Overlay.Scrim}">
         <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
               MinWidth="240" MaxWidth="360">
-            <glass:GlassPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                              Padding="0"
-                              Effect="{DynamicResource Shadow.Lg}" />
             <StackPanel HorizontalAlignment="Center" Margin="32,24">
                 <Image Source="{DynamicResource Brand.Logo.Source.Large}"
                        Width="56" Height="56"
