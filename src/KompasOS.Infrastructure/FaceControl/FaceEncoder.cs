@@ -14,7 +14,9 @@ namespace KompasOS.Infrastructure.FaceControl;
 /// RetinaFace (aşkarlama + 5-nöqtəli alignment) + ArcFace R100 (512-ölçülü embedding).
 /// dlib əvəzinə (LFW ~99.38%) → InsightFace ArcFace R100 (LFW 99.86%).
 ///
-/// Model fayllar: <c>Assets/models/retinaface_r50.onnx</c>, <c>arcface_r100.onnx</c>.
+/// Model faylları <c>Assets/models/</c> qovluğundan götürülür; qəbul edilən adlar
+/// <see cref="DetectorFileNames"/> və <see cref="EmbedderFileNames"/>-dədir (InsightFace
+/// `buffalo_l.zip` paketindən çıxan adlar OLDUĞU KİMİ işləyir — adlandırma tələb olunmur).
 /// Bütün ONNX sessiyaları <see cref="SemaphoreSlim"/> ilə seriyalaşdırılır (SPEC Faza 12.3
 /// dərsi: qlobal native resurs kilidsiz paylaşılmır).
 /// </summary>
@@ -28,19 +30,91 @@ public sealed class FaceEncoder : IDisposable
     /// <summary>Model faylları tapıldı və hazırdır?</summary>
     public bool IsReady => _detector is not null && _embedder is not null;
 
+    /// <summary>
+    /// AŞKARLAMA modelinin qəbul edilən fayl adları — ilk tapılan işlədilir.
+    ///
+    /// <para>
+    /// <b>Niyə bir neçə ad:</b> kod əvvəl YALNIZ <c>retinaface_r50.onnx</c> axtarırdı,
+    /// lakin InsightFace belə bir fayl PAYLAMIR. Rəsmi buraxılışda yalnız paketlər var
+    /// (<c>buffalo_l.zip</c>, <c>buffalo_s.zip</c>, <c>antelopev2.zip</c>) və onların
+    /// içindəki aşkarlama modeli <c>det_10g.onnx</c> adlanır. Nəticədə operator faylı
+    /// HEÇ VAXT «düzgün» adla tapa bilmirdi — funksiya quraşdırıla bilməyən qalırdı.
+    /// (Repodakı köhnə README bu adlarla iki yükləmə linki verirdi; ikisi də 404-dür.)
+    /// </para>
+    /// <para>
+    /// Köhnə ad SİYAHIDA SAXLANILIR: kimsə faylı əl ilə adlandırıbsa quraşdırma sınmasın.
+    /// </para>
+    /// </summary>
+    internal static readonly string[] DetectorFileNames =
+    {
+        "det_10g.onnx",          // buffalo_l / buffalo_m (InsightFace rəsmi paketi)
+        "det_2.5g.onnx",         // buffalo_s / buffalo_sc (yüngül variant)
+        "scrfd_10g_bnkps.onnx",  // SCRFD ayrıca buraxılışı
+        "retinaface_r50.onnx",   // köhnə ad — geriyə uyğunluq
+    };
+
+    /// <summary>
+    /// EMBEDDING modelinin qəbul edilən fayl adları — ilk tapılan işlədilir.
+    ///
+    /// <para>
+    /// <c>w600k_r50.onnx</c> (buffalo_l) ArcFace ailəsindəndir: giriş 112×112, çıxış
+    /// 512-ölçülü — yəni <see cref="PreprocessForArcFace"/> ona OLDUĞU KİMİ uyğundur,
+    /// preprocessing dəyişmir.
+    /// </para>
+    /// </summary>
+    internal static readonly string[] EmbedderFileNames =
+    {
+        "w600k_r50.onnx",        // buffalo_l — ArcFace R50, 512-d
+        "w600k_mbf.onnx",        // buffalo_s — MobileFaceNet, 512-d
+        "glintr100.onnx",        // antelopev2 — ArcFace R100, 512-d
+        "arcface_r100.onnx",     // köhnə ad — geriyə uyğunluq
+    };
+
     public FaceEncoder(ILogger<FaceEncoder> log, string modelsDirectory)
     {
         _log = log;
-        var detPath = Path.Combine(modelsDirectory, "retinaface_r50.onnx");
-        var embPath = Path.Combine(modelsDirectory, "arcface_r100.onnx");
 
-        _detector = TryLoad(detPath, "RetinaFace");
-        _embedder = TryLoad(embPath, "ArcFace R100");
+        var detPath = FindFirst(modelsDirectory, DetectorFileNames);
+        var embPath = FindFirst(modelsDirectory, EmbedderFileNames);
+
+        _detector = detPath is null ? null : TryLoad(detPath, "Aşkarlama");
+        _embedder = embPath is null ? null : TryLoad(embPath, "Embedding");
 
         if (IsReady)
-            _log.LogInformation("FaceEncoder hazırdır: RetinaFace + ArcFace R100 yükləndi.");
+        {
+            _log.LogInformation("FaceEncoder hazırdır: {Det} + {Emb}.",
+                Path.GetFileName(detPath), Path.GetFileName(embPath));
+        }
         else
-            _log.LogWarning("FaceEncoder qeyri-fəaldır: model faylları tapılmadı ({Dir}). Face Control NotApplicable qaytaracaq.", modelsDirectory);
+        {
+            // Səbəb ADI İLƏ deyilir: hansı fayl çatmır və nə qəbul edilir. Əvvəl yalnız
+            // «model faylları tapılmadı» yazılırdı — operator hansı adı gözlədiyimizi
+            // bilmirdi və səhv adla saatlarla əlləşirdi.
+            _log.LogWarning(
+                "FaceEncoder qeyri-fəaldır ({Dir}). Aşkarlama: {DetState}. Embedding: {EmbState}. "
+                + "Qəbul edilən adlar — aşkarlama: {DetNames}; embedding: {EmbNames}. "
+                + "InsightFace `buffalo_l.zip` paketini açıb bu qovluğa qoyun.",
+                modelsDirectory,
+                detPath is null ? "YOXDUR" : "var",
+                embPath is null ? "YOXDUR" : "var",
+                string.Join(", ", DetectorFileNames),
+                string.Join(", ", EmbedderFileNames));
+        }
+    }
+
+    /// <summary>
+    /// Siyahıdakı ilk MÖVCUD faylın tam yolu — heç biri yoxdursa <c>null</c>.
+    /// <c>internal</c>-dır ki, kəşf məntiqi ONNX runtime-ı və 300 MB model faylı olmadan
+    /// test oluna bilsin (eyni yanaşma <c>SupabaseWave3Repositories.BuildWhereClause</c>-da).
+    /// </summary>
+    internal static string? FindFirst(string directory, string[] candidates)
+    {
+        foreach (var name in candidates)
+        {
+            var path = Path.Combine(directory, name);
+            if (File.Exists(path)) return path;
+        }
+        return null;
     }
 
     private InferenceSession? TryLoad(string path, string label)

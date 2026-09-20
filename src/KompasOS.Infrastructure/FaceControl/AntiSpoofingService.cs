@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using Microsoft.Extensions.Logging;
@@ -23,15 +22,35 @@ public sealed class AntiSpoofingService : IDisposable
 
     public bool IsReady => _model is not null;
 
+    /// <summary>
+    /// Qəbul edilən model adları — ilk tapılan işlədilir. MiniFASNet müxtəlif buraxılışlarda
+    /// fərqli adlanır; tək bir ad tələb etmək operatoru faylı əl ilə adlandırmağa məcbur
+    /// edirdi (eyni tələ <see cref="FaceEncoder"/>-də də vardı — bax həmin sinif).
+    /// </summary>
+    internal static readonly string[] ModelFileNames =
+    {
+        "anti_spoofing_v2.onnx",                  // bu layihənin gözlədiyi ad
+        "AntiSpoofing_bin_1.5_128.onnx",          // MiniFASNet rəsmi buraxılışı
+        "2.7_80x80_MiniFASNetV2.onnx",            // Silent-Face-Anti-Spoofing
+        "4_0_0_80x80_MiniFASNetV1SE.onnx",
+    };
+
     public AntiSpoofingService(ILogger<AntiSpoofingService> log, string modelsDirectory)
     {
         _log = log;
-        var path = Path.Combine(modelsDirectory, "anti_spoofing_v2.onnx");
+
+        var path = FaceEncoder.FindFirst(modelsDirectory, ModelFileNames);
+
         try
         {
-            if (!File.Exists(path))
+            if (path is null)
             {
-                _log.LogWarning("AntiSpoofing modeli yoxdur: {Path}", path);
+                // Bu, FUNKSİYANI DAYANDIRMIR: canlılıq yoxlaması olmadan üz tanıma
+                // işləyir, yalnız `NotApplicable` qayıdır (möhtəşəm deqradasiya).
+                _log.LogWarning(
+                    "AntiSpoofing modeli yoxdur ({Dir}). Qəbul edilən adlar: {Names}. "
+                    + "Canlılıq yoxlaması söndürülüb — üz tanıma işləməyə davam edir.",
+                    modelsDirectory, string.Join(", ", ModelFileNames));
                 return;
             }
             _model = new InferenceSession(path);

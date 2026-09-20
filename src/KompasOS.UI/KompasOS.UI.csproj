@@ -88,6 +88,30 @@
 
   <ItemGroup>
     <!--
+      ONNX ÜZ MODELLƏRİ `.exe`-nin yanına kopyalanır.
+
+      NİYƏ: `App.xaml.cs` modelləri `AppContext.BaseDirectory\Assets\models`-də axtarır,
+      mənbə isə `src\KompasOS.UI\Assets\models`-dədir. Heç bir kopyalama qaydası YOX idi —
+      operator faylları sənəddə deyilən yerə düzgün qoyanda belə build çıxışına DÜŞMÜRDÜ
+      və proqram «model yoxdur» deməkdə davam edirdi. Səbəb görünmürdü, çünki fayl
+      həqiqətən diskdə idi — sadəcə BAŞQA qovluqda.
+
+      `Resource` DEYİL, `None`+kopyalama: modellər ~300 MB-dır və DLL-ə bundle edilməməlidir;
+      həm də quraşdırılmış nüsxədə operator onları REBUILD ETMƏDƏN, birbaşa
+      `<install>\Assets\models` qovluğuna ata bilməlidir.
+
+      Fayllar repoda YOXDUR (lisenziya + ölçü) — glob boş qalsa build normal keçir.
+    -->
+    <None Include="Assets\models\*.onnx"
+          Link="Assets\models\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\models\README.md"
+          Link="Assets\models\README.md"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
       MİQRASİYA FAYLLARI `.exe`-nin yanına kopyalanır.
 
       NİYƏ: `OnboardingConfigService` DSN verildikdən sonra sxemi AVTOMATİK qurur və
