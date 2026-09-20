@@ -121,6 +121,25 @@ public sealed class SqlMigrationRunner
                 "Postgres DSN konfiqurasiya olunmayıb — əvvəlcə `--onboard-config` işlədin.");
 
         await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+
+        // ── `search_path` — miqrasiya bağlantısı üçün də lazımdır ──
+        //
+        // NƏ SINMIŞDI: `TenantScopedNpgsqlSession` artıq `search_path` qurur, LAKİN runner
+        // ondan keçmir — öz bağlantısını açır. Miqrasiya SQL-i özü tam kvalifikasiyalıdır,
+        // yəni problem orada deyil: sətir yazılanda atəşlənən KÖHNƏ trigger funksiyaları
+        // (Python dövrünün qalığı, `SET search_path` bəndi OLMADAN) cədvəllərə sxemsiz
+        // müraciət edir. Supabase pooler-də defolt `search_path` `"$user", public`-dir, ona
+        // görə seed bərpası `42P01: relation "permission_flags" does not exist` ilə dayanırdı
+        // — halbuki cədvəl mövcuddur.
+        //
+        // Eyni kök səbəb, iki ayrı bağlantı yolu: birini düzəldib digərini unutmaq məhz
+        // belə gec aşkarlanan qüsur yaradır.
+        await using (var sp = new NpgsqlCommand(
+            "SELECT set_config('search_path', 'kompasos, public', false)", conn))
+        {
+            await sp.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
         await EnsureRegistryAsync(conn, ct).ConfigureAwait(false);
         var applied = await ReadAppliedAsync(conn, ct).ConfigureAwait(false);
 
