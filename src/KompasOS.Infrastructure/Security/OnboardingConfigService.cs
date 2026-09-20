@@ -65,14 +65,34 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
     /// yenidən başlayanda qüvvəyə minərdi və istifadəçi «saxladım, yenə işləmir» deyərdi.
     /// CLI rejimində proses onsuz da bitir — orada <c>null</c> ötürülür.
     /// </param>
+    private readonly SqlMigrationRunner? _migrations;
+    private readonly string _migrationsDirectory;
+
+    /// <summary>
+    /// Miqrasiya qovluğunun standart yeri — <c>.exe</c>-nin yanındakı <c>migrations\</c>.
+    /// Inno Setup faylları məhz oraya qoyur (<c>installer/KompasOS.iss</c>:
+    /// <c>DestDir: "{app}\migrations"</c>), ona görə quraşdırılmış nüsxədə əlavə
+    /// konfiqurasiya tələb olunmur.
+    /// </summary>
+    public static string DefaultMigrationsDirectory =>
+        Path.Combine(AppContext.BaseDirectory, "migrations");
+
     public OnboardingConfigService(
         ConfigManager config,
         INpgsqlDataSourceProvider? dataSource = null,
-        ILogger<OnboardingConfigService>? log = null)
+        ILogger<OnboardingConfigService>? log = null,
+        SqlMigrationRunner? migrations = null,
+        string? migrationsDirectory = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _dataSource = dataSource;
         _log = (ILogger?)log ?? NullLogger.Instance;
+
+        // `null` = avtomatik qurulma SÖNÜKDÜR. Qəsdən belədir: mövcud çağıranların
+        // (testlər, köhnə kod yolları) davranışı dəyişmir — sxem yalnız runner AÇIQ
+        // verildikdə qurulur.
+        _migrations = migrations;
+        _migrationsDirectory = migrationsDirectory ?? DefaultMigrationsDirectory;
     }
 
     public async Task<OnboardingProbeResult> ProbeAsync(string? postgresDsn, CancellationToken ct = default)
@@ -209,6 +229,163 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
         }
     }
 
+    /// <summary>
+    /// Config yazıldıqdan sonra baza sxemini AVTOMATİK qurur.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı — satış yolunun ən böyük maneəsi.</b> Əvvəl qayda «tətbiq öz-özünə DDL
+    /// icra ETMİR» idi: operator DSN-i verirdi, proqram config-i yazırdı, sonra isə boş bazada
+    /// açılıb heç nə edə bilmirdi. Cədvəllər yox idi, səbəb heç yerdə yazılmırdı və operator
+    /// SQL fayllarını ƏL İLƏ, DÜZGÜN SIRA ilə Supabase Editor-a yapışdırmalı olurdu. Bir addım
+    /// buraxılsa proqram açılır, amma heç kim login ola bilmir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə təhlükəli deyil:</b> (1) miqrasiya YALNIZ operator DSN verəndən sonra işləyir —
+    /// arxa-fonda öz-özünə baş vermir; (2) hər fayl idempotentdir (<c>IF NOT EXISTS</c>) və
+    /// runner <c>kompasos.schema_migrations</c> reyestrinə baxıb tətbiq olunmuşları ATLAYIR,
+    /// yəni təkrar çağırış mövcud məlumata toxunmur; (3) uğursuzluq SÜKUTLA udulmur.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə istisna yuxarı buraxılmır:</b> config artıq YAZILIB. İstisna atsaydıq, çağıran
+    /// bütün əməliyyatı uğursuz sayar və istifadəçi düzgün DSN-i təkrar yazmağa çalışardı —
+    /// halbuki problem DSN-də deyil, sxemdədir. Səbəb <c>SchemaError</c> ilə qaytarılır.
+    /// </para>
+    /// </summary>
+    /// <summary>Bütöv sxemi quran fayl — yalnız BOŞ bazada icra olunur.</summary>
+    internal const string BaseSchemaFileName = "00-base-schema.sql";
+
+    /// <summary>
+    /// <c>kompasos</c> sxemində heç bir cədvəl yoxdursa baza BOŞ sayılır.
+    ///
+    /// <para>
+    /// <b>Şübhə halında BOŞ DEYİL deyilir:</b> sorğu hər hansı səbəbdən sınsa, `false`
+    /// qaytarılır və `00-base-schema.sql` ATLANIR. Əks default seçsəydik, oxunmayan
+    /// bazada 86 funksiya və 104 policy əvəzlənərdi — yəni ən az məlumatımız olan anda
+    /// ən dağıdıcı addımı atardıq.
+    /// </para>
+    /// </summary>
+    private async Task<bool> IsSchemaEmptyAsync(CancellationToken ct)
+    {
+        try
+        {
+            var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+            if (src is null) return false;
+
+            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var cmd = new Npgsql.NpgsqlCommand(
+                "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'kompasos'", conn);
+
+            var count = (long)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? 0L);
+            return count == 0;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("ONBOARD_SCHEMA_EMPTYCHECK_FAILED type={Type}", ex.GetType().Name);
+            return false;
+        }
+    }
+
+    private async Task<(int Applied, string? Error)> ProvisionSchemaAsync(
+        KompasConfig config, List<string> details, CancellationToken ct)
+    {
+        if (_migrations is null)
+        {
+            details.Add("Sxem avtomatik qurulmadı — miqrasiya runner-i qoşulmayıb (köhnə çağırış yolu).");
+            return (0, null);
+        }
+
+        if (string.IsNullOrWhiteSpace(config.PostgresDsn))
+        {
+            details.Add("Sxem qurulmadı — Postgres DSN yoxdur.");
+            return (0, null);
+        }
+
+        if (!Directory.Exists(_migrationsDirectory))
+        {
+            // Bu, quraşdırmanın natamamlığıdır, DSN-in problemi deyil — ona görə səbəb
+            // ADI İLƏ deyilir (yol daxil), yoxsa «niyə işləmir?» sualı cavabsız qalar.
+            var missing = $"miqrasiya qovluğu tapılmadı: {_migrationsDirectory}";
+            details.Add($"XƏTA: {missing}");
+            _log.LogError("ONBOARD_MIGRATIONS_DIR_MISSING path={Path}", _migrationsDirectory);
+            return (0, missing);
+        }
+
+        try
+        {
+            // ── BAZA BOŞDURMU — `00-base-schema.sql` yalnız BOŞ bazada işləyir ──
+            //
+            // NİYƏ: həmin fayl 86 funksiyanı `CREATE OR REPLACE` edir və 104 policy-ni
+            // `DROP`/yenidən yaradır. BOŞ bazada bu, quraşdırmanın özüdür. DOLDURULMUŞ
+            // bazada isə — məsələn müştəri əvvəlki quraşdırıcı ilə qurulmuş bazanı
+            // göstərirsə — mövcud funksiya və görünürlük qaydalarını SÜKUTLA əvəz edərdi.
+            // Bu, məlumat itkisi deyil, LAKİN davranış itkisidir və geri qaytarmaq üçün
+            // heç bir iz qalmır.
+            //
+            // Ölçü meyarı `kompasos` sxemində CƏDVƏLİN olub-olmamasıdır — reyestr
+            // (`schema_migrations`) MEYAR DEYİL: başqa quraşdırıcı ilə qurulmuş bazada
+            // reyestr fərqli adlandırma daşıya bilər və «boşdur» kimi oxunardı.
+            var baseSchemaAllowed = await IsSchemaEmptyAsync(ct).ConfigureAwait(false);
+
+            IReadOnlySet<string>? exclude = null;
+            if (!baseSchemaAllowed)
+            {
+                exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { BaseSchemaFileName };
+                details.Add($"Baza BOŞ DEYİL — `{BaseSchemaFileName}` ATLANDI (mövcud funksiya/policy-lər "
+                            + "qorunur). Yalnız artımlı miqrasiyalar tətbiq olunur.");
+            }
+
+            var results = await _migrations.ApplyAllAsync(_migrationsDirectory, ct, exclude)
+                .ConfigureAwait(false);
+
+            var applied = 0;
+            string? firstError = null;
+
+            foreach (var r in results)
+            {
+                if (r.Applied) { applied++; details.Add($"  TƏTBİQ OLUNDU  {r.FileName}"); }
+                else if (r.Skipped) details.Add($"  artıq var       {r.FileName}");
+                else
+                {
+                    // İLK xəta saxlanılır: runner onsuz da orada dayanır, sonrakı fayllar
+                    // icra edilmir, ona görə ilk səbəb YEGANƏ əsl səbəbdir.
+                    firstError ??= $"{r.FileName}: {r.Error}";
+                    details.Add($"  XƏTA            {r.FileName}: {r.Error}");
+                }
+
+                if (r.Warning is not null) details.Add($"                  DİQQƏT: {r.Warning}");
+            }
+
+            if (firstError is not null)
+            {
+                _log.LogError("ONBOARD_SCHEMA_FAILED applied={Applied}", applied);
+                return (applied, firstError);
+            }
+
+            details.Add($"Baza sxemi hazırdır — {applied} yeni miqrasiya tətbiq olundu, "
+                        + $"{results.Count - applied} artıq mövcud idi.");
+            _log.LogInformation("ONBOARD_SCHEMA_OK applied={Applied} total={Total}", applied, results.Count);
+            return (applied, null);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Sirr sızmasın deyə yalnız tip + mesaj; DSN heç vaxt yazılmır.
+            var reason = $"{ex.GetType().Name}: {ex.Message}";
+            details.Add($"XƏTA: sxem qurulmadı — {reason}");
+            _log.LogError("ONBOARD_SCHEMA_EXCEPTION type={Type}", ex.GetType().Name);
+            return (0, reason);
+        }
+    }
+
     public async Task<OnboardingApplyResult> ApplyAsync(OnboardingRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -297,6 +474,22 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
                 }
             }
 
+            // ── SXEMİN AVTOMATİK QURULMASI ──
+            //
+            // NİYƏ BURADA: bu metod hər iki quraşdırma yolunun TƏK qıfıdır
+            // (`--onboard-config` və Bərpa ekranındakı «Bağlantı quraşdırması»). Sxemi
+            // burada qursaq, operator DSN-i hansı yolla versə də nəticə eynidir.
+            //
+            // NİYƏ config YAZILDIQDAN SONRA: runner DSN-i `IConfigManager`-dən oxuyur,
+            // yəni yeni dəyər faylda olmalıdır. Hovuz da yuxarıda yenidən qurulub, ona görə
+            // miqrasiya KÖHNƏ bazaya getmir — bu sıra məcburidir.
+            //
+            // NİYƏ UĞURSUZLUQ `Saved`-i AŞAĞI SALMIR: config həqiqətən yazıldı. İkisini bir
+            // bayraqda birləşdirsəydik, istifadəçi «DSN səhvdir» qənaətinə gələr və düzgün
+            // DSN-i təkrar-təkrar yazardı. Səbəb ayrıca `SchemaError` sahəsindədir.
+            var (migrationsApplied, schemaError) = await ProvisionSchemaAsync(config, details, ct)
+                .ConfigureAwait(false);
+
             var tenantMissing = config.TenantId is null;
             if (tenantMissing)
             {
@@ -308,14 +501,23 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
             _log.LogInformation("ONBOARD_CONFIG_SAVED pepperGenerated={Gen} tenantSet={HasTenant}",
                 pepper.Generated, !tenantMissing);
 
+            // Mesaj PRİORİTETİ: sxem xətası tenant xəbərdarlığından ÖNCƏDİR. Sxem yoxdursa
+            // tenant sihirbazı onsuz da işləyə bilməz (cədvəllər yoxdur), ona görə istifadəçini
+            // əvvəlcə HƏQİQİ maneəyə yönəltmək lazımdır.
+            var message = schemaError is not null
+                ? $"Konfiqurasiya yazıldı, LAKİN baza sxemi qurulmadı: {schemaError}"
+                : tenantMissing
+                    ? "Konfiqurasiya yazıldı. Şirkət kimliyi hələ yoxdur — quraşdırma sihirbazı onu yaradacaq."
+                    : "Konfiqurasiya yazıldı.";
+
             return new OnboardingApplyResult(
                 Saved: true,
                 PepperGenerated: pepper.Generated,
                 TenantIdMissing: tenantMissing,
-                MessageAz: tenantMissing
-                    ? "Konfiqurasiya yazıldı. Şirkət kimliyi hələ yoxdur — quraşdırma sihirbazı onu yaradacaq."
-                    : "Konfiqurasiya yazıldı.",
-                Details: details);
+                MessageAz: message,
+                Details: details,
+                SchemaMigrationsApplied: migrationsApplied,
+                SchemaError: schemaError);
         }
         catch (OperationCanceledException)
         {

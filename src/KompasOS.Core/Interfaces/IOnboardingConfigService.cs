@@ -102,9 +102,26 @@ public sealed record OnboardingProbeResult(
 /// </param>
 /// <param name="MessageAz">İstifadəçiyə göstərilən yekun cümlə.</param>
 /// <param name="Details">Diaqnostika sətirləri. <b>Sirr saxlamır.</b></param>
+/// <param name="SchemaMigrationsApplied">
+/// Config yazıldıqdan sonra AVTOMATİK tətbiq olunan miqrasiya sayı.
+/// <c>0</c> iki fərqli şeyi bildirə bilər — hamısı onsuz da mövcud idi, YA DA ümumiyyətlə
+/// cəhd edilmədi; fərqi <see cref="Details"/> sətirləri deyir.
+/// </param>
+/// <param name="SchemaError">
+/// Sxem qurula bilmədi — səbəb. <c>null</c> = problem yoxdur.
+///
+/// <para>
+/// <b>Niyə ayrıca sahə, niyə sadəcə <see cref="Saved"/>=false deyil:</b> config YAZILDI,
+/// yalnız sxem qurulmadı. İkisini bir bayraqla göstərsəydik, çağıran «DSN-i yenidən yaz»
+/// deyərdi — halbuki DSN düzgündür və təkrar yazmaq heç nəyi dəyişməzdi. Ayrı sahə
+/// istifadəçini DOĞRU addıma yönəldir.
+/// </para>
+/// </param>
 public sealed record OnboardingApplyResult(
     bool Saved,
     bool PepperGenerated,
     bool TenantIdMissing,
     string MessageAz,
-    IReadOnlyList<string> Details);
+    IReadOnlyList<string> Details,
+    int SchemaMigrationsApplied = 0,
+    string? SchemaError = null);

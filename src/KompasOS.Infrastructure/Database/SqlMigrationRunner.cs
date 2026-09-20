@@ -90,10 +90,31 @@ public sealed class SqlMigrationRunner
     /// səbəb-nəticə zənciri qarışar və operator hansı addımın sındığını tapa bilməzdi.
     /// </para>
     /// </summary>
+    /// <param name="excludeFiles">
+    /// Bu fayllar ATLANIR (ad üzrə, böyük/kiçik hərf fərqi yoxdur) və nəticə siyahısına
+    /// ümumiyyətlə düşmür.
+    ///
+    /// <para>
+    /// <b>Yeganə real istifadəçisi:</b> avtomatik quraşdırma MÖVCUD bazada
+    /// <c>00-base-schema.sql</c>-i işlətməməlidir. Həmin fayl 86 funksiyanı
+    /// <c>CREATE OR REPLACE</c> edir və 104 policy-ni <c>DROP</c>/yenidən yaradır — boş
+    /// bazada bu, quraşdırmanın ÖZÜDÜR, doldurulmuş bazada isə mövcud davranışın sükutla
+    /// əvəzlənməsi olardı. Qərarı çağıran verir (bax
+    /// <c>OnboardingConfigService.ProvisionSchemaAsync</c>), çünki «baza boşdurmu» sualı
+    /// runner-in deyil, quraşdırma axınının sualıdır.
+    /// </para>
+    /// </param>
     public async Task<IReadOnlyList<MigrationOutcome>> ApplyAllAsync(
-        string migrationsDirectory, CancellationToken ct = default)
+        string migrationsDirectory,
+        CancellationToken ct = default,
+        IReadOnlySet<string>? excludeFiles = null)
     {
         var files = DiscoverFiles(migrationsDirectory);
+
+        if (excludeFiles is { Count: > 0 })
+            files = files
+                .Where(p => !excludeFiles.Contains(Path.GetFileName(p)))
+                .ToList();
 
         var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException(

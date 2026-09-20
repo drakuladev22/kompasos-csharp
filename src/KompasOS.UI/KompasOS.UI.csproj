@@ -86,4 +86,27 @@
     <Resource Include="Assets\*.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!--
+      MİQRASİYA FAYLLARI `.exe`-nin yanına kopyalanır.
+
+      NİYƏ: `OnboardingConfigService` DSN verildikdən sonra sxemi AVTOMATİK qurur və
+      faylları `AppContext.BaseDirectory\migrations` altında axtarır. Quraşdırılmış
+      nüsxədə onları Inno Setup qoyur (`installer/KompasOS.iss` → `DestDir: "{app}\migrations"`),
+      lakin DEV build çıxışında fayl yox idi — nəticədə avtomatik qurulma yalnız
+      quraşdırıcıdan sonra işləyər, `dotnet run`-da isə səssizcə «qovluq tapılmadı»
+      verərdi. İki mühitin fərqli davranması məhz gec aşkarlanan qüsur növüdür.
+
+      `Link` ilə düz `migrations\` altına yığılır (mənbədəki `installer\` səviyyəsi
+      atılır), yəni yol hər iki mühitdə EYNİDİR.
+
+      `PublishSingleFile=true` olduqda belə bu fayllar bundle-a GİRMİR — onlar
+      `Content`-dir və `.exe`-nin yanında AYRICA qalır; runner onları fayl sistemindən
+      oxuyur, ona görə bu, doğru davranışdır.
+    -->
+    <Content Include="..\..\installer\migrations\*.sql"
+             Link="migrations\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

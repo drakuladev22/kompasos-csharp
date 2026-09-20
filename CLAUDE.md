@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3423 test yaşıl, 0 skip**
-(1927 Core + 968 Infrastructure + 528 UI).
+Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3429 test yaşıl, 0 skip**
+(1927 Core + 974 Infrastructure + 528 UI).
 
 **Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
 bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
@@ -407,9 +407,25 @@ trigger, 104 siyasət, 7 görünüş) + sistem seed-ini + rol/qrant matrisini ya
 - **Sxema-adaptive query-lər** — RLS və mövcud sütunlara uyğunlaşır
 - **CRUD:** `kompasos.employees`, `kompasos.attendance_records`, `kompasos.system_limits`,
   `kompasos.audit_logs`, `kompasos.user_permission_overrides`, s.
-- **DDL yalnız miqrasiya faylları ilə** — tətbiq öz-özünə DDL icra ETMİR; operator
-  `--apply-migrations` (və ya `psql`) çağırır. Sxem dəyişəndə fayl ƏL İLƏ redaktə
-  edilmir, `installer/migrations/tools/` generatorları ilə YENİDƏN QURULUR.
+- **DDL yalnız miqrasiya faylları ilə.** Sxem dəyişəndə fayl ƏL İLƏ redaktə edilmir,
+  `installer/migrations/tools/` generatorları ilə YENİDƏN QURULUR.
+- **YENİLƏNİB (2026-09-20): sxem DSN veriləndən sonra AVTOMATİK qurulur.** Əvvəlki qayda
+  «tətbiq öz-özünə DDL icra ETMİR, operator `--apply-migrations` çağırır» idi — nəticədə
+  müştəri DSN-i verir, config yazılır, proqram isə boş bazada açılıb heç kimi login edə
+  bilmirdi və səbəb heç yerdə görünmürdü. İndi `OnboardingConfigService.ApplyAsync`
+  config-i yazandan SONRA `SqlMigrationRunner`-i işlədir. Hər iki quraşdırma yolu
+  (`--onboard-config` və Bərpa ekranı) eyni qıfdan keçir, yəni davranış eynidir.
+  `--apply-migrations` operator aləti olaraq QALIR.
+  - **Qoruyucu:** `00-base-schema.sql` YALNIZ boş bazada işləyir
+    (`kompasos` sxemində cədvəl sayı = 0). Doldurulmuş bazada atlanır, çünki həmin fayl
+    86 funksiyanı `CREATE OR REPLACE` edir və 104 policy-ni `DROP`/yenidən yaradır —
+    mövcud quraşdırmada bu, sükutlu davranış itkisi olardı. Şübhə halında (yoxlama sınsa)
+    «boş deyil» qəbul edilir.
+  - **Uğursuzluq `Saved`-i aşağı salmır:** config yazılıb, yalnız sxem qurulmayıb; səbəb
+    `OnboardingApplyResult.SchemaError`-dadır. Birləşdirilsəydi istifadəçi düzgün DSN-i
+    təkrar yazmağa çalışardı.
+  - Miqrasiyalar `.exe`-nin yanındakı `migrations\` qovluğundan oxunur — həm Inno Setup
+    (`DestDir: "{app}\migrations"`), həm dev build (`KompasOS.UI.csproj` → `Content`).
 - **Qapı:** `BaseSchemaMigrationContractTests` — kodun istinad etdiyi hər cədvəl,
   7 sistem rolu, 64 icazə flag-i və hər funksiyanın `search_path` bəndi yoxlanılır
 

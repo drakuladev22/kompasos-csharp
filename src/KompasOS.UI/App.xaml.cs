@@ -323,11 +323,18 @@ public partial class App : Application
                 // Blocker #13 — bağlantı quraşdırması artıq YALNIZ CLI-dən deyil.
                 // Bərpa ekranı (Ctrl+Shift+K) eyni servisi çağırır; hovuz ötürülür ki,
                 // yeni DSN restart gözləmədən qüvvəyə minsin.
+                // Miqrasiya runner-i QOŞULUR: DSN verildikdən sonra sxem AVTOMATİK qurulur
+                // (bax `OnboardingConfigService.ProvisionSchemaAsync`). Onsuz operator boş
+                // bazada açılan, lakin heç kimin login ola bilmədiyi proqram alırdı.
                 services.AddSingleton<Core.Interfaces.IOnboardingConfigService>(sp =>
                     new KompasOS.Infrastructure.Security.OnboardingConfigService(
                         sp.GetRequiredService<ConfigManager>(),
                         sp.GetRequiredService<KompasOS.Infrastructure.Database.INpgsqlDataSourceProvider>(),
-                        sp.GetService<Microsoft.Extensions.Logging.ILogger<KompasOS.Infrastructure.Security.OnboardingConfigService>>()));
+                        sp.GetService<Microsoft.Extensions.Logging.ILogger<KompasOS.Infrastructure.Security.OnboardingConfigService>>(),
+                        new KompasOS.Infrastructure.Database.SqlMigrationRunner(
+                            sp.GetRequiredService<IConfigManager>(),
+                            sp.GetService<Microsoft.Extensions.Logging.ILogger<KompasOS.Infrastructure.Database.SqlMigrationRunner>>()
+                                ?? NullLogger<KompasOS.Infrastructure.Database.SqlMigrationRunner>.Instance)));
 
                 // Xarici sistemlər — CSHARP-1 baseline stub-ları. Real impl-lər sonrakı fazalarda əvəz olunur.
                 services.AddSingleton<ISupabaseService, SupabaseService>();
@@ -2155,7 +2162,17 @@ public partial class App : Application
 
             // Hovuz ötürülmür: proses bu rejimdən sonra onsuz da bitir, hovuzu qurmaq
             // isə yalnız artıq bağlantı açardı.
-            var svc = new Infrastructure.Security.OnboardingConfigService(mgr);
+            //
+            // Miqrasiya runner-i İSƏ ötürülür — `--onboard-config` quraşdırıcının çağırdığı
+            // yoldur, yəni məhz orada sxemin qurulması lazımdır. UI qeydiyyatı ilə eyni
+            // davranış (bax `ConfigureServices`): iki yol arasında fərq qalsaydı, operator
+            // hansı üsulu seçdiyinə görə fərqli nəticə alardı.
+            var svc = new Infrastructure.Security.OnboardingConfigService(
+                mgr,
+                dataSource: null,
+                log: null,
+                migrations: new Infrastructure.Database.SqlMigrationRunner(
+                    mgr, NullLogger<Infrastructure.Database.SqlMigrationRunner>.Instance));
 
             if (!string.IsNullOrWhiteSpace(pgDsn))
             {
