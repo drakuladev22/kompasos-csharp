@@ -28,12 +28,19 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <!--
+                İşçi seçicisi YALNIZ başqasının profilinə baxa bilənə göstərilir.
+                Sönük deyil — TAMAMİLƏ gizlənir («bölməni görmək = icazəyə malik olmaq»,
+                CLAUDE.md §0). Əvvəl hamıya görünürdü və adi satıcı da açılan siyahıdan
+                istənilən işçini seçib profilini aça bilirdi.
+            -->
             <ComboBox Grid.Column="0"
                       Style="{StaticResource MaterialDesignOutlinedComboBox}"
                       materialDesign:HintAssist.Hint="İşçi seç"
                       ItemsSource="{Binding Candidates}"
                       DisplayMemberPath="FullName"
-                      SelectedItem="{Binding Selected}" />
+                      SelectedItem="{Binding Selected}"
+                      Visibility="{Binding CanBrowseOthers, Converter={StaticResource BoolToVisibility}}" />
             <Button Grid.Column="1"
                     Style="{StaticResource MaterialDesignOutlinedButton}"
                     Command="{Binding LoadProfileCommand}"

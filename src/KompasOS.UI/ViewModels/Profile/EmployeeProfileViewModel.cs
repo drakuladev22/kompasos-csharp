@@ -63,6 +63,17 @@ public partial class EmployeeProfileViewModel : ObservableObject
     [ObservableProperty] private string? _photoUrl;
     [ObservableProperty] private BitmapImage? _photoPreview;
     [ObservableProperty] private bool _hasPhotoPreview;
+    /// <summary>
+    /// Aktor BAŞQA işçilərin profilinə baxa bilirmi.
+    ///
+    /// <para>
+    /// Yanlışdırsa namizəd siyahısında YALNIZ özü olur və seçici ekranda göstərilmir
+    /// («bölməni görmək = icazəyə malik olmaq»). Əvvəl siyahı şərtsiz dolurdu, yəni adi
+    /// satıcı da bütün şirkətin kadr tərkibini görə və hər kəsin profilini aça bilirdi.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _canBrowseOthers;
+
     [ObservableProperty] private bool _isSelf;
     [ObservableProperty] private bool _canSeeDateOfBirth;
 
@@ -164,20 +175,47 @@ public partial class EmployeeProfileViewModel : ObservableObject
         try
         {
             IsBusy = true;
+
+            // ── KİMİN PROFİLİNƏ BAXA BİLİR — İCAZƏ QAPISI ──
+            //
+            // NƏ SINMIŞDI: siyahı `ListActiveAsync` ilə ŞƏRTSİZ dolurdu, yəni adi satıcı da
+            // açılan siyahıdan İSTƏNİLƏN işçini seçib onun profilini (ad, mağaza, vəzifə,
+            // işə qəbul tarixi, foto, bildiriş e-poçtu) aça bilirdi. Bəzi SAHƏLƏR qorunurdu
+            // (`CanSeeDateOfBirth`), lakin SİYAHININ ÖZÜ və əsas profil hamıya açıq idi —
+            // yəni bütün şirkətin kadr tərkibi hər işçiyə görünürdü.
+            //
+            // CLAUDE.md §0: «bölməni görmək = icazəyə malik olmaq». Seçici sönük də
+            // göstərilmir — icazə yoxdursa siyahıda YALNIZ özü olur.
+            CanBrowseOthers = _actor.HasPermission(Permission.CanManageEmployees)
+                           || _actor.HasPermission(Permission.CanViewEmployeeReports);
+
             StatusMessage = "Namizədlər yüklənir…";
-            var list = await _directory.ListActiveAsync(_actor.CurrentScope);
+
+            var list = CanBrowseOthers
+                ? await _directory.ListActiveAsync(_actor.CurrentScope)
+                : Array.Empty<Core.Interfaces.EmployeeSummary>();
 
             // Y-18: şirkət keçidi/təkrar naviqasiya zamanı iki yükləmə üst-üstə düşə bilər;
             // siyahını yalnız sonuncusu doldurur (əks halda dublikat namizədlər).
             if (load.IsStale) return;
 
             Candidates.Clear();
-            foreach (var s in list.OrderBy(s => s.FullName))
-                Candidates.Add(new EmployeeChoice(s.Id, s.FullName));
+
+            if (CanBrowseOthers)
+            {
+                foreach (var s in list.OrderBy(s => s.FullName))
+                    Candidates.Add(new EmployeeChoice(s.Id, s.FullName));
+            }
+            else
+            {
+                // Yalnız özü. Ad kataloqdan gəlmir (onu oxumaq icazəsi yoxdur) — sonrakı
+                // `LoadProfileAsync` onsuz da öz profilini yükləyib düzgün adı göstərir.
+                Candidates.Add(new EmployeeChoice(_actor.ActorId, "Mənim profilim"));
+            }
 
             // Defolt: aktoru özünü seç (əgər siyahıda varsa).
             Selected = Candidates.FirstOrDefault(c => c.Id == _actor.ActorId) ?? Candidates.FirstOrDefault();
-            StatusMessage = $"{Candidates.Count} işçi.";
+            StatusMessage = CanBrowseOthers ? $"{Candidates.Count} işçi." : "Öz profiliniz.";
         }
         catch (Exception ex)
         {
