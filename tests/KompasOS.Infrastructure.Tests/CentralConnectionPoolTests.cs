@@ -332,12 +332,24 @@ public sealed class CentralConnectionPoolTests
     {
         var type = typeof(TenantScopedNpgsqlSession);
 
+        // `const` (IsLiteral) KƏNARDA saxlanılır — o, sahə deyil, kompilyasiya-zamanı
+        // sabitdir: dəyəri IL-ə birbaşa yazılır, run-time-da yaddaşda yeri yoxdur və
+        // heç bir halda tenant konteksti DAŞIYA BİLMƏZ. Yoxlamanın əsl hədəfi paylaşılan
+        // DƏYİŞKƏN vəziyyətdir; `static readonly` hələ də QADAĞANDIR, çünki dəyişkən
+        // obyektə (siyahı, lüğət, bağlantı) istinad tuta bilər.
+        //
+        // Carve-out `SearchPathFragment` üçün əlavə olundu: sessiyanın `search_path`
+        // SQL fraqmenti sabit mətndir və iki scope qolunda təkrarlanmasın deyə bir yerdə
+        // saxlanılır (bax həmin sabitin şərhi — köhnə, sxemsiz DB trigger-ləri).
         var statics = type.GetFields(System.Reflection.BindingFlags.Static |
                                      System.Reflection.BindingFlags.Public |
-                                     System.Reflection.BindingFlags.NonPublic);
-        Assert.True(statics.Length == 0,
-            "TenantScopedNpgsqlSession-də static sahə var — paylaşılan hovuzda bu, bir tenant-ın " +
-            "kontekstini digərinə sızdıra bilər: " + string.Join(", ", statics.Select(f => f.Name)));
+                                     System.Reflection.BindingFlags.NonPublic)
+                          .Where(f => !f.IsLiteral)
+                          .ToList();
+        Assert.True(statics.Count == 0,
+            "TenantScopedNpgsqlSession-də sabit OLMAYAN static sahə var — paylaşılan hovuzda bu, " +
+            "bir tenant-ın kontekstini digərinə sızdıra bilər: " +
+            string.Join(", ", statics.Select(f => f.Name)));
 
         var mutable = type.GetFields(System.Reflection.BindingFlags.Instance |
                                      System.Reflection.BindingFlags.Public |

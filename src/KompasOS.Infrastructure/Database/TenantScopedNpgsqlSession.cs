@@ -59,6 +59,45 @@ public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
     public TenantScope Scope => _scope;
 
     /// <summary>
+    /// <summary>
+    /// Sessiyanın <c>search_path</c>-ı — GUC-larla EYNİ çağırışda qurulur.
+    ///
+    /// <para>
+    /// <b>NƏ SINMIŞDI:</b> köhnə (Python dövrü) quraşdırıcı ilə qurulmuş bazalarda
+    /// <c>kompasos.license_tenants</c> üzərində onlarla seed trigger-i var və onların
+    /// funksiyalarında <c>SET search_path</c> BƏNDİ YOXDUR — gövdə isə cədvəllərə SXEMSİZ
+    /// müraciət edir (<c>INSERT INTO system_limits ...</c>). Supabase pooler-də sessiyanın
+    /// defolt <c>search_path</c>-ı <c>"$user", public</c>-dir, yəni <c>kompasos</c> ORADA
+    /// YOXDUR. Nəticədə İlk-Quraşdırma sihirbazı tenant sətrini yazmağa çalışanda trigger
+    /// atəşlənir və bütün əməliyyat <c>42P01: relation "system_limits" does not exist</c>
+    /// ilə dayanır — müştəri ilk hesabını ümumiyyətlə yarada bilmir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə düzəliş KOD tərəfindədir, DB-də deyil:</b> problemi DB-də həll etmək üçün
+    /// həmin funksiyaların HƏR BİRİNƏ <c>SET search_path</c> əlavə etmək lazımdır — onlar
+    /// isə bu repoda yaradılmayıb (köhnə quraşdırıcının qalığıdır) və hər müştəri bazasında
+    /// fərqli dəstdə ola bilər. Sessiya səviyyəsindəki bir sətir onların HAMISINI eyni anda
+    /// düzəldir və yeni quraşdırmalara heç bir zərər vermir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə təhlükəsizdir:</b> tətbiqin ÖZ SQL-i 100% sxem-kvalifikasiyalıdır
+    /// (<c>kompasos.*</c> / <c>vendor.*</c>), yəni <c>search_path</c>-dan ASILI DEYİL —
+    /// bu dəyişiklik yalnız sxemsiz yazılmış KÖHNƏ funksiyaların həllini dəyişir.
+    /// <c>kompasos</c> qəsdən <c>public</c>-dən ÖNCƏ gəlir: eyni adlı cədvəl hər iki sxemdə
+    /// varsa, tətbiqin nəzərdə tutduğu <c>kompasos</c> qalib gəlir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə <c>set_config(..., false)</c>, niyə <c>SET</c> DEYİL:</b> qonşu GUC-larla
+    /// eyni çağırışa girsin deyə — bir gediş, bir sıra. Pool-a qayıdanda Npgsql
+    /// <c>DISCARD ALL</c> göndərir, ona görə dəyər növbəti icarəyə sızmır.
+    /// </para>
+    /// </summary>
+    internal const string SearchPathFragment =
+        "       set_config('search_path', 'kompasos, public', false)";
+
     /// Verilmiş <paramref name="scope"/> ilə bağlantı açır və <c>app.tenant_id</c>,
     /// <c>app.is_master</c>, <c>app.user_id</c> GUC-larını qurur. Uğursuzluq halında
     /// bağlantı geri buraxılır.
@@ -93,7 +132,8 @@ public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
                     // Pool-a return-də Npgsql DISCARD ALL göndərir, GUC növbəti icarəyə leak etmir.
                     "SELECT set_config('app.tenant_id', @tenantId, false), " +
                     "       set_config('app.is_master', 'true', false), " +
-                    "       set_config('app.user_id', @userId, false)",
+                    "       set_config('app.user_id', @userId, false), " +
+                    SearchPathFragment,
                     conn);
                 cmd.Parameters.AddWithValue("@tenantId", DBNull.Value);
                 cmd.Parameters.AddWithValue("@userId", ActorParam());
@@ -105,7 +145,8 @@ public sealed class TenantScopedNpgsqlSession : IAsyncDisposable
                     // PENTEST FIX B-1: is_local=false → GUC session-scoped (subsequent queries görür).
                     "SELECT set_config('app.tenant_id', @tenantId, false), " +
                     "       set_config('app.is_master', 'false', false), " +
-                    "       set_config('app.user_id', @userId, false)",
+                    "       set_config('app.user_id', @userId, false), " +
+                    SearchPathFragment,
                     conn);
                 cmd.Parameters.AddWithValue("@tenantId", scope.TenantId.ToString());
                 cmd.Parameters.AddWithValue("@userId", ActorParam());
