@@ -273,31 +273,6 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
     /// ən dağıdıcı addımı atardıq.
     /// </para>
     /// </summary>
-    private async Task<bool> IsSchemaEmptyAsync(CancellationToken ct)
-    {
-        try
-        {
-            var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
-            if (src is null) return false;
-
-            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-            await using var cmd = new Npgsql.NpgsqlCommand(
-                "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'kompasos'", conn);
-
-            var count = (long)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? 0L);
-            return count == 0;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning("ONBOARD_SCHEMA_EMPTYCHECK_FAILED type={Type}", ex.GetType().Name);
-            return false;
-        }
-    }
-
     private async Task<(int Applied, string? Error)> ProvisionSchemaAsync(
         KompasConfig config, bool poolPointsAtNewDsn, List<string> details, CancellationToken ct)
     {
@@ -357,13 +332,13 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
             // Ölçü meyarı `kompasos` sxemində CƏDVƏLİN olub-olmamasıdır — reyestr
             // (`schema_migrations`) MEYAR DEYİL: başqa quraşdırıcı ilə qurulmuş bazada
             // reyestr fərqli adlandırma daşıya bilər və «boşdur» kimi oxunardı.
-            var baseSchemaAllowed = await IsSchemaEmptyAsync(ct).ConfigureAwait(false);
-
-            IReadOnlySet<string>? exclude = null;
-            if (!baseSchemaAllowed)
+            //
+            // Qərar `SqlMigrationRunner`-dədir — ƏVVƏL bu sinifdə `private` idi və
+            // `--apply-migrations` operator əmri ondan kənarda qalırdı, yəni eyni qayda
+            // iki yerdə, biri natamam. İndi tək implementasiya, iki çağıran.
+            var exclude = await _migrations.BaseSchemaExclusionAsync(ct).ConfigureAwait(false);
+            if (exclude is not null)
             {
-                exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { BaseSchemaFileName };
-
                 // Mesaj YALNIZ fayl həqiqətən mövcuddursa verilir: qovluqda onsuz da
                 // olmayan faylı «atladıq» demək operatoru yanlış izə salardı (o, baza
                 // sxeminin qəsdən kənarda saxlandığını düşünərdi).

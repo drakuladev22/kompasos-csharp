@@ -100,10 +100,62 @@ public sealed class SqlMigrationRunner
     /// <c>CREATE OR REPLACE</c> edir və 104 policy-ni <c>DROP</c>/yenidən yaradır — boş
     /// bazada bu, quraşdırmanın ÖZÜDÜR, doldurulmuş bazada isə mövcud davranışın sükutla
     /// əvəzlənməsi olardı. Qərarı çağıran verir (bax
-    /// <c>OnboardingConfigService.ProvisionSchemaAsync</c>), çünki «baza boşdurmu» sualı
-    /// runner-in deyil, quraşdırma axınının sualıdır.
+    /// <c>OnboardingConfigService.ProvisionSchemaAsync</c>) — lakin qərarın ÖZÜ artıq
+    /// <see cref="IsSchemaEmptyAsync"/>-dədir, yəni tək implementasiyadır.
     /// </para>
     /// </param>
+    /// <summary>Baza sxemi faylının adı — «yalnız boş bazada» qapısının hədəfi.</summary>
+    public const string BaseSchemaFileName = "00-base-schema.sql";
+
+    /// <summary>
+    /// <c>kompasos</c> sxemində heç bir cədvəl yoxdursa baza BOŞ sayılır.
+    ///
+    /// <para>
+    /// <b>Niyə burada, çağıranda deyil:</b> əvvəl bu yoxlama YALNIZ
+    /// <c>OnboardingConfigService</c>-in içində, <c>private</c> olaraq vardı — nəticədə
+    /// <c>--apply-migrations</c> operator əmri qapıdan TAMAMİLƏ kənarda qalırdı və
+    /// doldurulmuş bazada <c>00-base-schema.sql</c>-i yenidən işlədirdi (86 funksiya
+    /// <c>CREATE OR REPLACE</c>, 104 policy <c>DROP</c>/yenidən yaradılır). Bu, layihədə
+    /// təkrarlanan qüsur sinfidir: eyni qayda iki yerdə, biri natamam.
+    /// </para>
+    /// <para>
+    /// <b>Şübhə halında BOŞ DEYİL deyilir:</b> sorğu hər hansı səbəbdən sınsa <c>false</c>
+    /// qayıdır — yəni baza sxemi ATLANIR. Səhv istiqamət ucuzdur (operator faylı açıq
+    /// şəkildə tətbiq edə bilər), tərsi isə mövcud quraşdırmanı sükutla əvəzləyərdi.
+    /// </para>
+    /// </summary>
+    public async Task<bool> IsSchemaEmptyAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
+            if (src is null) return false;
+
+            await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var cmd = new NpgsqlCommand(
+                "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'kompasos'", conn);
+
+            var count = (long)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? 0L);
+            return count == 0;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            _log.LogWarning("MIGRATION_SCHEMA_EMPTYCHECK_FAILED type={Type}", ex.GetType().Name);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Baza boş DEYİLSƏ <see cref="BaseSchemaFileName"/>-i kənarlaşdıran dəst qaytarır;
+    /// boşdursa <c>null</c> (heç nə atlanmır). Hər iki çağıran bunu işlədir ki, qərar
+    /// TƏK yerdə qalsın.
+    /// </summary>
+    public async Task<IReadOnlySet<string>?> BaseSchemaExclusionAsync(CancellationToken ct = default)
+        => await IsSchemaEmptyAsync(ct).ConfigureAwait(false)
+            ? null
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { BaseSchemaFileName };
+
     public async Task<IReadOnlyList<MigrationOutcome>> ApplyAllAsync(
         string migrationsDirectory,
         CancellationToken ct = default,

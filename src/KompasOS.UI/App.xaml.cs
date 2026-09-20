@@ -2273,7 +2273,22 @@ public partial class App : Application
             var runner = new Infrastructure.Database.SqlMigrationRunner(
                 mgr, NullLogger<Infrastructure.Database.SqlMigrationRunner>.Instance);
 
-            var results = await runner.ApplyAllAsync(migrationsDir).ConfigureAwait(false);
+            // BAZA SXEMİ QAPISI — avtomatik quraşdırma yolu ilə EYNİ qərar.
+            //
+            // Nə sınmışdı: qapı yalnız `OnboardingConfigService`-in içində vardı, bu
+            // operator əmri isə ondan TAMAMİLƏ kənarda idi — doldurulmuş bazada
+            // `00-base-schema.sql` yenidən icra olunurdu (86 funksiya CREATE OR REPLACE,
+            // 104 policy DROP/yenidən yaradılır). Sətirlər itmir, lakin mövcud davranış
+            // sükutla baza vəziyyətinə qaytarılır və sonrakı delta sınsa iz qalmır.
+            var exclude = await runner.BaseSchemaExclusionAsync().ConfigureAwait(false);
+            if (exclude is not null &&
+                File.Exists(Path.Combine(migrationsDir, Infrastructure.Database.SqlMigrationRunner.BaseSchemaFileName)))
+            {
+                diag.Add($"Baza BOŞ DEYİL — `{Infrastructure.Database.SqlMigrationRunner.BaseSchemaFileName}` "
+                         + "ATLANDI (mövcud funksiya/policy-lər qorunur). Yalnız artımlı miqrasiyalar tətbiq olunur.");
+            }
+
+            var results = await runner.ApplyAllAsync(migrationsDir, default, exclude).ConfigureAwait(false);
 
             var appliedCount = 0;
             var failed = false;
