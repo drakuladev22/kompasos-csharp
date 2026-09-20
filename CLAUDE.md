@@ -123,8 +123,12 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3419 test yaşıl, 0 skip**
-(1927 Core + 964 Infrastructure + 528 UI).
+Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3421 test yaşıl, 0 skip**
+(1927 Core + 966 Infrastructure + 528 UI).
+
+**Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
+bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
+üçün `KOMPASOS_LIVE_SMOKE=1` + `%PROGRAMDATA%\KompasOS\kompasos.config`. Yalnız OXUYUR.
 
 **WDAC qeyd (bu maşın):** Windows Application Control kod dəyişikliyindən sonra
 fresh-build DLL-ləri `0x800711C7` ilə bloklaya bilər. Semptom: `dotnet test`
