@@ -3289,7 +3289,26 @@ public partial class App : Application
         {
             try
             {
+                // ── TƏKRAR-AUTENTİFİKASİYA QAPISI (cross-tenant keçid) ──
+                //
+                // NƏ SINMIŞDI: şirkət seçicisi vendor Root-u BAŞQA şirkətin məlumatına
+                // tək bir siçan kliki ilə keçirirdi — heç bir təsdiq olmadan. Sistemdəki
+                // ən imtiyazlı keçid budur: açıq qalmış Root sessiyası olan maşına fiziki
+                // çıxışı olan hər kəs bütün müştərilərin məlumatını bir-bir gəzə bilərdi.
+                // `SetActingTenant` Root qapısı qoyur, LAKİN o, «kim» sualına cavab verir,
+                // «indi həqiqətən o adamdırmı» sualına yox.
+                //
+                // Seçimin LƏĞVİ (null) təsdiq tələb ETMİR: o, əhatəni daraldır, genişləndirmir.
+                if (option?.TenantId is Guid target && !RequireReauth(actor, "şirkət keçidi"))
+                {
+                    header.SelectedCompany = null;
+                    return;
+                }
+
                 actor.SetActingTenant(option?.TenantId);
+
+                // İmtiyazlı keçid AUDİTƏ düşür — kim, nə vaxt, hansı şirkətə.
+                _ = AuditCompanySwitchAsync(actor, option?.TenantId);
             }
             catch (Exception ex)
             {
@@ -3320,6 +3339,90 @@ public partial class App : Application
             else d.BeginInvoke(new Action(Sync));
         };
         Sync();
+    }
+
+    /// <summary>
+    /// İmtiyazlı əməliyyatdan ƏVVƏL şəxsiyyəti yenidən sübut etdirir.
+    ///
+    /// <para>
+    /// <b>İKİ şərt birlikdə tələb olunur:</b> parol düzgün OLMALI, <b>və</b> təsdiq edən
+    /// şəxs MƏHZ cari aktor olmalıdır. İkincisi olmasaydı, açıq Root sessiyasında istənilən
+    /// başqa etibarlı hesabla təsdiq vermək mümkün olardı — yəni qapı forma xatirinə olar,
+    /// heç nəyi qorumazdı.
+    /// </para>
+    ///
+    /// <para>
+    /// Yoxlama <c>IPasswordAuthenticator.LoginAsync</c> üzərindən gedir: yeni port metodu
+    /// icad edilmir və mövcud lockout/throttle təkrar-autentifikasiyaya da tətbiq olunur.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Sükutla «keç» YOXDUR:</b> servis tapılmasa, istisna atılsa və ya kimlik uyğun
+    /// gəlməsə — nəticə HƏMİŞƏ <c>false</c>-dur. Təhlükəsizlik qapısı nasazlıq halında
+    /// açılmamalıdır.
+    /// </para>
+    /// </summary>
+    private bool RequireReauth(ICurrentActorContext actor, string operationAz)
+    {
+        var auth = _host?.Services.GetService<KompasOS.Core.Interfaces.IPasswordAuthenticator>();
+        if (auth is null)
+        {
+            _logger?.LogError("REAUTH_NO_AUTHENTICATOR op={Op} — qapı BAĞLI sayılır.", operationAz);
+            return false;
+        }
+
+        var entered = Views.Shared.ReauthWindow.Prompt(
+            $"Davam etmək üçün ({operationAz}) şəxsiyyətinizi təsdiqləyin. "
+            + "Bu, başqa şirkətin məlumatına keçiddir və audit jurnalına yazılır.");
+
+        if (entered is null) return false;   // istifadəçi imtina etdi
+
+        try
+        {
+            var r = auth.LoginAsync(entered.Value.Username, entered.Value.Password)
+                        .GetAwaiter().GetResult();
+
+            var ok = r.Outcome == KompasOS.Core.Interfaces.PasswordLoginOutcome.Success
+                     && r.EmployeeId == actor.ActorId;
+
+            if (!ok)
+            {
+                _logger?.LogWarning(
+                    "REAUTH_FAILED op={Op} outcome={Outcome} sameActor={Same}",
+                    operationAz, r.Outcome, r.EmployeeId == actor.ActorId);
+            }
+
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "REAUTH_ERROR op={Op} — qapı BAĞLI sayılır.", operationAz);
+            return false;
+        }
+    }
+
+    /// <summary>Cross-tenant keçidi audit jurnalına yazır — uğursuzluq UI-ı dayandırmır.</summary>
+    private async System.Threading.Tasks.Task AuditCompanySwitchAsync(ICurrentActorContext actor, Guid? target)
+    {
+        try
+        {
+            var audit = _host?.Services.GetService<KompasOS.Core.UseCases.IAuditLog>();
+            if (audit is null) return;
+
+            var action = target is Guid t
+                ? $"vendor.company.switched:{t}"
+                : "vendor.company.cleared";
+
+            // Scope Root-dur (keçid yalnız vendor Root sessiyasında mümkündür) — audit
+            // sətri məhz o kanalda, cross-tenant görünürlüklə yazılmalıdır.
+            await audit.WriteAsync(action, actor.ActorId, actor.CurrentScope).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Keçid ARTIQ baş verib — auditin sınması onu geri qaytarmır. Ən azı jurnalda
+            // qalsın ki, boşluq görünsün.
+            _logger?.LogError(ex, "COMPANY_SWITCH_AUDIT_FAILED");
+        }
     }
 
     /// <summary>

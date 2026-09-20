@@ -1,0 +1,67 @@
+<Window x:Class="KompasOS.UI.Views.Shared.ReauthWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
+        Width="520" Height="400"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="Transparent"
+        Foreground="{DynamicResource Text.Primary}">
+    <!--
+      `ChoiceInputWindow` ilə EYNİ Liquid Glass naxışı: GlassPanel WRAPPER deyil, QARDAŞ
+      fon qatıdır — əks halda Body ContentPresenter iç-içə NameScope yaradır və `x:Name`
+      ilə adlandırılmış uşaqlar code-behind-dan görünmür.
+    -->
+    <Grid>
+        <!--
+          Scrim KLİKLƏ BAĞLANMIR (digər dialoqlardan FƏRQLİ olaraq).
+          Bu, təhlükəsizlik qapısıdır: təsadüfi klik onu «ləğv» kimi bağlasa, istifadəçi
+          keçidin baş verib-vermədiyini anlamaya bilər. Çıxış YALNIZ açıq düymə ilədir.
+        -->
+        <Rectangle Fill="#80000000" Cursor="Arrow" />
+        <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
+              MaxWidth="440" MinWidth="380"
+              Effect="{DynamicResource Shadow.Xl}">
+            <glass:GlassPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                              Padding="0" />
+            <StackPanel Margin="24">
+                <TextBlock Text="Şəxsiyyəti təsdiqləyin"
+                           FontSize="20" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Margin="0,0,0,12" />
+
+                <TextBlock x:Name="MessageText" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           Margin="0,0,0,16" />
+
+                <TextBlock Text="İstifadəçi adı" Margin="0,0,0,4"
+                           Foreground="{DynamicResource Text.Secondary}" />
+                <TextBox x:Name="UsernameBox" Margin="0,0,0,12"
+                         TextChanged="Input_Changed"
+                         Foreground="{DynamicResource Text.Primary}" />
+
+                <TextBlock Text="Parol" Margin="0,0,0,4"
+                           Foreground="{DynamicResource Text.Secondary}" />
+                <!-- PasswordBox QƏSDƏN: `Password` bağlanmır (WPF-də bağlama parolu
+                     yaddaşda açıq saxlayardı) — dəyər yalnız kod tərəfdən oxunur. -->
+                <PasswordBox x:Name="PasswordBox" Margin="0,0,0,8"
+                             PasswordChanged="Input_Changed"
+                             Foreground="{DynamicResource Text.Primary}" />
+
+                <TextBlock x:Name="ErrorText" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Status.Problem}"
+                           Visibility="Collapsed" Margin="0,4,0,0" />
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                    <Button x:Name="CancelButton" Content="Ləğv et" Style="{StaticResource Button.Ghost}"
+                            Margin="0,0,8,0" IsCancel="True" Click="Cancel_Click" />
+                    <Button x:Name="OkButton" Content="Təsdiqlə" Style="{StaticResource Button.Primary}"
+                            IsDefault="True" IsEnabled="False" Click="Ok_Click" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>
