@@ -76,34 +76,60 @@ postgresql://postgres.abcdefgh:PAROL@aws-0-eu-central-1.pooler.supabase.com:5432
 
 ### ADDIM 2 — Sxemi qurmaq (cədvəlləri yaratmaq)
 
-**Nə edirsən:** boş bazaya proqramın 111 cədvəlini, 86 funksiyasını və başlanğıc
-məlumatını (7 vəzifə, 64 icazə) yükləyirsən.
+> **✅ BU ADDIMI ATLAYA BİLƏRSƏN — proqram sxemi ÖZÜ qurur.**
+>
+> DSN-i **ADDIM 5**-də verən kimi tətbiq miqrasiyaları avtomatik icra edir. Aşağıdakı
+> əl ilə üsul yalnız **ehtiyat yoldur**: proqram hələ quraşdırılmayıbsa, sxemi
+> əvvəlcədən hazırlamaq istəyirsənsə, və ya avtomatik qurulma xəta verirsə.
+>
+> *(2026-09-20-dək qayda əksinə idi — operator faylları əl ilə yapışdırmalı idi. Səbəb
+> və qoruyucular üçün bax [§4 Verilənlər bazası](#4-verilənlər-bazası--miqrasiyalar).)*
 
-**Niyə:** bunsuz proqram açılır, amma «DB seed tam deyil» deyib dayanır.
+**Nə olur:** boş bazaya proqramın cədvəlləri, funksiyaları və başlanğıc məlumatı
+(7 vəzifə, 64 icazə, 176 defolt) yüklənir.
 
-1. Supabase panelində sol menyudan **SQL Editor** → **New query**.
-2. Kompüterində `C:\Program Files\KompasOS\migrations\` qovluğunu aç
-   (quraşdırmadan sonra; hələ quraşdırmamısansa repo-dakı `installer/migrations/`).
-3. Faylları **BU SIRA İLƏ** aç, məzmununu kopyala, SQL Editor-a yapışdır, **Run** bas:
+**Niyə lazımdır:** bunsuz proqram açılır, amma «DB seed tam deyil» deyib dayanır.
+
+#### Avtomatik (tövsiyə edilən)
+
+Heç nə etmə. **ADDIM 4 → ADDIM 5**-ə keç; DSN-i yazan kimi sxem qurulacaq və ekranda
+tətbiq olunan miqrasiyaların siyahısı görünəcək.
+
+#### Əl ilə (ehtiyat yolu)
+
+1. Supabase panelində **SQL Editor** → **New query**.
+2. `C:\Program Files\KompasOS\migrations\` qovluğunu aç (quraşdırmadan sonra; hələ
+   quraşdırmamısansa repo-dakı `installer/migrations/`).
+3. Faylları **AD SIRASI İLƏ** aç, məzmununu kopyala, yapışdır, **Run** bas:
 
 ```
-1) 00-base-schema.sql          ← ƏN BÖYÜK fayl (619 KB), 1–2 dəqiqə çəkir
-2) 000-rls-helpers.sql
-3) 001-late-arrival-fine.sql
-4) 002-announcement-date-range.sql
-5) 003-db-switch-and-reminders.sql
-6) 004-attendance-events.sql
-7) 005-vendor-license-chain.sql
+1)  00-base-schema.sql       ← ƏN BÖYÜK fayl, 1–2 dəqiqə. YALNIZ BOŞ bazada!
+2)  000-rls-helpers.sql      ← public.current_tenant_id() + current_is_master()
+3)  001-late-arrival-fine.sql
+4)  002-announcement-date-range.sql
+5)  003-db-switch-and-reminders.sql
+6)  004-attendance-events.sql
+7)  005-vendor-license-chain.sql
+8)  006-whats-new-targeting.sql
+9)  007-smtp-delivery.sql
+10) 008-rls-master-branch.sql
+11) 009-support-branch-channel.sql   ← filiallar arası söhbət
+12) 010-support-branch-pair-uniqueness.sql
 ```
 
-> **Sıra vacibdir.** 000 faylı 003-dən əvvəl getməsə, 003 özünü ləğv edir və heç bir
-> cədvəl yaranmır (qəsdən belədir — yarımçıq sxem məlumat sızmasına səbəb olardı).
+> **Sıra vacibdir.** `000` faylı `003`-dən əvvəl getməsə, `003` özünü ləğv edir.
+> `009` isə `000`-siz `42883: function public.current_is_master() does not exist`
+> ilə dayanır.
 
-4. Böyük fayl SQL Editor-a sığmasa, `psql` işlət (daha etibarlıdır):
+> ⚠️ **`00-base-schema.sql`-i YALNIZ BOŞ bazada işlət.** O, 86 funksiyanı
+> `CREATE OR REPLACE` edir və 104 policy-ni `DROP`/yenidən yaradır. Artıq işləyən
+> bazada bu, mövcud davranışı sükutla əvəz edər. (Avtomatik qurulma bunu özü yoxlayır
+> və doldurulmuş bazada həmin faylı atlayır — əl ilə işlədəndə qərar SƏNİNDİR.)
 
-```powershell
-psql "postgresql://postgres.xxx:PAROL@host:5432/postgres" -f 00-base-schema.sql
-```
+> ⚠️ **`009` iki hissədə işlədilməlidir.** Fayl `-- @@KOMPASOS-SPLIT@@` markeri ilə
+> bölünüb: Postgres yeni enum dəyərini onu əlavə edən tranzaksiyada işlətməyə icazə
+> vermir. Markerdən əvvəlki hissəni **Run**, sonra qalanını ayrıca **Run** et.
+> (Avtomatik qurulma və `--apply-migrations` bunu özü edir.)
 
 **Necə bilirsən ki, alındı:** SQL Editor-da bunu qaçır — hər üç rəqəm göstərilən kimi olmalıdır:
 
@@ -152,23 +178,45 @@ postgresql://kompasos_app:buraya-guclu-parol-yaz@aws-0-eu-central-1.pooler.supab
 
 ---
 
-### ADDIM 5 — Bazanı proqrama tanıtmaq
+### ADDIM 5 — Bazanı proqrama tanıtmaq (sxem BURADA qurulur)
 
-**Nə edirsən:** ADDIM 3-dəki bağlantı sətrini proqrama verirsən.
+**Nə edirsən:** ADDIM 3-dəki bağlantı sətrini proqrama verirsən. **Sxem də məhz burada
+avtomatik qurulur** — ayrıca addım yoxdur.
 
 1. Proqram açılanda **avtomatik** «Bərpa Ekranı» görünəcək (config yoxdur deyə).
    Görünmürsə: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> bas.
 2. **«Bağlantı quraşdırması»** kartına bağlantı sətrini yapışdır.
-3. **«Yoxla»** düyməsi — proqram özü sınayır. Gözlənilən cavab:
-   `✓ Bağlantı, sxem və seed qaydasındadır.`
-4. **«Saxla və davam et»**.
+3. **«Yoxla»** düyməsi — proqram özü sınayır (bu addım heç nə yazmır).
+4. **«Saxla və davam et»** — config yazılır, sonra miqrasiyalar icra olunur.
+
+Uğurlu halda diaqnostika panelində belə sətirlər görünür:
+
+```
+✓ Konfiqurasiya yazıldı.
+    Config yazıldı: C:\ProgramData\KompasOS\kompasos.config
+    Bağlantı hovuzu yeni DSN ilə yenidən quruldu.
+    TƏTBİQ OLUNDU  00-base-schema.sql
+    TƏTBİQ OLUNDU  000-rls-helpers.sql
+    …
+    Baza sxemi hazırdır — 13 yeni miqrasiya tətbiq olundu, 0 artıq mövcud idi.
+```
+
+> **✓ nişanı yalnız HƏR ŞEY keçəndə çıxır.** Config yazılıb, sxem qurulmayıbsa nişan
+> ✗ olur və səbəb ayrıca sətirdə təkrarlanır — «yazıldı» sözünü uğur kimi oxumaq olmaz.
 
 | Gördüyün mesaj | Mənası | Nə etməli |
 |---|---|---|
-| `✓ Bağlantı, sxem və seed qaydasındadır` | hər şey yaxşı | davam et |
-| `Bağlantı işləyir, lakin baza sxemi tətbiq olunmayıb` | ADDIM 2 buraxılıb | miqrasiyaları icra et |
+| `✓ Konfiqurasiya yazıldı` + miqrasiya siyahısı | hər şey hazırdır | ADDIM 6-ya keç |
+| `Baza BOŞ DEYİL — 00-base-schema.sql ATLANDI` | mövcud bazaya qoşulursan | **normaldır**, qoruyucudur |
+| `✗ … baza sxemi qurulmadı: …` | config var, sxem yox | səbəbi düzəlt, DSN-i təkrar tətbiq et |
+| `… hovuz yenidən qurulmadı — sxem TOXUNULMADI` | köhnə bağlantı qalıb | **proqramı yenidən başlat**, təkrar et |
+| `miqrasiya qovluğu tapılmadı` | natamam quraşdırma | `{app}\migrations` qovluğunu yoxla |
 | `İstifadəçi adı və ya parol səhvdir` | sətirdə səhv var | ADDIM 3-ü təkrar yoxla |
 | `Bağlantı qurulmadı` | internet/host problemi | şəbəkəni yoxla |
+
+> **Niyə «hovuz yenidən qurulmadı» halında sxem toxunulmur:** bağlantı hovuzu hələ
+> KÖHNƏ DSN-ə baxır, yəni DDL səhv bazaya — əvvəlki müştərinin bazasına — düşə bilərdi.
+> Şübhə halında heç nə etmirik; restart itkisizdir.
 
 ---
 
@@ -353,8 +401,47 @@ C:\ProgramData\KompasOS\logs\                    jurnallar
 
 ## 4. Verilənlər bazası — miqrasiyalar
 
-İki yol var: **`--apply-migrations`** (aşağıda, tövsiyə edilən) və ya
-**Supabase Dashboard → SQL Editor**-dan əl ilə. Hər iki halda **sıra məcburidir:**
+**Üç yol var:**
+
+| Yol | Nə vaxt | Sıra/bölmə idarəsi |
+|---|---|---|
+| **A. Avtomatik — DSN verəndə** *(defolt)* | adi quraşdırma | proqram özü |
+| **B. `--apply-migrations`** | operator aləti, CI, toplu iş | proqram özü |
+| **C. SQL Editor-dan əl ilə** | ehtiyat, audit, proqramsız mühit | **SƏNİN üzərinə düşür** |
+
+**Sıra hər üç halda məcburidir.**
+
+### A. Avtomatik — DSN verəndə (defolt)
+
+`kompasos.config`-ə DSN yazılan kimi tətbiq miqrasiyaları özü icra edir. Hər iki
+quraşdırma yolu eyni qıfdan keçir:
+
+- Bərpa ekranı → «Bağlantı quraşdırması» (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>)
+- `--onboard-config` (§5-B)
+
+Nəticə ekranda və `%ProgramData%\KompasOS\logs\` jurnalında görünür.
+
+**İki qoruyucu var — hər ikisi qəsdən:**
+
+1. **`00-base-schema.sql` yalnız BOŞ bazada işləyir.** Ölçü meyarı `kompasos`
+   sxemindəki cədvəl sayıdır (reyestr DEYİL — başqa quraşdırıcı ilə qurulmuş bazada
+   reyestr fərqli adlandırma daşıyır və «boş» kimi oxunardı). Doldurulmuş bazada fayl
+   atlanır, çünki o, 86 funksiyanı `CREATE OR REPLACE` edir və 104 policy-ni yenidən
+   yaradır — mövcud davranışın sükutla əvəzlənməsi olardı. Şübhə halında «boş deyil»
+   qəbul edilir.
+
+2. **Hovuz yeni DSN-ə baxmırsa heç nə edilmir.** Config yazıldıqdan sonra bağlantı
+   hovuzu yenidən qurulur; bu alınmasa DDL hələ KÖHNƏ bazaya — əvvəlki müştərinin
+   bazasına — düşə bilərdi. Belə halda əməliyyat dayanır və operator restart-a
+   yönləndirilir.
+
+**Uğursuzluq `Saved`-i aşağı salmır:** config yazılıb, yalnız sxem qurulmayıb. Səbəb
+`OnboardingApplyResult.SchemaError`-dadır və ekranda ✗ nişanı ilə göstərilir. İkisini
+birləşdirsəydik, operator düzgün DSN-i təkrar-təkrar yazardı.
+
+> *Əvvəllər (2026-09-20-dək) qayda «tətbiq öz-özünə DDL icra ETMİR» idi. Nəticədə
+> müştəri DSN-i verirdi, config yazılırdı, proqram isə boş bazada açılıb heç kimi login
+> edə bilmirdi və səbəb heç yerdə görünmürdü — satış yolunun ən böyük maneəsi.*
 
 > **Boş bazada birinci fayl `00-base-schema.sql`-dir** — məhsulun bütün sxemini o yaradır.
 > Adı qəsdən bir sıfırla başlayır: ordinal sıralamada `'-'` (45) < `'0'` (48), yəni
@@ -374,8 +461,13 @@ C:\ProgramData\KompasOS\logs\                    jurnallar
 | 3 | `installer/migrations/003-db-switch-and-reminders.sql` | `db_endpoints`, `read_only_flags`, `offline_buffer`, `payment_reminders_log`, `public_holidays` |
 | 4 | `installer/migrations/004-attendance-events.sql` | `attendance_events` — **kiosk davamiyyət hadisələrinin hədəf cədvəli** |
 | 5 | `installer/migrations/005-vendor-license-chain.sql` | **Lisenziya zənciri** — 9 vendor cədvəli (abunəlik, kill-switch, telemetriya, Master kimliyi) + müştəri bazasının şifrəli ünvanı və çatdırılma növbəsi |
+| 6 | `installer/migrations/006-whats-new-targeting.sql` | «Nə yenilik var» — rol üzrə hədəfləmə (`target_roles`), `whats_new_dismissals` |
+| 7 | `installer/migrations/007-smtp-delivery.sql` | `smtp_config` — ödəniş xatırlatmalarının e-poçt kanalı (şifrəli parol) |
+| 8 | `installer/migrations/008-rls-master-branch.sql` | **Master kanalı** — hər RLS siyasətinə `OR public.current_is_master()` qolu əlavə edir. Siyasəti sabit mətnlə ƏVƏZ ETMİR: mövcud ifadəni kataloqdan oxuyub `(<mövcud>) OR …` kimi yenidən qurur, yəni ad, rol, komanda və şərt qorunur — **ciddi superset** |
+| 9 | `installer/migrations/009-support-branch-channel.sql` | **Filiallar arası söhbət** — `BRANCH` enum dəyəri, `from_store_id`/`to_store_id`, `support_participants`, görünürlük siyasətləri |
+| 10 | `installer/migrations/010-support-branch-pair-uniqueness.sql` | Filial yarışının qapağı — `uq_support_branch_open_pair` qismən unikal indeksi (eyni cütlük üçün BİR açıq danışıq) |
 
-### Bir əmrlə tətbiq et (tövsiyə edilən)
+### B. Bir əmrlə tətbiq et (operator aləti)
 
 ```powershell
 & "C:\Program Files\KompasOS\KompasOS.UI.exe" --apply-migrations
@@ -392,9 +484,19 @@ istənilən sayda təhlükəsiz təkrarlana bilər. Nəticə:
 Şərt: `kompasos.config` artıq qurulmuş olmalıdır (§5) — DSN oradan oxunur.
 Başqa qovluqdan işlətmək üçün: `--apply-migrations --migrations-dir "D:\yol"`.
 
-> `001` iki hissədir və icraçı onu `-- @@KOMPASOS-SPLIT@@` markerinə görə avtomatik
-> ayırır (`ALTER TYPE … ADD VALUE` ilə əlavə edilən enum dəyəri eyni transaksiyada
-> istifadə edilə bilmir). Əl ilə icra edəndə marker sadəcə şərhdir.
+> **`001` və `009` iki hissədir** və icraçı onları `-- @@KOMPASOS-SPLIT@@` markerinə görə
+> avtomatik ayırır (`ALTER TYPE … ADD VALUE` ilə əlavə edilən enum dəyəri eyni
+> transaksiyada istifadə edilə bilmir).
+> ⚠️ **Əl ilə icra edəndə marker sadəcə şərhdir** — faylı bütöv yapışdırsan
+> `unsafe use of new value of enum type` ilə sınacaq. Hissələri AYRI **Run** et.
+
+> **Yalnız filial söhbətini işə salmaq üçün** (000 → 009 → 010) hazır skript var:
+> ```powershell
+> powershell -ExecutionPolicy Bypass -File "installer\apply-branch-chat.ps1"
+> ```
+> Üç faylı müvəqqəti qovluğa yığıb sıra ilə tətbiq edir. `.exe` WinExe olduğu üçün
+> konsola heç nə yazmır — skript log-un tarix möhürünü müqayisə edib prosesin
+> həqiqətən başladığını yoxlayır və başlamayıbsa açıq xəta verir.
 
 Köməkçi: `003-diagnose.sql` — 003-ün tətbiq olunub-olunmadığını yoxlayır (DDL yazmır).
 İcraçı onu **qəsdən atlayır** (adında `-diagnose` var) — diaqnostikadır, miqrasiya deyil.
@@ -441,7 +543,9 @@ qalır və artıq mövcud cədvəl əbədi «yoxdur» kimi sənədlənmiş olur.
 
 ## 5. Konfiqurasiya — `kompasos.config`
 
-Bu fayl olmadan proqram heç nə edə bilmir. **İki yol var:**
+Bu fayl olmadan proqram heç nə edə bilmir. **İki yol var** — hər ikisi EYNİ servisdən
+(`OnboardingConfigService`) keçir, yəni nəticə eynidir: config yazılır, bağlantı hovuzu
+yenilənir və **baza sxemi avtomatik qurulur** (§4-A).
 
 ### A) Proqramın içindən — Bərpa ekranı (tövsiyə edilən)
 
@@ -450,8 +554,13 @@ AVTOMATİK açılır) → **«Bağlantı quraşdırması»** kartı:
 
 1. Postgres bağlantı sətrini yaz.
 2. **«Yoxla»** — bağlantı, sxem və seed sınanılır. Yoxlanılmamış sətir YAZILMIR.
-3. **«Saxla və davam et»** — config yazılır, hovuz yenilənir, növbəti ekran açılır
-   (tenant yoxdursa sihirbaz, varsa Login).
+   Bu addım bazaya **heç nə yazmır** (birbaşa bağlantı açır, hovuza toxunmur).
+3. **«Saxla və davam et»** — config yazılır, hovuz yenilənir, **miqrasiyalar tətbiq
+   olunur**, sonra növbəti ekran açılır (tenant yoxdursa sihirbaz, varsa Login).
+
+> ✓ nişanı yalnız config **və** sxem — hər ikisi keçəndə çıxır. Config yazılıb, sxem
+> qurulmayıbsa nişan ✗ olur, mesaj səbəbi deyir və ayrıca xəbərdarlıq sətri əlavə
+> olunur. «Konfiqurasiya yazıldı» sözünü tək başına uğur kimi oxumaq olmaz.
 
 > **Panel yalnız sistem sınıq olanda açılır** — config yoxdur, DSN yoxdur, bağlantı
 > alınmır və ya TenantId təyin edilməyib. Sağlam quraşdırmada bağlıdır və səbəbi
@@ -477,6 +586,30 @@ Remove-Item Env:KOMPASOS_ONBOARD_*
 ```
 
 Nəticə jurnalı: `%ProgramData%\KompasOS\onboard.log`
+
+Bu rejim də sxemi avtomatik qurur (§4-A) — quraşdırıcının çağırdığı yol məhz budur.
+
+### Köhnə (Python dövrü) bazaya qoşulursan?
+
+Bu repo-dan ƏVVƏLKİ quraşdırıcı ilə qurulmuş bazalarda `kompasos.license_tenants`
+üzərində onlarla seed trigger-i var və həmin funksiyalarda **`SET search_path` bəndi
+yoxdur** — gövdələri isə cədvəllərə sxemsiz müraciət edir. Supabase pooler-də sessiyanın
+defolt `search_path`-ı `"$user", public`-dir, yəni `kompasos` orada YOXDUR. Nəticədə
+İlk-Quraşdırma sihirbazı belə dayanırdı:
+
+```
+42P01: relation "system_limits" does not exist
+```
+
+**Həll edilib, əlavə addım tələb olunmur:** tətbiq artıq hər sessiyada
+`search_path = kompasos, public` qurur (GUC-larla eyni çağırışda). Bu, həmin köhnə
+funksiyaların hamısını eyni anda düzəldir. Tətbiqin öz SQL-i 100% sxem-kvalifikasiyalı
+olduğu üçün dəyişiklik başqa heç nəyə toxunmur.
+
+> Bazanın hansı quraşdırıcı ilə qurulduğunu belə bilirsən:
+> `SELECT filename FROM kompasos.schema_migrations ORDER BY 1;`
+> Adlar `001_username_auth.sql` formasındadırsa — Python dövrü; `000-rls-helpers.sql`
+> formasındadırsa — bu repo.
 
 **Rejim nə edir:**
 - DSN verilibsə **əvvəlcə YOXLAYIR** (bağlantı + sxem + seed) və nəticəni jurnala yazır.
