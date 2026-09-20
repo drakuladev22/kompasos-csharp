@@ -125,6 +125,51 @@ public class OnboardingSchemaProvisionTests : IDisposable
         Assert.Null(r.SchemaError);
     }
 
+    // ─────────────── köhnəlmiş hovuz (ən təhlükəli hal) ───────────────
+
+    [Fact]
+    public async Task Hovuz_yenilenmese_sxeme_TOXUNULMUR()
+    {
+        // NƏ OLARDI: operator DSN-i YENİ müştəri bazasına dəyişir, hovuzun yenilənməsi
+        // sınır, biz isə davam edib miqrasiyaları HƏLƏ AÇIQ olan KÖHNƏ bağlantı üzərindən
+        // icra edirik — DDL ƏVVƏLKİ müştərinin bazasına düşür. Heç bir tərəf xəta almır,
+        // iki baza da dəyişir və səbəb aylar sonra üzə çıxardı.
+        var mgr = new ConfigManager(_configPath, LegacyPassword, _keyPath);
+        var svc = new OnboardingConfigService(
+            mgr,
+            dataSource: new ThrowingDataSourceProvider(),
+            log: null,
+            migrations: new SqlMigrationRunner(mgr, Microsoft.Extensions.Logging.Abstractions
+                .NullLogger<SqlMigrationRunner>.Instance),
+            migrationsDirectory: RealMigrationsDirectory());
+
+        var r = await svc.ApplyAsync(new OnboardingRequest(PostgresDsn: Dsn(), TenantId: Guid.NewGuid()));
+
+        Assert.True(r.Saved, "Config yazılmalıdır — problem yalnız hovuzdadır.");
+        Assert.Equal(0, r.SchemaMigrationsApplied);
+        Assert.NotNull(r.SchemaError);
+        Assert.Contains("köhnə bazaya", r.SchemaError!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Yenidən qurulması HƏMİŞƏ sınan hovuz — «köhnə DSN-ə baxan» halı modelləşdirir.</summary>
+    private sealed class ThrowingDataSourceProvider : INpgsqlDataSourceProvider
+    {
+        public Task<Npgsql.NpgsqlDataSource?> GetAsync(System.Threading.CancellationToken ct = default) =>
+            Task.FromResult<Npgsql.NpgsqlDataSource?>(null);
+
+        public Task<Npgsql.NpgsqlDataSource> RequireAsync(System.Threading.CancellationToken ct = default) =>
+            throw new InvalidOperationException("test");
+
+        public Task<Npgsql.NpgsqlDataSource?> ReloadAsync(System.Threading.CancellationToken ct = default) =>
+            throw new InvalidOperationException("hovuz yenidən qurula bilmədi (test)");
+
+        public void Invalidate() { }
+
+        public int ActiveDataSourceCount => 0;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     // ─────────────── struktur zəmanət ───────────────
 
     [Fact]
@@ -159,6 +204,13 @@ public class OnboardingSchemaProvisionTests : IDisposable
 
     /// <summary>Qoşulmayan, lakin FORMA baxımından düzgün DSN — heç bir şəbəkə gedişi gözlənilmir.</summary>
     private static string Dsn() => "postgresql://u:p@127.0.0.1:1/postgres";
+
+    /// <summary>
+    /// Repodakı HƏQİQİ miqrasiya qovluğu — «qovluq yoxdur» qapısı testi yolundan
+    /// çıxarmasın deyə lazımdır (yoxlanan şey hovuz qapısıdır, qovluq deyil).
+    /// </summary>
+    private static string RealMigrationsDirectory() =>
+        Path.Combine(RepoRoot(), "installer", "migrations");
 
     private static string RepoRoot()
     {

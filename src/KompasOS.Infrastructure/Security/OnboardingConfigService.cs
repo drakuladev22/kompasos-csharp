@@ -292,8 +292,28 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
     }
 
     private async Task<(int Applied, string? Error)> ProvisionSchemaAsync(
-        KompasConfig config, List<string> details, CancellationToken ct)
+        KompasConfig config, bool poolPointsAtNewDsn, List<string> details, CancellationToken ct)
     {
+        // ── ƏN VACİB QAPI: hovuz KÖHNƏ DSN-ə baxırsa DDL İCRA EDİLMİR ──
+        //
+        // NƏ OLARDI: operator DSN-i YENİ müştəri bazasına dəyişir, hovuzun yenilənməsi
+        // sınır (şəbəkə, pooler limiti, kilid), biz isə davam edib miqrasiyaları HƏLƏ
+        // AÇIQ olan KÖHNƏ bağlantı üzərindən icra edirik — yəni DDL ƏVVƏLKİ müştərinin
+        // bazasına düşür. Sxem yazısı «uğurlu» görünər, hədəf baza isə toxunulmamış qalar.
+        //
+        // Bu, sükutlu deyil, GÖRÜNMƏZ zərərdir: heç bir tərəf xəta almır, iki baza da
+        // dəyişir və səbəb yalnız aylar sonra üzə çıxardı. Ona görə şübhə halında HEÇ NƏ
+        // etmirik — operator restart edib təkrar cəhd edir, itki sıfırdır.
+        if (!poolPointsAtNewDsn)
+        {
+            const string reason =
+                "bağlantı hovuzu yeni DSN ilə yenidən qurulmadı — sxem TOXUNULMADI "
+                + "(DDL köhnə bazaya düşə bilərdi). Proqramı yenidən başladıb təkrar tətbiq edin.";
+            details.Add($"XƏTA: {reason}");
+            _log.LogError("ONBOARD_SCHEMA_SKIPPED_STALE_POOL");
+            return (0, reason);
+        }
+
         if (_migrations is null)
         {
             details.Add("Sxem avtomatik qurulmadı — miqrasiya runner-i qoşulmayıb (köhnə çağırış yolu).");
@@ -336,8 +356,13 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
             if (!baseSchemaAllowed)
             {
                 exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { BaseSchemaFileName };
-                details.Add($"Baza BOŞ DEYİL — `{BaseSchemaFileName}` ATLANDI (mövcud funksiya/policy-lər "
-                            + "qorunur). Yalnız artımlı miqrasiyalar tətbiq olunur.");
+
+                // Mesaj YALNIZ fayl həqiqətən mövcuddursa verilir: qovluqda onsuz da
+                // olmayan faylı «atladıq» demək operatoru yanlış izə salardı (o, baza
+                // sxeminin qəsdən kənarda saxlandığını düşünərdi).
+                if (File.Exists(Path.Combine(_migrationsDirectory, BaseSchemaFileName)))
+                    details.Add($"Baza BOŞ DEYİL — `{BaseSchemaFileName}` ATLANDI (mövcud funksiya/policy-lər "
+                                + "qorunur). Yalnız artımlı miqrasiyalar tətbiq olunur.");
             }
 
             var results = await _migrations.ApplyAllAsync(_migrationsDirectory, ct, exclude)
@@ -458,6 +483,7 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
             details.Add($"Config yazıldı: {_config.ConfigFilePath}");
 
             // Hovuzu yenidən qur — əks halda yeni DSN yalnız restart-dan sonra qüvvəyə minər.
+            var poolPointsAtNewDsn = true;
             if (_dataSource is not null)
             {
                 try
@@ -469,6 +495,10 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
                 {
                     // Yazı UĞURLU oldu — hovuzun yenilənməməsi yalnız «restart lazımdır»
                     // deməkdir, ona görə bu istisna yuxarı buraxılmır.
+                    //
+                    // LAKİN sxem qurulması ARTIQ BURAXILA BİLMƏZ (bax aşağıda): hovuz hələ
+                    // KÖHNƏ DSN-ə baxır, yəni DDL səhv bazaya gedərdi.
+                    poolPointsAtNewDsn = false;
                     details.Add($"Hovuz yenilənmədi ({ex.GetType().Name}) — proqramı yenidən başladın.");
                     _log.LogWarning("ONBOARD_POOL_RELOAD_FAILED type={Type}", ex.GetType().Name);
                 }
@@ -487,8 +517,8 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
             // NİYƏ UĞURSUZLUQ `Saved`-i AŞAĞI SALMIR: config həqiqətən yazıldı. İkisini bir
             // bayraqda birləşdirsəydik, istifadəçi «DSN səhvdir» qənaətinə gələr və düzgün
             // DSN-i təkrar-təkrar yazardı. Səbəb ayrıca `SchemaError` sahəsindədir.
-            var (migrationsApplied, schemaError) = await ProvisionSchemaAsync(config, details, ct)
-                .ConfigureAwait(false);
+            var (migrationsApplied, schemaError) =
+                await ProvisionSchemaAsync(config, poolPointsAtNewDsn, details, ct).ConfigureAwait(false);
 
             var tenantMissing = config.TenantId is null;
             if (tenantMissing)
