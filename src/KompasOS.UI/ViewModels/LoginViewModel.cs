@@ -94,7 +94,8 @@ public partial class LoginViewModel : ObservableObject
             switch (r.Outcome)
             {
                 case PasswordLoginOutcome.Success:
-                    if (!await ApplyAuthenticatedActorAsync(r).ConfigureAwait(true))
+                    var actor = await ApplyAuthenticatedActorAsync(r).ConfigureAwait(true);
+                    if (actor is null)
                     {
                         // Hesab konfiqurasiyası yarımçıqdır (məs. mağazaya bağlı rol üçün
                         // store_id NULL) — fail-closed: sessiya açılmır.
@@ -106,7 +107,14 @@ public partial class LoginViewModel : ObservableObject
                     _log.LogInformation("Login uğurlu: {User} rol={Role}", r.Username, r.Role);
                     StatusMessage = "Uğurlu — səhifəyə keçid…";
                     Password = string.Empty;
+
+                    // EKRAN KEÇİDİ ƏVVƏL. Aralarında I/O OLMAMALIDIR: shell artıq açıqdır,
+                    // burada gözlənilən hər milisaniyə istifadəçiyə «panellər açıldı, amma
+                    // login ekranı qaldı» kimi görünür (bax `StartSessionAsync` izahı).
                     RouteAfterLogin(r.Role);
+
+                    // Sessiya SONRA — ekran artıq düzgündür, bu gözləmə görünmür.
+                    await StartSessionAsync(actor).ConfigureAwait(true);
                     break;
 
                 case PasswordLoginOutcome.InvalidCredentials:
@@ -222,7 +230,8 @@ public partial class LoginViewModel : ObservableObject
             return;
         }
 
-        if (!await ApplyAuthenticatedActorAsync(again).ConfigureAwait(true))
+        var actor = await ApplyAuthenticatedActorAsync(again).ConfigureAwait(true);
+        if (actor is null)
         {
             StatusMessage = "Hesab konfiqurasiyası yarımçıqdır. HR-la əlaqə saxlayın.";
             IsInvalid = true;
@@ -234,7 +243,12 @@ public partial class LoginViewModel : ObservableObject
             again.Username, again.Role);
         StatusMessage = "Uğurlu — səhifəyə keçid…";
         Password = string.Empty;
+
+        // Adi giriş yolu ilə EYNİ sıra: əvvəl ekran, sonra sessiya. İki yolun sırası
+        // fərqli olsaydı, qüsur yalnız şifrə sıfırlanmış hesablarda qayıdardı — yəni
+        // nadir və izahı çətin hal kimi.
         RouteAfterLogin(again.Role);
+        await StartSessionAsync(actor).ConfigureAwait(true);
     }
 
     /// <summary>Mağazaya bağlı olmalı olan rollar — bunlar üçün <c>store_id</c> NULL ola bilməz.</summary>
@@ -242,11 +256,22 @@ public partial class LoginViewModel : ObservableObject
         role is SystemRole.Seller or SystemRole.CameraOperator or SystemRole.StoreManager;
 
     /// <summary>
-    /// Aktor kontekstini qurur. <c>false</c> qaytarırsa login rədd edilməlidir.
+    /// Autentifikasiya olunmuş aktorun kimliyi — sessiya başlatmaq üçün çağırana qaytarılır.
+    /// <para>
+    /// Ayrıca tip lazımdır, çünki sessiya başlatma artıq BU metodun içində deyil
+    /// (bax <see cref="StartSessionAsync"/> izahı), çağıran isə <c>empId</c> və
+    /// <c>tenantScope</c>-u yenidən hesablamamalıdır — təkrar hesablama iki
+    /// implementasiya deməkdir və biri gec-tez digərindən geri qalar.
+    /// </para>
     /// </summary>
-    private async Task<bool> ApplyAuthenticatedActorAsync(PasswordLoginResult r)
+    private sealed record AuthenticatedActor(Guid EmployeeId, TenantScope Scope, SystemRole Role);
+
+    /// <summary>
+    /// Aktor kontekstini qurur. <c>null</c> qaytarırsa login rədd edilməlidir.
+    /// </summary>
+    private async Task<AuthenticatedActor?> ApplyAuthenticatedActorAsync(PasswordLoginResult r)
     {
-        if (r.EmployeeId is not Guid empId) return false;
+        if (r.EmployeeId is not Guid empId) return null;
         var tenantScope = r.TenantId is Guid tId
             ? TenantScope.Create(tId)
             : _actor.CurrentScope;
@@ -262,7 +287,7 @@ public partial class LoginViewModel : ObservableObject
             _log.LogError(
                 "LOGIN_REJECTED_NO_STORE employee={Emp} role={Role} — mağazaya bağlı rol üçün store_id NULL-dur.",
                 empId, r.Role);
-            return false;
+            return null;
         }
 
         var storeScope = r.Role switch
@@ -295,7 +320,7 @@ public partial class LoginViewModel : ObservableObject
         {
             _log.LogError(ex,
                 "LOGIN_REJECTED_OVERRIDES_UNAVAILABLE employee={Emp} — fərdi icazələr oxunmadı.", empId);
-            return false;
+            return null;
         }
 
         // ⚠ SIRA VACİBDİR: override-lar `SetAuthenticatedActor`-dan ƏVVƏL qurulur.
@@ -306,35 +331,65 @@ public partial class LoginViewModel : ObservableObject
         _actor.SetOverrides(overrides.Granted, overrides.Denied);
         _actor.SetAuthenticatedActor(empId, r.Role, tenantScope, storeScope);
 
-        // Y-06 — SEC-011 sessiyası. ⚠ SIRA: `SetAuthenticatedActor`-dan SONRA, çünki
-        // `PersistentSessionManager` sətri tapmaq üçün `IAmbientTenantContext`-dən aktiv
-        // kirayəçini oxuyur — o isə məhz aktor kontekstindən qidalanır.
-        //
-        // Sessiya yaradıla bilməsə login RƏDD EDİLMİR: istifadəçi doğru kimlik göstərib.
-        // Lakin hal SÜKUTLA keçmir — istifadəçi müddət nəzarətinin işləmədiyini görür,
-        // çünki əks halda «sessiyam bitmir» qüsuru heç vaxt üzə çıxmazdı.
-        if (_sessions is not null)
-        {
-            try
-            {
-                var profile = r.Role == SystemRole.CameraOperator
-                    ? SessionProfile.CameraDashboard
-                    : SessionProfile.AdminPanel;
-                await _sessions.StartAsync(tenantScope.TenantId, empId, profile).ConfigureAwait(true);
-            }
-            catch (Exception ex)
-            {
-                _log.LogError(ex, "SESSION_START_FAILED employee={Emp} — müddət nəzarəti aktiv deyil.", empId);
-                _snackbar?.Enqueue("Diqqət: sessiya müddəti nəzarəti işə düşmədi (bax jurnal).");
-            }
-        }
-
         if (!overrides.IsEmpty)
             _log.LogInformation(
                 "LOGIN_OVERRIDES employee={Emp} granted={Granted} denied={Denied}",
                 empId, overrides.Granted.Count, overrides.Denied.Count);
 
-        return true;
+        // SESSİYA BAŞLATMA BURADA DEYİL — bax `StartSessionAsync`. Bu metod
+        // `SetAuthenticatedActor`-dan SONRA HEÇ BİR I/O etməməlidir.
+        return new AuthenticatedActor(empId, tenantScope, r.Role);
+    }
+
+    /// <summary>
+    /// Y-06 — SEC-011 sessiyası.
+    ///
+    /// <para>
+    /// <b>⚠ SIRA (dəyişdi):</b> əvvəl bu blok <see cref="ApplyAuthenticatedActorAsync"/>-in
+    /// İÇİNDƏ, <c>SetAuthenticatedActor</c> ilə <see cref="RouteAfterLogin"/> ARASINDA idi.
+    /// Nəticə istifadəçinin gördüyü ən inadkar qüsur oldu:
+    /// </para>
+    /// <list type="number">
+    ///   <item><c>SetAuthenticatedActor</c> → <c>AuthChanged</c> → shell (header + yan menyu)
+    ///         DƏRHAL açılır;</item>
+    ///   <item>sonra bu DB yazısı <c>await</c> edilir — Supabase pooler-i yavaş olanda
+    ///         onlarla saniyə çəkir (canlı jurnalda giriş ilə növbəti sətir arasında
+    ///         <b>28 saniyə</b> ölçüldü);</item>
+    ///   <item><see cref="RouteAfterLogin"/> YALNIZ ondan sonra işləyir.</item>
+    /// </list>
+    /// <para>
+    /// Yəni bütün həmin müddət ərzində panellər açıq, mərkəzdə isə HƏLƏ DƏ giriş formu
+    /// görünürdü. Bu, naviqasiya qüsuru DEYİL — GÖZLƏMƏ idi; ona görə əvvəlki
+    /// «marşrut qapısı» düzəlişi simptoma toxunmadı. Eyni gözləmə «əsas ekran gec açılır»
+    /// şikayətinin də özüdür.
+    /// </para>
+    /// <para>
+    /// <b>İndiki sıra:</b> autentifikasiya → shell + EKRAN KEÇİDİ → sessiya. Sessiya hələ
+    /// də <c>SetAuthenticatedActor</c>-dan sonradır (<c>PersistentSessionManager</c> aktiv
+    /// kirayəçini aktor kontekstindən oxuyur), lakin artıq ekranın ARXASINDADIR.
+    /// </para>
+    /// <para>
+    /// Sessiya yaradıla bilməsə login RƏDD EDİLMİR: istifadəçi doğru kimlik göstərib.
+    /// Lakin hal SÜKUTLA keçmir — əks halda «sessiyam bitmir» qüsuru heç vaxt üzə çıxmazdı.
+    /// </para>
+    /// </summary>
+    private async Task StartSessionAsync(AuthenticatedActor actor)
+    {
+        if (_sessions is null) return;
+
+        try
+        {
+            var profile = actor.Role == SystemRole.CameraOperator
+                ? SessionProfile.CameraDashboard
+                : SessionProfile.AdminPanel;
+            await _sessions.StartAsync(actor.Scope.TenantId, actor.EmployeeId, profile).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "SESSION_START_FAILED employee={Emp} — müddət nəzarəti aktiv deyil.",
+                actor.EmployeeId);
+            _snackbar?.Enqueue("Diqqət: sessiya müddəti nəzarəti işə düşmədi (bax jurnal).");
+        }
     }
 
     private void RouteAfterLogin(SystemRole role)
