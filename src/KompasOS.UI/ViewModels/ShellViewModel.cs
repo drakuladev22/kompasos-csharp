@@ -565,6 +565,17 @@ public partial class ShellViewModel : ObservableObject
         var route = CurrentRoute;
         if (string.IsNullOrEmpty(route)) return;
 
+        // GİRİŞ FORMU YENİDƏN YÜKLƏNMİR. Login axını hələ marşrut qurmamış ola bilər
+        // (`CurrentRoute` hələ «login»-dir) və bu anda ikinci `AuthChanged` gəlsəydi —
+        // məsələn şirkət təyin olunanda — ekran header/sidebar açıq halda GİRİŞ FORMUNU
+        // yenidən çəkirdi. `CurrentView = null` isə vəziyyəti daha da pisləşdirirdi:
+        // eyni nüsxə yenidən mənimsədilir, `Loaded` işə düşür, forma sıfırlanır.
+        //
+        // İkinci qat `NavigationService`-dədir (bax `IsPreAuthOnlyRoute`) — burada da
+        // dayandırılır ki, `CurrentView = null` heç olmasa icra edilməsin və ekran
+        // bir anlıq boşalmasın.
+        if (string.Equals(route, "login", StringComparison.OrdinalIgnoreCase)) return;
+
         CurrentView = null;
         _nav.NavigateTo(route);
     }

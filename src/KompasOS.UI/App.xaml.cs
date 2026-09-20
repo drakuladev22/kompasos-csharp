@@ -1784,6 +1784,14 @@ public partial class App : Application
             nav.NavigateTo("login");
         }
 
+        // Açıq sessiya varkən giriş formuna keçid cəhdi SÜKUTLA udulmur: naviqasiya onu
+        // bloklayır, səbəb isə yalnız jurnalda görünə bilər — çağıranın qüsurudur.
+        nav.LoginWhileAuthenticatedBlocked += (_, route) =>
+            _logger.LogWarning(
+                "NAV_LOGIN_BLOCKED route={Route} current={Current} — sessiya açıqdır, "
+                + "giriş formu göstərilmədi (çağıran səhv marşrut istəyib).",
+                route, nav.CurrentRoute ?? "-");
+
         WireSessionTimeout(actor, nav, snackbar);
         WireLicenseGate(nav, snackbar);
 
@@ -1997,6 +2005,9 @@ public partial class App : Application
             return;
         }
 
+        // Blok açılanda hara qayıtmaq lazım olduğunu bilmək üçün sessiya vəziyyəti lazımdır.
+        var actor = _host!.Services.GetRequiredService<KompasOS.UI.Services.ICurrentActorContext>();
+
         // Bloklamadan ƏVVƏLKİ marşrut yadda saxlanılır ki, lisenziya bərpa olunanda
         // istifadəçi məhz işlədiyi ekrana qayıtsın, «login»-ə atılmasın.
         string? routeBeforeBlock = null;
@@ -2022,7 +2033,12 @@ public partial class App : Application
                     {
                         _logger.LogInformation("LICENSE_BLOCK_RELEASED — {Text}", gate.StatusText);
                         snackbar.Enqueue("Lisenziya yenidən aktivdir.");
-                        nav.NavigateTo(routeBeforeBlock ?? "login");
+                        // Sessiya açıqdırsa «login» yanlış geri-dönüş nöqtəsidir: giriş
+                        // formu açıq shell-in içində görünərdi. `profile` hər autentifikasiya
+                        // olunmuş aktor üçün əlçatandır — ən aşağı tələbli ekran.
+                        var back = routeBeforeBlock
+                            ?? (actor.IsAuthenticated ? "profile" : "login");
+                        nav.NavigateTo(back);
                         routeBeforeBlock = null;
                     }
                 }

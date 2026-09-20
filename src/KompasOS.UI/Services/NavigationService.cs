@@ -37,6 +37,16 @@ public sealed class NavigationService : INavigationService
     public string? CurrentRoute { get; private set; }
     public event EventHandler? Navigated;
 
+    /// <summary>
+    /// Açıq sessiya varkən giriş formuna keçid cəhdi bloklandı.
+    /// <para>
+    /// Sükutla udulmur: bu, çağıranın qüsurudur və jurnalda görünməlidir. Hadisə kimi
+    /// verilir ki, <c>NavigationService</c>-in <c>ILogger</c> asılılığı yaranmasın —
+    /// sinif hazırda yalnız DI konteyneri, aktor və snackbar bilir.
+    /// </para>
+    /// </summary>
+    public event EventHandler<string>? LoginWhileAuthenticatedBlocked;
+
     public void Register(string route, Type viewType)
     {
         var policy = DefaultPreAuthRoutes.Contains(route)
@@ -72,10 +82,41 @@ public sealed class NavigationService : INavigationService
         SetCurrent(view, target.Name);
     }
 
+    /// <summary>
+    /// Giriş formu yalnız sessiya YOXKƏN mənalıdır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>login</c> marşrutu <see cref="RouteAccessPolicy.PreAuth"/>-dur və
+    /// <see cref="CanAccess"/> pre-auth marşrutlara ŞƏRTSİZ icazə verirdi — yəni artıq daxil
+    /// olmuş istifadəçi üçün də. Nəticə: header və yan menyu açıq qalır (<c>IsShellVisible</c>
+    /// <c>true</c>-dur), mərkəzdəki <c>ContentControl</c>-da isə yenidən GİRİŞ FORMU görünür.
+    /// İstifadəçi «daxil oldum, panellər açıldı, amma login ekranı hələ də durur» görür.
+    /// </para>
+    /// <para>
+    /// Bir neçə yol buraya aparırdı (şirkət dəyişəndə ekranın yenidən yüklənməsi, lisenziya
+    /// blokunun açılması). Hər çağıranı ayrıca düzəltmək kifayət deyil — növbəti yeni çağırış
+    /// eyni tələyə düşərdi. Ona görə qapı BURADA, tək nöqtədə qoyulur.
+    /// </para>
+    /// <para>
+    /// Çıxış axınları təsirlənmir: onların hamısı əvvəl <c>SignOut()</c> çağırır, yəni bu
+    /// nöqtəyə çatanda sessiya artıq yoxdur.
+    /// </para>
+    /// </summary>
+    private static bool IsPreAuthOnlyRoute(string route) =>
+        string.Equals(route, "login", StringComparison.OrdinalIgnoreCase);
+
     public void NavigateTo(string route)
     {
         if (!_routes.TryGetValue(route, out var entry))
             throw new InvalidOperationException($"Naməlum route: {route}");
+
+        if (IsPreAuthOnlyRoute(route) && _actor.IsAuthenticated)
+        {
+            // Cari ekran OLDUĞU KİMİ qalır — giriş formunu açıq sessiyanın üstündə
+            // göstərmək istifadəçini proqramın sınıq olduğuna inandırır.
+            LoginWhileAuthenticatedBlocked?.Invoke(this, route);
+            return;
+        }
 
         var check = CanAccess(entry.Policy);
         if (!check.Allowed)

@@ -145,8 +145,42 @@ public partial class LoginViewModel : ObservableObject
             _log.LogError(ex, "Login exception");
             StatusMessage = "Xəta baş verdi. Log-a baxın.";
             _snackbar?.Enqueue("Giriş uğursuz oldu — bağlantını yoxla və yenidən cəhd et");
+            AbortHalfOpenSession();
         }
         finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// YARIMÇIQ SESSİYANI GERİ ALIR.
+    ///
+    /// <para>
+    /// <see cref="ApplyAuthenticatedActorAsync"/> <c>SetAuthenticatedActor</c> çağıran kimi
+    /// <c>AuthChanged</c> atəşlənir və shell (header + yan menyu) AÇILIR. Ondan sonra atılan
+    /// istisna — məsələn hədəf ekranın qurulması sınanda — <c>RouteAfterLogin</c>-i
+    /// yarımçıq qoyur. Nəticə: panellər açıq, mərkəzdə isə HƏLƏ DƏ giriş formu.
+    /// </para>
+    /// <para>
+    /// Belə hal «qismən daxil olmuş» sessiyadır və onu saxlamağın mənası yoxdur: istifadəçi
+    /// nə işləyən ekran görür, nə də yenidən giriş edə bilir (forma shell-in içində ilişib
+    /// qalır). Fail-closed: sessiya bağlanır, ekran təmiz giriş vəziyyətinə qayıdır.
+    /// </para>
+    /// <para>
+    /// Yalnız HƏQİQƏTƏN yarımçıq halda işləyir — keçid baş tutubsa (marşrut artıq
+    /// «login» deyil) sessiyaya TOXUNULMUR, əks halda uğurlu girişdən sonrakı yan xəta
+    /// istifadəçini bayıra atardı.
+    /// </para>
+    /// </summary>
+    private void AbortHalfOpenSession()
+    {
+        if (!_actor.IsAuthenticated) return;
+        if (!string.Equals(_nav.CurrentRoute, "login", StringComparison.Ordinal)) return;
+
+        _log.LogWarning(
+            "LOGIN_HALF_OPEN_ABORTED actor={Actor} — autentifikasiya baş tutdu, lakin ekrana "
+            + "keçid alınmadı; sessiya geri alındı.", _actor.ActorId);
+        _actor.SignOut();
+        IsInvalid = true;
+        StatusMessage = "Giriş tamamlanmadı — yenidən cəhd edin (jurnalda səbəb var).";
     }
 
     /// <summary>
