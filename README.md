@@ -18,6 +18,7 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 | Bölmə | |
 |---|---|
 | [0. Sıfırdan — addım-addım](#0-sıfırdan--addım-addım-heç-nə-bilmədən) | **Heç nə bilmədən quraşdırma** |
+| [★ Müştəriyə necə verilir](#müştəriyə-necə-verilir--satış-axını) | **Setup hazırdır — indi nə edim?** |
 | [1. Tez başlanğıc](#1-tez-başlanğıc) | 6 addımda işlək sistem |
 | [2. Ön şərtlər](#2-ön-şərtlər) | Maşın, şəbəkə, baza |
 | [3. Quraşdırma](#3-quraşdırma) | Setup.exe və fayl yerləri |
@@ -316,6 +317,136 @@ $env:VENDOR_DB_DSN = "postgresql://postgres:PAROL@vendor-host:5432/postgres"
   o, həmin maşına bağlı şifrələnib, digərində açılmır.
 - Bazadan cədvəl silmə: `audit_logs`, `fines`, `leave_requests` **append-only**-dir və
   silinməsi auditi pozur.
+
+---
+
+## Müştəriyə necə verilir — satış axını
+
+> Bu bölmə bir sualı cavablandırır: **«Setup.exe hazırdır. İndi nə edim?»**
+> Texniki bilik tələb olunmur; hər addımda kimin nə etdiyi açıq yazılıb.
+
+### Əvvəlcə: iki fərqli adam var
+
+Bütün çaşqınlıq bunları qarışdırmaqdan doğur:
+
+| | **SƏN** (satıcı / texniki sahib) | **MÜŞTƏRİ** (mağaza sahibi) |
+|---|---|---|
+| Kim | proqramı satırsan | proqramı işlədir |
+| Bazası | **onun öz bazası** — sənin deyil | öz məlumatı, öz bazasında |
+| Root hesabı | **səndədir** | yoxdur, olmamalıdır |
+| Nə alır | — | Setup.exe + bağlantı sətri |
+
+**Hər müştərinin AYRI bazası olur.** İki müştərini bir bazaya qoymaq — məlumatlarının
+qarışması deməkdir. Ucuz görünür, sonra geri qaytarmaq mümkün olmur.
+
+---
+
+### ADDIM A — Müştəri üçün baza yarat (5 dəqiqə, SƏN edirsən)
+
+1. [supabase.com](https://supabase.com) → **New project**.
+2. Ad: müştərinin adı (məs. `mehmet-market`) — sonra qarışmasın.
+3. **Database Password** qoy və onu **parol menecerinə yaz**. Bir daha göstərilmir.
+4. Region: müştəriyə ən yaxını.
+5. Layihə hazır olanda: **Settings → Database → Connection string → URI**.
+
+Aldığın sətir belə görünür:
+
+```
+postgresql://postgres:PAROL@db.xxxxxxxx.supabase.co:5432/postgres
+```
+
+> ⚠️ Bu sətir **tam giriş açarıdır** — bütün məlumatı oxuyub silə bilər.
+> WhatsApp/Telegram ilə göndərmə. Parol meneceri, şifrəli arxiv, ya da telefonla oxu.
+
+---
+
+### ADDIM B — Setup.exe hazırla (SƏN edirsən)
+
+Artıq hazırdırsa keç. Yoxdursa:
+
+```powershell
+dotnet publish src/KompasOS.UI -c Release
+Copy-Item "src\KompasOS.UI\bin\Release\net8.0-windows\win-x64\publish\*" "dist\KompasOS" -Recurse -Force
+& "C:\Program Files\Inno Setup 6\ISCC.exe" "installer\KompasOS.iss"
+```
+
+Nəticə: `dist\KompasOS-Setup-1.0.0.exe` (~96 MB).
+
+**Bir Setup.exe bütün müştərilər üçün eynidir.** Müştəriyə görə dəyişən tək şey
+bağlantı sətridir — o, proqramın içindən verilir, pakete girmir.
+
+---
+
+### ADDIM C — Müştəriyə nə göndərirsən
+
+| Nə | Necə |
+|---|---|
+| `KompasOS-Setup-1.0.0.exe` | USB, Google Drive, WeTransfer — fərqi yoxdur |
+| Bağlantı sətri (DSN) | **ayrıca kanalla** — parol meneceri və ya telefon |
+
+Bu ikisi **ayrı yollarla** getməlidir. Biri ələ keçsə, o biri olmadan işə yaramır.
+
+---
+
+### ADDIM D — Müştəri quraşdırır (10 dəqiqə, MÜŞTƏRİ edir)
+
+Ona bu dörd cümləni göndər, kifayətdir:
+
+1. `KompasOS-Setup-1.0.0.exe` → **sağ klik** → **Run as administrator**.
+2. «Windows protected your PC» çıxsa → **More info** → **Run anyway**.
+   *(Normaldır — paket sertifikatla imzalanmayıb, virus deyil.)*
+3. Proqram açılanda **Bərpa ekranı** görünəcək → göndərdiyin bağlantı sətrini yapışdır
+   → **«Saxla və davam et»**.
+4. Proqram **cədvəlləri özü yaradır** (1–2 dəqiqə, ekranda siyahı axır), sonra
+   **İlk-Quraşdırma sihirbazı** açılır: şirkət adı, mağaza, CEO hesabı.
+
+Bitdi. Müştəri CEO istifadəçi adı və parolu ilə girir.
+
+> Müştərinin heç bir SQL işlətməsinə, heç bir fayl kopyalamasına ehtiyac yoxdur.
+> Sxem avtomatik qurulur (§4-A).
+
+---
+
+### ADDIM E — Sən özün üçün Root hesabı yaradırsan
+
+CEO müştərinindir. **Root sənindir** — dəstək, diaqnostika, parametrlər üçün.
+
+Bax: [§7 Root və vendor hesabları](#7-root-və-vendor-hesabları).
+
+> Müştəriyə Root vermə. Root bütün limitləri dəyişə, audit görə, bazanı keçirə bilər.
+> Müştəriyə CEO kifayətdir — o, öz şirkətinin hər şeyini idarə edir.
+
+---
+
+### Nə səhv gedə bilər — və cavabı
+
+| Müştəri deyir | Səbəb | Nə deyirsən |
+|---|---|---|
+| «Virus xəbərdarlığı verir» | imzasız paket | More info → Run anyway |
+| «Bağlantı qurulmadı» | səhv/köhnə DSN | sətri təkrar göndər, boşluq olmasın |
+| «Cədvəllər yaranmadı» | ekranda ✗ var | ekran şəklini istə — səbəb orada yazılıb |
+| «Giriş olmur, parol düzgündür» | 5 səhv cəhd → kilid | 15 dəqiqə gözləsin, kilid özü açılır |
+| «Şirkət seçilməyib deyir» | Root sessiyası | başlıqdan şirkəti seçsin |
+
+---
+
+### Sonra: yeniləmə və dəstək
+
+**Yeniləmə.** Yeni Setup.exe göndərirsən, müştəri üstündən quraşdırır — məlumat
+itmir, baza toxunulmur. Yeni miqrasiya varsa proqram onu açılışda özü tətbiq edir.
+
+**Dəstək.** Müştəri proqramın içindən «Texniki dəstək» kanalı ilə sənə yazır
+(Telegram körpüsü qurulubsa mesaj sənin qrupuna düşür).
+
+**Problemi uzaqdan görmək.** Müştəridən bu faylı istə — sirr saxlamır, yalnız
+diaqnostika:
+
+```
+%ProgramData%\KompasOS\logs\kompasos-<TARİX>.log
+```
+
+**Lisenziya.** Ödənişli satırsansa: [§7](#7-root-və-vendor-hesabları) → Master panel.
+Lisenziyasız da tam işləyir — məhdudiyyət yoxdur.
 
 ---
 ## 1. Tez başlanğıc
