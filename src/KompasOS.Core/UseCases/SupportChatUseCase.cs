@@ -377,16 +377,75 @@ public sealed class SupportChatUseCase
             if (subjectResolved.Length < MinSubjectLength || subjectResolved.Length > MaxSubjectLength)
                 return new SupportChatResult(SupportChatOutcome.InvalidSubject, null);
 
-            ticketId = Guid.NewGuid();
-            await _tickets.OpenTicketAsync(ticketId.Value, tenantId, actorId, subjectResolved,
-                SupportChannel.Branch, urgent, now, fromStoreId, toStoreId, ct).ConfigureAwait(false);
+            // ── YARIŞ QAPAĞI: «oxu-yenidən» (read-again) ──
+            //
+            // NƏ SINMIŞDI: yuxarıdakı `FindOpenBranchTicketAsync` (SELECT) ilə bu
+            // `OpenTicketAsync` (INSERT) arasında NƏ tranzaksiya, NƏ kilid var — ikisi ayrı
+            // bağlantıda icra olunur. A filialının satıcısı B-yə, EYNİ ANDA B filialının
+            // satıcısı A-ya yazanda hər iki SELECT `null` qaytarır və HƏR İKİSİ bilet açır.
+            // Nəticədə eyni cütlük üçün İKİ açıq danışıq yaranır; sonrakı mesajları
+            // `ORDER BY created_at DESC LIMIT 1` yalnız daha yenisinə yönəldir və köhnə
+            // biletdəki mesajlar YETİM qalır — «bütün loglar bir yerdə» tələbi pozulur.
+            //
+            // MÜDAFİƏ İKİ YERDƏDİR (CLAUDE.md §5):
+            //   • DB — `uq_support_branch_open_pair` qismən unikal indeksi
+            //     (`installer/migrations/010-support-branch-pair-uniqueness.sql`); açar
+            //     SİMMETRİKDİR, yəni (A→B) ilə (B→A) eyni sətir sayılır.
+            //   • Kod — bu blok: indeks pozuntusunu YARIŞIN NƏTİCƏSİ kimi oxuyur.
+            //
+            // NİYƏ SƏHV DEYİL, «uduzduq» KİMİ OXUNUR: istifadəçinin niyyəti «B filialı ilə
+            // danışığa mesaj yaz» idi, «məhz MƏNİM açdığım bileti yarat» deyil. Uduzan tərəfi
+            // xəta ilə dayandırsaydıq, o, eyni düyməni ikinci dəfə basanda onsuz da qalibin
+            // biletinə düşəcəkdi — yəni xəta yalnız bir artıq klik tələb edərdi, heç nəyi
+            // qorumadan. Ona görə mövcud bilet YENİDƏN OXUNUR və mesaj ORA yazılır.
+            //
+            // NİYƏ `PostgresException` DEYİL, tipli domen istisnası: Core Npgsql-a istinad
+            // EDƏ BİLMƏZ (CLAUDE.md §3 qat sırası). Port `OpenTicketAsync` müqaviləsində
+            // «artıq mövcuddur» siqnalını `DuplicateBranchConversationException` ilə verir;
+            // `SqlState 23505` → indeks adı → istisna tərcüməsi Infrastructure-dadır
+            // (eyni naxış: `SupabaseFineRepository.TranslateUniqueViolation`).
+            var candidateId = Guid.NewGuid();
+            bool openedByUs;
+            try
+            {
+                await _tickets.OpenTicketAsync(candidateId, tenantId, actorId, subjectResolved,
+                    SupportChannel.Branch, urgent, now, fromStoreId, toStoreId, ct).ConfigureAwait(false);
+                ticketId = candidateId;
+                openedByUs = true;
+            }
+            catch (DuplicateBranchConversationException ex)
+            {
+                ticketId = await _tickets
+                    .FindOpenBranchTicketAsync(tenantId, fromStoreId, toStoreId, ct).ConfigureAwait(false);
+
+                // Qalibin bileti indeks pozuntusu ilə oxu arasında BAĞLANDIsa, qismən indeks
+                // artıq onu əhatə etmir və yenidən oxu boş qayıdır. Bu, nadir, lakin real
+                // haldır — sükutla yeni bilet AÇMIRIQ (bu, məhz aradan qaldırdığımız
+                // dublikatı geri gətirərdi) və sükutla uğurlu da saymırıq: səbəb açıq deyilir.
+                if (ticketId is null)
+                    throw new InvalidOperationException(
+                        "Bu iki filial arasındakı danışıq eyni anda qarşı tərəfdən açıldı və " +
+                        "dərhal bağlandı. Mesajı təkrar göndərin.", ex);
+
+                openedByUs = false;
+            }
 
             // İştirakçılar görünürlük qaydasının mənbəyidir (RLS onlara baxır). Bilet
             // açılandan DƏRHAL sonra yazılır — əks halda qarşı filial öz danışığını görməzdi.
+            //
+            // YARIŞI UDUZDUQSA DA çağırılır: qalib bileti INSERT edib, iştirakçıları isə hələ
+            // yazmamış ola bilər, yəni bizim mesajımız görünürlük sətri olmayan biletə düşərdi.
+            // Təkrar yazı təhlükəsizdir — `uq_support_participants_ticket_store` +
+            // `ON CONFLICT DO NOTHING` (bax `AddParticipantsAsync` müqaviləsi).
             await _tickets.AddParticipantsAsync(ticketId.Value, tenantId,
                 new[] { fromStoreId, toStoreId }, actorId, now, ct).ConfigureAwait(false);
 
-            await _audit.WriteAsync($"support.branch.opened:{ticketId}", actorId, scope, ct).ConfigureAwait(false);
+            // Audit iki halı AYIRD EDİR: danışığı biz açdıq, yoxsa yarışda uduzub qalibin
+            // biletinə qoşulduq. Eyni açarla yazsaydıq, jurnalda bir cütlük üçün iki «opened»
+            // sətri görünər və dublikat qüsurunun GERİ QAYITDIĞI təəssüratı yaranardı.
+            await _audit.WriteAsync(
+                openedByUs ? $"support.branch.opened:{ticketId}" : $"support.branch.joined_race:{ticketId}",
+                actorId, scope, ct).ConfigureAwait(false);
         }
         else if (urgent)
         {
@@ -532,11 +591,19 @@ public sealed class SupportChatUseCase
     }
 
     /// <summary>
-    /// Hansı flag bu kanalın cavabını yazmağa icazə verir.
+    /// Hansı flag bu kanalın söhbətini İDARƏ ETMƏYƏ icazə verir — cavab yazmaq
+    /// (<see cref="ReplyAsync"/>) və status dəyişmək (<see cref="SetStatusAsync"/>) üçün EYNİ
+    /// uyğunluq cədvəli.
     ///
     /// <para>
     /// Filial kanalı BURAYA düşmür: filiallar arası yazışmada «dəstək tərəf» yoxdur, iki
     /// bərabər tərəf var və hər ikisi <see cref="SendToBranchAsync"/>-dan keçir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Metodun adı tarixidir</b> («Reply»), əhatəsi isə genişdir. Yenidən adlandırmadıq,
+    /// çünki ad <c>internal</c> səth kimi regres testlərindən də çağırılır və adın dəyişməsi
+    /// düzəlişin özünü gizlədərdi — uyğunluq cədvəlinin TƏK mənbə olması addan vacibdir.
     /// </para>
     /// </summary>
     internal static Permission RequiredReplyPermission(SupportChannel channel) => channel switch
@@ -547,7 +614,55 @@ public sealed class SupportChatUseCase
         _ => Permission.CanViewTechnicalSupport,
     };
 
-    /// <summary>Söhbətin statusunu dəyişir və audit-ə düşür — dörd düymənin hamısı bu metoddan keçir.</summary>
+    /// <summary>
+    /// Söhbətin statusunu dəyişir və audit-ə düşür — beş düymənin hamısı
+    /// (<c>InProgress</c>, <c>Waiting</c>, <c>Resolved</c>, <c>Closed</c>, <c>Reopen</c>)
+    /// bu metoddan keçir.
+    ///
+    /// <para>
+    /// <b>NƏ SINMIŞDI:</b> bu metodda icazə qapısı ÜMUMİYYƏTLƏ yox idi, halbuki qardaş
+    /// metodların hamısında var (<see cref="SendAsync"/> — <c>can_contact_support</c>,
+    /// <see cref="SendToBranchAsync"/> — <c>can_use_branch_chat</c>, <see cref="ReplyAsync"/>
+    /// — kanala görə seçilən flag). Yeganə qapı UI MARŞRUTU idi
+    /// (<c>support-inbox</c> → <c>can_view_technical_support</c>) — və marşrut qapısı domen
+    /// qapısı DEYİL: ekran qatından kənar hər çağıran (yeni ViewModel, arxa-fon işçisi, test
+    /// qoşqusu, gələcək plugin) öz tenant-ındakı İSTƏNİLƏN bileti — HR-ə göndərilmiş DAXİLİ
+    /// şikayəti və ya iki filialın BRANCH danışığını — heç bir flag olmadan bağlaya bilərdi.
+    /// Audit sətri isə yazılırdı, yəni əməliyyat jurnalda tam QANUNİ görünürdü; nasazlığı
+    /// sonradan tapmaq üçün heç bir iz qalmırdı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Qapı KANALA görədir və YENİ flag İCAD EDİLMİR</b> — uyğunluq
+    /// <see cref="RequiredReplyPermission"/>-dan, yəni faylın ÖZÜNDƏKİ mövcud cədvəldən gəlir.
+    /// Səbəb: statusu dəyişmək cavab yazmaqla EYNİ səlahiyyət pilləsidir — hər ikisi «bu
+    /// söhbəti mən idarə edirəm» deməkdir. Ayrıca <c>can_close_ticket</c> tipli 65-ci flag
+    /// yaratsaydıq, Root «cavab yaza bilir, amma bağlaya bilmir» kimi mənasız kombinasiyaları
+    /// idarə etməli olardı və kataloq real qərar daşımayan sətirlə şişərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Qapının YERİ — thread-dən SONRA, mutasiyadan ƏVVƏL.</b> Kanal yalnız bilet
+    /// yükləndikdən sonra məlum olur, ona görə qapı <see cref="ISupportTicketRepository.GetThreadAsync(TenantScope, Guid, CancellationToken)"/>
+    /// çağırışından sonra dayanır; keçid yoxlamasından (<c>AssertTransitionAllowed</c>) isə
+    /// ƏVVƏL, çünki əks halda icazəsiz aktor <c>InvalidState</c> ilə <c>Ok</c> arasındakı
+    /// fərqdən biletin cari statusunu oxuya bilərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə istisna DEYİL, <see cref="SupportChatOutcome.Denied"/>:</b> qardaş metodlar da
+    /// rədd halında nəticə qaytarır. Burada <c>UnauthorizedAccessException</c> atsaydıq,
+    /// eyni ekranın beş düyməsindən dördü nəticə, biri istisna qaytarardı və çağıran iki
+    /// fərqli səhv yolunu paralel saxlamağa məcbur qalardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Rədd halında <c>Thread</c> QAYTARILMIR (null):</b> obyektin içində mesaj
+    /// GÖVDƏLƏRİ var — rədd cavabını məzmun kanalına çevirmək «bölməni görmək = icazəyə malik
+    /// olmaq» qaydasını pozardı. (<see cref="ReplyAsync"/> tarixən rədd halında <c>thread</c>
+    /// qaytarır; onu eyni xəttə gətirmək bu düzəlişin əhatəsindən kənardır.)
+    /// </para>
+    /// </summary>
     public async Task<SupportChatResult> SetStatusAsync(
         Guid tenantId, Guid actorId, Guid ticketId, SupportTicketStatus target, CancellationToken ct = default)
     {
@@ -560,6 +675,15 @@ public sealed class SupportChatUseCase
         var thread = await _tickets.GetThreadAsync(scope, ticketId, ct).ConfigureAwait(false);
         if (thread is null)
             return new SupportChatResult(SupportChatOutcome.NotFound, null);
+
+        // ── İCAZƏ QAPISI (bax metod başlığı) — kanal məlum olan kimi, mutasiyadan ƏVVƏL ──
+        var required = RequiredReplyPermission(thread.Channel);
+        if (!await _permissions.HasPermissionAsync(scope, actorId, PermissionCatalog.DbKey(required), ct)
+                .ConfigureAwait(false))
+        {
+            await _audit.WriteAsync($"support.status.denied:{ticketId}", actorId, scope, ct).ConfigureAwait(false);
+            return new SupportChatResult(SupportChatOutcome.Denied, null);
+        }
 
         try { thread.Status.AssertTransitionAllowed(target); }
         catch (InvalidOperationException)
@@ -642,6 +766,25 @@ public interface ISupportTicketRepository
     Task<Guid?> FindOpenTicketAsync(Guid tenantId, SupportChannel channel, Guid openedBy, CancellationToken ct = default);
     /// <param name="fromStoreId">Mənbə filial — <c>BRANCH</c> kanalında MƏCBURİ, digərlərində NULL.</param>
     /// <param name="toStoreId">Hədəf filial — YALNIZ <c>BRANCH</c> kanalında dolu olur.</param>
+    /// <remarks>
+    /// <b>İMPLEMENTASİYA MÜQAVİLƏSİ (filial yarışı):</b> <c>BRANCH</c> kanalında eyni mağaza
+    /// CÜTLÜYÜ üçün ikinci AÇIQ bilet yaratmaq cəhdi
+    /// <see cref="DuplicateBranchConversationException"/> ilə bildirilməlidir — XAM DB
+    /// istisnası (Postgres <c>SqlState 23505</c>) yuxarı SIZMAMALIDIR, çünki Core qatı
+    /// Npgsql tiplərini tanımır (CLAUDE.md §3). Use-case bu istisnanı tutub mövcud bileti
+    /// YENİDƏN OXUYUR və ona qoşulur.
+    /// <para>
+    /// DB tərəfində <c>uq_support_branch_open_pair</c> qismən unikal indeksinin MÖVCUD olması
+    /// tələb olunur (<c>installer/migrations/010-support-branch-pair-uniqueness.sql</c>).
+    /// İndeks tətbiq olunmayıbsa toqquşma ümumiyyətlə baş vermir və SELECT→INSERT pəncərəsi
+    /// açıq qalır — bu, qəsdən <b>fail-open</b>-dır: miqrasiyasız bazada modulu tamamilə
+    /// dayandırmaq dublikat bilet riskindən daha ağır zərərdir.
+    /// </para>
+    /// <para>
+    /// Naməlum unikal indeks (məs. birincili açar toqquşması) TƏRCÜMƏ EDİLMİR — xam istisna
+    /// ötürülür (fail-loud, uydurma diaqnoz qoyulmur).
+    /// </para>
+    /// </remarks>
     Task OpenTicketAsync(Guid ticketId, Guid tenantId, Guid openedBy, string subject,
         SupportChannel channel, bool urgent, DateTimeOffset createdAt,
         Guid? fromStoreId, Guid? toStoreId, CancellationToken ct = default);
@@ -715,6 +858,45 @@ public interface ISupportTicketRepository
     /// </summary>
     Task RecordTelegramDeliveryAsync(
         TenantScope tenantScope, Guid messageId, string reference, DateTimeOffset sentAt, CancellationToken ct = default);
+}
+
+/// <summary>
+/// <c>uq_support_branch_open_pair</c> toqquşması — eyni mağaza cütlüyü üçün AÇIQ filial
+/// danışığı EYNİ ANDA qarşı tərəfdən də açıldı.
+///
+/// <para>
+/// <b>Niyə ayrıca tip, adi <c>InvalidOperationException</c> deyil:</b> use-case bu halı
+/// «xəta» kimi deyil, «yarışda uduzduq» kimi emal edir — mövcud bileti yenidən oxuyub ona
+/// qoşulur. Ümumi istisna tipi ilə eyni <c>catch</c>-ə DB bağlantı nasazlıqları və başqa
+/// səbəblər də düşər, biz isə onları sükutla «yarış» sayıb mesajı səhv biletə yazardıq.
+/// </para>
+///
+/// <para>
+/// <b>Niyə Core/Interfaces/-də deyil, burada:</b> tip
+/// <see cref="ISupportTicketRepository.OpenTicketAsync"/> müqaviləsinin bir hissəsidir, port
+/// isə məhz bu faylda — use-case-in yanında — təyin olunub (CLAUDE.md §3: port UseCase-lə
+/// bağlı strukturlar qaytarırsa use-case faylının yanında qalır). Eyni naxış:
+/// <c>DuplicateFineSubmissionException</c> → <c>Core/Interfaces/IFineRepository.cs</c>.
+/// </para>
+/// </summary>
+public sealed class DuplicateBranchConversationException : Exception
+{
+    public DuplicateBranchConversationException(
+        string message, Guid tenantId, Guid fromStoreId, Guid toStoreId, Exception? inner = null)
+        : base(message, inner)
+    {
+        TenantId = tenantId;
+        FromStoreId = fromStoreId;
+        ToStoreId = toStoreId;
+    }
+
+    public Guid TenantId { get; }
+
+    /// <summary>Cəhd edilən mənbə filial. Cütlük SİMMETRİKDİR — istiqamət yalnız diaqnostika üçündür.</summary>
+    public Guid FromStoreId { get; }
+
+    /// <summary>Cəhd edilən hədəf filial.</summary>
+    public Guid ToStoreId { get; }
 }
 
 /// <summary>

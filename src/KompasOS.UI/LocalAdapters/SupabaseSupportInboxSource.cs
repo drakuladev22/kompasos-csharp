@@ -9,6 +9,7 @@ using KompasOS.Core.Domain.Support;
 using KompasOS.Core.Infrastructure;
 using KompasOS.Core.Interfaces;
 using KompasOS.Infrastructure.Database;
+using KompasOS.UI.Services;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
@@ -37,6 +38,20 @@ namespace KompasOS.UI.LocalAdapters;
 /// İmplementasiya isə Npgsql işlətdiyi üçün UI-nin <c>LocalAdapters</c> qovluğunda, portun
 /// yanında qalır (mövcud <c>InMemory</c> variantı ilə eyni yerdə).
 /// </para>
+///
+/// <para>
+/// <b>Tenant scope-u niyə <see cref="ICurrentActorContext"/>-dən oxunur:</b> portun
+/// <c>MessagesAsync</c> / <c>AppendReplyAsync</c> imzalarında tenant YOXDUR — yalnız
+/// <c>ticketId</c> var (bax <c>InMemorySupportInboxSource.cs</c>-dəki interface). Bilet id-si
+/// isə qlobal unikal olduğu üçün «hansı şirkətin biletidir» sualına cavab vermir. İmzanı
+/// dəyişmək DOĞRU həlldir, lakin o, portun elan olunduğu faylı və çağıran ViewModel-i də
+/// toxundurur; bu adapter onları gözləməyə bilməzdi, çünki GUC-suz bağlantı ilə oxumaq
+/// <b>təhlükəsizlik nöqsanıdır</b> (aşağıda <c>MessagesAsync</c>-in şərhinə bax). Ona görə
+/// scope EKRANLA EYNİ mənbədən — <see cref="ActorSnapshot.ActingScope"/>-dan — oxunur:
+/// <c>SupportInboxViewModel.ScopeTenantId</c> də məhz <c>ActingScope.TenantId</c>-dir, yəni
+/// siyahı ilə mesaj paneli eyni şirkəti göstərir. <c>ListAsync</c> tenant-i parametr kimi
+/// alır və onu QORUYUR — o yol artıq düzgündür, dəyişdirilmir.
+/// </para>
 /// </summary>
 public sealed class SupabaseSupportInboxSource : ISupportInboxSource
 {
@@ -48,12 +63,66 @@ public sealed class SupabaseSupportInboxSource : ISupportInboxSource
     public const int MaxTickets = 300;
 
     private readonly IConfigManager _config;
+    private readonly ICurrentActorContext _actor;
     private readonly ILogger<SupabaseSupportInboxSource> _log;
 
-    public SupabaseSupportInboxSource(IConfigManager config, ILogger<SupabaseSupportInboxSource> log)
+    public SupabaseSupportInboxSource(
+        IConfigManager config,
+        ICurrentActorContext actor,
+        ILogger<SupabaseSupportInboxSource> log)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
+        _actor = actor ?? throw new ArgumentNullException(nameof(actor));
         _log = log ?? throw new ArgumentNullException(nameof(log));
+    }
+
+    /// <summary>
+    /// Mesaj yollarının tenant scope-u — <b>fail-loud</b>.
+    ///
+    /// <para>
+    /// <b>Niyə istisna, boş nəticə deyil:</b> scope tapılmasa bağlantı GUC-suz açılardı və
+    /// RLS fail-closed işə düşüb paneli SÜKUTLA boşaldardı — operator «mesaj yoxdur» görər,
+    /// səbəbini isə heç yerdə tapa bilməzdi. Mətn Azərbaycancadır, ona görə
+    /// <c>UserFacingError.Describe</c> onu olduğu kimi status zolağında göstərir və
+    /// operator nə etməli olduğunu (şirkəti seç / yenidən daxil ol) oxuyur.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə <see cref="ICurrentActorContext.Snapshot"/>, ayrı-ayrı xassələr yox (Y-21):</b>
+    /// <c>IsAuthenticated</c> ilə <c>ActingScope</c> AYRI oxunsaydı, iki oxunuşun arasına
+    /// düşən <c>SignOut()</c> «login var, amma scope artıq fantom tenant-dır» vəziyyəti
+    /// yaradardı — sorğu mövcud olmayan şirkətin kontekstində gedərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b><see cref="Guid.Empty"/> ayrıca yoxlanmır:</b> <see cref="TenantScope"/>
+    /// konstruktoru onu STRUKTUR olaraq qadağan edir (SEC-008) — burada təkrar yoxlama
+    /// heç vaxt işə düşməyən ölü budaq olardı.
+    /// </para>
+    /// </summary>
+    private TenantScope ResolveActingScope(string operationAz)
+    {
+        var session = _actor.Snapshot;
+
+        if (!session.IsAuthenticated)
+        {
+            throw new InvalidOperationException(
+                $"{operationAz} — sessiya açılmayıb. Əvvəlcə sistemə daxil olun.");
+        }
+
+        var acting = session.ActingScope;
+        if (acting.IsRoot)
+        {
+            // Vendor Root sessiyası: şirkət başlıqdan seçilənə qədər `ActingScope` Root
+            // qalır. `ListAsync` bu halda onsuz da `TenantScope.Create(sentinel)` ilə
+            // dayanır — mesaj paneli də EYNİ səbəblə, EYNİ aydınlıqla dayanmalıdır ki,
+            // iki panel bir-birinə zidd davranmasın.
+            throw new InvalidOperationException(
+                $"{operationAz} — vendor Root sessiyasında şirkət seçilməyib. "
+                + "Başlıqdan şirkəti seçin.");
+        }
+
+        return acting;
     }
 
     /// <summary>
@@ -141,30 +210,73 @@ public sealed class SupabaseSupportInboxSource : ISupportInboxSource
                               AND m.body ILIKE '%' || @search || '%'))
          ORDER BY t.created_at DESC";
 
+    /// <summary>
+    /// <b>Tenant predikatı SQL-in içindədir — RLS-ə ƏLAVƏ, onun ƏVƏZİ deyil.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> sorğuda yalnız <c>WHERE m.ticket_id = @ticketId</c> var idi və
+    /// bilet id-si qlobal unikal olduğu üçün «hansı şirkət?» sualına heç nə cavab vermirdi.
+    /// Sxem sahibi / superuser DSN-i ilə (repo bunu dev və lokal quraşdırma üçün normal hal
+    /// sayır) RLS ÜMUMİYYƏTLƏ tətbiq olunmur — məhz o halda başqa kirayəçinin bilet id-si
+    /// verilsə, həmin şirkətin bütün dəstək yazışması qaytarılardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə <c>EXISTS</c>, <c>JOIN</c> deyil:</b> bu süzgəcdir, proyeksiya deyil — JOIN
+    /// seçim siyahısına heç nə əlavə etmədiyi halda planlayıcıya «sətir birləşdir» deyir.
+    /// Forma 009 miqrasiyasındakı siyasətlə HƏRFİ-HƏRFİNƏ eynidir (yalnız
+    /// <c>kompasos.current_tenant_id()</c> yerinə açıq <c>@tenantId</c>) — CLAUDE.md §5
+    /// «hər qayda İKİ yerdə» prinsipi: birini dəyişən digərini də dəyişməlidir və eyni forma
+    /// bu bağlılığı kod-review-də göz qabağına çıxarır.
+    /// </para>
+    /// </summary>
     internal const string MessagesSql = @"
         SELECT m.id, m.ticket_id, m.body, m.created_at, m.is_from_developer, m.sender_id,
                m.telegram_ref, m.telegram_sent_at, m.from_telegram
           FROM kompasos.support_messages m
          WHERE m.ticket_id = @ticketId
+           AND EXISTS (SELECT 1 FROM kompasos.support_tickets t
+                        WHERE t.id = m.ticket_id
+                          AND t.tenant_id = @tenantId)
          ORDER BY m.created_at";
 
     /// <summary>
     /// Cavab yazma. <c>is_from_developer = true</c> — bu port MƏHZ dəstək tərəfinin
     /// qutusudur; işçi cavabı kiosk axınından gəlir və ora ayrı yoldur.
+    ///
+    /// <para>
+    /// <b><c>VALUES</c> niyə <c>SELECT … WHERE EXISTS</c>-ə çevrildi:</b> <c>VALUES</c>
+    /// forması biletin kimə aid olduğunu SORUŞMUR — sətri şərtsiz yazırdı. İndi yazı yalnız
+    /// bilet cari şirkətə aid olduqda baş verir; əks halda <c>0</c> sətir toxunulur və
+    /// çağıran bunu istisnaya çevirir (aşağıya bax). Yazı yolunda sükutlu «heç nə etmə»
+    /// oxu yolundan daha təhlükəlidir: operator cavabı göndərdiyini sanar, işçi isə heç nə
+    /// almaz. Parametrlər açıq <c>::uuid</c> / <c>::text</c> ilə tiplənir — <c>FROM</c>-suz
+    /// <c>SELECT</c>-də Postgres-in tip çıxarımına söykənmək lazım deyil.
+    /// </para>
     /// </summary>
     internal const string InsertReplySql = @"
         INSERT INTO kompasos.support_messages (ticket_id, sender_id, is_from_developer, body)
-        VALUES (@ticketId, @senderId, true, @body)";
+        SELECT @ticketId::uuid, @senderId::uuid, true, @body::text
+         WHERE EXISTS (SELECT 1 FROM kompasos.support_tickets t
+                        WHERE t.id = @ticketId
+                          AND t.tenant_id = @tenantId)";
 
     /// <summary>
     /// İlk cavab anı YALNIZ boşdursa doldurulur — SLA-nın «ilk cavab» ölçüsü ilk cavabın
     /// vaxtıdır; hər cavabda yenilənsəydi göstərici həmişə «indi» olardı və mənasızlaşardı.
+    ///
+    /// <para>
+    /// <c>tenant_id</c> şərti eyni səbəbdən əlavə olunub: superuser DSN-ində RLS yoxdur və
+    /// bu UPDATE başqa şirkətin biletinin SLA möhürünü basa bilərdi — oxu sızmasından fərqli
+    /// olaraq, bu artıq yad sətrin DƏYİŞDİRİLMƏSİdir.
+    /// </para>
     /// </summary>
     internal const string TouchFirstResponseSql = @"
         UPDATE kompasos.support_tickets
            SET first_response_at = COALESCE(first_response_at, now()),
                updated_at        = now()
-         WHERE id = @ticketId";
+         WHERE id = @ticketId
+           AND tenant_id = @tenantId";
 
     public async Task<IReadOnlyList<TicketRecord>> ListAsync(
         Guid tenantId, SupportChannel? channel, SupportTicketStatus? status,
@@ -223,17 +335,46 @@ public sealed class SupabaseSupportInboxSource : ISupportInboxSource
         return rows;
     }
 
+    /// <summary>
+    /// Seçilmiş müraciətin bütün mesajları.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı — köhnə şərh DÜZGÜN FAKTDAN SƏHV NƏTİCƏ çıxarırdı.</b> Burada belə
+    /// yazılmışdı: «Mesaj sətrində <c>tenant_id</c> YOXDUR (bilet sətrindədir) — RLS
+    /// <c>support_messages</c> üzərində bilet üzərindən işləyir, ona görə burada Root scope
+    /// AÇILMIR» və bağlantı <c>OpenConnectionAsync</c> ilə açılırdı. Birinci cümlə doğrudur,
+    /// nəticə isə tam tərsinədir: siyasətin bilet üzərindən işləməsi ONU
+    /// <c>kompasos.current_tenant_id()</c>-dan AZAD ETMİR — 009 miqrasiyasındakı qayda məhz
+    /// <c>EXISTS (… st.tenant_id = kompasos.current_tenant_id())</c>-dir. Həmin funksiya isə
+    /// <c>app.tenant_id</c> GUC-undan qidalanır və GUC YALNIZ <c>OpenScopedAsync</c>-də
+    /// (<see cref="TenantScopedNpgsqlSession"/>) yazılır. <c>OpenConnectionAsync</c> onu
+    /// yazmadığı üçün <c>current_tenant_id()</c> NULL, <c>current_is_master()</c> isə
+    /// <c>false</c> olurdu — yəni siyasət fail-closed bağlanır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>İki nəticə, ikisi də səhv idi:</b> (a) real <c>kompasos_app</c> rolunda mesaj
+    /// paneli HƏMİŞƏ boş qalırdı — xətasız, sükutlu ölüm; (b) superuser DSN-ində RLS
+    /// ümumiyyətlə tətbiq olunmur və SQL-də tenant predikatı da olmadığı üçün BAŞQA
+    /// kirayəçinin yazışması qaytarıla bilərdi. İndi hər iki qapı bağlıdır: GUC
+    /// <c>OpenScopedAsync</c> ilə qurulur (RLS işləyir) VƏ sorğunun özündə
+    /// <c>@tenantId</c> predikatı var (RLS-siz DSN-də də sızma yoxdur).
+    /// </para>
+    /// </summary>
     public async Task<IReadOnlyList<SupportMessage>> MessagesAsync(
         Guid ticketId, CancellationToken ct = default)
     {
+        // Scope ƏVVƏLCƏ həll olunur: DSN yoxlaması keçib scope sınsaydı, istifadəçi iki
+        // fərqli nasazlığı ayırd edə bilməzdi.
+        var scope = ResolveActingScope("Müraciət mesajları yüklənmədi");
+
         var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false);
         if (src is null) return Array.Empty<SupportMessage>();
 
-        // Mesaj sətrində `tenant_id` YOXDUR (bilet sətrindədir) — RLS `support_messages`
-        // üzərində bilet üzərindən işləyir, ona görə burada Root scope AÇILMIR.
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand(MessagesSql, conn);
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(MessagesSql, session.Connection);
         cmd.Parameters.Add("@ticketId", NpgsqlDbType.Uuid).Value = ticketId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = scope.TenantId;
 
         var rows = new List<SupportMessage>();
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -254,33 +395,64 @@ public sealed class SupabaseSupportInboxSource : ISupportInboxSource
         return rows;
     }
 
+    /// <summary>
+    /// Dəstək tərəfinin cavabı — <b>tenant-scoped yazı</b>.
+    ///
+    /// <para>
+    /// Oxu yolu ilə eyni nöqsan burada da vardı (<c>OpenConnectionAsync</c> → GUC yoxdur),
+    /// lakin nəticəsi daha ağırdır: <c>kompasos_app</c> rolunda RLS-in <c>WITH CHECK</c>
+    /// bəndi INSERT-i rədd edərdi, superuser DSN-ində isə cavab BAŞQA şirkətin biletinə
+    /// yazıla bilərdi. İndi bağlantı <see cref="TenantScopedNpgsqlSession"/> ilə açılır və
+    /// hər iki ifadə <c>@tenantId</c> ilə süzülür.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>İcazə qapısı burada QƏSDƏN yoxdur:</b> istehsalat cavab yolu
+    /// <c>SupportChatUseCase.ReplyAsync</c>-dır — icazə, audit və Telegram göndərişi oradadır
+    /// (bax həmin metodun başlığı). Bu metod portun köhnə üzvüdür; onu tenant-scoped saxlamaq
+    /// yenə də zəruridir, çünki qalan yeganə müdafiə qatı elə budur.
+    /// </para>
+    /// </summary>
     public async Task AppendReplyAsync(
         Guid ticketId, Guid actorId, string body, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(body))
             throw new ArgumentException("Cavab mətni boş ola bilməz.", nameof(body));
 
+        var scope = ResolveActingScope("Cavab yazılmadı");
+
         var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException(
                 "Postgres bağlantısı konfiqurasiya olunmayıb — cavab yazıla bilmədi.");
 
-        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
 
         // Mesaj və SLA möhürü BİR tranzaksiyada: mesaj yazılıb möhür yazılmasaydı, bilet
         // «cavablanmayıb» görünər və SLA hesabatı yanlış olardı.
-        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var tx = await session.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-        await using (var cmd = new NpgsqlCommand(InsertReplySql, conn, tx))
+        int inserted;
+        await using (var cmd = new NpgsqlCommand(InsertReplySql, session.Connection, tx))
         {
             cmd.Parameters.Add("@ticketId", NpgsqlDbType.Uuid).Value = ticketId;
             cmd.Parameters.Add("@senderId", NpgsqlDbType.Uuid).Value = actorId;
             cmd.Parameters.Add("@body", NpgsqlDbType.Text).Value = body.Trim();
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = scope.TenantId;
+            inserted = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        await using (var cmd = new NpgsqlCommand(TouchFirstResponseSql, conn, tx))
+        if (inserted == 0)
+        {
+            // Tranzaksiya commit OLUNMUR — `await using` onu geri qaytarır. Sükutla
+            // qayıtmaq olmaz: çağıran cavabın getdiyini sanardı, işçi isə heç nə almazdı.
+            throw new InvalidOperationException(
+                "Cavab yazılmadı — müraciət tapılmadı və ya başqa şirkətə aiddir.");
+        }
+
+        await using (var cmd = new NpgsqlCommand(TouchFirstResponseSql, session.Connection, tx))
         {
             cmd.Parameters.Add("@ticketId", NpgsqlDbType.Uuid).Value = ticketId;
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = scope.TenantId;
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 

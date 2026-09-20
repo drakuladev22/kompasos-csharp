@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Policies;
 using KompasOS.Core.Domain.Support;
 using KompasOS.Core.Interfaces;
@@ -32,6 +33,26 @@ namespace KompasOS.UI.ViewModels.Support;
 /// kolleksiyaya yazmaq üçün heç bir marshalling lazım deyil. Adi <c>System.Threading.Timer</c>
 /// hovuz sapından tiklərdi və <c>ObservableCollection</c>-a oradan toxunmaq məhz Python
 /// versiyasını donduran sinif səhvdir.
+/// </para>
+///
+/// <para>
+/// <b>ÖMÜR — bu ekranın ən bahalı səhvi burada idi.</b> Taymer ilk versiyada heç vaxt
+/// dayandırılmırdı: <see cref="Dispose"/> yazılmışdı, lakin onu çağıran YOX idi (view
+/// code-behind-da <c>Unloaded</c> qoşqusu yox idi, naviqasiya köhnə view-u dispose etmir,
+/// View+ViewModel isə <c>AddTransient</c>-dir). Nəticədə hər naviqasiya YENİ taymer əlavə
+/// edir, heç biri dayanmır və <c>SignOut</c>-dan sonra belə orfan taymerlər uydurma scope
+/// ilə DB-yə sorğu göndərməyə davam edirdi — KompasOS-un C#-a köçürülmə SƏBƏBİ olan
+/// arxa-fon döngəsi sinfinin eynisi. İndi <c>InterBranchChatView</c> <c>Unloaded</c>-də
+/// <see cref="Dispose"/> çağırır; <see cref="Dispose"/> isə həm TƏKRAR çağırışa, həm də
+/// sonrakı yenidən-qoşulmaya dözür (bax həmin metodun şərhi).
+/// </para>
+///
+/// <para>
+/// <b>Şirkət konteksti <see cref="ICurrentActorContext.ActingScope"/>-dandır</b>, sessiyanın
+/// öz <c>CurrentScope</c>-u deyil: vendor Root sessiyasında <c>CurrentScope</c> cross-tenant
+/// Root qalır və başlıqdan seçilmiş şirkəti görməzdən gələrdi (söhbət BAŞQA şirkətin
+/// filialları ilə qurulardı), şirkət seçilməyəndə isə Root sentineli adi tenant kimi
+/// işlənib istisna atardı. Layihədəki onlarla ViewModel-in konvensiyası budur.
 /// </para>
 /// </summary>
 public partial class InterBranchChatViewModel : ObservableObject, IDisposable
@@ -67,6 +88,54 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
     /// eyni vaxtlı yükləmə siyahını iki dəfə doldurardı.
     /// </summary>
     private bool _polling;
+
+    /// <summary>
+    /// Mesaj yükləməsi hazırda UÇUŞDADIR — bax <see cref="RequestMessagesAsync"/>.
+    /// </summary>
+    private bool _messageLoadRunning;
+
+    /// <summary>
+    /// Uçuşdakı mesaj yükləməsi bitəndən sonra BİR dəfə də təkrarlanmalıdır (yeni seçim
+    /// və ya yeni poll tiki gəldi) — bax <see cref="RequestMessagesAsync"/>.
+    /// </summary>
+    private bool _messageLoadRequested;
+
+    /// <summary>
+    /// Filial seçiciləri PROQRAMLA yenidən qurulur — həmin anda gələn seçim hadisələri
+    /// istifadəçi seçimi DEYİL və şəbəkə gedişi doğurmamalıdır.
+    /// </summary>
+    private bool _rebuildingStores;
+
+    /// <summary>
+    /// Ekranın CARİ qoşulmasına aid ləğv mənbəyi: <see cref="Dispose"/> onu ləğv edir və
+    /// uçuşdakı sorğular (o cümlədən <c>MarkReadAsync</c> YAZISI) dərhal dayanır. Onsuz
+    /// ekran bağlandıqdan sonra da bir-iki sorğu artıq etibarsız scope ilə gedərdi.
+    /// </summary>
+    private CancellationTokenSource _lifetime = new();
+
+    /// <summary>Bu qoşulma üçün <see cref="Dispose"/> artıq çağırılıb.</summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Cari qoşulmanın ləğv nişanı.
+    ///
+    /// <para>
+    /// <b>Niyə xassə, niyə birbaşa <c>_lifetime.Token</c> deyil:</b> <see cref="Dispose"/>
+    /// mənbəni həm ləğv edir, həm bağlayır; bağlanmış mənbədən <c>Token</c> oxumaq
+    /// <c>ObjectDisposedException</c> atardı və təmizlənmə yolunu ÇÖKMƏYƏ çevirərdi
+    /// (WPF söküntü zamanı seçim hadisələri hələ atəşlənə bilir). Burada isə artıq-ləğv
+    /// olunmuş nişan qaytarılır: çağıran normal «ləğv olundu» yolu ilə gedir.
+    /// </para>
+    ///
+    /// <para>
+    /// Bayraq kilidsiz oxunur, çünki bu ViewModel-in BÜTÜN yolları UI dispatcher sapındadır
+    /// (<see cref="DispatcherTimer"/> tiki, <c>Loaded</c>/<c>Unloaded</c> hadisələri və
+    /// <c>ConfigureAwait(true)</c> davamları) — yoxlama ilə istifadə arasına başqa sap
+    /// girə bilmir.
+    /// </para>
+    /// </summary>
+    private CancellationToken LifetimeToken =>
+        _disposed ? new CancellationToken(canceled: true) : _lifetime.Token;
 
     public ObservableCollection<BranchConversationRow> Conversations { get; } = new();
     public ObservableCollection<BranchMessageRow> Messages { get; } = new();
@@ -123,14 +192,52 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task LoadAsync()
     {
+        // View ağaca YENİDƏN qoşula bilər (tema/şablon dəyişikliyi WPF-də `Unloaded` +
+        // `Loaded` cütü doğurur) və aradakı `Unloaded` bizi bağlamış olur. Bağlı vəziyyətdə
+        // qalsaydıq ekran heç bir xəta vermədən ÖLÜ görünərdi — sükutlu ölüm boş ekrandan
+        // pisdir. Ona görə hər qoşulmada ömür mənbəyi yenidən qurulur.
+        Rearm();
+
+        // Şirkət konteksti operasiyanın ƏVVƏLİNDƏ bir dəfə oxunur və bütün await-lərə
+        // ötürülür: bir yükləmə heç vaxt iki şirkətin məlumatını qarışdırmır.
+        var scope = _actor.ActingScope;
+
+        if (scope.IsRoot)
+        {
+            // VENDOR ROOT, ŞİRKƏT SEÇİLMƏYİB. Cross-tenant söhbət siyahısı MƏNASIZDIR
+            // (hansı filialın hansı filialla danışdığı şirkətdən kənarda oxunmur), sorğu
+            // isə Root sentineli ilə `TenantScope.Create` daxilində istisna atardı və
+            // istifadəçi izahsız «yüklənmədi» görərdi.
+            _poll.Stop();
+            Conversations.Clear();
+            Messages.Clear();
+            SourceStores.Clear();
+            TargetStores.Clear();
+            _lastUnread.Clear();
+            OnPropertyChanged(nameof(ShowsSourcePicker));
+
+            // `LoadFailed` QƏSDƏN qaldırılır: bu, xəta deyil, amma siyahının BOŞ olduğu
+            // da TƏSDİQLƏNMƏYİB. Onsuz boş-vəziyyət kartı «Söhbət yoxdur» iddiasını irəli
+            // sürərdi — yoxlanmamış iddia isə səbəbi yazılmış boşluqdan təhlükəlidir.
+            LoadFailed = true;
+            StatusMessage = "Filiallar arası söhbət hər şirkət üçün ayrıdır — " +
+                            "yuxarıdakı «Şirkət» seçicisindən şirkəti seçin.";
+            return;
+        }
+
         IsBusy = true;
         LoadFailed = false;
         try
         {
-            await LoadStoresAsync().ConfigureAwait(true);
+            var ct = LifetimeToken;
+            await LoadStoresAsync(scope, ct).ConfigureAwait(true);
             await LoadConversationsAsync().ConfigureAwait(true);
-            await ApplyPollIntervalAsync().ConfigureAwait(true);
+            await ApplyPollIntervalAsync(scope, ct).ConfigureAwait(true);
             _poll.Start();
+        }
+        catch (OperationCanceledException)
+        {
+            // Ekran yükləmə yarımçıq ikən bağlandı — göstəriləcək adam qalmayıb.
         }
         catch (Exception ex)
         {
@@ -146,18 +253,31 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task LoadStoresAsync()
+    private async Task LoadStoresAsync(TenantScope scope, CancellationToken ct)
     {
-        var all = await _stores.ListAsync(_actor.CurrentScope, includeInactive: false)
+        var all = await _stores.ListAsync(scope, includeInactive: false, ct)
             .ConfigureAwait(true);
 
         var storeScope = _actor.CurrentStoreScope;
         var mine = all.Where(s => storeScope.StoreIds.Count == 0 || storeScope.StoreIds.Contains(s.Id))
                       .ToList();
 
-        SourceStores.Clear();
-        foreach (var s in mine) SourceStores.Add(new BranchOption(s.Id, s.Name, s.Code));
-        SelectedSourceStore ??= SourceStores.FirstOrDefault();
+        // Seçicinin yenidən qurulması `SelectedSourceStore`-u əvvəl `null`-a, sonra ilk
+        // elementə çəkir — HƏR ikisi hadisə atəşləyir, amma heç biri istifadəçi seçimi
+        // deyil. Bayraq olmasaydı ekranın hər açılışı iki ƏLAVƏ filial+danışıq sorğusu
+        // buraxardı.
+        _rebuildingStores = true;
+        try
+        {
+            SourceStores.Clear();
+            foreach (var s in mine) SourceStores.Add(new BranchOption(s.Id, s.Name, s.Code));
+            SelectedSourceStore ??= SourceStores.FirstOrDefault();
+        }
+        finally
+        {
+            _rebuildingStores = false;
+        }
+
         OnPropertyChanged(nameof(ShowsSourcePicker));
 
         // Hədəf siyahısı mənbədən FƏRQLİ olmalıdır — filial özü ilə danışa bilməz
@@ -179,18 +299,28 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedSourceStoreChanged(BranchOption? value)
     {
+        // Siyahının ÖZÜ yenidən qurulur — bu hadisə istifadəçidən gəlmir.
+        if (_rebuildingStores) return;
+
         // Mənbə dəyişəndə hədəf siyahısı yenidən qurulur, yoxsa «A → A» seçimi mümkün qalardı.
         _ = RefreshTargetsAsync();
     }
 
     private async Task RefreshTargetsAsync()
     {
+        var scope = _actor.ActingScope;
+        if (scope.IsRoot || _disposed) return;
+
         try
         {
-            var all = await _stores.ListAsync(_actor.CurrentScope, includeInactive: false)
+            var all = await _stores.ListAsync(scope, includeInactive: false, LifetimeToken)
                 .ConfigureAwait(true);
             RebuildTargets(all);
             await LoadConversationsAsync().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // Ekran bağlandı.
         }
         catch (Exception ex)
         {
@@ -198,23 +328,97 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Sol paneldəki danışıq siyahısını yeniləyir.
+    ///
+    /// <para>
+    /// Scope BURADA oxunur (çağıranın ötürdüyü deyil), çünki metod həm poll tikindən, həm
+    /// seçici hadisəsindən çağırılır — onların heç birində ambient şirkət konteksti yoxdur.
+    /// </para>
+    /// </summary>
     private async Task LoadConversationsAsync()
     {
+        var scope = _actor.ActingScope;
+        if (scope.IsRoot || _disposed) return;
+
         var storeId = SelectedSourceStore?.StoreId ?? Guid.Empty;
         if (storeId == Guid.Empty) return;
 
         var token = _listLoads.Begin();
         var rows = await _conversations
-            .ListForStoreAsync(_actor.CurrentScope, storeId)
+            .ListForStoreAsync(scope, storeId, LifetimeToken)
             .ConfigureAwait(true);
         if (token.IsStale) return;
 
-        var keep = SelectedConversation?.TicketId;
-        Conversations.Clear();
-        foreach (var c in rows) Conversations.Add(BranchConversationRow.From(c));
-        SelectedConversation = Conversations.FirstOrDefault(r => r.TicketId == keep);
-
+        MergeConversations(rows);
         SignalNewMessages();
+    }
+
+    /// <summary>
+    /// Gələn siyahını MÖVCUD sətirlərin üzərinə köçürür — kolleksiya təmizlənib yenidən
+    /// doldurulmur.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı.</b> Əvvəl hər poll tiki <c>Conversations.Clear()</c> edib
+    /// <c>BranchConversationRow.From(...)</c> ilə YENİ nüsxələr qururdu. XAML-də
+    /// <c>SelectedItem</c> iki-yönlü bağlı olduğu üçün <c>Clear()</c> seçimi əvvəlcə
+    /// <c>null</c>-a salır, sonra yeni nüsxə təyin olunurdu — yəni eyni bilet seçili qalsa
+    /// belə <c>SelectedConversation</c> hər 15 saniyədə İKİ dəfə «dəyişirdi» və hər dəfə
+    /// <c>OnSelectedConversationChanged</c> əlavə bir mesaj yükləməsi buraxırdı. Nəticə:
+    /// tikdə bir yerinə iki-üç şəbəkə gedişi, siyahının sıçraması, sürüşdürmə mövqeyinin
+    /// itməsi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə bərabərlik (record / <c>Equals</c> override) seçilmədi.</b> Sətrə bilet üzrə
+    /// dəyər bərabərliyi versəydik də <c>Clear()</c> → <c>null</c> keçidi qalırdı: <c>null</c>
+    /// ilə sətir İSTƏNİLƏN müqayisədə fərqlidir, deməli hadisə yenə atəşlənərdi — yəni
+    /// bərabərlik simptomun yalnız yarısını örtür. Üstəlik dəyişkən (observable) obyektə
+    /// kimlik-bərabərliyi vermək <c>ObservableCollection.IndexOf/Remove</c> semantikasını
+    /// pozar və <c>[ObservableProperty]</c>-nin bərabərlik yoxlaması HƏQİQİ dəyişikliyi
+    /// də udardı. Kök səbəb isə elə kolleksiyanın yenidən qurulmasıdır — o aradan qaldırılır.
+    /// </para>
+    ///
+    /// <para>
+    /// Sıra SERVERİNKİDİR (son mesaja görə azalan) — mövcud sətirlər <c>Move</c> ilə yerini
+    /// dəyişir, nüsxə isə qalır, ona görə seçim və badge vəziyyəti sağ çıxır.
+    /// </para>
+    /// </summary>
+    private void MergeConversations(IReadOnlyList<BranchConversation> rows)
+    {
+        // 1) Artıq gəlməyən sətirləri çıxar. Sondan gedilir ki, indekslər sürüşməsin.
+        //    Seçilmiş sətir çıxarılsa `SelectedConversation` özü `null` olur və mesaj
+        //    paneli təmizlənir — bu, DOĞRU davranışdır (danışıq artıq siyahıda yoxdur).
+        var incomingIds = new HashSet<Guid>();
+        foreach (var c in rows) incomingIds.Add(c.TicketId);
+        for (var i = Conversations.Count - 1; i >= 0; i--)
+        {
+            if (!incomingIds.Contains(Conversations[i].TicketId)) Conversations.RemoveAt(i);
+        }
+
+        // 2) Gələn sıra ilə addım-addım: mövcud sətri YENİLƏ və yerinə çək, yenisini əlavə et.
+        for (var target = 0; target < rows.Count; target++)
+        {
+            var incoming = rows[target];
+            var existing = IndexOfTicket(incoming.TicketId);
+            if (existing < 0)
+            {
+                Conversations.Insert(target, BranchConversationRow.From(incoming));
+                continue;
+            }
+
+            Conversations[existing].Apply(incoming);
+            if (existing != target) Conversations.Move(existing, target);
+        }
+    }
+
+    private int IndexOfTicket(Guid ticketId)
+    {
+        for (var i = 0; i < Conversations.Count; i++)
+        {
+            if (Conversations[i].TicketId == ticketId) return i;
+        }
+        return -1;
     }
 
     /// <summary>
@@ -229,6 +433,13 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
     /// <para>
     /// İLK yükləmədə səs ÇALINMIR: ekranı açan adam onsuz da siyahıya baxır və proqram
     /// açılışında gələn səs «nə oldu?» sualı yaradar.
+    /// </para>
+    ///
+    /// <para>
+    /// <see cref="BranchConversationRow.HasNewMessage"/> bayrağı söhbət AÇILANA qədər
+    /// qalır. Əvvəl sətirlər hər tikdə yenidən qurulduğu üçün bayraq 15 saniyədən bir
+    /// sükutla sıfırlanırdı — sənədləşdirilmiş davranış isə elə «söhbət açılanda sönür»
+    /// idi; indi kod həmin vədə uyğundur.
     /// </para>
     /// </summary>
     private void SignalNewMessages()
@@ -257,7 +468,53 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedConversationChanged(BranchConversationRow? value)
     {
-        _ = LoadMessagesAsync();
+        // Hadisə handler-i `async` ola bilmədiyi üçün çağırış atəşlə-unutdur, LAKİN
+        // `RequestMessagesAsync` özü həm BİRLƏŞDİRİCİ (eyni anda bir gediş), həm də
+        // istisna udmayan deyil-istisna buraxmayan yoldur: `LoadMessagesAsync` öz
+        // xətasını özü tutur, ona görə burada müşahidə olunmamış `Task` yaranmır.
+        _ = RequestMessagesAsync();
+    }
+
+    /// <summary>
+    /// Mesaj yükləməsini İSTƏYİR — birbaşa icra etmir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> seçim hadisəsindən gələn atəşlə-unut yükləmə <c>_polling</c>
+    /// qapısından KƏNARDA idi, yəni yavaş şəbəkədə tiklər üst-üstə düşəndə yükləmələr
+    /// yığılırdı (hər biri öz DB gedişi ilə, hovuz tavanı isə 8-dir).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Həll — yığmaq yox, BİRLƏŞDİRMƏK:</b> uçuşda yükləmə varsa yalnız bayraq qoyulur
+    /// və cari yükləmə bitəndən sonra BİR dəfə təkrarlanır. Beləliklə eyni anda həmişə bir
+    /// şəbəkə gedişi olur, ən son seçim isə hökmən yüklənir. Sadəcə «uçuşdadırsa buraxma»
+    /// demək OLMAZDI: istifadəçi poll gedərkən başqa söhbətə keçsəydi sağ panel sükutla
+    /// ƏVVƏLKİ söhbətin mesajlarını göstərərdi — səhv məzmun boş panelden pisdir.
+    /// </para>
+    ///
+    /// <para>
+    /// Bayraqlar kilidsizdir: bütün yollar UI dispatcher sapındadır (bax
+    /// <see cref="LifetimeToken"/> şərhi).
+    /// </para>
+    /// </summary>
+    private async Task RequestMessagesAsync()
+    {
+        _messageLoadRequested = true;
+        if (_messageLoadRunning) return;
+
+        _messageLoadRunning = true;
+        try
+        {
+            while (_messageLoadRequested && !_disposed)
+            {
+                _messageLoadRequested = false;
+                await LoadMessagesAsync().ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            _messageLoadRunning = false;
+        }
     }
 
     private async Task LoadMessagesAsync()
@@ -269,11 +526,15 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var scope = _actor.ActingScope;
+        if (scope.IsRoot || _disposed) return;
+
+        var ct = LifetimeToken;
         var token = _messageLoads.Begin();
         try
         {
             var msgs = await _conversations
-                .MessagesAsync(_actor.CurrentScope, row.TicketId).ConfigureAwait(true);
+                .MessagesAsync(scope, row.TicketId, ct).ConfigureAwait(true);
             if (token.IsStale) return;
 
             var myStore = SelectedSourceStore?.StoreId ?? Guid.Empty;
@@ -281,12 +542,17 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
             foreach (var m in msgs) Messages.Add(BranchMessageRow.From(m, myStore));
 
             // Açılan söhbət OXUNMUŞ sayılır — badge dərhal sıfırlanır.
-            var (now, _) = await _clock.NowAsync().ConfigureAwait(true);
-            await _conversations.MarkReadAsync(_actor.CurrentScope, row.TicketId, myStore, now)
+            var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(true);
+            await _conversations.MarkReadAsync(scope, row.TicketId, myStore, now, ct)
                 .ConfigureAwait(true);
             row.UnreadCount = 0;
             row.HasNewMessage = false;
             _lastUnread[row.TicketId] = 0;
+        }
+        catch (OperationCanceledException)
+        {
+            // Ekran bağlandı — `MarkRead` YAZISI da qəsdən dayanır: bağlanmış ekran
+            // adından «oxudum» yazmaq yanlış faktdır.
         }
         catch (Exception ex)
         {
@@ -301,6 +567,15 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
     {
         var body = Draft?.Trim() ?? string.Empty;
         if (body.Length == 0) return;
+
+        var scope = _actor.ActingScope;
+        if (scope.IsRoot)
+        {
+            // Ekran onsuz da Root sessiyada bağlıdır; bu qapı İKİNCİ qatdır — göndərmə
+            // yolu heç vaxt Root sentinelini tenant kimi domenə ötürməməlidir.
+            StatusMessage = "Əvvəlcə yuxarıdakı «Şirkət» seçicisindən şirkəti seçin.";
+            return;
+        }
 
         var fromId = SelectedSourceStore?.StoreId ?? Guid.Empty;
 
@@ -318,10 +593,11 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         try
         {
             var result = await _chat.SendToBranchAsync(
-                _actor.CurrentScope.TenantId, _actor.ActorId, _actor.ActorRole,
+                scope.TenantId, _actor.ActorId, _actor.ActorRole,
                 body, fromId, toId,
                 subject: SelectedConversation is null ? NewSubject : string.Empty,
-                urgent: IsUrgent).ConfigureAwait(true);
+                urgent: IsUrgent,
+                ct: LifetimeToken).ConfigureAwait(true);
 
             StatusMessage = DescribeOutcome(result.Outcome);
             if (result.Outcome != SupportChatOutcome.Ok) return;
@@ -331,9 +607,21 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
             IsUrgent = false;
             await LoadConversationsAsync().ConfigureAwait(true);
 
+            var before = SelectedConversation;
             SelectedConversation = Conversations.FirstOrDefault(r => r.TicketId == result.Thread?.TicketId)
                                    ?? SelectedConversation;
-            await LoadMessagesAsync().ConfigureAwait(true);
+
+            // Seçim DƏYİŞİBSƏ (yeni söhbət açıldı) yükləməni artıq seçim hadisəsi növbəyə
+            // qoyub — burada təkrar istəsəydik eyni mesaj siyahısı İKİ dəfə çəkilərdi.
+            // Dəyişməyibsə (mövcud söhbətə cavab yazıldı) hadisə atəşlənmir, ona görə
+            // yükləmə AÇIQ istənilir: əks halda istifadəçi öz göndərdiyi mesajı növbəti
+            // poll tikinə qədər görməzdi.
+            if (ReferenceEquals(before, SelectedConversation))
+                await RequestMessagesAsync().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // Ekran bağlandı.
         }
         catch (Exception ex)
         {
@@ -370,13 +658,26 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
     /// <summary>Poll tiki — siyahını və açıq söhbəti yeniləyir.</summary>
     private async Task PollAsync()
     {
-        if (_polling || IsBusy) return;
+        if (_disposed || _polling || IsBusy) return;
+
+        // Vendor şirkət seçimini ləğv edibsə poll DAYANIR: Root sentineli ilə sorğu
+        // göndərmək istisna atardı və hər 15 saniyədən bir jurnala düşərdi.
+        if (_actor.ActingScope.IsRoot)
+        {
+            _poll.Stop();
+            return;
+        }
+
         _polling = true;
         try
         {
             await LoadConversationsAsync().ConfigureAwait(true);
             if (SelectedConversation is not null)
-                await LoadMessagesAsync().ConfigureAwait(true);
+                await RequestMessagesAsync().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // Ekran bağlandı — taymer onsuz da dayandırılıb.
         }
         catch (Exception ex)
         {
@@ -389,7 +690,7 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task ApplyPollIntervalAsync()
+    private async Task ApplyPollIntervalAsync(TenantScope scope, CancellationToken ct)
     {
         var seconds = FallbackPollSeconds;
         try
@@ -397,7 +698,7 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
             if (_limits is not null)
             {
                 var value = await _limits
-                    .GetIntAsync(_actor.CurrentScope, SystemLimitKey.ChatPollIntervalSeconds)
+                    .GetIntAsync(scope, SystemLimitKey.ChatPollIntervalSeconds, ct)
                     .ConfigureAwait(true);
                 // Sıfır/mənfi aralıq taymeri ya dayandırar, ya da fasiləsiz döngəyə salardı.
                 if (value > 0) seconds = value;
@@ -406,12 +707,16 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
             if (_limits is not null)
             {
                 CanStartNew = await _limits
-                    .GetBoolAsync(_actor.CurrentScope, SystemLimitKey.InterBranchChatEnabled)
+                    .GetBoolAsync(scope, SystemLimitKey.InterBranchChatEnabled, ct)
                     .ConfigureAwait(true);
                 _soundEnabled = await _limits
-                    .GetBoolAsync(_actor.CurrentScope, SystemLimitKey.ChatNotificationSoundEnabled)
+                    .GetBoolAsync(scope, SystemLimitKey.ChatNotificationSoundEnabled, ct)
                     .ConfigureAwait(true);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // Ekran bağlandı — taymer onsuz da işə salınmayacaq.
         }
         catch (Exception ex)
         {
@@ -420,9 +725,43 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         _poll.Interval = TimeSpan.FromSeconds(seconds);
     }
 
+    /// <summary>
+    /// Yeni qoşulma üçün ömür mənbəyini bərpa edir — bax <see cref="LoadAsync"/>.
+    /// Bağlanmamış vəziyyətdə HEÇ NƏ etmir, yəni adi (bir dəfəlik) yükləmə yolu dəyişmir.
+    /// </summary>
+    private void Rearm()
+    {
+        if (!_disposed) return;
+        _lifetime = new CancellationTokenSource();
+        _disposed = false;
+    }
+
+    /// <summary>
+    /// <b>«EKRANDAN AYRILDI», «obyekt öldü» YOX.</b> View <c>Unloaded</c>-də bunu çağırır:
+    /// poll taymeri dayanır və uçuşdakı sorğular ləğv olunur.
+    ///
+    /// <para>
+    /// <b>Niyə təkrar çağırışa dözür:</b> WPF <c>Unloaded</c>-i bir neçə dəfə atəşləyə bilər
+    /// (şablon/tema dəyişikliyi, <c>TabControl</c>-da görünüş keçidi). Qorumasız versiyada
+    /// ikinci çağırış artıq bağlanmış <c>CancellationTokenSource</c>-a toxunub
+    /// <c>ObjectDisposedException</c> atardı — yəni ekranı bağlamaq PROQRAMI çökdürərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə geri dönüşlüdür:</b> eyni view yenidən ağaca qoşula bilər və
+    /// <c>ViewLoadHook</c> <see cref="LoadAsync"/>-i təkrar çağırır. «Bir dəfə bağlandı,
+    /// həmişəlik ölü» seçsəydik ekran heç bir xəta vermədən yenilənməyi dayandırardı —
+    /// bu layihədə ən qadağan olunan uğursuzluq forması. <see cref="Rearm"/> ömrü bərpa edir.
+    /// </para>
+    /// </summary>
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+
         _poll.Stop();
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         GC.SuppressFinalize(this);
     }
 }
@@ -433,43 +772,77 @@ public sealed record BranchOption(Guid StoreId, string Name, string Code)
     public string Display => string.IsNullOrWhiteSpace(Code) ? Name : $"{Name} ({Code})";
 }
 
-/// <summary>Sol paneldəki bir danışıq.</summary>
+/// <summary>
+/// Sol paneldəki bir danışıq.
+///
+/// <para>
+/// <b>Sahələr DƏYİŞKƏNDİR (<c>init</c> deyil) və bu QƏSDƏNDİR:</b> poll tiki sətirləri
+/// yenidən qurmur, <see cref="Apply"/> ilə YERİNDƏ yeniləyir (bax
+/// <c>InterBranchChatViewModel.MergeConversations</c>). Yalnız kimlik sahələri
+/// (<see cref="TicketId"/>, <see cref="OtherStoreId"/>) dəyişməzdir — onlar sətrin
+/// «kim olduğu»dur və dəyişsəydi sətir başqa danışığa çevrilərdi.
+/// </para>
+/// </summary>
 public partial class BranchConversationRow : ObservableObject
 {
     public Guid TicketId { get; init; }
     public Guid OtherStoreId { get; init; }
-    public string OtherStoreName { get; init; } = string.Empty;
-    public string Subject { get; init; } = string.Empty;
-    public SupportTicketStatus Status { get; init; }
-    public DateTimeOffset LastMessageAt { get; init; }
-    public bool IsUrgent { get; init; }
+
+    [ObservableProperty] private string _otherStoreName = string.Empty;
+    [ObservableProperty] private string _subject = string.Empty;
+    [ObservableProperty] private SupportTicketStatus _status;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LastMessageDisplay))]
+    private DateTimeOffset _lastMessageAt;
+
+    [ObservableProperty] private bool _isUrgent;
 
     /// <summary>Badge. Söhbət açılanda sıfırlanır, ona görə dəyişkəndir.</summary>
-    [ObservableProperty] private int _unreadCount;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUnread))]
+    private int _unreadCount;
 
     /// <summary>
     /// Bu poll dövründə YENİ mesaj gəldi — ekran onu yumşaq animasiya ilə göstərir.
     /// Söhbət açılanda sönür.
+    ///
+    /// <para>
+    /// <see cref="Apply"/> bu bayrağa TOXUNMUR: o, serverin faktı deyil, EKRANIN öz
+    /// vəziyyətidir («istifadəçi hələ baxmayıb»). Serverdən gələn yeniləmə ilə sıfırlansaydı
+    /// işarə növbəti tikdə sükutla itərdi.
+    /// </para>
     /// </summary>
     [ObservableProperty] private bool _hasNewMessage;
 
     public bool HasUnread => UnreadCount > 0;
 
-    partial void OnUnreadCountChanged(int value) => OnPropertyChanged(nameof(HasUnread));
-
     public string LastMessageDisplay => LastMessageAt.ToLocalTime().ToString("dd.MM HH:mm");
 
-    public static BranchConversationRow From(BranchConversation c) => new()
+    /// <summary>
+    /// Serverdən gələn yeni vəziyyəti MÖVCUD sətrə köçürür — yeni nüsxə qurulmur, ona görə
+    /// seçim, sürüşdürmə mövqeyi və <see cref="HasNewMessage"/> işarəsi sağ qalır.
+    /// </summary>
+    public void Apply(BranchConversation c)
     {
-        TicketId = c.TicketId,
-        OtherStoreId = c.OtherStoreId,
-        OtherStoreName = string.IsNullOrWhiteSpace(c.OtherStoreName) ? "Naməlum filial" : c.OtherStoreName,
-        Subject = c.Subject,
-        Status = c.Status,
-        LastMessageAt = c.LastMessageAt,
-        UnreadCount = c.UnreadCount,
-        IsUrgent = c.IsUrgent,
-    };
+        OtherStoreName = string.IsNullOrWhiteSpace(c.OtherStoreName) ? "Naməlum filial" : c.OtherStoreName;
+        Subject = c.Subject;
+        Status = c.Status;
+        LastMessageAt = c.LastMessageAt;
+        IsUrgent = c.IsUrgent;
+        UnreadCount = c.UnreadCount;
+    }
+
+    public static BranchConversationRow From(BranchConversation c)
+    {
+        var row = new BranchConversationRow
+        {
+            TicketId = c.TicketId,
+            OtherStoreId = c.OtherStoreId,
+        };
+        row.Apply(c);
+        return row;
+    }
 }
 
 /// <summary>Sağ paneldəki bir qabarcıq.</summary>

@@ -580,6 +580,45 @@ public sealed class SupabaseSupportTicketRepository : TenantScopedRepositoryBase
         return result is Guid g ? g : (Guid?)null;
     }
 
+    /// <summary>
+    /// Sxemdəki <c>uq_support_branch_open_pair</c> qismən unikal indeksinin adı.
+    /// <para>
+    /// <b>Niyə Root parametri deyil:</b> bu, konfiqurasiya dəyəri yox, DB obyektinin FİZİKİ
+    /// adıdır — miqrasiya faylı ilə birlikdə dəyişir. Root onu redaktə edə bilsəydi, ad sxemlə
+    /// uyğunsuz düşən kimi tərcümə sükutla dayanar və yarış qapağı xəbərsiz açılardı.
+    /// Sabit <c>installer/migrations/010-support-branch-pair-uniqueness.sql</c> ilə EYNİ
+    /// olmalıdır — birini dəyişən digərini də dəyişir (CLAUDE.md §5).
+    /// </para>
+    /// <para>
+    /// <c>internal</c> (<c>private</c> deyil): müqavilə testi adı CANLI BAZA OLMADAN
+    /// miqrasiya faylının mətni ilə tutuşdura bilsin — eyni səbəb
+    /// <see cref="SelectThreadHeadSql"/>-i də <c>internal</c> edib.
+    /// </para>
+    /// </summary>
+    internal const string BranchPairUniqueIndexName = "uq_support_branch_open_pair";
+
+    /// <summary>Postgres <c>unique_violation</c> — <see cref="ISupportTicketRepository.OpenTicketAsync"/> müqaviləsi.</summary>
+    private const string UniqueViolationSqlState = "23505";
+
+    /// <summary>
+    /// Bilet açır. <b>Filial yarışı burada tərcümə olunur.</b>
+    ///
+    /// <para>
+    /// <b>NƏ SINMIŞDI:</b> use-case `FindOpenBranchTicketAsync` (SELECT) ilə bu INSERT
+    /// arasında heç bir kilidə malik deyildi və iki filial eyni anda yazanda EYNİ cütlük üçün
+    /// İKİ açıq danışıq yaranırdı. DB müdafiəsi 010 miqrasiyasındakı
+    /// <see cref="BranchPairUniqueIndexName"/> indeksidir; onun pozuntusu isə buradan XAM
+    /// <see cref="PostgresException"/> kimi çıxsaydı, Core qatı onu TANIYA BİLMƏZDİ —
+    /// <c>KompasOS.Core</c> Npgsql-a istinad etmir (CLAUDE.md §3). Ona görə pozuntu tipli
+    /// domen istisnasına çevrilir və use-case «oxu-yenidən» ilə qalibin biletinə qoşulur.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Yalnız BU indeks tərcümə olunur:</b> naməlum unikal pozuntu (məs. birincili açar)
+    /// olduğu kimi yuxarı buraxılır — fail-loud, uydurma diaqnoz qoyulmur
+    /// (eyni naxış: <c>SupabaseFineRepository.TranslateUniqueViolation</c>).
+    /// </para>
+    /// </summary>
     public async Task OpenTicketAsync(Guid ticketId, Guid tenantId, Guid openedBy, string subject,
         SupportChannel channel, bool urgent, DateTimeOffset createdAt,
         Guid? fromStoreId, Guid? toStoreId, CancellationToken ct = default)
@@ -606,7 +645,29 @@ public sealed class SupabaseSupportTicketRepository : TenantScopedRepositoryBase
         cmd.Parameters.Add("@urgent", NpgsqlDbType.Boolean).Value = urgent;
         cmd.Parameters.Add("@from", NpgsqlDbType.Uuid).Value = (object?)fromStoreId ?? DBNull.Value;
         cmd.Parameters.Add("@to", NpgsqlDbType.Uuid).Value = (object?)toStoreId ?? DBNull.Value;
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (
+            ex.SqlState == UniqueViolationSqlState &&
+            string.Equals(ex.ConstraintName, BranchPairUniqueIndexName, StringComparison.Ordinal))
+        {
+            // Yarışı uduzduq — bu, nasazlıq deyil, gözlənilən konkurent haldır, ona görə
+            // `LogWarning` (xəta səviyyəsi yanlış həyəcan yaradardı). Use-case mövcud bileti
+            // yenidən oxuyub ona qoşulur; istifadəçi heç nə hiss etmir.
+            _log.LogWarning(ex,
+                "SUPPORT_BRANCH_PAIR_RACE tenant={Tenant} from={From} to={To}",
+                tenantId, fromStoreId, toStoreId);
+
+            throw new DuplicateBranchConversationException(
+                "Bu iki filial arasında açıq danışıq eyni anda qarşı tərəfdən yaradıldı.",
+                tenantId,
+                fromStoreId ?? Guid.Empty,
+                toStoreId ?? Guid.Empty,
+                ex);
+        }
     }
 
     /// <summary>

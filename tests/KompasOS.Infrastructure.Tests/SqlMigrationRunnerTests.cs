@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using KompasOS.Infrastructure.Database;
@@ -121,6 +121,10 @@ public class SqlMigrationRunnerTests
                 "007-smtp-delivery.sql",
                 "008-rls-master-branch.sql",
                 "009-support-branch-channel.sql",
+                // Filial danışığında eyni cütlük üçün BİR açıq bilet — qismən unikal
+                // indeks. 009-dan SONRA gəlməlidir: `support_tickets`-in filial
+                // sütunlarını (`from_store_id`/`to_store_id`) məhz 009 yaradır.
+                "010-support-branch-pair-uniqueness.sql",
             },
             names);
 

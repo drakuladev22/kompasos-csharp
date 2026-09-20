@@ -48,9 +48,70 @@ public partial class SupportInboxViewModel : ObservableObject
     /// </summary>
     private readonly LoadGeneration _messageLoads = new();
 
-    public IReadOnlyList<SupportChannel?> ChannelOptions { get; } = new SupportChannel?[]
+    /// <summary>
+    /// Kanal süzgəcinin seçimləri; birinci element <c>null</c> = «Bütün kanallar».
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (#F7):</b> siyahı ŞƏRTSİZ sabit massiv idi və
+    /// <see cref="SupportChannel.Internal"/>-ı HƏR operatora göstərirdi, halbuki daxili
+    /// müraciətlər ayrıca <see cref="Permission.CanViewInternalRequests"/> tələb edir.
+    /// <c>can_view_internal_requests</c> olmayan operator «Daxili» seçəndə sətirlər
+    /// aşağıda — müştəri tərəfdə — atılırdı və ekran heç bir səbəb göstərmədən
+    /// «0 müraciət» yazırdı. CLAUDE.md qaydası bunu qadağan edir: «Bölməni görmək =
+    /// icazəyə malik olmaq» — bölmə SÖNÜK halda belə göstərilmir, seçim ÜMUMİYYƏTLƏ
+    /// siyahıda olmamalıdır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə <see cref="ObservableCollection{T}"/>, niyə sabit massiv yox:</b> icazə dəsti
+    /// (<c>ICurrentActorContext.SetOverrides</c>) konstruktordan SONRA da təyin oluna bilir,
+    /// ona görə siyahı <see cref="LoadAsync"/>-də CARİ icazə ilə yenidən qurulur və XAML-in
+    /// <c>ItemsSource</c> bağlaması bu dəyişikliyi görməlidir (sabit massivdə görməzdi).
+    /// Ara vəziyyət FAIL-CLOSED-dur: konstruktor icazəni təsdiqləyə bilmirsə «Daxili»
+    /// siyahıya heç düşmür — sonradan əlavə olunur, əvvəlcə göstərilib geri alınmır.
+    /// </para>
+    /// </summary>
+    public ObservableCollection<SupportChannel?> ChannelOptions { get; } = new();
+
+    /// <summary>
+    /// Kanal siyahısı yenidən qurularkən <see cref="OnChannelFilterChanged"/>-in avtomatik
+    /// <see cref="RefreshAsync"/> buraxmasını kəsir: <c>Clear()</c> ComboBox seçimini
+    /// null-a salır və bu, <see cref="LoadAsync"/>-in onsuz da çağıracağı yükləmənin
+    /// üstünə İKİNCİ paralel sorğu qoyardı (naxış: <c>DailyAttendanceSheetViewModel</c>).
+    /// </summary>
+    private bool _suppressAutoReload;
+
+    /// <summary>
+    /// İcazəsiz operatorun görə biləcəyi kanalların DB mətnləri — <b>AĞ siyahı</b>.
+    ///
+    /// <para>
+    /// <b>Sahənin adı ilə məzmunu uyğun GƏLMİR:</b> <see cref="TicketRecord.TenantName"/>
+    /// bu ekranda kirayəçi adını yox, KANAL mətnini daşıyır — <c>ListSqlTemplate</c>-in
+    /// 7-ci sütunu <c>t.channel::text</c>-dir (adapter şərhi: qutu onsuz da bir şirkətin
+    /// daxilindədir, kirayəçi adı üçün əlavə JOIN dəyməzdi). Sahəni yenidən adlandırmaq
+    /// <c>TicketRecord</c>-u və onun bütün çağıranlarını (Core, adapterlər, digər
+    /// ViewModel-lər) dəyişdirərdi — ona görə burada YALNIZ sənədləşdirilir və müqayisə
+    /// möhkəmləndirilir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə AĞ siyahı, «INTERNAL deyilsə buraxılır» QARA siyahısı yox:</b> qara siyahı
+    /// yalnız bir mətnə baxır — sahə bir gün həqiqi kirayəçi adı ilə doldurulsa (və ya
+    /// <c>support_channel</c> enum-una yeni məxfi kanal əlavə edilsə) süzgəc heç bir xəta
+    /// vermədən AÇILARDI: sükutlu təhlükəsizlik qüsuru. Ağ siyahı əks istiqamətdə sınır —
+    /// tanınmayan mətn GİZLƏNİR və səbəb loqa düşür.
+    /// </para>
+    ///
+    /// <para>
+    /// Mətnlər literal yazılmır, <see cref="SupabaseSupportInboxSource.ChannelToDb"/>-dan
+    /// gəlir: dəyər məhz həmin xəritədən doğur, təkrar literal isə xəritə dəyişəndə
+    /// sükutla köhnələrdi.
+    /// </para>
+    /// </summary>
+    private static readonly string[] ChannelTextsWithoutInternalPermission =
     {
-        null, SupportChannel.Technical, SupportChannel.Internal, SupportChannel.Branch
+        SupabaseSupportInboxSource.ChannelToDb(SupportChannel.Technical),
+        SupabaseSupportInboxSource.ChannelToDb(SupportChannel.Branch),
     };
 
     /// <summary>
@@ -135,6 +196,44 @@ public partial class SupportInboxViewModel : ObservableObject
         _log = log;
         _limits = limits;
         _stores = stores;
+
+        // Siyahı DƏRHAL qurulur ki, ekran `LoadAsync`-dən əvvəl göstərilsə belə boş
+        // ComboBox görünməsin — fail-closed: icazə yoxdursa «Daxili» yoxdur.
+        RebuildChannelOptions();
+    }
+
+    /// <summary>
+    /// Kanal seçimlərini CARİ icazəyə görə qurur — «görmək = icazəyə malik olmaq».
+    ///
+    /// <para>
+    /// İdempotentdir: dəyişiklik yoxdursa kolleksiyaya TOXUNMUR. Toxunsaydı hər çağırış
+    /// ComboBox seçimini sıfırlayar və operatorun qoyduğu süzgəc altından itərdi.
+    /// </para>
+    /// </summary>
+    private void RebuildChannelOptions()
+    {
+        var wanted = _actor.HasPermission(Permission.CanViewInternalRequests)
+            ? new SupportChannel?[]
+              { null, SupportChannel.Technical, SupportChannel.Internal, SupportChannel.Branch }
+            : new SupportChannel?[]
+              { null, SupportChannel.Technical, SupportChannel.Branch };
+
+        if (ChannelOptions.SequenceEqual(wanted)) return;
+
+        var previous = ChannelFilter;
+        _suppressAutoReload = true;
+        try
+        {
+            ChannelOptions.Clear();
+            foreach (var c in wanted) ChannelOptions.Add(c);
+
+            // `Clear()` ComboBox seçimini null-a saldığı üçün əvvəlki süzgəc ƏL İLƏ bərpa
+            // olunur — HƏLƏ icazəlidirsə. İcazəsizdirsə (məs. «Daxili» icazə geri alınıb)
+            // null qalır: «bütün kanallar» görünüşü icazəsiz sətirləri onsuz da
+            // `RefreshAsync`-də sətir-sətir süzür.
+            ChannelFilter = ChannelOptions.Contains(previous) ? previous : null;
+        }
+        finally { _suppressAutoReload = false; }
     }
 
     /// <summary>SLA hədlərini limitlərdən qurur; oxunmasa record defoltları qalır.</summary>
@@ -168,6 +267,11 @@ public partial class SupportInboxViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
+        // İcazə dəsti (grant/revoke override-ları) login-dən SONRA təyin olunur — VM isə
+        // `AddTransient`-dir və naviqasiya anında qurulur. Konstruktor fail-closed qurduğu
+        // üçün burada yenidən qurmaq yalnız GENİŞLƏNDİRƏ bilər: ara vəziyyətdə icazəsiz
+        // seçim sızmır.
+        RebuildChannelOptions();
         await LoadStoreOptionsAsync().ConfigureAwait(true);
         await RefreshAsync().ConfigureAwait(true);
     }
@@ -204,24 +308,39 @@ public partial class SupportInboxViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "Müraciətlər yüklənir…";
-            var records = await _source.ListAsync(
-                ScopeTenantId, ChannelFilter, StatusFilter, SearchText,
-                CalendarDay.ToUtcDayStart(FromDate),
-                CalendarDay.ToUtcDayStart(ToDate),
-                StoreFilter?.StoreId);
 
             // #61 — DAXİLİ kanal ayrıca icazə tələb edir (`can_view_internal_requests`).
             // İşçinin öz CEO/HR-ına yazdığı müraciət texniki dəstək biletindən FƏRQLİ
             // məxfilikdədir — şikayət, kadr məsələsi ola bilər. Əvvəl bayraq kataloqda vardı,
             // kod ona heç vaxt baxmırdı: qutuya girən hər kəs hər iki kanalı görürdü.
-            //
-            // Süzgəc BURADA, göstərişdən əvvəl: `ListAsync`-də etsəydik, port hər çağıranda
-            // icazəni bilməli olardı və oxu-modeli səlahiyyət qərarına qarışardı.
-            if (!_actor.HasPermission(Permission.CanViewInternalRequests))
+            var canSeeInternal = _actor.HasPermission(Permission.CanViewInternalRequests);
+
+            // #F7 İKİNCİ qat (birinci — seçimin `ChannelOptions`-da olmaması): süzgəc hər hansı
+            // kod yolu ilə (testdən, gələcək dərin-keçid marşrutundan, icazə ORTADA geri
+            // alınıb) `Internal`-a qalsa belə sorğu həmin kanalı SORUŞMUR. Sətir süzgəci
+            // tək qat olaraq kifayət etmir — DB-yə icazəsiz sual göndərmək özü də izdir.
+            SupportChannel? channel = !canSeeInternal && ChannelFilter == SupportChannel.Internal
+                ? null
+                : ChannelFilter;
+
+            var records = await _source.ListAsync(
+                ScopeTenantId, channel, StatusFilter, SearchText,
+                CalendarDay.ToUtcDayStart(FromDate),
+                CalendarDay.ToUtcDayStart(ToDate),
+                StoreFilter?.StoreId);
+
+            // Sətir süzgəci BURADA, göstərişdən əvvəl: `ListAsync`-də etsəydik, port hər
+            // çağıranda icazəni bilməli olardı və oxu-modeli səlahiyyət qərarına qarışardı.
+            if (!canSeeInternal)
             {
-                records = records
-                    .Where(r => !string.Equals(r.TenantName, "INTERNAL", StringComparison.OrdinalIgnoreCase))
-                    .ToList();
+                var beforeCount = records.Count;
+                records = records.Where(IsVisibleWithoutInternalPermission).ToList();
+                if (records.Count != beforeCount)
+                {
+                    // Sayı YALNIZ loqa yazılır, ekrana YOX: «N sətir gizlədildi» yazısı
+                    // daxili müraciətlərin mövcudluğunu icazəsiz operatora söyləyərdi.
+                    _log.LogDebug("SUPPORT_INBOX_INTERNAL_HIDDEN {Count}", beforeCount - records.Count);
+                }
             }
 
             // Y-18: kanal/status süzgəci gözləmə müddətində dəyişibsə bu nəticə köhnəlib.
@@ -254,12 +373,47 @@ public partial class SupportInboxViewModel : ObservableObject
         _ = LoadMessagesSafeAsync();
     }
 
-    partial void OnChannelFilterChanged(SupportChannel? value) => _ = RefreshAsync();
+    /// <summary>
+    /// Yalnız BU süzgəc bayraqla qorunur: kolleksiyanı yenidən quran yeganə yer
+    /// <see cref="RebuildChannelOptions"/>-dur və o, ComboBox seçimini məcburi sıfırlayır.
+    /// Qalan süzgəclər yalnız operatorun öz hərəkəti ilə dəyişir — onlara bayraq əlavə etmək
+    /// heç nəyi qorumadan gizli vəziyyət artırardı.
+    /// </summary>
+    partial void OnChannelFilterChanged(SupportChannel? value)
+    {
+        if (!_suppressAutoReload) _ = RefreshAsync();
+    }
+
     partial void OnStatusFilterChanged(SupportTicketStatus? value) => _ = RefreshAsync();
     partial void OnSearchTextChanged(string? value) => _ = RefreshAsync();
     partial void OnFromDateChanged(DateTime? value) => _ = RefreshAsync();
     partial void OnToDateChanged(DateTime? value) => _ = RefreshAsync();
     partial void OnStoreFilterChanged(StoreFilterOption? value) => _ = RefreshAsync();
+
+    /// <summary>
+    /// Sətir <c>can_view_internal_requests</c> OLMADAN göstərilə bilərmi.
+    ///
+    /// <para>
+    /// Müqayisə <see cref="ChannelTextsWithoutInternalPermission"/> ağ siyahısı ilə gedir:
+    /// tanınmayan (və ya boş) kanal mətni GİZLƏNİR. Əvvəlki forma — «INTERNAL deyilsə
+    /// göstər» — sahənin məzmunu dəyişən gün sükutla açılan qara siyahı idi.
+    /// </para>
+    /// </summary>
+    private bool IsVisibleWithoutInternalPermission(TicketRecord record)
+    {
+        var channelText = record.TenantName?.Trim();
+        foreach (var allowed in ChannelTextsWithoutInternalPermission)
+        {
+            if (string.Equals(channelText, allowed, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        // Gizlədirik, amma SÜKUTLA yox: tanınmayan mətn ya sxem dəyişikliyinin, ya da
+        // sahənin başqa məzmun daşımağa başlamasının İLK əlamətidir — loq olmasa bu,
+        // «bir gün siyahı boşaldı» şikayəti kimi gələrdi.
+        _log.LogDebug("SUPPORT_INBOX_UNKNOWN_CHANNEL_HIDDEN {Channel}", channelText);
+        return false;
+    }
 
     private async Task LoadMessagesSafeAsync()
     {

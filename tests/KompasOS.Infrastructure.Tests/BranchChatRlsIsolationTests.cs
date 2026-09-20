@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading.Tasks;
 using KompasOS.Infrastructure.Database;
 using Npgsql;
@@ -127,7 +127,7 @@ public class BranchChatRlsIsolationTests
 
         var before = await BranchRlsFixture.CountAsync(source, BranchRlsFixture.EmpC, CountBranchTickets);
 
-        await using (var root = await RlsTestFixture.OpenRootAsync(source).ConfigureAwait(false))
+        await using (var root = await RlsTestFixture.OpenRootAsync(source))
         {
             await using var cmd = new NpgsqlCommand(
                 "INSERT INTO rls_test.support_participants (tenant_id, ticket_id, store_id) " +
@@ -135,7 +135,7 @@ public class BranchChatRlsIsolationTests
             cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = BranchRlsFixture.Tenant;
             cmd.Parameters.Add("@tk", NpgsqlDbType.Uuid).Value = BranchRlsFixture.TicketAb;
             cmd.Parameters.Add("@s", NpgsqlDbType.Uuid).Value = BranchRlsFixture.StoreC;
-            await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+            await cmd.ExecuteNonQueryAsync();
         }
 
         var after = await BranchRlsFixture.CountAsync(source, BranchRlsFixture.EmpC, CountBranchTickets);
@@ -154,11 +154,10 @@ public class BranchChatRlsIsolationTests
 
         // FAIL-CLOSED müqaviləsi: aktor naməlumdursa filial danışığı görünmür.
         AmbientDbActor.Clear();
-        await using var session = await RlsTestFixture.OpenScopeAsync(source, BranchRlsFixture.Tenant)
-            .ConfigureAwait(false);
+        await using var session = await RlsTestFixture.OpenScopeAsync(source, BranchRlsFixture.Tenant);
         await using var cmd = new NpgsqlCommand(CountBranchTickets, session.Connection);
 
-        Assert.Equal(0L, (long)(await cmd.ExecuteScalarAsync().ConfigureAwait(false))!);
+        Assert.Equal(0L, (long)(await cmd.ExecuteScalarAsync())!);
     }
 
     [Fact]
@@ -185,10 +184,10 @@ public class BranchChatRlsIsolationTests
         await using var _ = source;
 
         // 008-in vendor qolu qorunur: Root cross-tenant dəstək masası üçün hər şeyi görür.
-        await using var root = await RlsTestFixture.OpenRootAsync(source).ConfigureAwait(false);
+        await using var root = await RlsTestFixture.OpenRootAsync(source);
         await using var cmd = new NpgsqlCommand(CountBranchTickets, root.Connection);
 
-        Assert.Equal(1L, (long)(await cmd.ExecuteScalarAsync().ConfigureAwait(false))!);
+        Assert.Equal(1L, (long)(await cmd.ExecuteScalarAsync())!);
     }
 }
 
