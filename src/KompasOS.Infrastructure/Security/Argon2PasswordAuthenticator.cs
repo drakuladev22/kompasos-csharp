@@ -216,8 +216,29 @@ public sealed class Argon2PasswordAuthenticator : IPasswordAuthenticator
             {
                 await _throttle.RegisterAttemptAsync(throttleTenant, throttleKey, success: false, PinThrottleKind.PasswordLogin, cancellationToken)
                     .ConfigureAwait(false);
-                _log.LogWarning("LOGIN_FAILED username={U} reason={Reason}",
-                    username, empId is null ? "UNKNOWN_ACCOUNT" : "BAD_PASSWORD");
+
+                // ÜÇ hal AYRILIR — əvvəl ikisi eyni `BAD_PASSWORD` kimi yazılırdı.
+                //
+                // NİYƏ VACİBDİR: `NO_PASSWORD_SET` (hesab var, `password_hash` NULL) parol
+                // səhvi ilə eyni görünəndə diaqnoz tamamilə yanlış istiqamətə gedir —
+                // operator düzgün parolu təkrar-təkrar yazır, biz isə pepper/hash axtarırıq.
+                // Məhz bu baş verdi: sihirbaz parolu SƏHV SÜTUNA yazırdı, jurnal isə
+                // «parol səhvdir» deyirdi.
+                //
+                // İSTİFADƏÇİYƏ göstərilən mətn DƏYİŞMİR (aşağıdakı ümumi cümlə) — hesabın
+                // mövcudluğunu və ya parolunun qurulub-qurulmadığını kənara sızdırmaq
+                // hesab-sayımı (enumeration) hücumuna qapı açardı. Fərq YALNIZ jurnaldadır.
+                var reason = empId is null ? "UNKNOWN_ACCOUNT"
+                           : storedHash is null ? "NO_PASSWORD_SET"
+                           : "BAD_PASSWORD";
+
+                if (reason == "NO_PASSWORD_SET")
+                    _log.LogWarning(
+                        "LOGIN_FAILED username={U} reason=NO_PASSWORD_SET — hesab mövcuddur, "
+                        + "lakin `password_hash` BOŞDUR. Parol səhvi DEYİL: hesab parolsuz "
+                        + "yaradılıb və ya hash başqa sütuna yazılıb.", username);
+                else
+                    _log.LogWarning("LOGIN_FAILED username={U} reason={Reason}", username, reason);
                 return new(PasswordLoginOutcome.InvalidCredentials, DiagnosticMessage: "İstifadəçi adı və ya şifrə yanlışdır");
             }
             if (!isActive)

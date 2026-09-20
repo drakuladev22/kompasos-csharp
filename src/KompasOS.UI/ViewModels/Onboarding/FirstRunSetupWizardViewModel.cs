@@ -148,16 +148,68 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
         _ => string.Empty,
     };
 
+    private readonly KompasOS.UI.Services.INavigationService? _nav;
+
     public FirstRunSetupWizardViewModel(
         FirstRunSetupUseCase useCase,
         ICurrentActorContext actor,
         KompasOS.Core.Interfaces.IConfigManager config,
-        ILogger<FirstRunSetupWizardViewModel> log)
+        ILogger<FirstRunSetupWizardViewModel> log,
+        KompasOS.UI.Services.INavigationService? nav = null)
     {
         _useCase = useCase;
         _actor = actor;
         _config = config;
         _log = log;
+
+        // `null` = naviqasiya edilmir (test qoşquları). Produksiyada DI onu ötürür.
+        _nav = nav;
+    }
+
+    /// <summary>
+    /// Quraşdırma bitəndən sonra Login ekranına keçir.
+    ///
+    /// <para>
+    /// <b>NƏ SINMIŞDI:</b> sihirbaz uğurla bitirdi, <c>IsCompleted = true</c> qoyulurdu —
+    /// və HEÇ NƏ olmurdu. <c>IsCompleted</c> XAML-də ümumiyyətlə istifadə olunmur, yəni
+    /// ekran dəyişmirdi: istifadəçi «Quraşdırma tamamlandı» yazısını görüb eyni sihirbazda
+    /// qalırdı. Nə Login açılırdı, nə də hansısa düymə görünürdü — tək çıxış yolu proqramı
+    /// bağlayıb yenidən açmaq idi, bunu isə heç yerdə yazmamışdıq.
+    /// </para>
+    ///
+    /// <para>
+    /// Keçid <c>SetupCompletedEvent</c> hadisəsi ilə nəzərdə tutulmuşdu, LAKİN həmin
+    /// hadisənin HEÇ BİR dinləyicisi yoxdur — jurnal bunu açıq yazırdı:
+    /// <c>DOMAIN_EVENT_NO_HANDLER event=SetupCompletedEvent … sükutla itdi</c>.
+    /// Hadisə domendə qalır (başqa modul sonradan qoşula bilər), naviqasiya isə UI-nin
+    /// öz işidir və birbaşa burada edilir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>XƏBƏRDARLIQ VARSA KEÇİD EDİLMİR.</b> <see cref="CompletionWarning"/> dolu
+    /// olduqda istifadəçi onu OXUMALIDIR — məsələn «şirkət kimliyi config-ə yazıla
+    /// bilmədi» xəbərdarlığı birbaşa deyir ki, yaradılan hesabla giriş mümkün olmayacaq.
+    /// Avtomatik keçid həmin mətni ekrandan silib istifadəçini səbəbi bilinməyən login
+    /// xətası ilə baş-başa qoyardı.
+    /// </para>
+    /// </summary>
+    private void GoToLoginIfClean()
+    {
+        if (_nav is null) return;
+        if (!string.IsNullOrWhiteSpace(CompletionWarning)) return;
+
+        try
+        {
+            _nav.NavigateTo("login");
+        }
+        catch (Exception ex)
+        {
+            // Keçid alınmasa istifadəçi ən azı NƏ edəcəyini bilsin — sükutla eyni
+            // ekranda qalmaq məhz düzəltdiyimiz qüsurdur.
+            _log.LogWarning(ex, "SETUP_NAV_TO_LOGIN_FAILED");
+            StatusMessage = "Quraşdırma tamamlandı. Giriş ekranı açılmadı — "
+                          + "proqramı bağlayıb yenidən açın.";
+        }
     }
 
     partial void OnCurrentStepChanged(int value)
@@ -335,10 +387,15 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
                                 UserFacingError.Describe(ex, "Səbəb");
                         }
                     }
+
+                    GoToLoginIfClean();
                     break;
                 case SetupOutcome.AlreadyCompleted:
                     IsCompleted = true;
                     StatusMessage = "Sistem başqa cihazdan artıq qurulub — bu sihirbaz atlanır.";
+                    // Sistem onsuz da qurulub: istifadəçini burada saxlamağın mənası yoxdur,
+                    // ona lazım olan Login ekranıdır.
+                    GoToLoginIfClean();
                     break;
                 case SetupOutcome.NoStores:
                     StatusMessage = "Ən azı bir mağaza tələb olunur.";

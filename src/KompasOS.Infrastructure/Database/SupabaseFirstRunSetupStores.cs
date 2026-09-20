@@ -80,12 +80,33 @@ public sealed class SupabaseFirstRunEmployeeWriter : TenantScopedRepositoryBase,
         var hash = _hasher.Hash(rawPassword);
 
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        // ── SÜTUN: `password_hash` — `pin_hash` DEYİL ──
+        //
+        // NƏ SINMIŞDI: buradakı INSERT parol hash-ını `pin_hash` sütununa yazırdı, login
+        // yolu isə `password_hash`-ı oxuyur (`Argon2PasswordAuthenticator`, SELECT-in 4-cü
+        // sütunu). Nəticə: sihirbazın yaratdığı CEO üçün `password_hash` NULL qalır və
+        // giriş HƏMİŞƏ rədd edilir.
+        //
+        // Ən pisi jurnaldakı formadır: `storedHash is null` ilə «parol səhvdir» EYNİ
+        // `BAD_PASSWORD` sətrini yazırdı. Yəni simptom «parolu səhv yazırsan» kimi görünür,
+        // əslində isə saxlanılmış parol ÜMUMİYYƏTLƏ yoxdur — operator (və biz) saatlarla
+        // parol axtarırıq.
+        //
+        // İki sütun QƏSDƏN ayrıdır və qarışdırıla bilməz:
+        //   • `password_hash` — masaüstü girişi (uzun parol)
+        //   • `pin_hash`      — kiosk PIN-i (4-8 rəqəm, öz lockout sahələri ilə:
+        //                        `pin_failed_attempts`, `pin_locked_until`)
+        // Parolu `pin_hash`-a yazmaq onu həm də kiosk PIN-i kimi etibarlı edərdi.
+        //
+        // `password_changed_at` da doldurulur — parol siyasəti (köhnəlmə, məcburi dəyişmə)
+        // bu sahəyə baxır; NULL qalsa hesab «parolu heç vaxt təyin edilməmiş» sayılardı.
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.employees
                 (id, tenant_id, position_id, first_name, last_name, store_id,
-                 username, notification_email, pin_hash, must_change_password, is_active)
+                 username, notification_email, password_hash, password_changed_at,
+                 must_change_password, is_active)
             VALUES
-                (@id, @t, @pos, @fn, @ln, @store, @user, @mail, @hash, @change, TRUE)", session.Connection);
+                (@id, @t, @pos, @fn, @ln, @store, @user, @mail, @hash, NOW(), @change, TRUE)", session.Connection);
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = employeeId;
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId;
         cmd.Parameters.Add("@pos", NpgsqlDbType.Uuid).Value = positionId;
