@@ -133,7 +133,16 @@ Name: "desktopicon"; Description: "Masaüstündə qısayol yarat"; GroupDescript
 ;
 ; Versiya nömrəsini hər build-də artırmaq da həll olardı, lakin o, intizama söykənir —
 ; bir dəfə unudulsa qüsur qayıdır. `ignoreversion` struktur həllidir: fayl HƏMİŞƏ əvəzlənir.
-Source: "..\dist\KompasOS\*"; DestDir: "{app}"; \
+; MƏNBƏ BİRBAŞA PUBLISH ÇIXIŞIDIR — aradakı `dist\KompasOS` kopyası SİLİNDİ.
+;
+; NİYƏ: əvvəl ardıcıllıq `publish → dist\KompasOS → Setup.exe` idi, yəni buraxılışdan
+; əvvəl İKİ addım lazım gəlirdi. Kopyalama unudulsa (və ya yarımçıq qalsa) ISCC KÖHNƏ
+; `dist` məzmununu paketləyir və heç bir xəta vermir — Setup.exe uğurla yaranır,
+; içindəki proqram isə əvvəlki build olur. `ignoreversion` qüsuru ilə birlikdə bu,
+; düzəlişin müştəriyə çatmamasının İKİNCİ yolu idi.
+;
+; İndi tək mənbə var: `dotnet publish` nə yazırsa, paketə o düşür.
+Source: "..\src\KompasOS.UI\bin\Release\net8.0-windows\win-x64\publish\*"; DestDir: "{app}"; \
     Excludes: "*.pdb,*.lib,*.exp,*.ilk"; \
     Flags: recursesubdirs createallsubdirs ignoreversion
 
