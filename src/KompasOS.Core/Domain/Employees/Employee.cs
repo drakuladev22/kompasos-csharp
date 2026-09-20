@@ -304,6 +304,66 @@ public sealed class Employee : AggregateRoot
     public void SetNotificationEmail(string? email) =>
         NotificationEmail = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
 
+    /// <summary>
+    /// Profil şəklinin maksimum uzunluğu (işarə) — <c>data:</c> URI üçün praktiki hədd.
+    ///
+    /// <para>
+    /// <b>Root parametri DEYİL</b> (CLAUDE.md §5 «üçüncü hal»): bu, biznes qərarı yox,
+    /// sətir sütununun fiziki qorunmasıdır. Root onu qaldırsaydı, bir işçi sətri
+    /// meqabaytlarla base64 daşıyar və `employees` üzərindəki HƏR sorğu (login, siyahı,
+    /// tabel) həmin yükü çəkərdi — profil şəkli bütün sistemi yavaşladardı.
+    /// </para>
+    /// <para>
+    /// 64 KB seçilib: 256×256 JPEG (q≈82) base64-də təxminən 20–34 KB tutur, yəni hədd
+    /// normal şəkli HEÇ VAXT kəsmir, yalnız sui-istifadəni dayandırır.
+    /// </para>
+    /// </summary>
+    public const int MaxProfilePhotoLength = 64 * 1024;
+
+    /// <summary>
+    /// Profil şəkli. Qəbul olunur: <c>data:image/…;base64,…</c> və ya <c>http(s)://…</c>.
+    ///
+    /// <para>
+    /// <b>Niyə <c>data:</c> URI dəstəklənir:</b> `profile_photo_url` Supabase Storage üçün
+    /// nəzərdə tutulmuşdu, lakin tətbiqdə yeganə yükləmə qatı (Drive) cərimə sübutuna
+    /// bağlıdır. Lokal fayl yolu yazsaydıq şəkil yalnız BİR kompüterdə görünərdi — bazada
+    /// «var», praktikada yox. Data URI bu düyünü açır: şəkil sətrin ÖZÜNDƏDİR, ona görə
+    /// hər cihazda, əlavə infrastruktur olmadan görünür.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Sxem faylı yolu QƏBUL EDİLMİR</b> (<c>file:</c>, `C:\…`): məhz yuxarıdakı səbəb —
+    /// sükutla «işləyir» görünüb başqa maşında boş qalardı. Səbəb açıq istisna ilə deyilir.
+    /// </para>
+    /// </summary>
+    public void SetProfilePhoto(string? photo)
+    {
+        if (string.IsNullOrWhiteSpace(photo)) { ProfilePhotoUrl = null; return; }
+
+        var value = photo.Trim();
+
+        if (value.Length > MaxProfilePhotoLength)
+        {
+            throw new ArgumentException(
+                $"Profil şəkli çox böyükdür ({value.Length} işarə, hədd {MaxProfilePhotoLength}). "
+                + "Şəkil kiçildilməlidir.", nameof(photo));
+        }
+
+        var ok = value.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)
+              || value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+              || value.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+        if (!ok)
+        {
+            throw new ArgumentException(
+                "Profil şəkli yalnız `data:image/…` və ya `http(s)://…` ola bilər. "
+                + "Lokal fayl yolu qəbul edilmir — şəkil yalnız bir kompüterdə görünərdi.",
+                nameof(photo));
+        }
+
+        ProfilePhotoUrl = value;
+    }
+
     public void MarkPasswordSet() { HasPassword = true; MustChangePassword = false; }
 
     public void MarkPasswordReset() { HasPassword = true; MustChangePassword = true; }

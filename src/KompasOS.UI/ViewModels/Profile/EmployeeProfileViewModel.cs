@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -369,6 +370,26 @@ public partial class EmployeeProfileViewModel : ObservableObject
             PhotoPreview = bmp;
             HasPhotoPreview = true;
 
+            // ── ŞƏKLİ KİÇİLDİB `data:` URI KİMİ SAXLA ──
+            //
+            // Əvvəl bu nöqtədə yalnız ön-baxış göstərilirdi və şəkil HEÇ YERƏ yazılmırdı
+            // (səbəb aşağıdakı tarixi qeyddə). İndi yazılır: şəkil kvadrata kəsilib
+            // `ThumbnailEdge` ölçüsünə salınır, JPEG-ə çevrilir və `data:image/jpeg;base64,…`
+            // kimi `profile_photo_url` sütununa gedir.
+            //
+            // NİYƏ DATA URI: sütun Supabase Storage üçün nəzərdə tutulmuşdu, lakin tətbiqdə
+            // yeganə yükləmə qatı (Drive, miqrasiya 002) cərimə sübutuna bağlıdır və `fines`
+            // sətrinə istinad edir. Lokal fayl yolu yazsaydıq şəkil YALNIZ BİR kompüterdə
+            // görünərdi — bazada «var», praktikada yox. Data URI-də şəkil sətrin ÖZÜNDƏDİR,
+            // ona görə hər cihazda, əlavə infrastruktur olmadan görünür.
+            //
+            // NİYƏ KİÇİLDİLİR: xam fayl bir neçə MB ola bilər; base64 onu daha da böyüdür.
+            // `employees` cədvəli login, siyahı və tabel yollarında oxunur — böyük sətir
+            // bütün sistemi yavaşladardı. 256 px avatar üçün kifayətdir.
+            var dataUri = BuildThumbnailDataUri(bmp);
+            await SavePhotoAsync(dataUri).ConfigureAwait(true);
+            return;
+
             // PARİTET QEYDİ (TODO deyil): profil şəkli üçün yükləmə qatı Python
             // versiyasında da QƏSDƏN yoxdur — bax `presentation/controllers/profile.py::_on_photo`
             // və `presentation/app.py::_kiosk_photo_notice`. Səbəb orada belə izah olunur:
@@ -382,11 +403,10 @@ public partial class EmployeeProfileViewModel : ObservableObject
             // qəsdən eyniləşdirir): işçi eyni sualın cavabını kioskda və panel profilində
             // fərqli eşitsəydi, birinin nasaz olduğunu düşünərdi.
             //
-            // C# əlavəsi: ön-baxış göstərilir ki, istifadəçi seçdiyi faylı görsün.
-            StatusMessage =
-                "Profil şəkli üçün yükləmə hələ konfiqurasiya edilməyib. " +
-                "Şəkli administratorunuz təyin edə bilər. " +
-                $"(Seçilmiş fayl ön-baxışda göstərilir — {bytes.Length / 1024} KB)";
+            // 2026-09-20: YUXARIDAKI QEYD ARTIQ TARİXİDİR. Yükləmə qatının yoxluğu
+            // `data:` URI ilə həll olundu (bax yuxarıdakı bloka) — şəkil sətrin özündə
+            // saxlanılır, ona görə nə Supabase Storage, nə Drive lazımdır. Mətn qorunub
+            // saxlanılır ki, niyə BELƏ həll edildiyi görünsün.
         }
         catch (Exception ex)
         {
@@ -394,6 +414,88 @@ public partial class EmployeeProfileViewModel : ObservableObject
             StatusMessage = "Xəta: log-a baxın.";
         }
         finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Avatar kənarı (piksel). <b>Root parametri deyil:</b> bu, saxlama formatının öz
+    /// ölçüsüdür — Root onu böyütsəydi `employees` sətri şişər və login/siyahı/tabel
+    /// yollarının hamısı yavaşlayardı (bax <see cref="Employee.MaxProfilePhotoLength"/>).
+    /// </summary>
+    private const int ThumbnailEdge = 256;
+
+    /// <summary>
+    /// Şəkli MƏRKƏZDƏN kvadrata kəsib <see cref="ThumbnailEdge"/> ölçüsünə salır və
+    /// <c>data:image/jpeg;base64,…</c> qaytarır.
+    ///
+    /// <para>
+    /// <b>Niyə mərkəzdən kəsilir, sıxılmır:</b> avatar dairəvi çərçivədə göstərilir;
+    /// qeyri-kvadrat şəkli sadəcə miqyaslasaq üz əyilərdi. Kəsmə ilə nisbət qorunur.
+    /// </para>
+    /// <para>
+    /// JPEG seçilib (PNG yox): foto məzmununda PNG 3-5 dəfə böyük çıxır və hədd
+    /// <see cref="Employee.MaxProfilePhotoLength"/> tez dolardı.
+    /// </para>
+    /// </summary>
+    private static string BuildThumbnailDataUri(BitmapImage source)
+    {
+        var edge = Math.Min(source.PixelWidth, source.PixelHeight);
+        var cropped = new CroppedBitmap(source, new Int32Rect(
+            (source.PixelWidth - edge) / 2, (source.PixelHeight - edge) / 2, edge, edge));
+
+        var scale = (double)ThumbnailEdge / edge;
+        var scaled = new TransformedBitmap(cropped, new ScaleTransform(scale, scale));
+
+        var encoder = new JpegBitmapEncoder { QualityLevel = 82 };
+        encoder.Frames.Add(BitmapFrame.Create(scaled));
+
+        using var outMs = new MemoryStream();
+        encoder.Save(outMs);
+        return "data:image/jpeg;base64," + Convert.ToBase64String(outMs.ToArray());
+    }
+
+    /// <summary>Şəkli domenə yazır — kimlik yoxlaması və audit orada baş verir.</summary>
+    private async Task SavePhotoAsync(string? dataUri)
+    {
+        try
+        {
+            var actor = await _repo.GetByIdAsync(ScopeTenantId, _actor.ActorId);
+            if (actor is null)
+            {
+                StatusMessage = "Sessiya işçisi tapılmadı — yenidən daxil olun.";
+                return;
+            }
+
+            var saved = await _users.UpdateOwnPhotoAsync(
+                ScopeTenantId, actor, _actor.ActorId, dataUri);
+
+            // Domendən QAYIDAN dəyər göstərilir — `SaveContactAsync` ilə eyni səbəb.
+            PhotoUrl = saved.ProfilePhotoUrl;
+            StatusMessage = dataUri is null
+                ? "Profil şəkli silindi."
+                : $"Profil şəkli yadda saxlanıldı ({dataUri.Length / 1024} KB).";
+        }
+        catch (UnauthorizedAccessException ex) { StatusMessage = ex.Message; }
+        catch (ArgumentException ex)
+        {
+            // Domen həddi/formatı rədd etdi — mətn istifadəçi üçün yazılıb.
+            StatusMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Profil şəkli saxlanılmadı");
+            StatusMessage = UserFacingError.Describe(ex, "Saxlanılmadı");
+        }
+    }
+
+    /// <summary>Profil şəklini silir.</summary>
+    [RelayCommand]
+    private async Task RemovePhotoAsync()
+    {
+        if (!IsSelf) return;
+
+        PhotoPreview = null;
+        HasPhotoPreview = false;
+        await SavePhotoAsync(null).ConfigureAwait(true);
     }
 
     private Employee SynthActor()

@@ -195,6 +195,59 @@ public sealed class UserManagementUseCase
         return employee;
     }
 
+    /// <summary>
+    /// İşçinin ÖZ profil şəklini dəyişməsi.
+    ///
+    /// <para>
+    /// <b>Niyə ayrı metod:</b> <see cref="UpdateProfileAsync"/>
+    /// <see cref="Permission.CanManageEmployees"/> tələb edir — başqasının profilini
+    /// dəyişmək HR işidir. Öz şəklini qoymaq isə HR müraciəti tələb etməməlidir.
+    /// <see cref="UpdateOwnContactAsync"/> ilə eyni naxış: icazə bayrağı YOX, KİMLİK
+    /// yoxlanılır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Şəkil <c>data:</c> URI kimi gəlir</b> — səbəb <see cref="Employee.SetProfilePhoto"/>
+    /// şərhindədir (ayrıca storage qatı yoxdur; lokal yol başqa cihazda boş qalardı).
+    /// Ölçü həddi domendədir, burada təkrarlanmır.
+    /// </para>
+    ///
+    /// <para>Audit sətri «işçi özü dəyişdi» kimi ayrıca kodla yazılır — HR dəyişikliyindən
+    /// sonradan ayırd edilə bilməlidir.</para>
+    /// </summary>
+    /// <exception cref="UnauthorizedAccessException">
+    /// <paramref name="actor"/> ilə <paramref name="employeeId"/> eyni deyilsə.
+    /// </exception>
+    public async Task<Employee> UpdateOwnPhotoAsync(
+        Guid tenantId, Employee actor, Guid employeeId, string? photo,
+        CancellationToken ct = default)
+    {
+        if (actor.Id != employeeId)
+        {
+            throw new UnauthorizedAccessException(
+                "Bu yol yalnız öz profiliniz üçündür. Başqasının şəklini dəyişmək üçün "
+                + "«İstifadəçi İdarəetməsi» ekranı və `can_manage_employees` səlahiyyəti lazımdır.");
+        }
+
+        var auditScope = TenantScope.Create(tenantId);
+        var employee = await Load(tenantId, employeeId, ct).ConfigureAwait(false);
+
+        var normalized = string.IsNullOrWhiteSpace(photo) ? null : photo.Trim();
+        if (string.Equals(employee.ProfilePhotoUrl, normalized, StringComparison.Ordinal))
+            return employee;
+
+        // Domen yoxlayır (format + hədd) və uyğunsuzluqda istisna atır — mesaj olduğu kimi
+        // istifadəçiyə çatır.
+        employee.SetProfilePhoto(photo);
+
+        await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(
+            normalized is null ? "employee.self_photo_removed" : "employee.self_photo_updated",
+            actor.Id, auditScope, ct).ConfigureAwait(false);
+
+        return employee;
+    }
+
     /// <summary>Rol dəyişikliyi — anti-fraud override-ları avtomatik silir və audit-ə yazır.</summary>
     public async Task<Employee> ChangePositionAsync(
         Guid tenantId, Employee actor, Guid employeeId, Position newPosition,
