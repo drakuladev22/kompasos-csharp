@@ -133,3 +133,11 @@ recent.txt
 # Visual Studio yerli extensibility parametrləri (maşına xas)
 extensibility.settings.VisualStudio.json
 .aider*
+
+# ONNX üz modelləri — repoda SAXLANILMIR.
+# Səbəb: buffalo_l paketi ~275 MB-dır (GitHub tək fayl həddi 100 MB) və lisenziyası
+# InsightFace-indir. Operator onları `src/KompasOS.UI/Assets/models/` qovluğuna əl ilə
+# atır; həmin qovluqdakı README.md hansı faylın haradan götürüldüyünü izah edir və
+# İZLƏNİLİR (ignore edilmir) — yoxsa təlimat repoda qalmazdı.
+src/KompasOS.UI/Assets/models/*.onnx
+**/Assets/models/*.onnx
