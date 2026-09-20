@@ -116,6 +116,56 @@ public sealed class RealOnnxModelSmokeTests
             "Eyni giriş fərqli vektor verdi — inference deterministik deyil.");
     }
 
+    /// <summary>
+    /// CANLILIQ MODELİ REAL KADRDA İŞLƏYİR.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> model yox idi, <c>ScoreSequence</c> isə 0.00 qaytarırdı —
+    /// çağıran bunu «saxta üz» kimi oxuyub qeydiyyatı RƏDD edirdi
+    /// (<c>liveness aşağı 0.00 &lt; 0.75</c>). Üstəlik kod giriş ölçüsünü 80×80 sabit
+    /// yazırdı, faktiki fayl isə 128×128-dir: modeli qovluğa qoymaq TƏK BAŞINA kifayət
+    /// etməzdi — tensor forması uyğun gəlməzdi.
+    /// </para>
+    /// <para>
+    /// Bal həqiqi üz tələb etmir — yoxlanan şey qrafın işləməsi və nəticənin
+    /// <c>[0,1]</c> aralığında olmasıdır.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Real_canlilik_modeli_kadri_qiymetlendirir()
+    {
+        if (FaceEncoder.FindFirst(ModelsDir(), AntiSpoofingService.ModelFileNames) is null) return;
+
+        using var svc = new AntiSpoofingService(NullLogger<AntiSpoofingService>.Instance, ModelsDir());
+        Assert.True(svc.IsReady, "Model qovluqdadır, amma yüklənmədi — fayl zədəli ola bilər.");
+
+        var score = svc.ScoreFrame(SyntheticFrame(320, 240, seed: 3));
+
+        Assert.False(double.IsNaN(score));
+        Assert.InRange(score, 0.0, 1.0);
+    }
+
+    /// <summary>
+    /// Çoxlu-kadr birləşməsi ƏN AŞAĞI balı götürür (photo-attack müdafiəsi) — nəticə
+    /// ayrı-ayrı kadrların minimumundan böyük OLA BİLMƏZ.
+    /// </summary>
+    [Fact]
+    public void Canlilik_ardicilligi_en_asagi_bali_goturur()
+    {
+        if (FaceEncoder.FindFirst(ModelsDir(), AntiSpoofingService.ModelFileNames) is null) return;
+
+        using var svc = new AntiSpoofingService(NullLogger<AntiSpoofingService>.Instance, ModelsDir());
+        if (!svc.IsReady) return;
+
+        var a = SyntheticFrame(320, 240, seed: 11);
+        var b = SyntheticFrame(320, 240, seed: 12);
+
+        var min = Math.Min(svc.ScoreFrame(a), svc.ScoreFrame(b));
+        var seq = svc.ScoreSequence(new[] { a, b });
+
+        Assert.InRange(seq, min - 1e-6, min + 1e-6);
+    }
+
     /// <summary>Təkrarlana bilən psevdo-təsadüfi BGRA kadr (real üz LAZIM DEYİL —
     /// yoxlanan şey qrafın işləməsi və çıxış formasıdır, tanıma dəqiqliyi deyil).</summary>
     private static CameraFrame SyntheticFrame(int w, int h, int seed)

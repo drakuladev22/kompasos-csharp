@@ -76,18 +76,56 @@ Hər üçü **112×112 giriş / 512-ölçülü çıxış** verir, yəni mövcud 
 
 ---
 
-## 3. Canlılıq yoxlaması (OPSİONAL)
+## 3. Canlılıq yoxlaması — **MƏCBURİDİR**
 
-| Fayl | Mənbə |
+> ⚠️ **Bu bölmə 2026-09-20-də düzəldildi.** Əvvəl burada «olmasa da olar» yazılmışdı —
+> bu, YALAN idi. Model yoxdursa `ScoreSequence()` **0.00** qaytarır, hədd isə minimum
+> **0.10**-a sıxılıb (`FaceControlPolicy.Clamp`), yəni `0.00 < 0.10` həmişə doğrudur və
+> **üz qeydiyyatı da, üz ilə giriş də bloklanır**. Jurnalda bu, aldadıcı şəkildə
+> «liveness aşağı (0.00 < 0.75)» kimi görünür — sanki saxta üz göstərilib.
+
+| Fayl | Giriş | Mənbə |
+|---|---|---|
+| `AntiSpoofing_bin_1.5_128.onnx` | 128×128 | `hairymax/Face-AntiSpoofing` → `saved_models/` |
+| `anti_spoofing_v2.onnx` | — | bu layihənin gözlədiyi ad (əl ilə adlandırılıbsa) |
+| `2.7_80x80_MiniFASNetV2.onnx` | 80×80 | Silent-Face-Anti-Spoofing |
+| `4_0_0_80x80_MiniFASNetV1SE.onnx` | 80×80 | Silent-Face-Anti-Spoofing (V1SE) |
+
+Giriş ölçüsü **modeldən oxunur** (`AntiSpoofingService.ResolveInputSide`), ona görə həm
+128-lik, həm 80-lik variant işləyir — əl ilə heç nə tənzimləmək lazım deyil.
+
+```powershell
+Invoke-WebRequest `
+  "https://github.com/hairymax/Face-AntiSpoofing/raw/main/saved_models/AntiSpoofing_bin_1.5_128.onnx" `
+  -OutFile "src\KompasOS.UI\Assets\models\AntiSpoofing_bin_1.5_128.onnx" -UseBasicParsing
+```
+
+### ⚠️ LİSENZİYA BOŞLUĞU — həll olunmalıdır
+
+`hairymax/Face-AntiSpoofing` repozitoriyasında **LICENSE faylı YOXDUR** (GitHub lisenziya
+API-si 404 qaytarır). Lisenziyasız iş üzərində defolt olaraq **bütün hüquqlar müəllifdədir** —
+yəni kommersiya paylanması üçün açıq icazə YOXDUR.
+
+Model hazırda paketə daxildir (məhsul sahibinin açıq qərarı ilə, 2026-09-20). Buraxılışdan
+əvvəl variantlardan biri seçilməlidir:
+
+1. müəllifdən yazılı icazə almaq,
+2. lisenziyası aydın modelə keçmək (məs. Apache-2.0 MiniFASNet ONNX ixracı),
+3. modeli paketdən çıxarıb müştərinin özünə yükləməyə vermək.
+
+---
+
+## Modellər GitHub-da YOXDUR — niyə və bunun kimə təsiri var
+
+`.gitignore` bu qovluqdakı `*.onnx` fayllarını izləmir. Səbəb texnikidir: `w600k_r50.onnx`
+**166 MB**, GitHub-un tək-fayl sərt həddi isə **100 MB** — fayl push oluna BİLMİR.
+
+| Kim | Nə alır |
 |---|---|
-| `anti_spoofing_v2.onnx` | bu layihənin gözlədiyi ad |
-| `AntiSpoofing_bin_1.5_128.onnx` | MiniFASNet buraxılışı |
-| `2.7_80x80_MiniFASNetV2.onnx` | Silent-Face-Anti-Spoofing |
-| `4_0_0_80x80_MiniFASNetV1SE.onnx` | Silent-Face-Anti-Spoofing (V1SE) |
+| **Müştəri (Setup.exe)** | Modellər PAKETƏ DAXİLDİR. `dotnet publish` onları `.exe`-nin yanına qoyur, Inno Setup isə `recursesubdirs` ilə götürür. Quraşdırmadan sonra üz tanıma DƏRHAL işləyir. |
+| **Developer (git clone)** | Modellər YOXDUR. Yuxarıdakı iki əmri bir dəfə işlətmək lazımdır; sonra `dotnet publish` onları avtomatik daşıyır. |
 
-**Olmasa da olar.** Bu model InsightFace paketində YOXDUR və ayrıca tapılmalıdır.
-Onsuz üz tanıma tam işləyir, yalnız canlılıq yoxlaması `NotApplicable` qaytarır —
-yəni şəkillə aldatma müdafiəsi söndürülü qalır.
+Bu sənəd izlənilir (ignore edilmir) — əks halda təlimat modellərlə birlikdə itərdi.
 
 ---
 

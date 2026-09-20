@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using Microsoft.Extensions.Logging;
@@ -19,6 +20,21 @@ public sealed class AntiSpoofingService : IDisposable
     private readonly ILogger<AntiSpoofingService> _log;
     private readonly InferenceSession? _model;
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>
+    /// Modelin gözlədiyi kvadrat giriş ölçüsü — MODELDƏN oxunur, sabit yazılmır.
+    ///
+    /// <para>
+    /// <b>Niyə:</b> qəbul edilən fayllar fərqli ölçülərdədir — <c>…_128.onnx</c> 128×128,
+    /// <c>2.7_80x80_MiniFASNetV2.onnx</c> isə 80×80. Kod 80-i sabit yazsaydı, 128-lik model
+    /// düşəndə tensor forması uyğun gəlməzdi: ya açıq istisna, ya da — daha pisi — səssizcə
+    /// mənasız bal. Hər iki halda operator faylı «düzgün» yerə qoyub nəticə ala bilməzdi.
+    /// </para>
+    /// </summary>
+    private readonly int _inputSide = DefaultInputSide;
+
+    /// <summary>Metadata oxuna bilmirsə istifadə olunan ölçü (MiniFASNet klassik variantı).</summary>
+    internal const int DefaultInputSide = 80;
 
     public bool IsReady => _model is not null;
 
@@ -54,7 +70,10 @@ public sealed class AntiSpoofingService : IDisposable
                 return;
             }
             _model = new InferenceSession(path);
-            _log.LogInformation("AntiSpoofing hazırdır: MiniFASNet yükləndi.");
+            _inputSide = ResolveInputSide(_model);
+            _log.LogInformation(
+                "AntiSpoofing hazırdır: {File} ({Side}×{Side} giriş).",
+                Path.GetFileName(path), _inputSide, _inputSide);
         }
         catch (Exception ex)
         {
@@ -91,7 +110,32 @@ public sealed class AntiSpoofingService : IDisposable
         finally { _gate.Release(); }
     }
 
-    private static DenseTensor<float> PreprocessForMiniFasNet(CameraFrame frame)
+    /// <summary>
+    /// Modelin giriş formasından kvadrat tərəfi çıxarır (<c>[1,3,H,W]</c>).
+    /// Ölçü dinamikdirsə (<c>-1</c>) və ya forma gözlənilməzdirsə
+    /// <see cref="DefaultInputSide"/> qalır — uydurma ölçü ilə inference etməkdənsə
+    /// bilinən defolta qayıtmaq dürüstdür.
+    /// </summary>
+    internal static int ResolveInputSide(InferenceSession model)
+    {
+        try
+        {
+            var dims = model.InputMetadata.Values.FirstOrDefault()?.Dimensions;
+            if (dims is { Length: 4 })
+            {
+                var h = dims[2];
+                var w = dims[3];
+                if (h > 0 && h == w) return h;
+            }
+        }
+        catch (Exception)
+        {
+            // Metadata oxunmadı — defolt qalır. Model onsuz da yüklənib.
+        }
+        return DefaultInputSide;
+    }
+
+    private DenseTensor<float> PreprocessForMiniFasNet(CameraFrame frame)
     {
         using var bgra = new Mat(frame.Height, frame.Width, MatType.CV_8UC4);
         // Bax FaceEncoder-dəki eyni qeyd: native bufer ölçüsü qədər köçürülür,
@@ -106,12 +150,13 @@ public sealed class AntiSpoofingService : IDisposable
         using var square = new Mat(bgr, new Rect(x0, y0, side, side));
 
         using var resized = new Mat();
-        Cv2.Resize(square, resized, new Size(80, 80), interpolation: InterpolationFlags.Linear);
+        // Ölçü MODELDƏN gəlir (bax `_inputSide`) — sabit 80 yazmaq 128-lik modeli sındırardı.
+        Cv2.Resize(square, resized, new Size(_inputSide, _inputSide), interpolation: InterpolationFlags.Linear);
 
         // MiniFASNet: NCHW, BGR, piksel/255.0.
-        var t = new DenseTensor<float>(new[] { 1, 3, 80, 80 });
-        for (var y = 0; y < 80; y++)
-        for (var x = 0; x < 80; x++)
+        var t = new DenseTensor<float>(new[] { 1, 3, _inputSide, _inputSide });
+        for (var y = 0; y < _inputSide; y++)
+        for (var x = 0; x < _inputSide; x++)
         {
             var px = resized.At<Vec3b>(y, x);
             t[0, 0, y, x] = px.Item0 / 255f;
