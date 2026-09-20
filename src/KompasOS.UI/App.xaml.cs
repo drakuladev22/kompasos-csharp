@@ -334,7 +334,12 @@ public partial class App : Application
                         new KompasOS.Infrastructure.Database.SqlMigrationRunner(
                             sp.GetRequiredService<IConfigManager>(),
                             sp.GetService<Microsoft.Extensions.Logging.ILogger<KompasOS.Infrastructure.Database.SqlMigrationRunner>>()
-                                ?? NullLogger<KompasOS.Infrastructure.Database.SqlMigrationRunner>.Instance)));
+                                ?? NullLogger<KompasOS.Infrastructure.Database.SqlMigrationRunner>.Instance),
+                        migrationsDirectory: null,
+                        // Pepper keşi config yazıldıqdan SONRA yenilənməlidir — onsuz
+                        // sihirbazın yaratdığı ilk hesab HEÇ VAXT login ola bilmir
+                        // (bax `Argon2PinHasher.ReloadAsync` şərhi).
+                        pinHasher: sp.GetRequiredService<Core.Interfaces.IPinHasher>()));
 
                 // Xarici sistemlər — CSHARP-1 baseline stub-ları. Real impl-lər sonrakı fazalarda əvəz olunur.
                 services.AddSingleton<ISupabaseService, SupabaseService>();

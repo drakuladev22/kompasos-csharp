@@ -37,4 +37,19 @@ public interface IPinHasher
     /// </summary>
     System.Threading.Tasks.Task PreloadAsync(System.Threading.CancellationToken cancellationToken = default)
         => System.Threading.Tasks.Task.CompletedTask;
+
+    /// <summary>
+    /// Pepper-i config-dən MƏCBURİ yenidən oxuyur — <see cref="PreloadAsync"/>-dan fərqli
+    /// olaraq artıq yüklənmiş dəyəri ATLAMIR. Config YENİDƏN YAZILDIQDAN sonra çağırılır.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır:</b> pepper proses ömrü boyu keşlənir. Quraşdırma axını config-i
+    /// yenidən yazır və yeni pepper təyin edə bilər; keş yenilənməsə, o andan SONRA
+    /// yaradılan hər hesab KÖHNƏ pepper ilə hash-lanır, login isə YENİSİ ilə yoxlayır —
+    /// hesab yaranır, parol düzgün olur, giriş isə həmişə rədd edilir.
+    /// </para>
+    /// <para>Default impl no-op — test/in-memory hasher-lər override etməyə məcbur deyil.</para>
+    /// </summary>
+    System.Threading.Tasks.Task ReloadAsync(System.Threading.CancellationToken cancellationToken = default)
+        => System.Threading.Tasks.Task.CompletedTask;
 }

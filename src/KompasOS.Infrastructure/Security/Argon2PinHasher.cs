@@ -82,6 +82,49 @@ public sealed class Argon2PinHasher : IPinHasher
         finally { _initGate.Release(); }
     }
 
+    /// <summary>
+    /// Pepper-i config-dən MƏCBURİ yenidən oxuyur — <see cref="PreloadAsync"/>-dan fərqli
+    /// olaraq artıq yüklənmiş dəyəri ATLAMIR.
+    ///
+    /// <para>
+    /// <b>NƏ SINMIŞDI — ilk hesab HEÇ VAXT login ola bilmirdi.</b> <c>PreloadAsync</c>
+    /// idempotentdir: pepper bir dəfə keşlənəndən sonra proses ömrü boyu dəyişmir.
+    /// Quraşdırma axını isə məhz config-i YENİDƏN YAZIR:
+    /// </para>
+    /// <list type="number">
+    ///   <item>proqram açılır → hasher config-dəki pepper <c>P</c>-ni keşləyir;</item>
+    ///   <item>operator Bərpa ekranından DSN tətbiq edir → <c>HashPepperFactory</c> yeni
+    ///         pepper <c>P2</c> yaza bilər (config yox idi / oxunmadı);</item>
+    ///   <item>sihirbaz CEO yaradır → hash <b>köhnə</b> <c>P</c> ilə hesablanır;</item>
+    ///   <item>login pepper-i config-dən oxuyur (<c>P2</c>) → yoxlama SINIR.</item>
+    /// </list>
+    ///
+    /// <para>
+    /// Nəticə: hesab yaranır, parol düzgün yazılır, giriş isə <c>BAD_PASSWORD</c> verir və
+    /// beş cəhddən sonra hesab kilidlənir. Səbəb heç yerdə görünmür — nə yaratma, nə login
+    /// xəta atır; sadəcə iki müxtəlif sətir hash-lanır. Sihirbazı təkrar açmaq da kömək
+    /// etmir, çünki o, «sistem artıq qurulub» deyib atlanır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca metod, niyə <c>PreloadAsync</c>-in özü məcburi edilmədi:</b> preload
+    /// açılışda HƏR sorğu yolundan çağırıla bilir (bax <c>SupabaseFirstRunSetupStores</c>) —
+    /// onu məcburi yükləməyə çevirsək, hər çağırış config faylını diskdən oxuyar və
+    /// DPAPI deşifrəsini təkrarlayardı. Yenidən oxu YALNIZ config dəyişəndə lazımdır,
+    /// o da tək bir yerdə baş verir (<c>OnboardingConfigService.ApplyAsync</c>).
+    /// </para>
+    /// </summary>
+    public async Task ReloadAsync(CancellationToken cancellationToken = default)
+    {
+        await _initGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var cfg = await _config.LoadAsync(cancellationToken).ConfigureAwait(false);
+            LoadFromConfig(cfg);
+        }
+        finally { _initGate.Release(); }
+    }
+
     private void LoadFromConfig(Core.Interfaces.KompasConfig? cfg)
     {
         var current = cfg?.HashPepper ?? string.Empty;

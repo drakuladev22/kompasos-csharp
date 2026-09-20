@@ -77,13 +77,20 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
     public static string DefaultMigrationsDirectory =>
         Path.Combine(AppContext.BaseDirectory, "migrations");
 
+    private readonly Core.Interfaces.IPinHasher? _pinHasher;
+
     public OnboardingConfigService(
         ConfigManager config,
         INpgsqlDataSourceProvider? dataSource = null,
         ILogger<OnboardingConfigService>? log = null,
         SqlMigrationRunner? migrations = null,
-        string? migrationsDirectory = null)
+        string? migrationsDirectory = null,
+        Core.Interfaces.IPinHasher? pinHasher = null)
     {
+        // `null` = pepper keşi yenilənmir. Yalnız köhnə/test çağırış yolları üçün;
+        // produksiya qeydiyyatı onu MÜTLƏQ ötürür (bax `App.ConfigureServices`).
+        _pinHasher = pinHasher;
+
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _dataSource = dataSource;
         _log = (ILogger?)log ?? NullLogger.Instance;
@@ -481,6 +488,34 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
 
             await _config.SaveAsync(config, ct).ConfigureAwait(false);
             details.Add($"Config yazıldı: {_config.ConfigFilePath}");
+
+            // ── PEPPER KEŞİNİ YENİLƏ — hovuzdan ƏVVƏL, çünki daha kritikdir ──
+            //
+            // NƏ SINMIŞDI: pepper proses ömrü boyu keşlənir (`PreloadAsync` idempotentdir).
+            // Bu metod config-i YENİDƏN YAZIR və `HashPepperFactory` yeni pepper təyin edə
+            // bilər. Keş yenilənməsə, bu andan SONRA yaradılan HƏR hesab köhnə pepper ilə
+            // hash-lanır, login isə config-dəki yenisi ilə yoxlayır — hesab yaranır, parol
+            // düzgün yazılır, giriş isə həmişə `BAD_PASSWORD` verir və beş cəhddən sonra
+            // hesab KİLİDLƏNİR. Sihirbazı təkrar açmaq kömək etmir («sistem artıq qurulub»).
+            //
+            // Praktikada bu, ilk quraşdırmanın TAM blokeri idi: operator DSN verir, sihirbaz
+            // CEO yaradır, sonra heç kim daxil ola bilmir və səbəb heç bir jurnalda görünmür.
+            if (_pinHasher is not null)
+            {
+                try
+                {
+                    await _pinHasher.ReloadAsync(ct).ConfigureAwait(false);
+                    details.Add("Parol pepper-i yenidən oxundu.");
+                }
+                catch (Exception ex)
+                {
+                    // Sükutla keçmir: bu uğursuzluq sonradan «parol düzgün, giriş olmur»
+                    // kimi görünərdi — səbəbi tapmaq üçün heç bir iz qalmazdı.
+                    details.Add($"XƏBƏRDARLIQ: pepper yenilənmədi ({ex.GetType().Name}) — "
+                                + "indi yaradılan hesablar login ola bilməyə bilər. Proqramı yenidən başladın.");
+                    _log.LogError("ONBOARD_PEPPER_RELOAD_FAILED type={Type}", ex.GetType().Name);
+                }
+            }
 
             // Hovuzu yenidən qur — əks halda yeni DSN yalnız restart-dan sonra qüvvəyə minər.
             var poolPointsAtNewDsn = true;
