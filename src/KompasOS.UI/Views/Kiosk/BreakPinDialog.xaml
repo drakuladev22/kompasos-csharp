@@ -7,16 +7,21 @@
         WindowState="Maximized"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
-        Topmost="True"
         Background="#CC000000"
         AllowsTransparency="False"
         WindowStartupLocation="CenterScreen"
         FocusManager.FocusedElement="{Binding ElementName=DigitButton1}">
     <!--
-      Fasiləyə çıxış / qayıdış zamanı istifadəçidən 4-rəqəmli PIN alan modal.
+      Fasiləyə çıxış / qayıdış zamanı istifadəçidən PIN alan modal.
       Tam ekran qara scrim + mərkəzdə PIN pad — kiosk terminalını başqa işçi
-      üçün lock edir. Ctrl+Shift+Q ilə mağaza meneceri override edə bilər (owner
-      window-un shortcut-u da işləyir).
+      üçün lock edir.
+
+      `Topmost="True"` SİLİNDİ: bu modal tam ekrandır və taskbar-da görünmür, ona görə
+      həmişə-üstdə olanda bütün maşını örtürdü — Task Manager onun ALTINDA açılırdı.
+      Kilidin MƏNASI (işçi PIN-siz qayıda bilməz) dəyişmir; dəyişən yalnız odur ki,
+      əməliyyat sistemi əlçatan qalır. Modal `ShowDialog()` ilə açılır, yəni aktivləşən
+      kimi onsuz da öz sahibinin üstündədir — `Topmost` heç nə qazandırmırdı.
+      Sahibi olan pəncərənin taskbar düyməsi ilə ona geri qayıtmaq mümkündür.
     -->
     <Grid>
         <Border HorizontalAlignment="Center" VerticalAlignment="Center"

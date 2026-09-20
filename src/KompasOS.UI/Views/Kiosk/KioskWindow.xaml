@@ -9,23 +9,30 @@
         TextElement.FontSize="{StaticResource Font.Size.Md}"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
-        WindowStyle="None"
-        ResizeMode="NoResize"
         WindowState="Maximized"
-        WindowStartupLocation="CenterScreen"
-        ShowInTaskbar="False"
-        Topmost="True">
+        WindowStartupLocation="CenterScreen">
     <!--
-      Python `shell/kiosk.py::KioskWindow` ekvivalenti — TAM EKRAN, ÇƏRÇİVƏSİZ.
+      Python `shell/kiosk.py::KioskWindow` ekvivalenti — mağaza kiosk ekranı.
 
-      NİYƏ BAĞLAMA DÜYMƏSİ YOXDUR:
-      Kiosk PC-si mağazada işçilərin ümumi istifadəsindədir. Orada "×" düyməsi
-      olsaydı, hər kəs proqramı bağlaya bilərdi və növbəti işçi giriş qeydiyyatını
-      apara bilməzdi. Ona görə pəncərə çərçivəsizdir və yalnız gizli qısayolla
-      (Ctrl+Shift+Q) bağlanır — həmin qısayol mağaza menecerinə verilir.
+      PƏNCƏRƏ XROMU BURADA TƏYİN EDİLMİR:
+      `WindowStyle`, `ResizeMode` və `ShowInTaskbar` code-behind-da `KioskChrome`-dan
+      tətbiq olunur, çünki EYNİ pəncərə iki cür açılır — admin öz kompüterində (adi,
+      bağlana bilən pəncərə) və xüsusi mağaza terminalında (əmr sətri bayrağı ilə:
+      çərçivəsiz, bağlanması bloklanmış). Əvvəl burada hər üçü sabit yazılmışdı, üstəlik
+      `Topmost="True"` vardı: admin düyməyə basan kimi maşın ələ keçirilirdi —
+      Task Manager kioskun ALTINDA açılır, taskbar düyməsi olmadığı üçün geri
+      qayıtmaq mümkün olmurdu.
 
-      Alt+F4 və digər sistem klavişləri OnClosing-də bloklanır (istisna:
-      _allowClose = true).
+      `Topmost` ARTIQ HEÇ BİR REJİMDƏ TƏYİN EDİLMİR: tətbiq bayrağı Ctrl+Alt+Del və
+      Ctrl+Shift+Esc-i bloklaya bilmir, yalnız nəticəsini gizlədir — yəni təhlükəsizlik
+      vermir, sadəcə maşını sınıq göstərir. Həqiqi kilid OS səviyyəsindədir
+      (Windows Assigned Access / Shell Launcher).
+
+      NİYƏ TERMİNAL REJİMİNDƏ BAĞLAMA DÜYMƏSİ YOXDUR:
+      Kiosk PC-si mağazada işçilərin ümumi istifadəsindədir. "×" düyməsi olsaydı, hər kəs
+      proqramı bağlaya bilərdi və növbəti işçi giriş qeydiyyatını apara bilməzdi. Terminal
+      rejimində çıxış yalnız gizli qısayolladır (Ctrl+Shift+Q) — həmin qısayol mağaza
+      menecerinə verilir.
     -->
     <Window.InputBindings>
         <KeyBinding Modifiers="Control+Shift" Key="Q" Command="{Binding ExitKioskCommand}" />

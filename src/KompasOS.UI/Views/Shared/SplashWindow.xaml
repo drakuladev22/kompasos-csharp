@@ -9,7 +9,6 @@
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterScreen"
-        Topmost="True"
         Width="560" Height="400"
         Opacity="0">
     <!--
@@ -17,6 +16,12 @@
         asseti (splash_dark.png / splash_light.png) code-behind-də tema
         seçiminə görə təyin olunur; fayl tapılmasa mətn + brend loqosu ilə
         fallback qalır.
+
+        «Həmişə üstdə» bayrağı SİLİNDİ. Splash açılanda onsuz da yeganə pəncərədir,
+        yəni bayraq normal halda heç nə qazandırmırdı; başlanğıc ilişəndə isə
+        çərçivəsiz, taskbar düyməsi olmayan bir qutu bütün pəncərələrin üstündə
+        asılı qalırdı. Proqram boyu qayda birdir: heç bir pəncərə əməliyyat
+        sistemini öz üstündən gizlətmir (bax Services/KioskChrome.cs).
     -->
     <Window.Resources>
         <Storyboard x:Key="FadeIn">

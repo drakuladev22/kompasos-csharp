@@ -458,6 +458,21 @@ istifadəçi sertifikatı olduqda `SignTool` sətrini uncomment et.
   `IOnboardingConfigService`-i çağırır; DSN yazılmadan ƏVVƏL yoxlanılır.
 - Diaqnostik dump: `KompasOS.UI.exe --dump-schema` → `schema-snapshot.json`
 
+**Kiosk rejimi (YENİ 2026-09-21):** kiosk pəncərəsi iki cür açılır və seçim MAŞINA aiddir,
+tenant parametrinə yox (`system_limits`-ə qoyulsaydı CEO-nun noutbuku da kilidlənərdi):
+
+- `KompasOS.UI.exe --kiosk` — xüsusi mağaza terminalı: çərçivəsiz, ölçüsü dəyişməz,
+  bağlanma bloklanır, çıxış yalnız Ctrl+Shift+Q + təsdiq.
+- Bayraqsız (adi iş kompüteri) — admin panelindəki «Kiosk-ı başlat» adi pəncərə açır:
+  başlıq zolağı, minimize/close, Alt+F4 (təsdiqlə).
+
+**`Topmost` heç bir pəncərədə təyin edilmir** və bu, `KioskDoesNotHijackTheDesktopTests`
+ilə bütün `src/KompasOS.UI` üzrə qapıdır. Səbəb: tətbiq bayrağı Ctrl+Alt+Del və
+Ctrl+Shift+Esc-i bloklaya BİLMİR — yalnız nəticəsini gizlədir, yəni təhlükəsizlik vermir,
+işləyən maşını donmuş göstərir. Həqiqi kiosk kilidi OS səviyyəsindədir (Windows Assigned
+Access / Shell Launcher). Taskbar düyməsi də hər iki rejimdə qalır: başlıqsız pəncərədə
+geri qayıtmağın yeganə yolu odur.
+
 ---
 
 ## 8. Tez-tez lazım olan yerlər
