@@ -82,6 +82,15 @@ public static class ScheduleConflictKind
     /// <summary>#17 — diqqət tələb edən (bloklayıcı) sənəd bitib.</summary>
     public const string ExpiredBlockingDocument = "DOCUMENT_EXPIRED_BLOCKING";
 
+    /// <summary>
+    /// Filialda həmin gün planlaşdırılmış işçi sayı tələb olunandan AŞAĞI düşdü.
+    /// <para>
+    /// Digər növlər kimi BLOKLAYICI DEYİL — planlayıcı bilərəkdən aşağı düşə bilər
+    /// (bayram, inventarizasiya). Xəbərdarlıq onun görmədən keçməsinin qarşısını alır.
+    /// </para>
+    /// </summary>
+    public const string UnderstaffedStore = "UNDERSTAFFED_STORE";
+
     /// <summary>#14 — <see cref="LaborRuleKind"/> → audit sətri.</summary>
     public static string ForLabor(LaborRuleKind kind) => kind switch
     {
@@ -152,6 +161,25 @@ public sealed class ShiftPlanningUseCase
     private readonly IAnnualLeaveRepository? _annualLeave;
     private readonly IWorkModeScheduleReader? _schedules;
 
+    /// <summary>
+    /// Filial başına tələb olunan işçi sayı — İŞÇİ ÇATIŞMAZLIĞI xəbərdarlığının mənbəyi.
+    ///
+    /// <para>
+    /// <b>Nə çatışmırdı:</b> növbə dəyişmə təsdiqlənəndə həmin gün istirahətə çevrilir və
+    /// növbəni heç kim örtmür. Bu sinif məzuniyyət üst-üstə düşməsini, əmək qanununu və
+    /// sənəd bitməsini görürdü — mağazanın BOŞ QALMASINI yox. Nəticədə bir günü təsdiqləyib
+    /// filialı işçisiz qoymaq mümkün idi və heç bir yerdə siqnal çıxmırdı.
+    /// </para>
+    /// <para>
+    /// <b>Opsionaldır</b> — digər məsləhətçi portlar (<c>_labor</c>, <c>_documents</c>) kimi:
+    /// qoşulmayanda yalnız bu bir xəbərdarlıq hesablanmır, planlaşdırma işləməyə davam edir.
+    /// Burada bu güzəşt təhlükəsizdir, çünki qayda BLOKLAYICI DEYİL (müqayisə üçün:
+    /// <c>EmployeeTransferUseCase</c>-də işçi anbarı MƏCBURİDİR, çünki orada port
+    /// əməliyyatın ÖZÜDÜR).
+    /// </para>
+    /// </summary>
+    private readonly IStoreStaffingRepository? _staffing;
+
     public ShiftPlanningUseCase(
         IShiftPlanningRepository shifts,
         ILeaveRequestRepository leaveRequests,
@@ -161,8 +189,10 @@ public sealed class ShiftPlanningUseCase
         LaborComplianceUseCase? labor = null,
         DocumentComplianceUseCase? documents = null,
         IAnnualLeaveRepository? annualLeave = null,
-        IWorkModeScheduleReader? schedules = null)
+        IWorkModeScheduleReader? schedules = null,
+        IStoreStaffingRepository? staffing = null)
     {
+        _staffing = staffing;
         _shifts = shifts;
         _leaveRequests = leaveRequests;
         _permissions = permissions;
@@ -265,7 +295,8 @@ public sealed class ShiftPlanningUseCase
             .ConfigureAwait(false);
         return await ApplyAssignmentAsync(
             scope, actorId, employeeId, shiftDate,
-            isOffDay: true, workModeId: null, source: ShiftSource.AdminMatrix, ct: ct).ConfigureAwait(false);
+            isOffDay: true, workModeId: null, source: ShiftSource.AdminMatrix, ct: ct,
+            employeeStoreId: employeeStoreId).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -360,6 +391,12 @@ public sealed class ShiftPlanningUseCase
     /// tam göstərsin — «xəbərdar edildi, buna baxmayaraq təyin etdi» faktı sübutlu qalsın.
     /// </para>
     /// </summary>
+    /// <param name="employeeStoreId">
+    /// İşçinin filialı — YALNIZ işçi çatışmazlığı xəbərdarlığı üçün. Opsionaldır, çünki
+    /// təyinatın özü filialı tələb etmir (<c>shift_assignments</c> işçiyə bağlıdır) və
+    /// bütün mövcud çağıranları dəyişmək lazım gəlmir. Verilməyəndə həmin bir xəbərdarlıq
+    /// hesablanmır — «hansı filial?» sualının cavabı olmadan say da çıxarıla bilməz.
+    /// </param>
     public async Task<ShiftChangeResult> ApplyAssignmentAsync(
         TenantScope tenantScope,
         Guid actorId,
@@ -368,7 +405,8 @@ public sealed class ShiftPlanningUseCase
         bool isOffDay,
         Guid? workModeId,
         ShiftSource source,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? employeeStoreId = null)
     {
         if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
 
@@ -393,6 +431,8 @@ public sealed class ShiftPlanningUseCase
         conflicts.AddRange(await DocumentConflictsAsync(tenantScope, employeeId, shiftDate, ct).ConfigureAwait(false));
         // #28: təsdiqlənmiş illik məzuniyyət günü — EYNİ kanal, EYNİ yer.
         conflicts.AddRange(await AnnualLeaveConflictsAsync(tenantScope, employeeId, shiftDate, isOffDay, actorId, ct).ConfigureAwait(false));
+        // Filialın həmin gün işçisiz qalması — EYNİ kanal, EYNİ yer.
+        conflicts.AddRange(await StaffingConflictsAsync(tenantScope, employeeId, employeeStoreId, shiftDate, ct).ConfigureAwait(false));
 
         var kinds = new List<string>(conflicts.Count);
         foreach (var conflict in conflicts) kinds.Add(conflict.Kind);
@@ -405,6 +445,70 @@ public sealed class ShiftPlanningUseCase
     }
 
     // ─────────────────────────── KONFLİKT AŞKARLAMA ─────────────────────────── //
+
+    /// <summary>
+    /// FİLİAL HƏMİN GÜN İŞÇİSİZ QALIRMI?
+    ///
+    /// <para>
+    /// Təyinat YAZILDIQDAN SONRA hesablanır — yəni say artıq YENİ vəziyyəti əks etdirir.
+    /// Əvvəl hesablansaydı, planlayıcı «hələ 3 nəfər var» xəbərdarlığını görər, faktiki
+    /// nəticə isə 2 olardı; xəbərdarlığın mənası məhz nəticəni göstərməkdir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Tələb qoyulmayıbsa yoxlama da yoxdur.</b> Sətir yoxdursa və ya say <c>0</c>-dırsa
+    /// xəbərdarlıq hesablanmır (bax <see cref="IStoreStaffingRepository"/>). Uydurma defolt
+    /// yanlış siqnal yaradar və planlayıcı bütün xəbərdarlıqlara etinasız olardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Port xətası planlaşdırmanı DAYANDIRMIR.</b> Say oxunmasa təyinat artıq yazılıb —
+    /// burada istisna atmaq çağırana «əməliyyat sındı» deyərdi, halbuki əsas iş uğurludur.
+    /// Hal itmir: audit sətrinə düşən <c>conflicts</c> siyahısında bu növ olmaması ilə
+    /// «yoxlanılmadı» halı «çatışmazlıq yoxdur» halından fərqlənmir — ona görə səbəb
+    /// AYRICA audit sətri kimi yazılır.
+    /// </para>
+    /// </summary>
+    private async Task<IReadOnlyList<ScheduleConflict>> StaffingConflictsAsync(
+        TenantScope tenantScope, Guid employeeId, Guid? employeeStoreId, DateOnly shiftDate,
+        CancellationToken ct)
+    {
+        if (_staffing is null || employeeStoreId is not Guid storeId)
+            return Array.Empty<ScheduleConflict>();
+
+        int required;
+        int planned;
+        try
+        {
+            var value = await _staffing.GetAsync(tenantScope, storeId, ct).ConfigureAwait(false);
+            if (value is not int r || r <= 0) return Array.Empty<ScheduleConflict>();
+            required = r;
+
+            var rows = await _shifts.ListRangeAsync(
+                tenantScope, shiftDate, shiftDate, new[] { storeId }, null, ct).ConfigureAwait(false);
+
+            planned = 0;
+            foreach (var row in rows)
+                if (row.IsWorkingDay) planned++;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await _audit.WriteAsync(
+                $"shift.staffing_check_failed:{storeId}:{shiftDate:yyyy-MM-dd}",
+                employeeId, tenantScope, ct).ConfigureAwait(false);
+            return Array.Empty<ScheduleConflict>();
+        }
+
+        if (planned >= required) return Array.Empty<ScheduleConflict>();
+
+        return new[]
+        {
+            new ScheduleConflict(
+                employeeId, shiftDate, ScheduleConflictKind.UnderstaffedStore,
+                $"Filialda {shiftDate:dd.MM.yyyy} üçün {planned} işçi planlaşdırılıb, "
+                + $"tələb olunan {required}-dir."),
+        };
+    }
 
     /// <summary>
     /// Həmin gün üçün açıq icazə sorğularını yenidən qiymətləndirir (bölmə 3).

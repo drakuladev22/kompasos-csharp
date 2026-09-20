@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -59,12 +60,68 @@ public sealed class StoreManagementUseCase
     private readonly IPermissionService _permissions;
     private readonly IAuditLog _audit;
 
+    /// <summary>
+    /// Filial başına tələb olunan işçi sayı. Opsionaldır ki, mövcud testlər və
+    /// bootstrap qurulmaları dəyişməsin; qoşulmayanda ekran sahəni GİZLƏDİR —
+    /// işləməyən sahəni göstərmək «yazdım, yadda qalmadı» qüsuru doğurardı.
+    /// </summary>
+    private readonly IStoreStaffingRepository? _staffing;
+
     public StoreManagementUseCase(
-        IStoreRepository stores, IPermissionService permissions, IAuditLog audit)
+        IStoreRepository stores, IPermissionService permissions, IAuditLog audit,
+        IStoreStaffingRepository? staffing = null)
     {
         _stores = stores;
         _permissions = permissions;
         _audit = audit;
+        _staffing = staffing;
+    }
+
+    /// <summary>Tələb olunan işçi sayı portu qoşulubmu? Ekran sahəni buna görə göstərir.</summary>
+    public bool SupportsStaffingRequirement => _staffing is not null;
+
+    /// <summary>
+    /// Bütün filialların tələb olunan işçi sayı — <c>storeId → say</c>.
+    /// Tələb qoyulmamış filial siyahıda OLMUR.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, int>> ListRequiredStaffAsync(
+        TenantScope tenantScope, Guid actorId, CancellationToken ct = default)
+    {
+        await RequireAsync(tenantScope, actorId, ct).ConfigureAwait(false);
+        if (_staffing is null) return new Dictionary<Guid, int>();
+        return await _staffing.ListAsync(tenantScope, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Filialın tələb olunan işçi sayını yazır.
+    ///
+    /// <para>
+    /// <b>Audit sətri KÖHNƏ və YENİ dəyəri daşıyır:</b> bu rəqəm növbə planlaşdırmasında
+    /// xəbərdarlıq doğurur, yəni onu sükutla aşağı salmaq çatışmazlıq siqnalını söndürmək
+    /// deməkdir. «Kim, nə vaxt, nədən-nəyə» sualının cavabı jurnalda qalmalıdır.
+    /// </para>
+    /// <para>
+    /// <c>0</c> qanuni dəyərdir — «bu filial yoxlamadan çıxarılıb». Sətir silinmir, çünki
+    /// bu da qərardır və izi qalmalıdır.
+    /// </para>
+    /// </summary>
+    public async Task SetRequiredStaffAsync(
+        TenantScope tenantScope, Guid actorId, Guid storeId, int requiredStaffCount,
+        CancellationToken ct = default)
+    {
+        await RequireAsync(tenantScope, actorId, ct).ConfigureAwait(false);
+
+        if (_staffing is null)
+            throw new InvalidOperationException(
+                "İşçi sayı portu qoşulmayıb — dəyər yadda saxlanıla bilmir.");
+
+        var previous = await _staffing.GetAsync(tenantScope, storeId, ct).ConfigureAwait(false);
+        await _staffing.SetAsync(tenantScope, storeId, requiredStaffCount, actorId, ct).ConfigureAwait(false);
+
+        await _audit.WriteAsync(
+            $"store.required_staff:{previous?.ToString(CultureInfo.InvariantCulture) ?? "-"}"
+            + $"->{requiredStaffCount.ToString(CultureInfo.InvariantCulture)}",
+            storeId, tenantScope, ct).ConfigureAwait(false);
     }
 
     /// <summary>Bax sinif başlığındakı əsaslandırmaya.</summary>

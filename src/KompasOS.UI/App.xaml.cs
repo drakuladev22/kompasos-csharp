@@ -541,6 +541,11 @@ public partial class App : Application
                 // nə də ekran vardı (bazaya əl ilə INSERT tələb olunurdu).
                 services.AddSingleton<KompasOS.Core.Interfaces.IStoreRepository,
                     KompasOS.Infrastructure.Database.SupabaseStoreRepository>();
+                // Filial başına tələb olunan işçi sayı — `011-store-staffing.sql`.
+                // Adapter sxem-adaptivdir: miqrasiya hələ tətbiq olunmayıbsa oxu boş
+                // qayıdır, yazma isə AÇIQ səbəblə rədd edilir.
+                services.AddSingleton<KompasOS.Core.Interfaces.IStoreStaffingRepository,
+                    KompasOS.Infrastructure.Database.SupabaseStoreStaffingRepository>();
                 services.AddSingleton<KompasOS.Core.UseCases.StoreManagementUseCase>();
                 services.AddTransient<KompasOS.UI.ViewModels.Stores.StoreManagementViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Stores.StoreManagementView>();

@@ -125,6 +125,10 @@ public class SqlMigrationRunnerTests
                 // indeks. 009-dan SONRA gəlməlidir: `support_tickets`-in filial
                 // sütunlarını (`from_store_id`/`to_store_id`) məhz 009 yaradır.
                 "010-support-branch-pair-uniqueness.sql",
+                // Filial başına tələb olunan işçi sayı — `kompasos.stores`-a FK verir,
+                // ona görə baza sxemindən SONRA. Növbə planlaşdırması bu rəqəmə görə
+                // «filial işçisiz qalır» xəbərdarlığı hesablayır.
+                "011-store-staffing.sql",
             },
             names);
 

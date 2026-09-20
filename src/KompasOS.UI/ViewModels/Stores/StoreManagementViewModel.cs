@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -101,6 +102,20 @@ public sealed partial class StoreManagementViewModel : ObservableObject
     [ObservableProperty] private string _formAddress = string.Empty;
     [ObservableProperty] private string? _formTimezone;
 
+    /// <summary>
+    /// Filialda gündə tələb olunan işçi sayı. MƏTN sahəsidir, rəqəm deyil: boş qiymət
+    /// «təyin edilməyib» deməkdir və <c>int</c> bunu ifadə edə bilməz (<c>0</c> AYRI
+    /// mənadır — «yoxlamadan çıxarılıb»). Yazılan dəyər <see cref="SaveAsync"/>-də
+    /// yoxlanılır; səhv mətn sükutla <c>0</c>-a çevrilmir.
+    /// </summary>
+    [ObservableProperty] private string _formRequiredStaff = string.Empty;
+
+    /// <summary>
+    /// Sahə yalnız port qoşulubsa göstərilir — işləməyən sahə «yazdım, yadda qalmadı»
+    /// qüsuru doğurardı.
+    /// </summary>
+    public bool ShowStaffingField => _stores.SupportsStaffingRequirement;
+
     /// <summary>Redaktə rejimində kod qapalıdır (yaratma rejimində açıq).</summary>
     [ObservableProperty] private bool _isCreateMode;
 
@@ -166,9 +181,14 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         // Deaktivlər də gətirilir: «bağlanmış filial yoxa çıxdı» görüntüsü yaranmasın.
         var rows = await _stores.ListAsync(_actor.CurrentScope, _actor.ActorId, includeInactive: true);
 
+        // Tələb olunan işçi sayı AYRI cədvəldədir (`011-store-staffing.sql`) — bir sorğu ilə
+        // hamısı gətirilir, sətir-sətir sorğu N+1 olardı.
+        var staffing = await _stores.ListRequiredStaffAsync(_actor.CurrentScope, _actor.ActorId);
+
         var keepId = SelectedStore?.Id;
         Stores.Clear();
-        foreach (var s in rows) Stores.Add(StoreRow.From(s));
+        foreach (var s in rows)
+            Stores.Add(StoreRow.From(s, staffing.TryGetValue(s.Id, out var n) ? n : null));
         SelectedStore = keepId is Guid id ? Stores.FirstOrDefault(r => r.Id == id) : null;
 
         RebuildBrandSuggestions();
@@ -216,6 +236,9 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         FormAddress = string.Empty;
         // Defolt qurşaq cədvəlin öz DEFAULT-u ilə eynidir; siyahıda yoxdursa boş qalır.
         FormTimezone = Timezones.Contains("Asia/Baku") ? "Asia/Baku" : Timezones.FirstOrDefault();
+        // Yeni filialda BOŞ qalır: uydurma defolt («2 nəfər») yanlış xəbərdarlıq mənbəyi
+        // olardı və istifadəçi onu heç vaxt nəzərdən keçirməzdi.
+        FormRequiredStaff = string.Empty;
         IsEditorOpen = true;
         StatusMessage = string.Empty;
     }
@@ -235,8 +258,60 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         FormBrand = SelectedStore.Brand;
         FormAddress = SelectedStore.Address ?? string.Empty;
         FormTimezone = SelectedStore.Timezone;
+        FormRequiredStaff = SelectedStore.RequiredStaffCount?.ToString(CultureInfo.CurrentCulture)
+                            ?? string.Empty;
         IsEditorOpen = true;
         StatusMessage = string.Empty;
+    }
+
+    /// <summary>
+    /// Forma mətnindən işçi sayını çıxarır.
+    /// <list type="bullet">
+    ///   <item>boş → <c>null</c> (toxunma), uğurlu</item>
+    ///   <item>0–200 arası tam ədəd → dəyər, uğurlu</item>
+    ///   <item>digər hər şey → UĞURSUZ, açıq səbəblə</item>
+    /// </list>
+    /// <para>
+    /// Hədd DB CHECK-i (<c>chk_store_staffing_range</c>) və repozitoriya yoxlaması ilə
+    /// EYNİDİR — CLAUDE.md §5 «hər qayda İKİ yerdədir». Buradakı qat istifadəçiyə
+    /// anlaşılan mesaj verir; digərləri hər hansı başqa yazma yolunu bağlayır.
+    /// </para>
+    /// </summary>
+    internal static bool TryParse(string raw, out int? value, out string error)
+    {
+        value = null;
+        error = string.Empty;
+
+        var text = (raw ?? string.Empty).Trim();
+        if (text.Length == 0) return true;
+
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var n) &&
+            !int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
+        {
+            error = "Tələb olunan işçi sayı tam ədəd olmalıdır (boş buraxsanız dəyişmir).";
+            return false;
+        }
+
+        if (n is < 0 or > 200)
+        {
+            error = "Tələb olunan işçi sayı 0 ilə 200 arasında olmalıdır.";
+            return false;
+        }
+
+        value = n;
+        return true;
+    }
+
+    private bool TryParseRequiredStaff(out int? value, out string error)
+    {
+        if (!ShowStaffingField)
+        {
+            // Port yoxdursa sahə göstərilmir; hər ehtimala qarşı yazma da edilmir.
+            value = null;
+            error = string.Empty;
+            return true;
+        }
+        return TryParse(FormRequiredStaff, out value, out error);
     }
 
     [RelayCommand]
@@ -251,13 +326,23 @@ public sealed partial class StoreManagementViewModel : ObservableObject
     {
         if (!CanManage || !IsEditorOpen) return;
 
+        // Rəqəm YAZMADAN ƏVVƏL yoxlanılır: filial yenilənib, işçi sayı isə səhv mətnə görə
+        // yazılmasaydı, istifadəçi «yadda saxlandı» görüb yarımçıq nəticə alardı.
+        if (!TryParseRequiredStaff(out var requiredStaff, out var staffError))
+        {
+            StatusMessage = staffError;
+            return;
+        }
+
         await RunAsync(async () =>
         {
+            Guid targetId;
             if (_editingStoreId is Guid id)
             {
                 await _stores.UpdateAsync(
                     _actor.CurrentScope, _actor.ActorId, id,
                     FormName, FormBrand, FormAddress, FormTimezone ?? string.Empty);
+                targetId = id;
                 StatusMessage = "Filial yeniləndi.";
             }
             else
@@ -265,8 +350,16 @@ public sealed partial class StoreManagementViewModel : ObservableObject
                 var created = await _stores.CreateAsync(
                     _actor.CurrentScope, _actor.ActorId,
                     FormCode, FormName, FormBrand, FormAddress, FormTimezone ?? string.Empty);
+                targetId = created.Id;
                 StatusMessage = $"«{created.Name}» yaradıldı.";
             }
+
+            // Boş qoyulubsa TOXUNULMUR: sahəni təmizləmək «tələbi sil» demək deyil —
+            // belə şərh edilsəydi, adı düzəltmək üçün açılan forma işçi sayını sükutla
+            // silərdi. Sıfırlamaq üçün açıq şəkildə «0» yazılır.
+            if (requiredStaff is int count)
+                await _stores.SetRequiredStaffAsync(
+                    _actor.CurrentScope, _actor.ActorId, targetId, count);
 
             IsEditorOpen = false;
             _editingStoreId = null;
@@ -338,11 +431,23 @@ public sealed partial class StoreManagementViewModel : ObservableObject
 
 /// <summary>Filialın göstərilməyə hazır sətri.</summary>
 public sealed record StoreRow(
-    Guid Id, string Code, string Name, string Brand, string? Address, string Timezone, bool IsActive)
+    Guid Id, string Code, string Name, string Brand, string? Address, string Timezone, bool IsActive,
+    int? RequiredStaffCount = null)
 {
-    public static StoreRow From(StoreRecord s) =>
-        new(s.Id, s.Code, s.Name, s.Brand, s.Address, s.Timezone, s.IsActive);
+    public static StoreRow From(StoreRecord s, int? requiredStaffCount = null) =>
+        new(s.Id, s.Code, s.Name, s.Brand, s.Address, s.Timezone, s.IsActive, requiredStaffCount);
 
     public string AddressText => string.IsNullOrWhiteSpace(Address) ? "—" : Address!;
     public string StatusText => IsActive ? "Aktiv" : "Deaktiv";
+
+    /// <summary>
+    /// «Təyin edilməyib» ilə «0» AYRI göstərilir: birincisi unudulmuş parametrdir,
+    /// ikincisi isə filialın yoxlamadan QƏSDƏN çıxarılmasıdır.
+    /// </summary>
+    public string RequiredStaffText => RequiredStaffCount switch
+    {
+        null => "—",
+        0    => "yoxlanmır",
+        var n => n.Value.ToString(CultureInfo.CurrentCulture),
+    };
 }

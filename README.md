@@ -116,6 +116,7 @@ tətbiq olunan miqrasiyaların siyahısı görünəcək.
 10) 008-rls-master-branch.sql
 11) 009-support-branch-channel.sql   ← filiallar arası söhbət
 12) 010-support-branch-pair-uniqueness.sql
+13) 011-store-staffing.sql          ← filial başına tələb olunan işçi sayı
 ```
 
 > **Sıra vacibdir.** `000` faylı `003`-dən əvvəl getməsə, `003` özünü ləğv edir.
@@ -597,6 +598,7 @@ birləşdirsəydik, operator düzgün DSN-i təkrar-təkrar yazardı.
 | 8 | `installer/migrations/008-rls-master-branch.sql` | **Master kanalı** — hər RLS siyasətinə `OR public.current_is_master()` qolu əlavə edir. Siyasəti sabit mətnlə ƏVƏZ ETMİR: mövcud ifadəni kataloqdan oxuyub `(<mövcud>) OR …` kimi yenidən qurur, yəni ad, rol, komanda və şərt qorunur — **ciddi superset** |
 | 9 | `installer/migrations/009-support-branch-channel.sql` | **Filiallar arası söhbət** — `BRANCH` enum dəyəri, `from_store_id`/`to_store_id`, `support_participants`, görünürlük siyasətləri |
 | 10 | `installer/migrations/010-support-branch-pair-uniqueness.sql` | Filial yarışının qapağı — `uq_support_branch_open_pair` qismən unikal indeksi (eyni cütlük üçün BİR açıq danışıq) |
+| 11 | `installer/migrations/011-store-staffing.sql` | **Filial başına tələb olunan işçi sayı** — `store_staffing_requirements`. Növbə planında filialın həmin gün işçisiz qalması xəbərdarlıq kimi çıxır. Tətbiq olunmayana qədər «Filiallar» ekranındakı sahə GİZLİDİR və xəbərdarlıq hesablanmır (jurnalda bir dəfə WARNING) |
 
 ### B. Bir əmrlə tətbiq et (operator aləti)
 

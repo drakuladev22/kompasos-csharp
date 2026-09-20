@@ -109,6 +109,17 @@ public class LiveSchemaTableContractTests
                 + "sükutla «quraşdırılmayıb» demək operatoru miqrasiyanın tətbiq edilmədiyindən "
                 + "xəbərsiz qoyardı. DDL HAZIRDIR — installer/migrations/007-smtp-delivery.sql. "
                 + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
+            ["kompasos.store_staffing_requirements"] =
+                "Filial başına gündə tələb olunan işçi sayı. Növbə dəyişmə təsdiqlənəndə həmin "
+                + "gün istirahətə çevrilir və növbəni heç kim örtmür; planlaşdırma isə işçi "
+                + "çatışmazlığını GÖRMÜRDÜ, çünki «bu filialda neçə nəfər olmalıdır» məlumatı "
+                + "heç yerdə saxlanmırdı. SupabaseStoreStaffingRepository sxem-adaptivdir: "
+                + "YAZMA cədvəl yoxdursa AÇIQ InvalidOperationException atır (mesajda miqrasiya "
+                + "faylının adı var), OXU isə boş qayıdır — çünki qayda BLOKLAYICI DEYİL, "
+                + "məsləhətçidir; lakin yoxluq bir dəfə WARNING kimi jurnala yazılır ki, "
+                + "«xəbərdarlıq yoxdur» ilə «yoxlama işləmir» qarışmasın. "
+                + "DDL HAZIRDIR — installer/migrations/011-store-staffing.sql. "
+                + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
             ["kompasos.payment_reminders_log"] =
                 "T-07: yalnız v_license_payment_reminders VIEW-u var, o isə göndəriş faktını saxlaya bilmir. "
                 + "SupabaseSentReminderLog NotSupportedException atır — təkrar/itmiş xatırlatma riski gizlədilmir. "

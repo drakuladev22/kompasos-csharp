@@ -135,6 +135,26 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- Filialda gündə tələb olunan işçi sayı.
+                     Sahə yalnız port qoşulubsa görünür (`ShowStaffingField`) — miqrasiya
+                     tətbiq olunmayıbsa göstərmək «yazdım, yadda qalmadı» qüsuru doğurardı.
+                     Boş buraxmaq «dəyişmə» deməkdir; yoxlamanı söndürmək üçün açıq «0». -->
+                <StackPanel Margin="0,12,0,0"
+                            Visibility="{Binding ShowStaffingField, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Gündə tələb olunan işçi sayı"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBox Text="{Binding FormRequiredStaff, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,4,0,0"
+                             MaxWidth="160"
+                             HorizontalAlignment="Left"
+                             ToolTip="Növbə planında bu filial üçün gündəlik işçi sayı bu rəqəmdən aşağı düşsə xəbərdarlıq çıxır. Boş = dəyişmir, 0 = yoxlanmır." />
+                    <TextBlock Text="Boş buraxsanız dəyişmir · 0 yazsanız bu filial yoxlanmır"
+                               Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,4,0,0" />
+                </StackPanel>
+
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
                     <Button Style="{StaticResource MaterialDesignOutlinedButton}"
                             Margin="0,0,8,0"
@@ -191,6 +211,9 @@
                                         Header="Ünvan" Binding="{Binding AddressText}" Width="2*" />
                     <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
                                         Header="Saat qurşağı" Binding="{Binding Timezone}" Width="160" />
+                    <!-- «—» təyin edilməyib, «yoxlanmır» isə qəsdən söndürülüb — iki fərqli hal. -->
+                    <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
+                                        Header="Tələb olunan işçi" Binding="{Binding RequiredStaffText}" Width="140" />
                     <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
                                         Header="Vəziyyət" Binding="{Binding StatusText}" Width="100" />
                 </DataGrid.Columns>

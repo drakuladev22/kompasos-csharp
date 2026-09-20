@@ -421,7 +421,11 @@ public sealed class ShiftSwapUseCase
                 scope, approverId, request.EmployeeId, request.TargetDate,
                 isOffDay: request.RequestedModeId is null,
                 workModeId: request.RequestedModeId,
-                source: ShiftSource.ShiftSwap, ct).ConfigureAwait(false);
+                source: ShiftSource.ShiftSwap, ct,
+                // Filial ötürülür ki, təsdiq nəticəsində mağazanın işçisiz qalması
+                // XƏBƏRDARLIQ kimi qayıtsın. Məhz bu axın onu doğurur: gün istirahətə
+                // çevrilir və növbəni heç kim örtmür (bax `StaffingConflictsAsync`).
+                employeeStoreId: request.StoreId).ConfigureAwait(false);
         }
         else
         {
