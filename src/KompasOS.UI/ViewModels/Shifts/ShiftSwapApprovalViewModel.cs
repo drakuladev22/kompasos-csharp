@@ -203,7 +203,8 @@ public partial class ShiftSwapApprovalViewModel : ObservableObject
 
         await DecideAsync(
             () => _swaps.RejectAsync(
-                _actor.CurrentScope.TenantId, row.Id, _actor.ActorId, DecisionReason.Trim()),
+                _actor.CurrentStoreScope, _actor.CurrentScope.TenantId, row.Id,
+                _actor.ActorId, DecisionReason.Trim()),
             okAz: $"{row.EmployeeName} — {row.TargetDateText} rədd edildi.",
             logKey: "SHIFT_SWAP_REJECT_FAILED").ConfigureAwait(true);
 
@@ -227,7 +228,8 @@ public partial class ShiftSwapApprovalViewModel : ObservableObject
 
         await DecideAsync(
             () => _swaps.AttachManagerNoteAsync(
-                _actor.CurrentScope.TenantId, row.Id, _actor.ActorId, ManagerNote.Trim()),
+                _actor.CurrentStoreScope, _actor.CurrentScope.TenantId, row.Id,
+                _actor.ActorId, ManagerNote.Trim()),
             okAz: "Menecer qeydi əlavə olundu — sorğunun STATUSU dəyişmədi.",
             logKey: "SHIFT_SWAP_NOTE_FAILED").ConfigureAwait(true);
 

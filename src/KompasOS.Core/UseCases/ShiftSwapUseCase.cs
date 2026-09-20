@@ -278,9 +278,33 @@ public sealed class ShiftSwapUseCase
     /// toxunmur.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// Wave 13 D9 davamı: qeyd də sorğunun mağazası ilə məhdudlaşır. Qeyd statusu dəyişmir,
+    /// LAKİN sorğunun sənədinə düşür və qərar verənin gördüyü mətndir — başqa mağazanın
+    /// sənədinə yazmaq üçün əsas yoxdur.
+    /// </summary>
     public async Task<ShiftSwapResult> AttachManagerNoteAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid requestId, Guid managerId, string note,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, requestId, ct).ConfigureAwait(false);
+        if (loaded is null) return new ShiftSwapResult(ShiftSwapOutcome.NotFound, null);
+        if (loaded.StoreId is Guid sid)
+            actorStoreScope.Assert(sid, "swap.manager_note");
+        return await AttachManagerNoteInternalAsync(tenantId, requestId, managerId, note, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — qeyd sorğunun mağazasına bağlıdır.")]
+    public Task<ShiftSwapResult> AttachManagerNoteAsync(
+        Guid tenantId, Guid requestId, Guid managerId, string note,
+        CancellationToken ct = default) =>
+        AttachManagerNoteInternalAsync(tenantId, requestId, managerId, note, ct);
+
+    private async Task<ShiftSwapResult> AttachManagerNoteInternalAsync(
+        Guid tenantId, Guid requestId, Guid managerId, string note,
+        CancellationToken ct)
     {
         var (_, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
@@ -419,10 +443,40 @@ public sealed class ShiftSwapUseCase
         return new ShiftSwapResult(ShiftSwapOutcome.Ok, request, change);
     }
 
-    /// <summary>«Rədd Et» — işçiyə SƏBƏBLƏ bildiriş gedir (bölmə 3).</summary>
+    /// <summary>
+    /// «Rədd Et» — Wave 13 D9: sorğunun StoreId-si (varsa) scope-da olmalıdır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <see cref="ApproveAsync"/> mağaza kəsimini yoxlayırdı, rədd yolu
+    /// isə YOX. Yəni yalnız C mağazasına çıxışı olan təsdiqçi A mağazasının sorğusunu
+    /// təsdiqləyə bilmirdi, amma RƏDD EDƏ bilirdi. Rədd də bağlayıcı qərardır: işçi həmin
+    /// gün işə çıxmağa məcbur qalır, ona kritik bildiriş gedir və audit sətri rədd edənin
+    /// adına yazılır. «Daha az təhlükəli» olması qapını götürməyə əsas vermir —
+    /// asimmetriya özü qüsurdur.
+    /// </para>
+    /// </summary>
     public async Task<ShiftSwapResult> RejectAsync(
+        StoreScope actorStoreScope,
         Guid tenantId, Guid requestId, Guid approverId, string reason,
         CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+        var loaded = await _repo.GetByIdAsync(tenantId, requestId, ct).ConfigureAwait(false);
+        if (loaded is null) return new ShiftSwapResult(ShiftSwapOutcome.NotFound, null);
+        if (loaded.StoreId is Guid sid)
+            actorStoreScope.Assert(sid, "swap.reject");
+        return await RejectInternalAsync(tenantId, requestId, approverId, reason, ct).ConfigureAwait(false);
+    }
+
+    [Obsolete("Wave 13 D9: StoreScope overload istifadə et — rədd də bağlayıcı qərardır.")]
+    public Task<ShiftSwapResult> RejectAsync(
+        Guid tenantId, Guid requestId, Guid approverId, string reason,
+        CancellationToken ct = default) =>
+        RejectInternalAsync(tenantId, requestId, approverId, reason, ct);
+
+    private async Task<ShiftSwapResult> RejectInternalAsync(
+        Guid tenantId, Guid requestId, Guid approverId, string reason,
+        CancellationToken ct)
     {
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)

@@ -74,6 +74,62 @@ public class ShiftSwapStoreScopeTests
         Assert.Equal("swap.approve", ex.Operation);
     }
 
+    /// <summary>
+    /// RƏDD də mağaza sərhədinə tabedir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> yalnız <c>ApproveAsync</c> scope yoxlayırdı. Yəni A mağazasına
+    /// çıxışı olmayan təsdiqçi həmin mağazanın sorğusunu təsdiqləyə bilmirdi, amma RƏDD
+    /// EDƏ bilirdi. Rədd bağlayıcı qərardır: işçi həmin gün işə çıxmağa məcbur qalır,
+    /// ona kritik bildiriş gedir, audit sətri rədd edənin adına yazılır.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task SingleStore_başqa_mağaza_Reject_atılır()
+    {
+        var uc = MakeUc();
+        var hrScope = StoreScope.AllStores(TenantScope.ForTests(Tenant));
+        var created = await uc.SubmitAsync(
+            hrScope, Tenant, Emp, new DateOnly(2026, 4, 1), "səbəb burada verilir", storeId: OtherStore);
+
+        var camScope = StoreScope.SingleStore(TenantScope.ForTests(Tenant), ManagerStore);
+        var ex = await Assert.ThrowsAsync<StoreScopeViolationException>(() =>
+            uc.RejectAsync(camScope, Tenant, created.Request!.Id, Guid.NewGuid(), "uyğun görülmədi"));
+
+        Assert.Equal("swap.reject", ex.Operation);
+    }
+
+    /// <summary>Menecer qeydi də sorğunun mağazası ilə məhdudlaşır.</summary>
+    [Fact]
+    public async Task SingleStore_başqa_mağaza_MenecerQeydi_atılır()
+    {
+        var uc = MakeUc();
+        var hrScope = StoreScope.AllStores(TenantScope.ForTests(Tenant));
+        var created = await uc.SubmitAsync(
+            hrScope, Tenant, Emp, new DateOnly(2026, 4, 1), "səbəb burada verilir", storeId: OtherStore);
+
+        var camScope = StoreScope.SingleStore(TenantScope.ForTests(Tenant), ManagerStore);
+        var ex = await Assert.ThrowsAsync<StoreScopeViolationException>(() =>
+            uc.AttachManagerNoteAsync(camScope, Tenant, created.Request!.Id, Guid.NewGuid(), "qeyd"));
+
+        Assert.Equal("swap.manager_note", ex.Operation);
+    }
+
+    /// <summary>Öz mağazasında rədd normal işləyir — qapı çox geniş bağlanmayıb.</summary>
+    [Fact]
+    public async Task Öz_mağazasında_Reject_işləyir()
+    {
+        var uc = MakeUc();
+        var scope = StoreScope.ForStores(TenantScope.ForTests(Tenant), new[] { ManagerStore });
+        var created = await uc.SubmitAsync(
+            scope, Tenant, Emp, new DateOnly(2026, 4, 1), "səbəb burada verilir", storeId: ManagerStore);
+
+        var r = await uc.RejectAsync(
+            scope, Tenant, created.Request!.Id, Guid.NewGuid(), "bu dəfə uyğun görülmədi");
+
+        Assert.Equal(ShiftSwapOutcome.Ok, r.Outcome);
+    }
+
     private static ShiftSwapUseCase MakeUc() =>
         new(new InMemoryRepo(), new FakeClock(), new NoopEvents(), new NoopAudit(), new AllowAllPermissions());
 
