@@ -263,7 +263,9 @@ public sealed class LeaveVerificationUseCase
         // edir və STEP 1 davam edir. Əvvəl hər ikisi sətri tamamilə rədd edirdi; nəticədə
         // sayğac da artmırdı, yəni hədd bir dəfə dolandan sonra ölçmə tamamilə dayanırdı.
         if (quota.Outcome != LeaveVerificationOutcome.Ok)
-            return new LeaveOpenResult(quota.Outcome, null);
+            return new LeaveOpenResult(
+                quota.Outcome, null, LeaveQuotaWarning.None,
+                quota.CooldownRemainingMinutes, quota.CooldownRule);
 
         KompasOS.Core.Domain.Leaves.LeaveRequest request;
         try
@@ -336,6 +338,57 @@ public sealed class LeaveVerificationUseCase
     {
         try
         {
+            // Növ ƏN BAŞDA həll olunur: soyuma qapısı hər fasilə növü üçün AYRI hədd
+            // işlədir (nahar çayı bloklamır və əksinə), yəni qərardan əvvəl növü
+            // bilmək məcburidir. Aşağıdakı gündəlik sayğac da eyni dəyəri işlədir.
+            var kind = leaveTypeId is Guid typeId
+                ? await _quotas.GetBreakKindAsync(scope, typeId, ct).ConfigureAwait(false)
+                : Domain.Leaves.BreakKind.None;
+
+            // ── SOYUMA QAPISI — BLOKLAYIR ──
+            //
+            // Üç hədd: ümumi (BREAK_COOLDOWN_MINUTES, bütün icazələr arasında döşəmə) +
+            // növün öz həddi (LUNCH_/TEA_BREAK_COOLDOWN_MINUTES). Qərar
+            // `LeaveQuotaPolicy.EvaluateCooldown`-dadır — niyə İKİ qat olduğu orada
+            // izah olunub (tək növ üzrə saysaydıq, nahar↔çay növbələşməsi yan keçərdi).
+            //
+            // Qurşaq/aylıq cəm oxunuşundan ƏVVƏLdir: rədd ediləcək sorğu üçün onları
+            // oxumağın mənası yoxdur. Vaxt mənbəyi `serverTime`-dır (IServerClock) —
+            // klient saatı deyil, yəni terminalın saatını dəyişməklə qapı açılmır (TIME-1).
+            //
+            // Gündəlik say və aylıq həddən FƏRQİ: onlar aşılanda yalnız xəbərdarlıq edir
+            // (SPEC 10843 / 10908 / 11530), bu isə icazəni açmır — soyumanın yeganə işi
+            // növbəti çıxışı gecikdirməkdir, xəbərdarlığa çevrilsəydi mənasız olardı.
+            var cooldownLimits = new Domain.Leaves.BreakCooldownLimits(
+                AnyLeaveMinutes: await _limits
+                    .GetIntAsync(scope, SystemLimitKey.BreakCooldownMinutes, ct).ConfigureAwait(false),
+                LunchMinutes: await _limits
+                    .GetIntAsync(scope, SystemLimitKey.LunchBreakCooldownMinutes, ct).ConfigureAwait(false),
+                TeaMinutes: await _limits
+                    .GetIntAsync(scope, SystemLimitKey.TeaBreakCooldownMinutes, ct).ConfigureAwait(false));
+
+            // Hər üç hədd söndürülübsə sonuncu qayıdışları ÜMUMİYYƏTLƏ oxumuruq —
+            // nəticəsi işlənməyəcək sorğu hər icazə açılışına əlavə gediş-gəliş olardı.
+            if (cooldownLimits != default)
+            {
+                var windows = await _quotas
+                    .GetLastLeaveEndsAsync(scope, employeeId, ct).ConfigureAwait(false);
+                var cooldown = Domain.Leaves.LeaveQuotaPolicy
+                    .EvaluateCooldown(kind, cooldownLimits, windows, serverTime);
+                if (cooldown.IsBlocked)
+                {
+                    await _audit.WriteAsync("leave.step1.cooldown_active", employeeId, scope, ct)
+                        .ConfigureAwait(false);
+                    return new QuotaDecision(
+                        LeaveVerificationOutcome.CooldownActive,
+                        Domain.Leaves.BreakKind.None,
+                        DateOnly.FromDateTime(serverTime.UtcDateTime),
+                        LeaveQuotaWarning.None,
+                        cooldown.RemainingMinutes,
+                        cooldown.BlockingRule);
+                }
+            }
+
             // Yerli gün — Y-26. UTC günü işlətsəydik, gecə yarısından sonrakı fasilə
             // əvvəlki günün sayğacına düşərdi (Bakı UTC+4).
             var tzId = await _quotas.GetStoreTimeZoneAsync(scope, storeId, ct).ConfigureAwait(false);
@@ -369,10 +422,7 @@ public sealed class LeaveVerificationUseCase
             }
 
             // ── Y-24: gündəlik fasilə sayı (XƏBƏRDARLIQ) ──
-            var kind = leaveTypeId is Guid typeId
-                ? await _quotas.GetBreakKindAsync(scope, typeId, ct).ConfigureAwait(false)
-                : Domain.Leaves.BreakKind.None;
-
+            // `kind` yuxarıda — soyuma qapısı üçün — onsuz da həll olunub.
             if (kind != Domain.Leaves.BreakKind.None)
             {
                 var dailyLimit = await _limits.GetIntAsync(scope, DailyCountKey(kind), ct).ConfigureAwait(false);
@@ -417,7 +467,9 @@ public sealed class LeaveVerificationUseCase
         LeaveVerificationOutcome Outcome,
         Domain.Leaves.BreakKind BreakKind,
         DateOnly UsageDate,
-        LeaveQuotaWarning Warning);
+        LeaveQuotaWarning Warning,
+        int CooldownRemainingMinutes = 0,
+        Domain.Leaves.BreakKind CooldownRule = Domain.Leaves.BreakKind.None);
 
     // ─────────────────────────── STEP 2 ─────────────────────────── //
 
@@ -916,6 +968,22 @@ public enum LeaveVerificationOutcome
     /// hədlər qüvvədən düşərdi.
     /// </summary>
     QuotaUnavailable = 9,
+
+    /// <summary>
+    /// Sonuncu qayıdışdan bəri <c>BREAK_COOLDOWN_MINUTES</c> dolmayıb — icazə AÇILMIR.
+    ///
+    /// <para>
+    /// <b>Niyə bu hədd BLOKLAYIR, gündəlik say isə yox:</b> say və aylıq dəqiqə keçmişə
+    /// baxan mühasibat hədləridir (SPEC 10843 / 10908 / 11530 — «aşılma bloklamır»).
+    /// Soyuma isə davranış qapısıdır: onun yeganə işi növbəti çıxışı gecikdirməkdir,
+    /// xəbərdarlığa çevrilsəydi tamamilə mənasız olardı.
+    /// </para>
+    /// <para>
+    /// Qalan dəqiqə <see cref="LeaveOpenResult.CooldownRemainingMinutes"/>-dədir ki,
+    /// ekran «bir az sonra cəhd et» deyil, KONKRET rəqəm göstərə bilsin.
+    /// </para>
+    /// </summary>
+    CooldownActive = 10,
 }
 
 /// <summary>STEP 1-in nəticəsi.</summary>
@@ -924,10 +992,21 @@ public enum LeaveVerificationOutcome
 /// (<see cref="LeaveVerificationOutcome.Ok"/> qaytarılır); ekran bunu işçiyə göstərir,
 /// HR_Admin isə audit sətrindən (<c>leave.step1.*_exceeded</c>) görür.
 /// </param>
+/// <param name="CooldownRemainingMinutes">
+/// <see cref="LeaveVerificationOutcome.CooldownActive"/> halında soyumadan qalan dəqiqə
+/// (yuxarı yuvarlaqlaşdırılmış). Digər hallarda 0.
+/// </param>
+/// <param name="CooldownRule">
+/// Bloklayan soyuma qaydası: <c>Lunch</c>/<c>Tea</c> — həmin növün öz həddi;
+/// <c>None</c> — ümumi hədd (bütün icazələr). Ekran mesajı bunu adlandırır ki, işçi
+/// «niyə naharı gözləyirəm, axı çaydan qayıtmışam?» sualı ilə qalmasın.
+/// </param>
 public sealed record LeaveOpenResult(
     LeaveVerificationOutcome Outcome,
     KompasOS.Core.Domain.Leaves.LeaveRequest? Request,
-    LeaveQuotaWarning Warning = LeaveQuotaWarning.None);
+    LeaveQuotaWarning Warning = LeaveQuotaWarning.None,
+    int CooldownRemainingMinutes = 0,
+    KompasOS.Core.Domain.Leaves.BreakKind CooldownRule = KompasOS.Core.Domain.Leaves.BreakKind.None);
 
 /// <summary>
 /// Kvota xəbərdarlığı — SPEC-in «aşılma BLOKLAMIR, xəbərdarlıq edir» qaydasının kod

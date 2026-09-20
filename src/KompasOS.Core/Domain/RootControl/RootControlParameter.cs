@@ -274,6 +274,19 @@ public static class RootControlCatalog
         new("MONTHLY_LEAVE_MINUTES_LIMIT", "Aylıq icazə həddi (dəq)",
             RootParamCategory.LeavesAndBreaks, RootParamType.Int, "240", "0", "10000",
             HelpAz: "Aşılma BLOKLAMIR — xəbərdarlıq edilir. 0 = hədd yoxdur."),
+        new("BREAK_COOLDOWN_MINUTES", "Soyuma — bütün icazələr arasında (dəq)",
+            RootParamCategory.LeavesAndBreaks, RootParamType.Int, "10", "0", "480",
+            HelpAz: "Yuxarıdakı hədlərdən FƏRQLİ olaraq bu, icazəni BLOKLAYIR: işçi qayıdandan "
+                  + "sonra bu qədər dəqiqə keçməsə HEÇ BİR növdə yenidən çıxa bilmir. Aşağıdakı "
+                  + "növ soyumaları bunun ÜSTÜNƏ əlavə olunur. 0 = söndürülü."),
+        new("LUNCH_BREAK_COOLDOWN_MINUTES", "Soyuma — iki nahar arasında (dəq)",
+            RootParamCategory.LeavesAndBreaks, RootParamType.Int, "240", "0", "1440",
+            HelpAz: "Yalnız NAHAR fasiləsinə tətbiq olunur — çay fasiləsini bloklamır. "
+                  + "«Gündəlik say» xəbərdarlıq edir, bu isə BLOKLAYIR. 0 = söndürülü."),
+        new("TEA_BREAK_COOLDOWN_MINUTES", "Soyuma — iki çay fasiləsi arasında (dəq)",
+            RootParamCategory.LeavesAndBreaks, RootParamType.Int, "60", "0", "1440",
+            HelpAz: "Yalnız ÇAY fasiləsinə tətbiq olunur — naharı bloklamır. "
+                  + "«Gündəlik say» xəbərdarlıq edir, bu isə BLOKLAYIR. 0 = söndürülü."),
         new("LEAVE_ALLOWANCE_SOURCE", "Güzəşt müddətinin mənbəyi",
             RootParamCategory.LeavesAndBreaks, RootParamType.Enum, "LEAVE_TYPE",
             EnumOptionsCsv: "LEAVE_TYPE,FIXED,NONE",

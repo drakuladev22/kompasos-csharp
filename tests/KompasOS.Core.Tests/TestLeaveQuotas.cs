@@ -63,6 +63,30 @@ internal sealed class TestLeaveQuotas : ILeaveQuotaReader
         return Task.FromResult(MonthlyUsedMinutes);
     }
 
+    /// <summary>
+    /// Sonuncu qayıdış anları — soyuma qapısı üçün. Defolt hamısı <c>null</c> = işçinin
+    /// bağlanmış icazəsi yoxdur, yəni soyuma HEÇ VAXT tətbiq olunmur; mövcud testlərin
+    /// davranışı dəyişmir.
+    /// </summary>
+    public BreakCooldownWindows LastLeaveEnds { get; set; }
+
+    /// <summary>Qısayol: hər üç pəncərəni eyni ana qoyur (ümumi + nahar + çay).</summary>
+    public DateTimeOffset? LastLeaveEnd
+    {
+        get => LastLeaveEnds.AnyLeaveEnd;
+        set => LastLeaveEnds = new BreakCooldownWindows(value, value, value);
+    }
+
+    /// <summary>Portun neçə dəfə oxunduğu — «söndürülü hədd sorğu ATMIR» yoxlaması üçün.</summary>
+    public int LastLeaveEndsReads { get; private set; }
+
+    public Task<BreakCooldownWindows> GetLastLeaveEndsAsync(
+        TenantScope scope, Guid employeeId, CancellationToken ct = default)
+    {
+        LastLeaveEndsReads++;
+        return Task.FromResult(LastLeaveEnds);
+    }
+
     public Task<string?> GetStoreTimeZoneAsync(TenantScope scope, Guid storeId, CancellationToken ct = default)
         => Task.FromResult(StoreTimeZone);
 }

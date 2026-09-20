@@ -647,6 +647,15 @@ public partial class KioskShellViewModel : ObservableObject
                 LeaveVerificationOutcome.UntrustedClock =>
                     "\n\n⚠️ Server saatı təsdiqlənməyib — icazə sorğusu yaradılmadı. Gecikmə hesablana bilməz.",
 
+                // Soyuma qapısı. Fasilə FİZİKİ olaraq onsuz da başlayıb (işçi PIN verib),
+                // ona görə axın burada dayandırılmır — icazə sətri yaradılmır və səbəb
+                // kilid ekranında həm rəqəmlə, həm BLOKLAYAN QAYDANIN adı ilə görünür
+                // (hər fasilə növünün öz soyuması var).
+                LeaveVerificationOutcome.CooldownActive =>
+                    $"\n\n⚠️ {CooldownRuleLabel(opened.CooldownRule)} ən azı "
+                    + $"{opened.CooldownRemainingMinutes} dəqiqə ara olmalıdır — "
+                    + "icazə sətri yaradılmadı. Rəhbərinizə bildirin.",
+
                 _ => $"\n\n⚠️ İcazə sorğusu yaradılmadı ({opened.Outcome}).",
             };
         }
@@ -656,6 +665,19 @@ public partial class KioskShellViewModel : ObservableObject
             return UserFacingError.Describe(ex, "\n\n⚠️ İcazə sorğusu yaradılmadı");
         }
     }
+
+    /// <summary>
+    /// Bloklayan soyuma qaydasının işçiyə görünən adı. <c>None</c> növ DEYİL — ümumi
+    /// qaydadır (bütün icazələr arasındakı döşəmə); <c>BreakKindExtensions.LabelAz</c>
+    /// onu sadəcə «İcazə» kimi verərdi və işçi hansı qaydanın işlədiyini ayırd edə
+    /// bilməzdi.
+    /// </summary>
+    private static string CooldownRuleLabel(KompasOS.Core.Domain.Leaves.BreakKind rule) => rule switch
+    {
+        KompasOS.Core.Domain.Leaves.BreakKind.Lunch => "İki nahar fasiləsi arasında",
+        KompasOS.Core.Domain.Leaves.BreakKind.Tea => "İki çay fasiləsi arasında",
+        _ => "İki icazə arasında",
+    };
 
     /// <summary>
     /// ADDIM 2 — «Qayıtdım». Uğursuzluq işçini kioskda saxlamır (o, artıq PIN verib

@@ -38,6 +38,11 @@ public static class SystemLimitUsage
         // Y-24 — LeaveVerificationUseCase.CheckQuotaAsync (gündəlik fasilə sayğacı)
         SystemLimitKey.LunchBreakDailyCount,
         SystemLimitKey.TeaBreakDailyCount,
+        // Fasilələr arası soyuma — LeaveVerificationUseCase.CheckQuotaAsync (BLOKLAYIR).
+        // Ümumi qayda + hər fasilə növünün öz qaydası (LeaveQuotaPolicy.EvaluateCooldown).
+        SystemLimitKey.BreakCooldownMinutes,
+        SystemLimitKey.LunchBreakCooldownMinutes,
+        SystemLimitKey.TeaBreakCooldownMinutes,
         // Y-06 — PersistentSessionManager.ResolveTimeoutsAsync
         SystemLimitKey.AdminPanelSessionIdleTimeoutMinutes,
         SystemLimitKey.AdminPanelSessionAbsoluteTimeoutHours,

@@ -373,6 +373,19 @@ public partial class KioskViewModel : ObservableObject
     /// <b>BLOKLAMIR</b> — aşılanda yalnız xəbərdarlıq göstərilir və axın davam edir.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// Bloklayan soyuma qaydasının işçiyə görünən adı. <c>None</c> növ deyil — ümumi
+    /// qaydadır (bütün icazələr arasındakı döşəmə), ona görə burada
+    /// <c>BreakKindExtensions.LabelAz</c> işlədilmir: o, <c>None</c> üçün sadəcə «İcazə»
+    /// verir və işçi hansı qaydanın işlədiyini ayırd edə bilməzdi.
+    /// </summary>
+    private static string CooldownRuleLabel(KompasOS.Core.Domain.Leaves.BreakKind rule) => rule switch
+    {
+        KompasOS.Core.Domain.Leaves.BreakKind.Lunch => "İki nahar fasiləsi arasında",
+        KompasOS.Core.Domain.Leaves.BreakKind.Tea => "İki çay fasiləsi arasında",
+        _ => "İki icazə arasında",
+    };
+
     private static string QuotaWarningSuffix(LeaveQuotaWarning warning) => warning switch
     {
         LeaveQuotaWarning.BreakLimitExceeded =>
@@ -447,6 +460,12 @@ public partial class KioskViewModel : ObservableObject
             LeaveVerificationOutcome.Ok => "İcazəniz açıldı. Qayıdanda «Mən Qayıtdım» düyməsini basın."
                 + QuotaWarningSuffix(result.Warning),
             LeaveVerificationOutcome.AlreadyOpen => "Əvvəlki icazəniz hələ açıqdır.",
+            // Soyuma qapısı. Həm qalan dəqiqə, həm BLOKLAYAN QAYDA yazılır: hər növün
+            // öz soyuması var, ona görə «niyə naharı gözləyirəm, axı çaydan qayıtmışam?»
+            // sualı yalnız qaydanın adı göstəriləndə cavablanır.
+            LeaveVerificationOutcome.CooldownActive =>
+                $"{CooldownRuleLabel(result.CooldownRule)}: {result.CooldownRemainingMinutes} dəqiqə "
+                + "gözləmək lazımdır — sonuncu qayıdışınızdan bəri müddət dolmayıb.",
             LeaveVerificationOutcome.NotInStore => "Sistem sizi mağazada görmür — icazə açılmadı.",
             LeaveVerificationOutcome.UntrustedClock =>
                 "Server saatı təsdiqlənməyib — icazə açılmadı, çünki gecikmə hesablana bilməz.",

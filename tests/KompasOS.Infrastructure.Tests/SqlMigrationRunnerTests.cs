@@ -129,6 +129,9 @@ public class SqlMigrationRunnerTests
                 // ona görə baza sxemindən SONRA. Növbə planlaşdırması bu rəqəmə görə
                 // «filial işçisiz qalır» xəbərdarlığı hesablayır.
                 "011-store-staffing.sql",
+                // Fasilələr arası soyuma — `system_limits`-ə sətir yazır və yeni tenant
+                // seed trigger-ini yenidən yaradır, ona görə baza sxemindən SONRA.
+                "012-break-cooldown.sql",
             },
             names);
 

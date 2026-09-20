@@ -123,4 +123,130 @@ public static class LeaveQuotaPolicy
     /// </summary>
     public static int? RemainingMonthlyMinutes(int monthlyLimitMinutes, int usedMinutes)
         => monthlyLimitMinutes <= 0 ? null : Math.Max(0, monthlyLimitMinutes - Math.Max(0, usedMinutes));
+
+    /// <summary>
+    /// İki çıxış arasındakı SOYUMA MÜDDƏTİNDƏN qalan dəqiqə. <b>0 = qapı yoxdur</b>
+    /// (ya hədd təyin edilməyib, ya da müddət dolub).
+    ///
+    /// <para>
+    /// <b>Niyə bu hədd bloklayır, gündəlik say isə yox:</b> gündəlik say və aylıq dəqiqə
+    /// keçmişə baxan mühasibat hədləridir — aşılması işi dayandırmamalıdır (SPEC 10843 /
+    /// 10908 / 11530). Soyuma isə davranış qapısıdır: onun YEGANƏ işi növbəti çıxışı
+    /// gecikdirməkdir, bloklamasa tamamilə mənasız olardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Yuxarı yuvarlaqlaşma:</b> 29 dəq 1 san keçəndə aşağı yuvarlaqlaşsaydıq, ekran
+    /// «0 dəqiqə qalıb» yazıb yenə də bloklayardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Gələcək möhür:</b> sonuncu qayıdış indiki andan SONRA görünürsə (əl ilə vaxt
+    /// düzəlişi və ya saat sürüşməsi) keçən vaxt 0 sayılır, mənfi yox — mənfi saysaydıq,
+    /// vaxtı irəli yazmaq soyumanı SIFIRLAYARDI, yəni qapı əl düzəlişi ilə açılardı.
+    /// </para>
+    /// </summary>
+    /// <param name="cooldownMinutes">
+    /// <c>BREAK_COOLDOWN_MINUTES</c> Root parametri. <b>0 və ya mənfi = qapı yoxdur</b> —
+    /// eyni qayda <see cref="IsDailyBreakLimitReached"/>-də: təyin edilməmiş parametr
+    /// heç kimi bloklamamalıdır.
+    /// </param>
+    /// <param name="lastLeaveEndedAt">
+    /// İşçinin sonuncu bağlanmış icazəsinin qayıdış anı; heç biri yoxdursa <c>null</c>
+    /// (günün ilk çıxışı heç vaxt soyumada olmur).
+    /// </param>
+    /// <param name="now">Server vaxtı (<c>IServerClock</c>) — klient saatı DEYİL.</param>
+    public static int CooldownRemainingMinutes(
+        int cooldownMinutes, DateTimeOffset? lastLeaveEndedAt, DateTimeOffset now)
+    {
+        if (cooldownMinutes <= 0) return 0;
+        if (lastLeaveEndedAt is not DateTimeOffset last) return 0;
+
+        var elapsed = now - last;
+        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+
+        var remaining = TimeSpan.FromMinutes(cooldownMinutes) - elapsed;
+        return remaining <= TimeSpan.Zero ? 0 : (int)Math.Ceiling(remaining.TotalMinutes);
+    }
+
+    /// <summary>
+    /// SOYUMA QƏRARI — ümumi qayda + istənilən fasilə növünün ÖZ qaydası birlikdə.
+    ///
+    /// <para>
+    /// <b>Niyə iki qat, yalnız növ üzrə deyil:</b> soyuma hər növ üçün ayrıca sayılsaydı,
+    /// «nahar → çay → nahar → çay» növbələşməsi qapını TAMAMİLƏ yan keçərdi — hər dəfə
+    /// başqa növün sayğacına baxılardı və heç biri dolmazdı. Gündəlik say bu boşluğu
+    /// bağlamır, çünki o, SPEC-ə görə yalnız xəbərdarlıq edir. Ona görə ümumi qayda
+    /// (bütün icazələr arasında minimum ara) DÖŞƏMƏ kimi qalır, növ qaydası isə onun
+    /// üstünə daha uzun ara qoya bilir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Yalnız ÖZ növü:</b> nahar istəyən işçi çayın soyumasına düşmür və əksinə.
+    /// «Ayrı cooldown» məhz bunu bildirir.
+    /// </para>
+    ///
+    /// <para>
+    /// İki qayda eyni anda aktiv olanda UZUN olan qaytarılır — qısasını göstərsəydik,
+    /// işçi gözləyib yenidən rədd alardı.
+    /// </para>
+    /// </summary>
+    /// <param name="requestedKind">
+    /// Açılmaq istənən icazənin növü. <see cref="BreakKind.None"/> (adi icazə, məs.
+    /// «Həkimə getmək») üçün YALNIZ ümumi qayda tətbiq olunur.
+    /// </param>
+    public static BreakCooldownDecision EvaluateCooldown(
+        BreakKind requestedKind,
+        BreakCooldownLimits limits,
+        BreakCooldownWindows windows,
+        DateTimeOffset now)
+    {
+        var decision = new BreakCooldownDecision(
+            CooldownRemainingMinutes(limits.AnyLeaveMinutes, windows.AnyLeaveEnd, now),
+            BreakKind.None);
+
+        var (kindMinutes, kindEnd) = requestedKind switch
+        {
+            BreakKind.Lunch => (limits.LunchMinutes, windows.LunchEnd),
+            BreakKind.Tea => (limits.TeaMinutes, windows.TeaEnd),
+            _ => (0, (DateTimeOffset?)null),
+        };
+
+        var kindRemaining = CooldownRemainingMinutes(kindMinutes, kindEnd, now);
+        return kindRemaining > decision.RemainingMinutes
+            ? new BreakCooldownDecision(kindRemaining, requestedKind)
+            : decision;
+    }
+}
+
+/// <summary>
+/// Soyuma hədləri (Root parametrləri). Hər biri üçün <b>0 = qapı yoxdur</b>.
+/// </summary>
+/// <param name="AnyLeaveMinutes">
+/// <c>BREAK_COOLDOWN_MINUTES</c> — BÜTÜN icazələr arasında minimum ara (döşəmə qayda).
+/// </param>
+/// <param name="LunchMinutes"><c>LUNCH_BREAK_COOLDOWN_MINUTES</c> — iki nahar arasında.</param>
+/// <param name="TeaMinutes"><c>TEA_BREAK_COOLDOWN_MINUTES</c> — iki çay fasiləsi arasında.</param>
+public readonly record struct BreakCooldownLimits(
+    int AnyLeaveMinutes, int LunchMinutes, int TeaMinutes);
+
+/// <summary>
+/// İşçinin sonuncu qayıdış anları — ümumi və hər fasilə növü üzrə ayrıca.
+/// Heç bir bağlanmış sətir yoxdursa <c>null</c> (ilk çıxış heç vaxt soyumada olmur).
+/// </summary>
+public readonly record struct BreakCooldownWindows(
+    DateTimeOffset? AnyLeaveEnd, DateTimeOffset? LunchEnd, DateTimeOffset? TeaEnd);
+
+/// <summary>
+/// Soyuma qərarı: nə qədər qalıb və HANSI qayda bloklayır.
+/// </summary>
+/// <param name="RemainingMinutes">Qalan dəqiqə (yuxarı yuvarlaqlaşdırılmış). 0 = qapı açıqdır.</param>
+/// <param name="BlockingRule">
+/// Bloklayan qayda: <see cref="BreakKind.Lunch"/>/<see cref="BreakKind.Tea"/> — həmin növün
+/// öz soyuması; <see cref="BreakKind.None"/> — ümumi qayda (bütün icazələr).
+/// <see cref="RemainingMinutes"/> 0 olanda bu sahənin mənası yoxdur.
+/// </param>
+public readonly record struct BreakCooldownDecision(int RemainingMinutes, BreakKind BlockingRule)
+{
+    public bool IsBlocked => RemainingMinutes > 0;
 }

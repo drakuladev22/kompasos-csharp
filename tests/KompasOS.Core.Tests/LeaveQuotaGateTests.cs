@@ -347,6 +347,8 @@ public class LeaveQuotaGateTests
 
     private sealed class ThrowingQuotas : ILeaveQuotaReader
     {
+        public Task<BreakCooldownWindows> GetLastLeaveEndsAsync(TenantScope s, Guid e, CancellationToken ct = default)
+            => Task.FromResult(default(BreakCooldownWindows));
         public Task<BreakKind> GetBreakKindAsync(TenantScope s, Guid t, CancellationToken ct = default)
             => throw new InvalidOperationException("baza əlçatmazdır");
         public Task<int> GetBreaksStartedAsync(TenantScope s, Guid e, DateOnly d, BreakKind k, CancellationToken ct = default)
@@ -361,6 +363,8 @@ public class LeaveQuotaGateTests
 
     private sealed class CounterFailsQuotas : ILeaveQuotaReader
     {
+        public Task<BreakCooldownWindows> GetLastLeaveEndsAsync(TenantScope s, Guid e, CancellationToken ct = default)
+            => Task.FromResult(default(BreakCooldownWindows));
         public BreakKind Kind { get; set; } = BreakKind.Lunch;
 
         public Task<BreakKind> GetBreakKindAsync(TenantScope s, Guid t, CancellationToken ct = default)

@@ -556,3 +556,14 @@ Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
    (`payment_reminders_log`, idempotentlik) və `007-smtp-delivery.sql` (`smtp_config`,
    şifrəli parol). İkisi də tətbiq olunana qədər davranış FAIL-LOUD-dur: planlayıcı günü
    möhürləmir və ekran səbəbi olduğu kimi göstərir — «göndərildi» illüziyası yaranmır.
+9. **Fasilələr arası soyuma** (2026-09-21) — kod tam işlək, `LeaveVerificationUseCase`
+   BLOKLAYIR (gündəlik say və aylıq həddən fərqli olaraq). Üç Root parametri:
+   `BREAK_COOLDOWN_MINUTES` (10 — bütün icazələr arasında DÖŞƏMƏ),
+   `LUNCH_BREAK_COOLDOWN_MINUTES` (240 — yalnız nahar),
+   `TEA_BREAK_COOLDOWN_MINUTES` (60 — yalnız çay). Növ qaydası ÖZ növünə baxır; ümumi
+   qayda nahar↔çay növbələşməsi ilə yan keçilməsinin qarşısını alır. Qərar
+   `LeaveQuotaPolicy.EvaluateCooldown`-dadır (saf funksiya), faktlar bir sorğuda
+   (`ILeaveQuotaReader.GetLastLeaveEndsAsync`). **Operator işi:**
+   `012-break-cooldown.sql` üç sətri `system_limits`-ə yazır və yeni tenant seed-inə
+   əlavə edir. Tətbiq olunmasa davranış DƏYİŞMİR (`DefaultLimits`-ə düşür) — yalnız
+   Root-dan dəyişdirilən dəyər kalıcı olmur.

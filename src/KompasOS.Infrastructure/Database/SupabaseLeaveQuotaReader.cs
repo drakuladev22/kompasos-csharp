@@ -78,6 +78,40 @@ public sealed class SupabaseLeaveQuotaReader : TenantScopedRepositoryBase, ILeav
         SELECT timezone FROM kompasos.stores
          WHERE id = @storeId AND tenant_id = @tenantId";
 
+    /// <summary>
+    /// Sonuncu qayıdış anları — soyumanın başlanğıc nöqtələri: ümumi və hər fasilə növü
+    /// üzrə ayrıca, BİR gediş-gəlişdə.
+    ///
+    /// <para>
+    /// <c>COALESCE(actual_return_time, return_claimed_time)</c>: təsdiqlənmiş vaxt varsa o,
+    /// yoxdursa işçinin «Mən Qayıtdım» anı. Yalnız təsdiqlənmişə baxsaydıq, kamera
+    /// operatoru təsdiqi gecikdirəndə işçi əbədi soyumada qalardı — operatorun növbəsi
+    /// işçinin cəzasına çevrilərdi.
+    /// </para>
+    /// <para>
+    /// <c>FILTER (WHERE …)</c> növ üzrə ayırır. <c>LEFT JOIN</c> qəsdəndir: növü silinmiş
+    /// və ya növsüz sətir ÜMUMİ sayğacdan düşməməlidir — o, hər halda bir çıxışdır.
+    /// </para>
+    /// <para>
+    /// <c>lt.tenant_id = lr.tenant_id</c> şərti JOIN-in özündədir: kataloq sətri başqa
+    /// tenant-a aid ola bilməz (tenant izolyasiyası birləşmə səviyyəsində).
+    /// </para>
+    /// </summary>
+    public const string SelectLastLeaveEndsSql = @"
+        SELECT MAX(COALESCE(lr.actual_return_time, lr.return_claimed_time))
+                   AS any_end,
+               MAX(COALESCE(lr.actual_return_time, lr.return_claimed_time))
+                   FILTER (WHERE lt.break_kind = 'LUNCH') AS lunch_end,
+               MAX(COALESCE(lr.actual_return_time, lr.return_claimed_time))
+                   FILTER (WHERE lt.break_kind = 'TEA')   AS tea_end
+          FROM kompasos.leave_requests lr
+          LEFT JOIN kompasos.leave_types lt
+                 ON lt.id = lr.leave_type_id
+                AND lt.tenant_id = lr.tenant_id
+         WHERE lr.tenant_id = @tenantId
+           AND lr.employee_id = @employeeId
+           AND COALESCE(lr.actual_return_time, lr.return_claimed_time) IS NOT NULL";
+
     public async Task<BreakKind> GetBreakKindAsync(
         TenantScope tenantScope, Guid leaveTypeId, CancellationToken cancellationToken = default)
     {
@@ -137,6 +171,40 @@ public sealed class SupabaseLeaveQuotaReader : TenantScopedRepositoryBase, ILeav
         cmd.Parameters.Add("@startedAt", NpgsqlDbType.TimestampTz).Value = startedAt;
 
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<BreakCooldownWindows> GetLastLeaveEndsAsync(
+        TenantScope tenantScope, Guid employeeId, CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) throw new InvalidOperationException("Postgres bağlantısı konfiqurasiya olunmayıb.");
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(SelectLastLeaveEndsSql, session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantScope.TenantId;
+        cmd.Parameters.Add("@employeeId", NpgsqlDbType.Uuid).Value = employeeId;
+
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        // Aqreqat sorğu HƏMİŞƏ bir sətir verir; sətir yoxdursa (gözlənilməz) hamısı null.
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            return new BreakCooldownWindows(null, null, null);
+
+        return new BreakCooldownWindows(
+            ReadUtc(reader, 0), ReadUtc(reader, 1), ReadUtc(reader, 2));
+    }
+
+    /// <summary>
+    /// <c>timestamptz</c> sütununu UTC-yə normallaşdırır. Domen yalnız UTC ilə işləyir
+    /// (CLAUDE.md §4 «Vaxt»), ona görə ofset açıq şəkildə sıfırlanır.
+    /// </summary>
+    private static DateTimeOffset? ReadUtc(NpgsqlDataReader reader, int ordinal)
+    {
+        if (reader.IsDBNull(ordinal)) return null;
+        var value = reader.GetValue(ordinal);
+        return value is DateTimeOffset dto
+            ? dto.ToUniversalTime()
+            : new DateTimeOffset(DateTime.SpecifyKind((DateTime)value, DateTimeKind.Utc));
     }
 
     /// <summary>

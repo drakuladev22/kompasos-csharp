@@ -72,6 +72,38 @@ public interface ILeaveQuotaReader : IStoreTimeZoneReader
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// İşçinin SONUNCU qayıdış anları — soyuma qapısının bütün faktları BİR sorğuda:
+    /// ümumi (bütün icazələr) və hər fasilə növü üzrə ayrıca. Heç bir bağlanmış icazə
+    /// yoxdursa müvafiq sahə <c>null</c>.
+    ///
+    /// <para>
+    /// <b>Niyə üç ayrı metod deyil:</b> hər üç fakt EYNİ qərar anında — icazə açılışında —
+    /// lazımdır və eyni cədvəldən oxunur. Üç çağırış üç şəbəkə gediş-gəlişi demək olardı,
+    /// halbuki tək `SELECT … FILTER (WHERE …)` hamısını verir. Eyni mülahizə bu portun
+    /// öz mövcudluq səbəbidir (bax sinif şərhi).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə «qayıdış», «başlanğıc» deyil:</b> soyuma «qayıtdıqdan sonra nə qədər
+    /// gözləməli» sualıdır. Başlanğıcdan saysaydıq, uzun nahardan qayıdan işçi dərhal
+    /// yenidən çıxa bilərdi — çünki soyuma artıq fasilənin ÖZ içində «keçmiş» olardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Təsdiqlənməmiş qayıdış da sayılır</b> (<c>actual_return_time</c> yoxdursa
+    /// <c>return_claimed_time</c>): əks halda kamera operatoru təsdiqi gecikdirəndə işçi
+    /// əbədi soyumada qalardı — operatorun növbəsi işçinin cəzasına çevrilərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// AÇIQ icazə bu sualın mövzusu deyil — onu <c>GetOpenForEmployeeAsync</c> onsuz da
+    /// <c>AlreadyOpen</c> ilə bloklayır.
+    /// </para>
+    /// </summary>
+    Task<BreakCooldownWindows> GetLastLeaveEndsAsync(
+        TenantScope tenantScope, Guid employeeId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Filialın IANA saat qurşağı — bax <see cref="IStoreTimeZoneReader"/>.
     /// </summary>
     new Task<string?> GetStoreTimeZoneAsync(

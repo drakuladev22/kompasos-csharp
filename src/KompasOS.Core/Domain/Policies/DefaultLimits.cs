@@ -239,6 +239,20 @@ public static class DefaultLimits
         [SystemLimitKey.LunchBreakDailyCount] = "1",
         [SystemLimitKey.TeaBreakDurationMinutes] = "15",
         [SystemLimitKey.TeaBreakDailyCount] = "2",
+        // SOYUMA — üç hədd, hamısı BLOKLAYIR (gündəlik saydan fərqli olaraq).
+        //
+        // Ümumi qayda DÖŞƏMƏDİR: bütün icazələr arasında minimum ara. Yalnız növ üzrə
+        // saysaydıq, «nahar → çay → nahar → çay» növbələşməsi qapını tamamilə yan
+        // keçərdi. 10 dəq qanuni naxışa toxunmur, «qayıtdım-yenidən çıxdım» zəncirini
+        // isə kəsir.
+        [SystemLimitKey.BreakCooldownMinutes] = "10",
+        // Nahar: gündə 1 dəfə (LUNCH_BREAK_DAILY_COUNT), lakin həmin say yalnız
+        // XƏBƏRDARLIQ edir — faktiki «bir növbədə bir nahar» qaydasını məhz bu hədd
+        // tətbiq edir. 240 dəq = 4 saat.
+        [SystemLimitKey.LunchBreakCooldownMinutes] = "240",
+        // Çay: gündə 2 dəfə × 15 dəq. 60 dəq ara ikisini günə yayır, ardıcıl
+        // götürülməsinin qarşısını alır.
+        [SystemLimitKey.TeaBreakCooldownMinutes] = "60",
         [SystemLimitKey.FaceEnrollmentMinQuality] = "0.50",
         [SystemLimitKey.FaceEnrollmentFrameCount] = "5",
         [SystemLimitKey.FaceMismatchLockoutThreshold] = "3",
