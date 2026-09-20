@@ -246,6 +246,11 @@ public partial class TransferApprovalViewModel : ObservableObject
             "Sorğu artıq qərara bağlanıb və ya öz sorğunuzu təsdiqləyə bilməzsiniz.",
         TransferOutcome.AlreadyOpen => "İşçinin artıq açıq köçürmə sorğusu var.",
         TransferOutcome.Unauthorized => "İcazəniz yoxdur (`can_approve_transfer_request`).",
+        // Səbəb AÇIQ deyilir: təsdiq düyməsi «işləmədi» kimi görünməməlidir. Sorğu
+        // gözləmədə qalır və qüvvəyə minmə günü eyni düymə ilə təsdiqlənir.
+        TransferOutcome.NotYetEffective =>
+            "Qüvvəyə minmə tarixi hələ çatmayıb — sorğu gözləmədə saxlanıldı. "
+            + "Həmin gün (və ya sonra) yenidən təsdiqləyin.",
         // Naməlum dəyər GİZLƏDİLMİR: enum genişlənsə ekran susmamalıdır.
         _ => $"Nəticə: {outcome}",
     };

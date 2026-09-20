@@ -68,6 +68,33 @@ public partial class ShiftMatrixViewModel : ObservableObject
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private ShiftCellViewModel? _selectedCell;
 
+    /// <summary>
+    /// Yükləmə nəsli — köhnəlmiş nəticəni atmaq üçün.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <see cref="LoadStoresAsync"/> içindəki <c>SelectedStore ??= …</c>
+    /// <c>OnSelectedStoreChanged</c>-i tətikləyir, o isə <c>_ = ReloadSafelyAsync()</c> ilə
+    /// GÖZLƏNİLMƏYƏN ikinci yükləmə başladırdı. <see cref="LoadAsync"/> isə dərhal sonra
+    /// özü də <see cref="ReloadMatrixAsync"/> çağırırdı. İki yükləmə eyni anda
+    /// <c>Rows.Clear()</c> edib SONRA sətir əlavə edirdi — nəticə hansı sorğunun tez
+    /// qayıtmasından asılı olurdu: ya hər işçi İKİ dəfə görünürdü, ya matris boş qalırdı.
+    /// Python versiyasını qeyri-sabit edən yarış-şərti sinfinin eynisidir (CLAUDE.md).
+    /// </para>
+    /// <para>
+    /// Kilid LAZIM DEYİL: bütün mutasiyalar WPF dispatcher sapında, <c>await</c>-lər arasında
+    /// baş verir. Çatışmayan şey qarşılıqlı istisna yox, KÖHNƏ NƏTİCƏNİN ATILMASI idi —
+    /// istifadəçi mağazanı tez dəyişəndə ləng qayıdan birinci sorğu yenisini üzərindən
+    /// yazırdı. Sayğac hər iki halı bir yerdə həll edir.
+    /// </para>
+    /// </summary>
+    private int _loadGeneration;
+
+    /// <summary>
+    /// İlk mağaza seçimi <see cref="LoadAsync"/>-in öz yükləməsini TƏKRARLAMASIN.
+    /// İstifadəçinin sonrakı seçimləri normal şəkildə yeniləmə doğurur.
+    /// </summary>
+    private bool _suppressStoreReload;
+
     /// <summary>Yazma düymələri yalnız səlahiyyət olduqda görünür (use-case onsuz da yoxlayır).</summary>
     public bool CanEdit => _actor.ActorRole is SystemRole.Root or SystemRole.Ceo
                                             or SystemRole.Admin or SystemRole.HrAdmin;
@@ -107,8 +134,16 @@ public partial class ShiftMatrixViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = "Yüklənir…";
 
-            if (Stores.Count == 0) await LoadStoresAsync(scope).ConfigureAwait(true);
-            if (WorkModes.Count == 0) await LoadWorkModesAsync(scope.TenantId).ConfigureAwait(true);
+            // Mağaza/rejim siyahıları yüklənərkən ilk seçim avtomatik qoyulur — həmin
+            // seçimin yeniləməsi BASTIRILIR, çünki bir neçə sətir aşağıda onsuz da tam
+            // yükləmə gedir. Əks halda iki yükləmə yarışırdı (bax `_loadGeneration`).
+            _suppressStoreReload = true;
+            try
+            {
+                if (Stores.Count == 0) await LoadStoresAsync(scope).ConfigureAwait(true);
+                if (WorkModes.Count == 0) await LoadWorkModesAsync(scope.TenantId).ConfigureAwait(true);
+            }
+            finally { _suppressStoreReload = false; }
 
             await ReloadMatrixAsync().ConfigureAwait(true);
         }
@@ -142,34 +177,45 @@ public partial class ShiftMatrixViewModel : ObservableObject
         SelectedWorkMode ??= WorkModes.FirstOrDefault();
     }
 
-    /// <summary>Matrisi seçilmiş mağaza və həftə üçün yenidən qurur.</summary>
+    /// <summary>
+    /// Matrisi seçilmiş mağaza və həftə üçün yenidən qurur.
+    /// <para>
+    /// Sətirlər ƏVVƏLCƏ yerli siyahıda qurulur və yalnız sonda — bir sinxron blokda —
+    /// <see cref="Rows"/>-a köçürülür. <c>Clear()</c> edib sonra <c>await</c>-ə getmək
+    /// ekranı yarımçıq vəziyyətdə qoyurdu və paralel yükləmə ilə qarışırdı.
+    /// </para>
+    /// </summary>
     public async Task ReloadMatrixAsync()
     {
         var scope = _actor.CurrentScope;
         if (scope.IsRoot) return;
 
-        Rows.Clear();
-        DayHeaders.Clear();
+        var generation = ++_loadGeneration;
 
         var start = DateOnly.FromDateTime(WeekStart.Date);
         var end = start.AddDays(DaysInWeek - 1);
-        for (var i = 0; i < DaysInWeek; i++)
-            DayHeaders.Add(FormatHeader(start.AddDays(i)));
 
         var assignments = await _shifts.ViewMatrixAsync(
             _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
             start, end, SelectedStore?.Id).ConfigureAwait(true);
+
+        // Bu nöqtəyə qayıdanda daha yeni yükləmə başlamış ola bilər — o halda bizim
+        // nəticəmiz KÖHNƏDİR və ekrana YAZILMIR.
+        if (generation != _loadGeneration) return;
 
         var byEmployee = assignments
             .GroupBy(a => a.EmployeeId)
             .ToDictionary(g => g.Key, g => g.ToDictionary(a => a.ShiftDate));
 
         var people = await _employees.ListActiveAsync(scope).ConfigureAwait(true);
+        if (generation != _loadGeneration) return;
+
         var visible = people
             .Where(e => SelectedStore is null || e.StoreId is null || e.StoreId == SelectedStore.Id)
             .OrderBy(e => e.FullName, StringComparer.CurrentCulture)
             .ToList();
 
+        var built = new List<ShiftRowViewModel>(visible.Count);
         foreach (var person in visible)
         {
             byEmployee.TryGetValue(person.Id, out var planned);
@@ -179,11 +225,28 @@ public partial class ShiftMatrixViewModel : ObservableObject
                 var day = start.AddDays(i);
                 ShiftAssignment? found = null;
                 planned?.TryGetValue(day, out found);
+                // Mağaza `Guid?`-dir: nə işçinin öz filialı, nə də seçilmiş filial məlum
+                // olmaya bilər (məsələn filiala bağlanmamış HR hesabı). Əvvəl belə hal
+                // `Guid.Empty` ilə doldurulurdu və təyinat MÖVCUD OLMAYAN filiala yazılırdı
+                // — indi xana açıq şəkildə «filialsız» qalır və redaktə rədd edilir
+                // (bax `MutateAsync`).
                 cells.Add(new ShiftCellViewModel(
-                    person.Id, person.StoreId ?? SelectedStore?.Id ?? Guid.Empty, day, found));
+                    person.Id, person.StoreId ?? SelectedStore?.Id, day, found));
             }
-            Rows.Add(new ShiftRowViewModel(person.Id, person.FullName, person.Position, cells));
+            built.Add(new ShiftRowViewModel(person.Id, person.FullName, person.Position, cells));
         }
+
+        // ── Yeganə sinxron yeniləmə nöqtəsi ──────────────────────────────────────────
+        Rows.Clear();
+        foreach (var row in built) Rows.Add(row);
+
+        DayHeaders.Clear();
+        for (var i = 0; i < DaysInWeek; i++)
+            DayHeaders.Add(FormatHeader(start.AddDays(i)));
+
+        // Seçilmiş xana köhnə siyahıdan qalırsa artıq ekrandakı obyekt DEYİL — saxlanılsa
+        // redaktə görünməyən xanaya düşərdi.
+        SelectedCell = null;
 
         StatusMessage = Rows.Count == 0
             ? "Bu mağazada aktiv işçi yoxdur."
@@ -223,7 +286,11 @@ public partial class ShiftMatrixViewModel : ObservableObject
         StatusMessage = $"Seçildi: {row?.FullName ?? "işçi"} · {cell.Day:dd.MM.yyyy} · {cell.Label}";
     }
 
-    partial void OnSelectedStoreChanged(StoreOption? value) => _ = ReloadSafelyAsync();
+    partial void OnSelectedStoreChanged(StoreOption? value)
+    {
+        if (_suppressStoreReload) return;
+        _ = ReloadSafelyAsync();
+    }
 
     // ─────────────── redaktə ───────────────
 
@@ -236,7 +303,7 @@ public partial class ShiftMatrixViewModel : ObservableObject
 
         return await _shifts.AssignWorkDayAsync(
             _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
-            cell.EmployeeId, cell.StoreId, cell.Day, SelectedWorkMode.Id).ConfigureAwait(true);
+            cell.EmployeeId, cell.StoreId!.Value, cell.Day, SelectedWorkMode.Id).ConfigureAwait(true);
     });
 
     /// <summary>Seçilmiş xananı istirahət günü edir.</summary>
@@ -244,7 +311,7 @@ public partial class ShiftMatrixViewModel : ObservableObject
     private Task AssignOffAsync() => MutateAsync(async (cell, scope) =>
         await _shifts.AssignOffDayAsync(
             _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
-            cell.EmployeeId, cell.StoreId, cell.Day).ConfigureAwait(true));
+            cell.EmployeeId, cell.StoreId!.Value, cell.Day).ConfigureAwait(true));
 
     /// <summary>
     /// Planı silir. <b>Bu, istirahət günü DEYİL</b> — plansız gün üçün check-in olmasa
@@ -254,7 +321,7 @@ public partial class ShiftMatrixViewModel : ObservableObject
     private Task ClearDayAsync() => MutateAsync(async (cell, scope) =>
         await _shifts.ClearDayAsync(
             _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
-            cell.EmployeeId, cell.StoreId, cell.Day).ConfigureAwait(true),
+            cell.EmployeeId, cell.StoreId!.Value, cell.Day).ConfigureAwait(true),
         successNote: "Plan silindi — DİQQƏT: plansız gün istirahət günü SAYILMIR.");
 
     private async Task MutateAsync(
@@ -265,6 +332,14 @@ public partial class ShiftMatrixViewModel : ObservableObject
 
         var scope = _actor.CurrentScope;
         if (scope.IsRoot) { StatusMessage = "Root sessiyasında dəyişiklik mümkün deyil."; return; }
+
+        // Filialı məlum olmayan işçi üçün təyinat yazıla bilməz — əvvəl belə hal
+        // `Guid.Empty` ilə bazaya düşürdü və plan heç bir filiala aid olmurdu.
+        if (SelectedCell.StoreId is null)
+        {
+            StatusMessage = "Bu işçi heç bir filiala bağlı deyil — əvvəlcə filial təyin edin.";
+            return;
+        }
 
         try
         {
@@ -343,7 +418,7 @@ public sealed class ShiftRowViewModel
 /// <summary>Matris xanası — bir işçinin bir günü.</summary>
 public sealed class ShiftCellViewModel
 {
-    public ShiftCellViewModel(Guid employeeId, Guid storeId, DateOnly day, ShiftAssignment? assignment)
+    public ShiftCellViewModel(Guid employeeId, Guid? storeId, DateOnly day, ShiftAssignment? assignment)
     {
         EmployeeId = employeeId;
         StoreId = storeId;
@@ -352,7 +427,12 @@ public sealed class ShiftCellViewModel
     }
 
     public Guid EmployeeId { get; }
-    public Guid StoreId { get; }
+
+    /// <summary>
+    /// İşçinin filialı — <c>null</c> ola bilər (filiala bağlanmamış hesab). Əvvəl bu hal
+    /// <c>Guid.Empty</c> ilə doldurulurdu, yəni mövcud olmayan filiala plan yazılırdı.
+    /// </summary>
+    public Guid? StoreId { get; }
     public DateOnly Day { get; }
     public ShiftAssignment? Assignment { get; }
 

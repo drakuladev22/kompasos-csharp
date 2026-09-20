@@ -141,8 +141,16 @@ public sealed class DeviceAndTransferAdminGateTests
     private static DeviceRegistrationUseCase Devices(bool allow, IDeviceStore? store = null) =>
         new(store ?? new RecordingDeviceStore(), new StubRoot(), new NoopAudit(), new TogglePerms(allow));
 
-    private static EmployeeTransferUseCase Transfers(TransferRepo repo, bool allow) =>
-        new(repo, new TrustedClock(), new NoopDispatcher(), new NoopAudit(), new TogglePerms(allow));
+    private static EmployeeTransferUseCase Transfers(TransferRepo repo, bool allow)
+    {
+        // İşçi anbarı SEED EDİLİR: təsdiq artıq `store_id`-ni həqiqətən yazır, boş anbarda
+        // isə səlahiyyət qapısı yox, «işçi tapılmadı» nəticəsi ölçülərdi.
+        var employees = new TransferStubEmployees();
+        employees.Add(Tenant, Employee, FromStore);
+        return new EmployeeTransferUseCase(
+            repo, new TrustedClock(), new NoopDispatcher(), new NoopAudit(),
+            new TogglePerms(allow), employees);
+    }
 
     private static EmployeeTransferRequest Pending() =>
         new(Guid.Parse("77777777-7777-7777-7777-777777777777"), Tenant, Employee,

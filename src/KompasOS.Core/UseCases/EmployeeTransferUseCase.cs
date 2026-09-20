@@ -36,16 +36,41 @@ public sealed class EmployeeTransferUseCase
     /// </summary>
     private readonly IPermissionService _permissions;
 
+    /// <summary>
+    /// İşçi aqreqatı — TƏSDİQİN ƏSL NƏTİCƏSİ buradan keçir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <see cref="ApproveInternalAsync"/> sorğunun statusunu
+    /// <c>Approved</c> edib auditə «granted» yazırdı və BİTİRDİ — işçinin
+    /// <c>store_id</c>-si HEÇ VAXT dəyişmirdi. <see cref="TransferDecidedEvent"/> yayılırdı,
+    /// lakin layihədə onu dinləyən BİR handler belə yoxdur
+    /// (<c>InProcessDomainEventDispatcher</c> başlığı bunu açıq yazır), yəni hadisə boşluğa
+    /// gedirdi. Nəticədə HR «Təsdiqlə» düyməsini basır, ekranda «Təsdiqləndi» görür, işçi isə
+    /// köhnə filialda qalırdı — köçürmənin özü heç vaxt baş vermirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə məcburi (nullable deyil):</b> <see cref="ShiftSwapUseCase"/>-dəki
+    /// <c>planning</c> portu opsionaldır və qoşulmayanda <c>matrix_skipped</c> auditi yazılır.
+    /// Burada eyni güzəşt MƏHZ düzəldilən qüsuru geri qaytarardı: port qoşulmasa təsdiq yenə
+    /// «baş verdi, amma heç nə dəyişmədi» olardı. Köçürmə üçün yazma OPSİONAL DEYİL — o,
+    /// əməliyyatın özüdür.
+    /// </para>
+    /// </summary>
+    private readonly IEmployeeRepository _employees;
+
     public EmployeeTransferUseCase(
         IEmployeeTransferRepository repo, IServerClock clock,
         IDomainEventDispatcher events, IAuditLog audit,
-        IPermissionService permissions)
+        IPermissionService permissions,
+        IEmployeeRepository employees)
     {
         _repo = repo;
         _clock = clock;
         _events = events;
         _audit = audit;
         _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
+        _employees = employees ?? throw new ArgumentNullException(nameof(employees));
     }
 
     /// <summary>
@@ -129,7 +154,8 @@ public sealed class EmployeeTransferUseCase
         actorStoreScope.Assert(fromStoreId, "transfer.submit_own");
 
         return await SubmitInternalAsync(
-            tenantId, employeeId, fromStoreId, toStoreId, reason, effectiveDate, ct).ConfigureAwait(false);
+            tenantId, requestedBy: requesterId, employeeId, fromStoreId, toStoreId,
+            reason, effectiveDate, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -146,16 +172,31 @@ public sealed class EmployeeTransferUseCase
     /// orada hədəf mağaza üzərində səlahiyyət tələb olunmur (bax həmin metodun izahı).
     /// </para>
     /// </summary>
+    /// <param name="requesterId">
+    /// Sorğunu HƏQİQƏTƏN yaradan şəxs.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> bu parametr yox idi və sorğu həmişə <c>requestedBy: employeeId</c>
+    /// ilə yazılırdı — yəni menecer başqasının adına köçürmə açanda sənəd də, audit sətri də
+    /// «işçi özü istəyib» deyirdi. İki nəticəsi vardı: (1) audit jurnalı əməliyyatı SƏHV
+    /// şəxsə bağlayırdı — CLAUDE.md §5-in «hər manual əməliyyat auditə düşür» qaydası yazının
+    /// DÜZGÜN aktoru göstərməsini nəzərdə tutur; (2) <see cref="WithdrawAsync"/>
+    /// <c>RequestedBy</c>-a baxır, ona görə sorğunu yaratmış menecer onu geri çəkə bilmirdi,
+    /// əvəzində heç vaxt istəməmiş işçi çəkə bilirdi — tam tərsinə.
+    /// </para>
+    /// </param>
     public async Task<TransferResult> SubmitAsync(
         StoreScope actorStoreScope,
-        Guid tenantId, Guid employeeId, Guid fromStoreId, Guid toStoreId,
+        Guid tenantId, Guid requesterId, Guid employeeId, Guid fromStoreId, Guid toStoreId,
         string reason, DateOnly? effectiveDate = null,
         CancellationToken ct = default)
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
         actorStoreScope.Assert(fromStoreId, "transfer.submit");
         actorStoreScope.Assert(toStoreId, "transfer.submit");
-        return await SubmitInternalAsync(tenantId, employeeId, fromStoreId, toStoreId, reason, effectiveDate, ct).ConfigureAwait(false);
+        return await SubmitInternalAsync(
+            tenantId, requestedBy: requesterId, employeeId, fromStoreId, toStoreId,
+            reason, effectiveDate, ct).ConfigureAwait(false);
     }
 
     [Obsolete("Wave 13 D9: StoreScope overload istifadə et — cross-store transfer from+to scope check tələb edir.")]
@@ -163,10 +204,14 @@ public sealed class EmployeeTransferUseCase
         Guid tenantId, Guid employeeId, Guid fromStoreId, Guid toStoreId,
         string reason, DateOnly? effectiveDate = null,
         CancellationToken ct = default) =>
-        SubmitInternalAsync(tenantId, employeeId, fromStoreId, toStoreId, reason, effectiveDate, ct);
+        // Köhnə imzada sorğuçu ayrıca verilmir — davranış OLDUĞU KİMİ saxlanılır
+        // (işçi = sorğuçu), çünki bu yol artıq köhnəlmişdir və dəyişiklik onu işlədən
+        // çağırışların mənasını səssizcə dəyişərdi.
+        SubmitInternalAsync(tenantId, requestedBy: employeeId, employeeId, fromStoreId, toStoreId,
+            reason, effectiveDate, ct);
 
     private async Task<TransferResult> SubmitInternalAsync(
-        Guid tenantId, Guid employeeId, Guid fromStoreId, Guid toStoreId,
+        Guid tenantId, Guid requestedBy, Guid employeeId, Guid fromStoreId, Guid toStoreId,
         string reason, DateOnly? effectiveDate,
         CancellationToken ct)
     {
@@ -181,7 +226,7 @@ public sealed class EmployeeTransferUseCase
         var openRequest = await _repo.FindOpenForEmployeeAsync(tenantId, employeeId, ct).ConfigureAwait(false);
         if (openRequest is not null)
         {
-            await _audit.WriteAsync("transfer.submit.already_open", employeeId, auditScope, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("transfer.submit.already_open", requestedBy, auditScope, ct).ConfigureAwait(false);
             return new TransferResult(TransferOutcome.AlreadyOpen, openRequest);
         }
 
@@ -192,18 +237,20 @@ public sealed class EmployeeTransferUseCase
                 requestId: Guid.NewGuid(), tenantId: tenantId,
                 employeeId: employeeId,
                 fromStoreId: fromStoreId, toStoreId: toStoreId,
-                reason: reason, requestedBy: employeeId, createdAt: now,
+                reason: reason, requestedBy: requestedBy, createdAt: now,
                 effectiveDate: effectiveDate);
         }
         catch (InvalidOperationException)
         {
-            await _audit.WriteAsync("transfer.submit.invalid", employeeId, auditScope, ct).ConfigureAwait(false);
+            await _audit.WriteAsync("transfer.submit.invalid", requestedBy, auditScope, ct).ConfigureAwait(false);
             return new TransferResult(TransferOutcome.InvalidInput, null);
         }
 
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.submit.pending", employeeId, auditScope, ct).ConfigureAwait(false);
+        // Aktor = sorğunu yaradan. Əvvəl həmişə `employeeId` yazılırdı, yəni menecerin
+        // əməliyyatı işçinin adına düşürdü (bax `SubmitAsync` → `requesterId` izahı).
+        await _audit.WriteAsync($"transfer.submit.pending:{employeeId}", requestedBy, auditScope, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
@@ -240,6 +287,26 @@ public sealed class EmployeeTransferUseCase
         var request = await _repo.GetByIdAsync(tenantId, requestId, ct).ConfigureAwait(false);
         if (request is null) return new TransferResult(TransferOutcome.NotFound, null);
 
+        // QÜVVƏYƏ MİNMƏ TARİXİ QAPISI — `request.Approve()`-dan ƏVVƏL.
+        //
+        // Gələcək tarixli sorğunu indi təsdiqləmək üç yoldan biri deməkdir: (a) işçini
+        // vaxtından əvvəl köçürmək, (b) «təsdiqləndi» yazıb köçürməni HEÇ VAXT etməmək
+        // (məhz düzəldilən qüsur — layihədə planlayıcı yoxdur, yəni gecikmiş köçürməni
+        // icra edəcək heç nə yoxdur), (c) tarixi gözləmək. Yeganə dürüst variant (c)-dir:
+        // qapı BAĞLI qalır və səbəb AÇIQ deyilir. Sorğu `PendingApproval` qalır, tarix
+        // çatanda eyni düymə işləyir.
+        //
+        // Sərhəd `>`-dir: qüvvəyə minmə GÜNÜNÜN özü artıq qanuni təsdiq günüdür.
+        // «Bugün» server saatından gəlir — terminalın yerli saatı yox (TIME-1).
+        if (request.EffectiveDate is DateOnly effective &&
+            effective > DateOnly.FromDateTime(now.UtcDateTime))
+        {
+            await _audit.WriteAsync(
+                $"transfer.approve.not_yet_effective:{effective:yyyy-MM-dd}", approverId, auditScope, ct)
+                .ConfigureAwait(false);
+            return new TransferResult(TransferOutcome.NotYetEffective, request);
+        }
+
         try { request.Approve(approverId, now); }
         catch (InvalidOperationException)
         {
@@ -247,9 +314,36 @@ public sealed class EmployeeTransferUseCase
             return new TransferResult(TransferOutcome.InvalidState, request);
         }
 
+        // ── SIRA QƏSDƏN BELƏDİR: İŞÇİ ƏVVƏL KÖÇÜR, STATUS SONRA ─────────────────────
+        //
+        // Eyni mülahizə `ShiftSwapUseCase.ApproveInternalAsync`-dədir və səbəb eynidir:
+        // işçinin köçürülməsi İDEMPOTENTdir (eyni `store_id`-ni iki dəfə yazmaq zərərsizdir),
+        // status kommiti isə BİRDƏFƏLİKDİR — `RequirePending` ikinci təsdiqi bloklayır.
+        //
+        // Status əvvəl yazılsaydı və köçürmə sınsaydı, sorğu «Təsdiqləndi» kimi kommit
+        // olunmuş, işçi isə köhnə filialda qalmış olardı və TƏKRAR CƏHD STRUKTUR OLARAQ
+        // BAĞLI olardı — vəziyyət yalnız əl ilə SQL-lə düzələrdi. Bu sıra ilə köçürmə
+        // uğurlu olub status yazısı sınsa, sorğu `PendingApproval` qalır və HR-in təkrar
+        // «Təsdiqlə» kliki eyni köçürməni yenidən yazıb statusu kommit edir.
+        var employee = await _employees.GetByIdAsync(tenantId, request.EmployeeId, ct).ConfigureAwait(false);
+        if (employee is null)
+        {
+            // Sükutla keçmək olmaz: sorğu var, işçi yoxdur — bu, məlumat uyğunsuzluğudur
+            // və təsdiq KOMMİT EDİLMİR (yuxarıdakı `Approve()` yalnız yaddaşdadır).
+            await _audit.WriteAsync(
+                $"transfer.approve.employee_missing:{request.EmployeeId}", approverId, auditScope, ct)
+                .ConfigureAwait(false);
+            return new TransferResult(TransferOutcome.NotFound, request);
+        }
+
+        employee.ChangeStore(request.ToStoreId);
+        await _employees.SaveAsync(employee, ct).ConfigureAwait(false);
+
         await _repo.SaveAsync(request, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(request.CollectEvents(), ct).ConfigureAwait(false);
-        await _audit.WriteAsync("transfer.approve.granted", approverId, auditScope, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(
+            $"transfer.approve.granted:{request.EmployeeId}:{request.FromStoreId}->{request.ToStoreId}",
+            approverId, auditScope, ct).ConfigureAwait(false);
         return new TransferResult(TransferOutcome.Ok, request);
     }
 
@@ -363,6 +457,15 @@ public enum TransferOutcome
     InvalidState = 4,
     AlreadyOpen = 5,
     Unauthorized = 6,
+    /// <summary>
+    /// Qüvvəyə minmə tarixi HƏLƏ ÇATMAYIB — təsdiq o günə qədər bağlıdır.
+    /// <para>
+    /// Layihədə gecikmiş köçürməni icra edəcək planlayıcı YOXDUR, ona görə indi təsdiqləmək
+    /// ya işçini vaxtından əvvəl köçürər, ya da «təsdiqləndi, amma heç nə olmadı» illüziyası
+    /// yaradardı. Sorğu gözləmədə qalır.
+    /// </para>
+    /// </summary>
+    NotYetEffective = 7,
 }
 
 public sealed record TransferResult(TransferOutcome Outcome, EmployeeTransferRequest? Request);

@@ -96,10 +96,102 @@ public class EmployeeTransferUseCaseTests
     // ─────────────────────────── köməkçilər ─────────────────────────── //
 
     private static EmployeeTransferUseCase MakeUc(Repo repo,
+        TimeTrustLevel trust = TimeTrustLevel.ServerVerified) =>
+        MakeUc(repo, out _, trust);
+
+    /// <summary>
+    /// <paramref name="employees"/> də qaytarılır ki, test təsdiqdən SONRA işçinin
+    /// filialını OXUYA bilsin — «təsdiqləndi» sözü kifayət deyil, köçürmənin özü yoxlanmalıdır.
+    /// </summary>
+    private static EmployeeTransferUseCase MakeUc(
+        Repo repo, out TransferStubEmployees employees,
         TimeTrustLevel trust = TimeTrustLevel.ServerVerified)
     {
+        employees = new TransferStubEmployees();
+        employees.Add(Tenant, Emp, From);
         return new EmployeeTransferUseCase(repo,
-            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit(), AlwaysAllowPermissions.Instance);
+            new StaticClock(T0, trust), new NoopDispatcher(), new NoopAudit(),
+            AlwaysAllowPermissions.Instance, employees);
+    }
+
+    /// <summary>
+    /// TƏSDİQ İŞÇİNİ HƏQİQƏTƏN KÖÇÜRÜR.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>ApproveInternalAsync</c> statusu <c>Approved</c> edir,
+    /// <c>TransferDecidedEvent</c> yayır və bitirirdi. Həmin hadisəni dinləyən handler
+    /// layihədə YOXDUR, yəni işçinin <c>store_id</c>-si heç vaxt dəyişmirdi: HR «Təsdiqlə»
+    /// basır, ekran «Təsdiqləndi» yazır, işçi köhnə filialda qalırdı. Yuxarıdakı
+    /// <c>Approve_By_HR_Marks_Approved</c> testi bunu TUTMURDU, çünki yalnız statusa baxırdı —
+    /// köçürmənin ƏSL nəticəsinə yox.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Approve_İşçinin_filialını_HƏQİQƏTƏN_dəyişir()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, out var employees);
+
+        Assert.Equal(From, employees.Find(Emp)!.StoreId);
+
+        var s = await uc.SubmitAsync(Tenant, Emp, From, To, "başqa filiala keçmək");
+        var r = await uc.ApproveAsync(Tenant, s.Request!.Id, Hr);
+
+        Assert.Equal(TransferOutcome.Ok, r.Outcome);
+        Assert.Equal(To, employees.Find(Emp)!.StoreId);
+        Assert.True(employees.SaveCount > 0, "İşçi anbara heç yazılmadı — köçürmə baş vermədi.");
+    }
+
+    /// <summary>Rədd edilən sorğu işçini YERİNDƏN TƏRPƏTMİR.</summary>
+    [Fact]
+    public async Task Reject_filialı_dəyişmir()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, out var employees);
+
+        var s = await uc.SubmitAsync(Tenant, Emp, From, To, "başqa filiala keçmək");
+        await uc.RejectAsync(Tenant, s.Request!.Id, Hr, "uyğun görülmədi bu dəfə");
+
+        Assert.Equal(From, employees.Find(Emp)!.StoreId);
+        Assert.Equal(0, employees.SaveCount);
+    }
+
+    /// <summary>
+    /// Qüvvəyə minmə tarixi gələcəkdirsə təsdiq AÇILMIR.
+    /// <para>
+    /// Alternativ iki davranışın ikisi də pisdir: ya işçi vaxtından əvvəl köçürülər, ya da
+    /// «təsdiqləndi» yazılıb köçürmə heç vaxt baş verməz (layihədə gecikmiş köçürməni icra
+    /// edəcək planlayıcı yoxdur). Sorğu gözləmədə qalır və səbəb açıq deyilir.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Gələcək_tarixli_köçürmə_vaxtından_əvvəl_təsdiqlənmir()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, out var employees);
+
+        var future = DateOnly.FromDateTime(T0.UtcDateTime).AddDays(10);
+        var s = await uc.SubmitAsync(Tenant, Emp, From, To, "başqa filiala keçmək", future);
+        var r = await uc.ApproveAsync(Tenant, s.Request!.Id, Hr);
+
+        Assert.Equal(TransferOutcome.NotYetEffective, r.Outcome);
+        Assert.Equal(TransferStatus.PendingApproval, r.Request!.Status);
+        Assert.Equal(From, employees.Find(Emp)!.StoreId);
+    }
+
+    /// <summary>Qüvvəyə minmə GÜNÜNÜN özü artıq qanuni təsdiq günüdür (sərhəd `&gt;`, `&gt;=` deyil).</summary>
+    [Fact]
+    public async Task Qüvvəyə_minmə_günü_təsdiq_açıqdır()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, out var employees);
+
+        var today = DateOnly.FromDateTime(T0.UtcDateTime);
+        var s = await uc.SubmitAsync(Tenant, Emp, From, To, "başqa filiala keçmək", today);
+        var r = await uc.ApproveAsync(Tenant, s.Request!.Id, Hr);
+
+        Assert.Equal(TransferOutcome.Ok, r.Outcome);
+        Assert.Equal(To, employees.Find(Emp)!.StoreId);
     }
 
     private sealed class Repo : IEmployeeTransferRepository
