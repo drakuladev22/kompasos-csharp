@@ -121,9 +121,21 @@ Name: "desktopicon"; Description: "Masaüstündə qısayol yarat"; GroupDescript
 ; ki, köhnə `dist` qovluğundan qalıq fayl təsadüfən paketə düşməsin.
 ; `.pdb`/`.lib` buraxılış quraşdırıcısında "release kimi hazırlanmamış paket"
 ; siqnalıdır və antivirus evristikasında lazımsız diqqət çəkir.
+; `ignoreversion` MƏCBURİDİR — unudulmuşdu və nəticəsi ağır idi.
+;
+; NƏ SINMIŞDI: Inno versiyalı faylları (exe/dll) versiyaya görə müqayisə edir və
+; mövcud fayl KÖHNƏ DEYİLSƏ onu ƏVƏZ ETMİR. `AppVersion` buraxılışlar arasında
+; 1.0.0-da qaldığı üçün hər təkrar quraşdırma binary-ni SÜKUTLA atlayırdı: quraşdırıcı
+; «uğurla tamamlandı» deyir, `{app}\KompasOS.UI.exe` isə ƏVVƏLKİ build olaraq qalır.
+; Yəni müştəriyə göndərilən düzəliş heç vaxt çatmır və nə o, nə biz bunu görürük —
+; jurnalda da iz yoxdur. (2026-09-20: hash müqayisəsi ilə aşkarlandı; quraşdırmadan
+; sonra `{app}` -dakı exe publish çıxışından FƏRQLİ idi.)
+;
+; Versiya nömrəsini hər build-də artırmaq da həll olardı, lakin o, intizama söykənir —
+; bir dəfə unudulsa qüsur qayıdır. `ignoreversion` struktur həllidir: fayl HƏMİŞƏ əvəzlənir.
 Source: "..\dist\KompasOS\*"; DestDir: "{app}"; \
     Excludes: "*.pdb,*.lib,*.exp,*.ilk"; \
-    Flags: recursesubdirs createallsubdirs
+    Flags: recursesubdirs createallsubdirs ignoreversion
 
 ; ─── Baza miqrasiyaları ──────────────────────────────────────────────────────
 ; NİYƏ PAKETƏ DÜŞÜR: bunlarsız quraşdırma YARIMÇIQDIR. Proqram açılır və DB-yə
