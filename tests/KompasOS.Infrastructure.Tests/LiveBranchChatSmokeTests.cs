@@ -117,6 +117,70 @@ public sealed class LiveBranchChatSmokeTests
     }
 
     /// <summary>
+    /// TEXNİKİ DƏSTƏK — 009-dan ASILI DEYİL, ona görə işləməlidir.
+    ///
+    /// <para>
+    /// Bu test «hansı hissə ölüdür» sualını dəqiqləşdirir: filial danışığı sınsa da, adi
+    /// dəstək qutusu ayaqda qalmalıdır. Hər ikisi eyni cədvəldədir (<c>support_tickets</c>),
+    /// lakin texniki kanal 009-un əlavə etdiyi enum dəyərinə və sütunlara toxunmur.
+    /// Bu ayrımı TƏXMİN etmək olmaz — iki kanal eyni sorğu şablonunu paylaşsaydı, texniki
+    /// kanal da sınardı. Cavabı icra verir.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Texniki_destek_canli_bazada_ISLEYIR()
+    {
+        if (!Enabled) return;
+
+        var cfgMgr = await OpenConfigAsync();
+        if (cfgMgr is null) return;
+
+        var repo = new SupabaseSupportTicketRepository(
+            cfgMgr, NullLogger<SupabaseSupportTicketRepository>.Instance);
+
+        var found = await repo.FindOpenTicketAsync(
+            Guid.NewGuid(), KompasOS.Core.Domain.Support.SupportChannel.Technical, Guid.NewGuid());
+
+        _out.WriteLine($"OK — texniki kanal sorğusu icra olundu, nəticə: {found?.ToString() ?? "null (gözlənilən)"}");
+        Assert.Null(found);
+    }
+
+    /// <summary>
+    /// SÖHBƏT ARXİVİ — 009-un <c>is_deleted</c> / <c>sender_store_id</c> sütunlarından asılıdır.
+    /// <para>
+    /// Arxiv ayrıca ekrandır və ayrıca mənbədən (<see cref="SupabaseChatArchiveSource"/>)
+    /// oxuyur, ona görə filial danışığından MÜSTƏQİL sınır və müstəqil yoxlanılmalıdır.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Sohbet_arxivi_canli_bazada_ISLEYIR()
+    {
+        if (!Enabled) return;
+
+        var cfgMgr = await OpenConfigAsync();
+        if (cfgMgr is null) return;
+
+        var archive = new SupabaseChatArchiveSource(
+            cfgMgr, NullLogger<SupabaseChatArchiveSource>.Instance);
+
+        try
+        {
+            var rows = await archive.ListAsync(
+                KompasOS.Core.Domain.Auth.TenantScope.Create(Guid.NewGuid()),
+                new KompasOS.Core.UseCases.ChatArchiveFilter());
+
+            _out.WriteLine($"OK — arxiv sorğusu icra olundu, sətir: {rows.Count}");
+        }
+        catch (Npgsql.PostgresException ex)
+        {
+            _out.WriteLine($"Postgres {ex.SqlState}: {ex.MessageText}");
+            Assert.Fail(
+                $"SÖHBƏT ARXİVİ CANLI BAZADA İŞLƏMİR — Postgres {ex.SqlState}: {ex.MessageText}. "
+                + "009-support-branch-channel.sql tətbiq olunmayıb.");
+        }
+    }
+
+    /// <summary>
     /// 010 — yarış qapağı: <c>uq_support_branch_open_pair</c> canlı bazada varmı.
     /// Kod tərəfindəki <see cref="SupabaseSupportTicketRepository.BranchPairUniqueIndexName"/>
     /// sabitinin DB-dəki qarşılığıdır (CLAUDE.md §5 — qayda İKİ yerdədir).
