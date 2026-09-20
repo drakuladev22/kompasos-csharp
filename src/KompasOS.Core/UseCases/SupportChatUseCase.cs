@@ -565,7 +565,20 @@ public sealed class SupportChatUseCase
                 .ConfigureAwait(false))
         {
             await _audit.WriteAsync($"support.reply.denied:{ticketId}", actorId, scope, ct).ConfigureAwait(false);
-            return new SupportChatResult(SupportChatOutcome.Denied, thread);
+
+            // Rədd halında `thread` QAYTARILMIR (null) — obyektin içində mesaj GÖVDƏLƏRİ var.
+            //
+            // NƏ SINMIŞDI: bu metod tarixən rədd cavabı ilə BİRLİKDƏ bütöv thread-i
+            // qaytarırdı, yəni icazə qapısı yazını bloklayır, OXUNU isə buraxırdı.
+            // `can_view_internal_requests` olmayan operator daxili şikayətə cavab yazmağa
+            // cəhd edəndə «Denied» alır, amma həmin şikayətin bütün mesajlarını da alırdı —
+            // yəni rədd yolunun ÖZÜ məzmun kanalı idi. Qardaş metodların hamısı (`SendAsync`,
+            // `SendToBranchAsync`, `SetStatusAsync`) rədd halında `null` qaytarır; bu metod
+            // yeganə istisna idi.
+            //
+            // «Ekran onsuz da marşrut qapısının arxasındadır» arqumenti BURADA DA keçmir —
+            // eynisi `SetStatusAsync` üçün deyilmişdi: marşrut qapısı domen qapısı deyil.
+            return new SupportChatResult(SupportChatOutcome.Denied, null);
         }
 
         var cleaned = CleanBody(body);
@@ -659,8 +672,9 @@ public sealed class SupportChatUseCase
     /// <para>
     /// <b>Rədd halında <c>Thread</c> QAYTARILMIR (null):</b> obyektin içində mesaj
     /// GÖVDƏLƏRİ var — rədd cavabını məzmun kanalına çevirmək «bölməni görmək = icazəyə malik
-    /// olmaq» qaydasını pozardı. (<see cref="ReplyAsync"/> tarixən rədd halında <c>thread</c>
-    /// qaytarır; onu eyni xəttə gətirmək bu düzəlişin əhatəsindən kənardır.)
+    /// olmaq» qaydasını pozardı. <see cref="ReplyAsync"/> də artıq EYNİ xəttdədir (əvvəl rədd
+    /// halında <c>thread</c> qaytarırdı — audit zamanı düzəldildi), yəni dörd metodun
+    /// hamısı rədd halında <c>null</c> qaytarır.
     /// </para>
     /// </summary>
     public async Task<SupportChatResult> SetStatusAsync(

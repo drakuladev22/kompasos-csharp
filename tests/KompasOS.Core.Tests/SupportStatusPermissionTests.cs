@@ -67,6 +67,36 @@ public class SupportStatusPermissionTests
     }
 
     [Fact]
+    public async Task Cavab_yolunda_da_redd_MEZMUN_qaytarmir()
+    {
+        // AUDİT TAPINTISI: `ReplyAsync` dörd metod arasında YEGANƏ istisna idi — rədd
+        // cavabı ilə birlikdə bütöv thread-i (yəni mesaj GÖVDƏLƏRİNİ) qaytarırdı. İcazə
+        // qapısı yazını bloklayır, OXUNU isə buraxırdı: `can_view_internal_requests`
+        // olmayan operator daxili şikayətə cavab yazmağa cəhd edib «Denied» alır, amma
+        // həmin şikayətin bütün mesajlarını da alırdı.
+        var (uc, tickets, _) = Build(SupportChannel.Internal, granted: Array.Empty<Permission>());
+
+        var r = await uc.ReplyAsync(Tenant, Actor, tickets.Id, "cavab mətni burada");
+
+        Assert.Equal(SupportChatOutcome.Denied, r.Outcome);
+        Assert.Null(r.Thread);
+    }
+
+    [Fact]
+    public async Task Dord_metodun_hamisi_redd_halinda_EYNI_formadadir()
+    {
+        // Struktur zəmanət: forma metoddan-metoda dəyişsəydi, çağıran hansı yolun məzmun
+        // qaytardığını yadda saxlamalı olardı — və bir gün səhv yadda saxlayardı.
+        var (uc, tickets, _) = Build(SupportChannel.Technical, granted: Array.Empty<Permission>());
+
+        var status = await uc.SetStatusAsync(Tenant, Actor, tickets.Id, SupportTicketStatus.Closed);
+        var reply = await uc.ReplyAsync(Tenant, Actor, tickets.Id, "cavab mətni burada");
+
+        Assert.Null(status.Thread);
+        Assert.Null(reply.Thread);
+    }
+
+    [Fact]
     public async Task Redd_audit_jurnalina_dusur()
     {
         // Uğursuz cəhd də izdir: qapının işlədiyini sonradan sübut etmək üçün jurnalda
