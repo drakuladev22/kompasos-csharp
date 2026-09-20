@@ -150,6 +150,19 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
 
     private readonly KompasOS.UI.Services.INavigationService? _nav;
 
+    /// <summary>
+    /// Login-ə avtomatik keçidi dayandıran səbəb — <c>null</c> = keçid sərbəstdir.
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca sahə, niyə <see cref="CompletionWarning"/>-a baxılmır:</b> həmin
+    /// xassəyə MƏSLƏHƏT xarakterli mesajlar da düşür (<c>SingleAdminWarning</c> —
+    /// «tək admin var»). Ona baxsaq, normal quraşdırma — bir CEO, dəvətsiz — keçidi
+    /// bloklayar və sihirbaz yenə dead-end olar. Burada YALNIZ istifadəçini həqiqətən
+    /// dayandırmalı olan hal qeyd olunur.
+    /// </para>
+    /// </summary>
+    private string? _navigationBlockedReason;
+
     public FirstRunSetupWizardViewModel(
         FirstRunSetupUseCase useCase,
         ICurrentActorContext actor,
@@ -186,17 +199,25 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
     /// </para>
     ///
     /// <para>
-    /// <b>XƏBƏRDARLIQ VARSA KEÇİD EDİLMİR.</b> <see cref="CompletionWarning"/> dolu
-    /// olduqda istifadəçi onu OXUMALIDIR — məsələn «şirkət kimliyi config-ə yazıla
-    /// bilmədi» xəbərdarlığı birbaşa deyir ki, yaradılan hesabla giriş mümkün olmayacaq.
-    /// Avtomatik keçid həmin mətni ekrandan silib istifadəçini səbəbi bilinməyən login
-    /// xətası ilə baş-başa qoyardı.
+    /// <b>YALNIZ BLOKLAYICI xəbərdarlıq keçidi dayandırır</b> — hər xəbərdarlıq yox.
+    /// Bu ayrım əvvəlki cəhddə BURAXILMIŞDI və nəticə qüsurun özü oldu: şərt
+    /// <see cref="CompletionWarning"/>-a baxırdı, ora isə <c>SingleAdminWarning</c>
+    /// («tək admin var, ən azı iki tövsiyə olunur») da düşür. Yəni NORMAL quraşdırmada —
+    /// bir CEO, dəvətsiz — məsləhət xarakterli mesaj keçidi bloklayırdı və sihirbaz yenə
+    /// dead-end olurdu.
+    /// </para>
+    ///
+    /// <para>
+    /// Bloklayıcı sayılan YEGANƏ hal: şirkət kimliyi config-ə yazıla bilmədi
+    /// (<see cref="_navigationBlockedReason"/>). O mesaj birbaşa deyir ki, yaradılan
+    /// hesabla giriş MÜMKÜN OLMAYACAQ — avtomatik keçid onu ekrandan silib istifadəçini
+    /// səbəbi bilinməyən login xətası ilə baş-başa qoyardı.
     /// </para>
     /// </summary>
     private void GoToLoginIfClean()
     {
         if (_nav is null) return;
-        if (!string.IsNullOrWhiteSpace(CompletionWarning)) return;
+        if (_navigationBlockedReason is not null) return;
 
         try
         {
@@ -380,6 +401,10 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
                         catch (Exception ex)
                         {
                             _log.LogError(ex, "SETUP_TENANT_SAVE_FAILED tenant={Tenant}", tenantId);
+
+                            // BLOKLAYICI: bu hesabla giriş mümkün olmayacaq, ona görə
+                            // istifadəçi mesajı OXUMALIDIR — Login-ə keçid edilmir.
+                            _navigationBlockedReason = "tenant-config";
                             CompletionWarning =
                                 $"DİQQƏT: şirkət kimliyi ({tenantId}) konfiqurasiyaya YAZILA BİLMƏDİ. " +
                                 "Bu kimlik `KOMPASOS_ONBOARD_TENANT_ID` ilə `--onboard-config` " +
