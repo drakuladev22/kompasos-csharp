@@ -304,19 +304,42 @@ public sealed class SupabaseEmployeeDirectory : TenantScopedRepositoryBase, IEmp
         // ilə çıxarıb ParseRole-ə veririk. Position adı da eyni join-dan gəlir.
         var positionCols = _cachedPositionColumns ?? await DiscoverPositionColumnsAsync(conn, ct).ConfigureAwait(false);
         _cachedPositionColumns = positionCols;
-        var posRoleCol = positionCols.Contains("role_code") ? "role_code"
-            : positionCols.Contains("role") ? "role"
-            : positionCols.Contains("system_role") ? "system_role" : null;
-        var posNameCol = positionCols.Contains("title") ? "title"
-            : positionCols.Contains("name") ? "name"
-            : positionCols.Contains("display_name") ? "display_name" : null;
+
+        // ── SÜTUN AŞKARLAMASI `PositionSchemaResolver`-DƏNDİR — BURADA TƏKRARLANMIR ──
+        //
+        // NƏ SINMIŞDI: bu sinif eyni məntiqi ÖZÜ yazırdı və siyahısı natamam idi:
+        //     rol  → role_code / role / system_role            (`code` YOX idi)
+        //     ad   → title / name / display_name               (`name_az` YOX idi)
+        // Bizim sxemdə isə məhz `code` və `name_az` var. Nəticədə hər iki axtarış `null`
+        // qaytarırdı və SQL `'SELLER'::text` sabitinə düşürdü — yəni İşçi İdarəsi siyahısında
+        // CEO da, HR Admin də, hamı «Satıcı» görünürdü, vəzifə sütunu isə boş idi.
+        //
+        // Login yolu eyni qüsuru DAŞIMIRDI, çünki o, `PositionSchemaResolver`-dən keçir və
+        // orada hər iki fallback var. İki paralel implementasiya — biri natamam: səhv məhz
+        // buradan doğurdu. İndi TƏK mənbə var.
+        //
+        // Bu, layihədə eyni sinfin təkrarıdır: `RoleCodeParser` da vaxtilə dörd ayrı
+        // implementasiyadan bir mənbəyə yığılmışdı (bax həmin sinfin başlığı).
+        var roleColumnExpr = await PositionSchemaResolver
+            .GetRoleColumnExpressionAsync(conn, ct).ConfigureAwait(false);
+        var positionNameExpr = await PositionSchemaResolver
+            .GetPositionNameExpressionAsync(conn, ct).ConfigureAwait(false);
+
+        // Rol sütunu HƏQİQƏTƏN tapıldımı — tapılmayıbsa join qurmağın mənası yoxdur.
+        var hasRealRoleColumn = await PositionSchemaResolver
+            .IsRoleColumnResolvedAsync(conn, ct).ConfigureAwait(false);
+        var hasRealNameColumn = !string.Equals(positionNameExpr, "NULL::text", StringComparison.Ordinal);
 
         string roleExpr, positionExpr, joinExpr;
-        if (columns.Contains("position_id") && (posRoleCol is not null || posNameCol is not null))
+        if (columns.Contains("position_id") && (hasRealRoleColumn || hasRealNameColumn))
         {
             joinExpr = " LEFT JOIN kompasos.positions p ON p.id = e.position_id";
-            roleExpr = posRoleCol is not null ? $"COALESCE(p.{posRoleCol}, 'SELLER')" : "'SELLER'::text";
-            positionExpr = posNameCol is not null ? $"p.{posNameCol}" : "NULL::text";
+
+            // `COALESCE(..., 'SELLER')` SAXLANILIR: `positions` sətri olmayan işçi üçün
+            // (silinmiş vəzifə, yarımçıq import) sorğu NULL qaytarmamalıdır — `ResolveRole`
+            // sonra prioritetlə effektiv rolu tapır.
+            roleExpr = hasRealRoleColumn ? $"COALESCE({roleColumnExpr}, 'SELLER')" : "'SELLER'::text";
+            positionExpr = positionNameExpr;
         }
         else
         {
