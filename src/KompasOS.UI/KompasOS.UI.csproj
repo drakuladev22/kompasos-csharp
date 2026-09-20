@@ -102,12 +102,27 @@
 
       Fayllar repoda YOXDUR (lisenziya + ölçü) — glob boş qalsa build normal keçir.
     -->
+    <!--
+      `ExcludeFromSingleFile` MƏCBURİDİR — bunsuz publish sınıq çıxır.
+
+      Publish `PublishSingleFile=true`-dur. Onsuz modellər `.exe`-nin İÇİNƏ yığılır:
+      fayl 340 MB-dan 518 MB-a qalxır və `publish\Assets\models` BOŞ qalır. Bundle
+      içindəki məzmun faylı isə `AppContext.BaseDirectory\Assets\models` yolundan
+      GÖRÜNMÜR (yalnız native kitabxanalar temp-ə çıxarılır), yəni `FaceEncoder`
+      onları tapa bilməzdi — üz tanıma quraşdırılmış nüsxədə sükutla söndürülü
+      qalardı, halbuki fayllar «paketin içindədir».
+
+      `false` ilə modellər `.exe`-nin YANINA sərbəst fayl kimi düşür: həm tapılır,
+      həm də operator onları rebuild etmədən əvəz edə bilir.
+    -->
     <None Include="Assets\models\*.onnx"
           Link="Assets\models\%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest" />
+          CopyToOutputDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" />
     <None Include="Assets\models\README.md"
           Link="Assets\models\README.md"
-          CopyToOutputDirectory="PreserveNewest" />
+          CopyToOutputDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <ItemGroup>

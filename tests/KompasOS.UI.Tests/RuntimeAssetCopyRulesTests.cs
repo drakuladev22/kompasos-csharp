@@ -46,6 +46,32 @@ public sealed class RuntimeAssetCopyRulesTests
         Assert.Contains("CopyToOutputDirectory", src, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// MODELLƏR SINGLE-FILE BUNDLE-INDAN KƏNARDADIR.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> kopyalama qaydası əlavə edildi, lakin publish
+    /// <c>PublishSingleFile=true</c>-dur — modellər <c>.exe</c>-nin İÇİNƏ yığıldı.
+    /// Fayl 336 MB-dan 518 MB-a qalxdı və <c>publish\Assets\models</c> BOŞ qaldı.
+    /// Bundle içindəki məzmun faylı isə <c>AppContext.BaseDirectory\Assets\models</c>
+    /// yolundan GÖRÜNMÜR (yalnız native kitabxanalar temp-ə çıxarılır) — yəni üz tanıma
+    /// quraşdırılmış nüsxədə yenə söndürülü qalardı, halbuki fayllar «paketin içindədir».
+    /// </para>
+    /// <para>
+    /// Qüsur build-də heç bir xəta vermir; yalnız exe-nin ölçüsündən və işləməyən
+    /// funksiyadan bilinir. Ona görə qayda testlə kilidlənir.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Onnx_modelleri_single_file_bundle_dan_KENARDADIR()
+    {
+        var src = Csproj();
+
+        Assert.Matches(
+            new Regex(@"Include=""Assets\\models\\\*\.onnx""[\s\S]{0,300}?ExcludeFromSingleFile=""true"""),
+            src);
+    }
+
     [Fact]
     public void Onnx_modelleri_DLL_e_bundle_EDILMIR()
     {
