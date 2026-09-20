@@ -220,10 +220,24 @@ public partial class RecoveryViewModel : ObservableObject
             var r = await _onboarding.ApplyAsync(
                 new OnboardingRequest(PostgresDsn: DsnInput.Trim(), TenantId: tenantId)).ConfigureAwait(true);
 
-            Report((r.Saved ? "✓ " : "✗ ") + r.MessageAz);
+            // Nişan BÜTÖV nəticəyə görədir, təkcə `Saved`-ə görə DEYİL: config yazılıb,
+            // lakin sxem qurulmayıbsa əməliyyat YARIMÇIQDIR və ✓ yalan olardı — operator
+            // «hazırdır» sanıb proqramı istifadəyə verərdi.
+            var fullSuccess = r.Saved && r.SchemaError is null;
+            Report((fullSuccess ? "✓ " : "✗ ") + r.MessageAz);
             foreach (var d in r.Details) DiagnosticLines.Add($"    {d}");
 
             if (!r.Saved) return;
+
+            if (r.SchemaError is not null)
+            {
+                // Config YAZILIB, ona görə aşağıdakı təmizləmə/növbəti-addım axını davam edir,
+                // LAKİN səbəb ayrıca, göz qabağında təkrarlanır: `Details` uzun siyahıdır və
+                // əsl maneə orada itə bilər.
+                Report("SXEM QURULMADI — yuxarıdakı səbəbi həll edib DSN-i yenidən tətbiq edin. "
+                       + "Bu vəziyyətdə proqram açılır, lakin cədvəllər natamam olduğu üçün "
+                       + "giriş və əməliyyatlar sınacaq.");
+            }
 
             ConfigExists = _config.Exists;
             DsnInput = string.Empty;   // sirr ekranda qalmasın
