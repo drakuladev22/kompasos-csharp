@@ -5,9 +5,29 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
-             xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
              mc:Ignorable="d"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
              Background="{DynamicResource Bg.Content}">
+    <!--
+      2026-09-21 — TƏRTİBAT YENİDƏN QURULDU («hər şey iç-içədir»)
+      ───────────────────────────────────────────────────────────
+      Əvvəl ekran `BentoGrid` üzərində idi və kartlar QARIŞIQ ölçülərdə (Small /
+      Medium / Small / Wide) düzülürdü. Nəticə skrinşotda aydın görünürdü:
+        • seçici ilə kartlar arasında ~120px boş zolaq;
+        • dörd fərqli enli kart, sağda və altda böyük boşluq;
+        • profil ŞƏKLİ bir kartda, AD isə tamam başqa kartda — yəni eyni şəxsin
+          kimliyi iki qutuya bölünmüşdü;
+        • «Vəziyyət» kartında etiketlər var, dəyərlər boş görünürdü.
+
+      İndi: ÜSTDƏ bir kimlik zolağı (şəkil + ad + vəzifə + status bir yerdə),
+      ALTDA iki bərabər sütun — solda şəxsi, sağda iş məlumatı. Hər sahə eyni
+      «etiket + dəyər» naxışındadır, yəni göz bir sütunu aşağı oxuyur.
+
+      BentoGrid burada İŞLƏDİLMİR: o, ölçüsü fərqli vidjetlər üçündür (idarə
+      paneli), profil isə sabit sahə siyahısıdır — dəyişən ölçülər yalnız
+      boşluq yaradırdı.
+    -->
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -17,11 +37,12 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
-            <TextBlock Text="İşçi profil paneli" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="İşçi Profili" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 
-        <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="profile" />
+        <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                           Margin="0,4,12,0" TopicKey="profile" />
 
         <Grid Grid.Row="1" Margin="{StaticResource Padding.Md}">
             <Grid.ColumnDefinitions>
@@ -53,146 +74,218 @@
         </Grid>
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
-            <bento:BentoGrid Columns="4" Gap="12" bento:BentoAnimations.Attach="True">
+            <!--
+              Eni MaxWidth ilə SÜTUNDA məhdudlaşır, StackPanel-də YOX. Əvvəl
+              `MaxWidth` + `HorizontalAlignment="Left"` birlikdə yazılmışdı və nəticə
+              tərsinə çıxırdı: panel məzmuna görə DARALIRDI (kartlar 300px-lik
+              zolağa sıxılmış, «Status» adın üstünə dırmaşmışdı). `ColumnDefinition`
+              üzərindəki MaxWidth isə sütunu dartıb 1040-da dayandırır — kartlar
+              tam eni doldurur, sonra artmır.
+            -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="1040" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
 
-                <!-- Şəkil kartı — Small -->
-                <bento:BentoCard bento:BentoGrid.CardSize="Small"
-                                 Title="Profil şəkli"
-                                 Icon="AccountCircleOutline">
-                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Border Width="96" Height="96"
-                                CornerRadius="{StaticResource Radius.Pill}"
-                                Background="{DynamicResource Bg.Surface}"
-                                ClipToBounds="True">
-                            <Grid>
-                                <materialDesign:PackIcon Kind="AccountCircleOutline"
-                                                         Width="72" Height="72"
-                                                         HorizontalAlignment="Center"
-                                                         VerticalAlignment="Center"
-                                                         Foreground="{DynamicResource Text.Secondary}"
-                                                         Visibility="{Binding HasPhotoPreview, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
-                                <Image Source="{Binding PhotoPreview}"
-                                       Stretch="UniformToFill"
-                                       Visibility="{Binding HasPhotoPreview, Converter={StaticResource BoolToVisibility}}" />
-                            </Grid>
-                        </Border>
-                        <Button Style="{StaticResource Button.Ghost}"
-                                Margin="0,8,0,0"
-                                HorizontalAlignment="Center"
-                                Command="{Binding ChangePhotoCommand}"
-                                Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
-                            <StackPanel Orientation="Horizontal">
-                                <materialDesign:PackIcon Kind="CameraOutline"
-                                                         VerticalAlignment="Center"
-                                                         Margin="0,0,6,0" />
-                                <TextBlock Text="Şəkil dəyişdir" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </bento:BentoCard>
+                <!-- ══════════ KİMLİK ZOLAĞI ══════════
+                     Şəkil, ad, vəzifə və status BİR sətirdə. Əvvəl şəkil ayrı kartda,
+                     ad ayrı kartda idi — eyni şəxsin kimliyi iki qutuya bölünmüşdü. -->
+                <Border Background="{DynamicResource Bg.Card}"
+                        BorderBrush="{DynamicResource Border.Card}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource Radius.Cell}"
+                        Padding="20">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                <!-- Şəxsi məlumat — Medium -->
-                <bento:BentoCard bento:BentoGrid.CardSize="Medium"
-                                 Title="Şəxsi məlumat"
-                                 Icon="AccountDetails">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding FullName}"
-                                       Style="{StaticResource Text.CardTitle}"
-                                       Foreground="{DynamicResource Text.Primary}" />
-                            <Border Padding="8,3"
+                        <!-- Şəkil -->
+                        <StackPanel Grid.Column="0" Margin="0,0,20,0">
+                            <Border Width="88" Height="88"
                                     CornerRadius="{StaticResource Radius.Pill}"
-                                    Background="{DynamicResource State.Info}"
-                                    Margin="12,4,0,0"
-                                    VerticalAlignment="Center"
-                                    Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="Öz profiliniz" Foreground="{DynamicResource Text.OnSolid}"
-                                           FontSize="{StaticResource Font.Size.Xs}" FontWeight="SemiBold" />
+                                    Background="{DynamicResource Bg.Surface}"
+                                    BorderBrush="{DynamicResource Border.Card}"
+                                    BorderThickness="1"
+                                    ClipToBounds="True">
+                                <Grid>
+                                    <materialDesign:PackIcon Kind="AccountCircleOutline"
+                                                             Width="60" Height="60"
+                                                             HorizontalAlignment="Center"
+                                                             VerticalAlignment="Center"
+                                                             Foreground="{DynamicResource Text.Secondary}"
+                                                             Visibility="{Binding HasPhotoPreview, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                                    <Image Source="{Binding PhotoPreview}"
+                                           Stretch="UniformToFill"
+                                           Visibility="{Binding HasPhotoPreview, Converter={StaticResource BoolToVisibility}}" />
+                                </Grid>
                             </Border>
-                        </StackPanel>
-                        <TextBlock Text="{Binding RoleNameAz}"
-                                   Style="{StaticResource Text.Caption}"
-                                   Foreground="{DynamicResource Text.Secondary}"
-                                   Margin="0,4,0,0" />
-                        <StackPanel Margin="0,12,0,0"
-                                    Visibility="{Binding CanSeeDateOfBirth, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="Doğum tarixi" Style="{StaticResource Text.SectionLabel}"
-                                       Foreground="{DynamicResource Text.Secondary}" />
-                            <TextBlock Text="{Binding DateOfBirthText}"
-                                       Foreground="{DynamicResource Text.Primary}" Margin="0,2,0,0" />
+                            <Button Style="{StaticResource Button.Ghost}"
+                                    Margin="0,8,0,0"
+                                    Padding="6,2"
+                                    HorizontalAlignment="Center"
+                                    Command="{Binding ChangePhotoCommand}"
+                                    Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Şəkli dəyiş" FontSize="{StaticResource Font.Size.Xs}" />
+                            </Button>
                         </StackPanel>
 
-                        <!--
-                            REDAKTƏ OLUNAN YEGANƏ SAHƏ və yalnız ÖZ profilində.
-                            Ad, mağaza və vəzifə qəsdən redaktə olunmur: işçi özünü adlandıra
-                            bilsəydi audit izindəki ad dəyişər, mağazanı özü dəyişsəydi bütün
-                            StoreScope süzgəcləri (cərimə, tabel, hesabat) sürüşərdi. Onlar
-                            HR/Admin qərarıdır — «İstifadəçi İdarəetməsi» ekranındadır.
-                        -->
-                        <StackPanel Margin="0,16,0,0"
-                                    Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="Bildiriş e-poçtu" Style="{StaticResource Text.SectionLabel}"
-                                       Foreground="{DynamicResource Text.Secondary}" />
-                            <TextBox Text="{Binding NotificationEmail, UpdateSourceTrigger=PropertyChanged}"
-                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                                     materialDesign:HintAssist.Hint="ad@sirket.az"
-                                     Margin="0,4,0,0" />
-                            <TextBlock Text="Aylıq hesabat və bildirişlər bu ünvana göndərilir."
+                        <!-- Ad + vəzifə -->
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding FullName, TargetNullValue='İşçi seçilməyib'}"
+                                           FontSize="24" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Text.Primary}"
+                                           VerticalAlignment="Center" />
+                                <Border Padding="8,3"
+                                        CornerRadius="{StaticResource Radius.Pill}"
+                                        Background="{DynamicResource State.Info}"
+                                        Margin="12,2,0,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="Öz profiliniz"
+                                               Foreground="{DynamicResource Text.OnSolid}"
+                                               FontSize="{StaticResource Font.Size.Xs}"
+                                               FontWeight="SemiBold" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="{Binding RoleNameAz, TargetNullValue='—'}"
+                                       FontSize="{StaticResource Font.Size.Md}"
+                                       Foreground="{DynamicResource Text.Secondary}"
+                                       Margin="0,4,0,0" />
+                        </StackPanel>
+
+                        <!-- Status — kimliyin bir hissəsidir, ayrıca kart tələb etmir. -->
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                            <TextBlock Text="Status"
+                                       Style="{StaticResource Text.SectionLabel}"
+                                       Foreground="{DynamicResource Text.Secondary}"
+                                       HorizontalAlignment="Right" />
+                            <TextBlock Text="{Binding StatusText, TargetNullValue='—'}"
+                                       FontSize="20" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       HorizontalAlignment="Right"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- ══════════ İKİ SÜTUN ══════════ -->
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- ───── Şəxsi məlumat ───── -->
+                    <Border Grid.Column="0"
+                            Background="{DynamicResource Bg.Card}"
+                            BorderBrush="{DynamicResource Border.Card}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource Radius.Cell}"
+                            Padding="20"
+                            VerticalAlignment="Top">
+                        <StackPanel>
+                            <TextBlock Text="Şəxsi məlumat"
+                                       Style="{StaticResource Text.CardTitle}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       Margin="0,0,0,16" />
+
+                            <!-- Kart HEÇ VAXT boş qalmır: doğum tarixi və e-poçt icazəyə
+                                 bağlıdır, ikisi də gizlənəndə istifadəçi kartın niyə boş
+                                 olduğunu bilməlidir (yüklənmə xətası ilə qarışmasın). -->
+                            <TextBlock Text="Bu profildə sizə açıq şəxsi məlumat yoxdur."
                                        Style="{StaticResource Text.Caption}"
                                        Foreground="{DynamicResource Text.Secondary}"
                                        TextWrapping="Wrap"
-                                       Margin="0,4,0,0" />
-                            <Button Content="Yadda saxla"
-                                    Style="{StaticResource Button.Secondary}"
-                                    Command="{Binding SaveContactCommand}"
-                                    HorizontalAlignment="Left"
-                                    Margin="0,8,0,0" />
-                        </StackPanel>
-                    </StackPanel>
-                </bento:BentoCard>
+                                       Visibility="{Binding HasPersonalDetails, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
 
-                <!-- Vəzifə/mağaza — Small -->
-                <bento:BentoCard bento:BentoGrid.CardSize="Small"
-                                 Title="Mağaza"
-                                 Icon="StoreOutline">
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="{Binding StoreText}"
-                                   FontFamily="{StaticResource Font.Mono}"
-                                   Foreground="{DynamicResource Text.Primary}" />
-                    </StackPanel>
-                </bento:BentoCard>
+                            <StackPanel Visibility="{Binding CanSeeDateOfBirth, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Doğum tarixi" Style="{StaticResource Text.SectionLabel}"
+                                           Foreground="{DynamicResource Text.Secondary}" />
+                                <TextBlock Text="{Binding DateOfBirthText, TargetNullValue='—'}"
+                                           Foreground="{DynamicResource Text.Primary}"
+                                           Margin="0,2,0,16" />
+                            </StackPanel>
 
-                <!-- Stat kartı — Wide (status + işə başlama) -->
-                <bento:BentoCard bento:BentoGrid.CardSize="Wide"
-                                 Title="Vəziyyət"
-                                 Icon="ChartBoxOutline">
-                    <StackPanel Orientation="Horizontal">
-                        <StackPanel Margin="0,0,24,0">
-                            <TextBlock Text="Status" Style="{StaticResource Text.SectionLabel}"
-                                       Foreground="{DynamicResource Text.Secondary}" />
-                            <TextBlock Text="{Binding StatusText}"
-                                       Foreground="{DynamicResource Text.Primary}"
-                                       FontSize="20" FontWeight="SemiBold"
-                                       Margin="0,4,0,0" />
+                            <!--
+                                REDAKTƏ OLUNAN YEGANƏ SAHƏ və yalnız ÖZ profilində.
+                                Ad, mağaza və vəzifə qəsdən redaktə olunmur: işçi özünü
+                                adlandıra bilsəydi audit izindəki ad dəyişər, mağazanı özü
+                                dəyişsəydi bütün StoreScope süzgəcləri (cərimə, tabel,
+                                hesabat) sürüşərdi. Onlar HR/Admin qərarıdır — «İstifadəçi
+                                İdarəetməsi» ekranındadır.
+                            -->
+                            <StackPanel Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Bildiriş e-poçtu" Style="{StaticResource Text.SectionLabel}"
+                                           Foreground="{DynamicResource Text.Secondary}" />
+                                <TextBox Text="{Binding NotificationEmail, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                         materialDesign:HintAssist.Hint="ad@sirket.az"
+                                         Margin="0,4,0,0" />
+                                <TextBlock Text="Aylıq hesabat və bildirişlər bu ünvana göndərilir."
+                                           Style="{StaticResource Text.Caption}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,4,0,0" />
+                                <Button Content="Yadda saxla"
+                                        Style="{StaticResource Button.Secondary}"
+                                        Command="{Binding SaveContactCommand}"
+                                        HorizontalAlignment="Left"
+                                        Margin="0,12,0,0" />
+                            </StackPanel>
                         </StackPanel>
+                    </Border>
+
+                    <!-- ───── İş məlumatı ───── -->
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource Bg.Card}"
+                            BorderBrush="{DynamicResource Border.Card}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource Radius.Cell}"
+                            Padding="20"
+                            VerticalAlignment="Top">
                         <StackPanel>
+                            <TextBlock Text="İş məlumatı"
+                                       Style="{StaticResource Text.CardTitle}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       Margin="0,0,0,16" />
+
+                            <TextBlock Text="Vəzifə" Style="{StaticResource Text.SectionLabel}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="{Binding RoleNameAz, TargetNullValue='—'}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       Margin="0,2,0,16" />
+
+                            <TextBlock Text="Mağaza" Style="{StaticResource Text.SectionLabel}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <!-- Monospace ÇIXARILDI: sahə artıq filialın ADIDIR, GUID deyil. -->
+                            <TextBlock Text="{Binding StoreText, TargetNullValue='—'}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       Margin="0,2,0,16" />
+
                             <TextBlock Text="İşə başlama" Style="{StaticResource Text.SectionLabel}"
                                        Foreground="{DynamicResource Text.Secondary}" />
-                            <TextBlock Text="{Binding HireDateText}"
+                            <TextBlock Text="{Binding HireDateText, TargetNullValue='—'}"
                                        Foreground="{DynamicResource Text.Primary}"
-                                       FontSize="20" FontWeight="SemiBold"
-                                       Margin="0,4,0,0" />
+                                       Margin="0,2,0,0" />
                         </StackPanel>
-                    </StackPanel>
-                </bento:BentoCard>
-            </bento:BentoGrid>
+                    </Border>
+                </Grid>
+                </StackPanel>
+            </Grid>
         </ScrollViewer>
 
         <Border Grid.Row="3"
                 Background="{DynamicResource Bg.Surface}"
                 Padding="{StaticResource Padding.Md}"
                 BorderThickness="0,1,0,0"
-                BorderBrush="{DynamicResource Bg.Content}">
+                BorderBrush="{DynamicResource Border.Divider}">
             <TextBlock Text="{Binding StatusMessage}"
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />

@@ -15,7 +15,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="Plugin Quraşdırma Sihirbazı" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="Modul Quraşdırma Sehrbazı" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 
@@ -34,7 +34,7 @@
                                          Foreground="{DynamicResource State.Danger}" VerticalAlignment="Center" Margin="0,0,12,0" />
                 <TextBlock Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" VerticalAlignment="Center">
                     <Run Text="TƏHLÜKƏLİ ƏMƏLİYYAT " FontWeight="Bold" />
-                    <Run Text="— Plugin sisteminizin ROOT icazələri ilə işləyəcək. Yalnız etibarlı, imzalı paketləri quraşdırın." />
+                    <Run Text="— Modul sisteminizin ROOT icazələri ilə işləyəcək. Yalnız etibarlı, imzalı paketləri quraşdırın." />
                 </TextBlock>
             </StackPanel>
         </Border>
@@ -116,7 +116,7 @@
                                Style="{StaticResource Text.CardTitle}"
                                Foreground="{DynamicResource Text.Primary}"
                                Margin="0,0,0,12" />
-                    <TextBlock Text=".zip və ya .kompasos-plugin faylı seçin. Fayl yükləndikdən sonra SHA-256 hash göstərilir və növbəti addımda plugin.manifest.json avtomatik oxunacaq."
+                    <TextBlock Text=".zip və ya .kompasos-modul faylı seçin. Fayl yükləndikdən sonra SHA-256 hash göstərilir və növbəti addımda modul.manifest.json avtomatik oxunacaq."
                                Style="{StaticResource Text.Body}"
                                Foreground="{DynamicResource Text.Secondary}"
                                TextWrapping="Wrap"
@@ -161,11 +161,11 @@
                                 CornerRadius="{StaticResource Radius.Pill}"
                                 Background="{DynamicResource State.Success}"
                                 Visibility="{Binding ManifestLoadedFromZip, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="plugin.manifest.json oxundu"
+                            <TextBlock Text="modul.manifest.json oxundu"
                                        Foreground="{DynamicResource Text.OnSolid}" FontSize="11" FontWeight="SemiBold" />
                         </Border>
                     </StackPanel>
-                    <TextBox materialDesign:HintAssist.Hint="Plugin adı"
+                    <TextBox materialDesign:HintAssist.Hint="Modul adı"
                              Style="{StaticResource MaterialDesignOutlinedTextBox}"
                              Text="{Binding ManifestName, UpdateSourceTrigger=PropertyChanged}"
                              Margin="0,0,0,12" />
@@ -193,7 +193,7 @@
                                Style="{StaticResource Text.CardTitle}"
                                Foreground="{DynamicResource Text.Primary}"
                                Margin="0,0,0,12" />
-                    <TextBlock Text="İmza sətri (HMAC-SHA256, hex) publisher tərəfindən verilir. plugin.signature.hex zip-də olsa avtomatik doldurulur. İmza rədd edilsə heç bir sətir yazılmır (aqreqat qapısı)."
+                    <TextBlock Text="İmza sətri (HMAC-SHA256, hex) publisher tərəfindən verilir. modul.signature.hex zip-də olsa avtomatik doldurulur. İmza rədd edilsə heç bir sətir yazılmır (aqreqat qapısı)."
                                Style="{StaticResource Text.Body}"
                                Foreground="{DynamicResource Text.Secondary}"
                                TextWrapping="Wrap"
@@ -204,7 +204,7 @@
                             Background="{DynamicResource Accent.Primary}"
                             HorizontalAlignment="Left"
                             Visibility="{Binding SignatureFromZip, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="plugin.signature.hex zip-dən avtomatik alındı"
+                        <TextBlock Text="modul.signature.hex zip-dən avtomatik alındı"
                                    Foreground="{DynamicResource Text.OnSolid}" FontSize="11" FontWeight="SemiBold" />
                     </Border>
 
@@ -282,7 +282,7 @@
 
                     <CheckBox IsChecked="{Binding RootAcknowledged}"
                               Foreground="{DynamicResource Text.Primary}"
-                              Content="Root olaraq bu plugin-in mənbəyinə etibar edirəm və məsuliyyəti qəbul edirəm."
+                              Content="Root olaraq bu modul-in mənbəyinə etibar edirəm və məsuliyyəti qəbul edirəm."
                               Margin="0,0,0,4" />
                     <TextBlock Text="«QURAŞDIR» düyməsindən sonra əlavə hərfi təsdiq (10+ simvol) tələb olunacaq."
                                Style="{StaticResource Text.Caption}"
@@ -295,12 +295,12 @@
                     <materialDesign:PackIcon Kind="CheckCircleOutline" Width="64" Height="64"
                                              Foreground="{DynamicResource State.Success}"
                                              HorizontalAlignment="Center" />
-                    <TextBlock Text="Plugin quraşdırıldı"
+                    <TextBlock Text="Modul quraşdırıldı"
                                Style="{StaticResource Text.CardTitle}"
                                Foreground="{DynamicResource Text.Primary}"
                                HorizontalAlignment="Center"
                                Margin="0,12,0,4" />
-                    <TextBlock Text="PENDING_APPROVAL statusundadır. Plugin İdarəetməsi ekranından təsdiqləyin."
+                    <TextBlock Text="PENDING_APPROVAL statusundadır. Modul İdarəetməsi ekranından təsdiqləyin."
                                Style="{StaticResource Text.Body}"
                                Foreground="{DynamicResource Text.Secondary}"
                                HorizontalAlignment="Center" TextWrapping="Wrap"
@@ -360,7 +360,7 @@
                         Visibility="{Binding IsStep3, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="PlusCircleOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBlock Text="Başqa plugin əlavə et" />
+                        <TextBlock Text="Başqa modul əlavə et" />
                     </StackPanel>
                 </Button>
             </StackPanel>

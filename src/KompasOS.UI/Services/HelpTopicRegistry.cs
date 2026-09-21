@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -121,7 +121,7 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "orijinal səbəb, işçinin etirazı və qərar qeydə alınır. Rədd üçün ən az 10 " +
             "simvollu izahat tələb olunur (AttendanceApprovalUseCase.MinRejectReasonLength).");
 
-        Add("users", "İstifadəçi idarəetməsi",
+        Add("users", "İstifadəçi İdarəetməsi",
             "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
             "İstifadəçi hesabları: PIN sıfırlama, 2FA sıfırlama, hesab bloklama/açma. Rol " +
             "dəyişiklikləri bütün hallarda audit log-a yazılır və istifadəçi növbəti girişində " +
@@ -151,7 +151,7 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "dəyişikliyi yalnız Face Control enrollment prosesindən keçir — sərbəst upload " +
             "yoxdur ki, saxta şəkil enrollment-i pozmasın.");
 
-        Add("documents", "İşçi sənədləri",
+        Add("documents", "İşçi Sənədləri",
             "**Kim üçün:** HR Admin, işçi (yalnız öz sənədlərini).\n\n" +
             "İş müqaviləsi, əmək kitabçası, tibbi arayış və s. sənədlərin yüklənməsi və " +
             "izlənməsi. Vaxtı keçmiş sənədlər avtomatik qırmızı işarələnir (Document Compliance " +
@@ -181,7 +181,7 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "imza ilə göndərilir — qəbul edən tərəf paylaşılan açarla təsdiqləyə bilər. " +
             "Uğursuz göndərmələr geri təkrar cəhd növbəsinə qoyulur.");
 
-        Add("plugins", "Plugin idarəetməsi",
+        Add("plugins", "Modul İdarəetməsi",
             "**Kim üçün:** Root (ROOT_ONLY hardlock).\n\n" +
             "Quraşdırılmış plugin-lərin siyahısı, təsdiq/deaktiv/silmə əməliyyatları. Yeni " +
             "plugin PENDING_APPROVAL statusunda doğulur — ayrıca kliklə aktivləşdirilməlidir.\n\n" +

@@ -336,7 +336,7 @@ public partial class ShellViewModel : ObservableObject
 
         // #61 — «Nə Yeni?» versiya jurnalı. Marşrutla EYNİ şərt: iki bayraqdan biri.
         if (Has(Permission.CanViewWhatsNew) || Has(Permission.CanPublishWhatsNew))
-            system.Add(new NavItem("whats-new", "Nə Yeni?", "NewBox"));
+            system.Add(new NavItem("whats-new", "Yeniliklər", "NewBox"));
 
         // #17/#30 — ödənişlər. Marşrutla EYNİ şərt; «Sistem» qrupundadır, çünki lisenziya
         // və onun ödənişi gündəlik mağaza işi deyil, quraşdırmanın özünə aiddir.
@@ -445,7 +445,7 @@ public partial class ShellViewModel : ObservableObject
         if (Has(Permission.CanManageSalesPoints))
             money.Add(new NavItem("sales-review", "Satış İcmalı", "StoreCheckOutline"));
         if (Has(Permission.CanResolveSyncConflicts))
-            system.Add(new NavItem("sync-conflicts", "Sync Konfliktləri", "SourceMerge"));
+            system.Add(new NavItem("sync-conflicts", "Sinxron Ziddiyyətlər", "SourceMerge"));
         if (Has(Permission.CanManageCampaignPeriods))
             org.Add(new NavItem("campaigns", "Kampaniyalar", "MegaphoneOutline"));
         // Y-31 — cərimə yazma səlahiyyəti olan (defolt: yalnız Kamera Operatoru) ekranı görür.
@@ -454,7 +454,7 @@ public partial class ShellViewModel : ObservableObject
         // Y-62 — `can_manage_export_corrections` flag-i kataloqda vardı, UI qarşılığı YOX idi:
         // HR aylıq tabeldəki səhvi düzəltmək üçün yeganə yol bazaya əl ilə müdaxilə olardı.
         if (Has(Permission.CanManageExportCorrections))
-            org.Add(new NavItem("export-corrections", "Export Düzəlişləri", "FileDocumentEditOutline"));
+            org.Add(new NavItem("export-corrections", "İxrac Düzəlişləri", "FileDocumentEditOutline"));
         // Y-28 — `can_manage_leave_balances` flag-i kataloqda vardı, use case və repository
         // hazır idi, UI qarşılığı YOX idi: işçinin illik məzuniyyət sorğusu bazaya düşüb
         // orada QALIRDI — HR-in onu görəcəyi yer yox idi.
@@ -479,13 +479,13 @@ public partial class ShellViewModel : ObservableObject
         if (Has(Permission.CanManageWebhooks))
             integration.Add(new NavItem("webhooks", "Webhook-lar", "Webhook"));
         if (Has(Permission.CanManagePlugins))
-            integration.Add(new NavItem("plugins", "Plugin-lər", "PuzzleOutline"));
+            integration.Add(new NavItem("plugins", "Modullar", "PuzzleOutline"));
         if (Has(Permission.CanSwitchDb))
             // «DatabaseSwitch» PackIconKind-də YOXDUR — bu sətir menyuda boş ikon verirdi
             // (NavItemIconKindValidityTests tapdı). Ən yaxın mövcud ad: DatabaseSyncOutline.
-            system.Add(new NavItem("db-switch", "DB Keçidi", "DatabaseSyncOutline"));
+            system.Add(new NavItem("db-switch", "Baza Keçidi", "DatabaseSyncOutline"));
         if (Has(Permission.CanManageBackups))
-            system.Add(new NavItem("backup", "Backup", "BackupRestore"));
+            system.Add(new NavItem("backup", "Ehtiyat Nüsxə", "BackupRestore"));
 
         // Y-54 — ƏKS İSTİQAMƏTLİ uyğunsuzluq: menyu marşrutdan SƏRT idi.
         // «Brend» marşrutu `RootCeo()`, «Kamera Seçimi» isə `can_manage_devices` qəbul edir;
@@ -526,7 +526,7 @@ public partial class ShellViewModel : ObservableObject
         // icazəli idi, menyuda isə element YOX idi.
         if (Has(Permission.CanManageShifts) || Has(Permission.CanViewEmployeeReports)
             || Has(Permission.CanFillDailyAttendance))
-            daily.Add(new NavItem("overtime", "Overtime", "ClockAlertOutline"));
+            daily.Add(new NavItem("overtime", "Əlavə İş Saatı", "ClockAlertOutline"));
         if (Has(Permission.CanManagePosThresholds))
             money.Add(new NavItem("pos-thresholds", "POS Hədləri", "GateAnd"));
 
@@ -539,7 +539,7 @@ public partial class ShellViewModel : ObservableObject
         // `can_contact_support`-a baxırdı (Root/CEO/Admin/HrAdmin) → dörd roldan üçü
         // elementi görüb rədd alırdı. Marşrutun qapısı əsasdır.
         if (Has(Permission.CanViewTechnicalSupport))
-            system.Add(new NavItem("support-inbox", "Dəstək Inbox", "EmailAlertOutline"));
+            system.Add(new NavItem("support-inbox", "Dəstək Müraciətləri", "EmailAlertOutline"));
         // Filiallar arası söhbət — menyu qapısı MARŞRUTUNKU ilə eyni flag olmalıdır
         // (`CanContactSupport`). Yuxarıdakı Y-53 dərsi məhz bu uyğunsuzluqdan çıxmışdı:
         // menyu bir flag-a, marşrut başqasına baxanda istifadəçi ya elementi görüb rədd alır,
@@ -550,8 +550,8 @@ public partial class ShellViewModel : ObservableObject
             system.Add(new NavItem("chat-archive", "Söhbət Arxivi", "ArchiveOutline"));
         if (Has(Permission.CanManagePlugins))
         {
-            integration.Add(new NavItem("dev-console", "Developer Console", "CodeBraces"));
-            integration.Add(new NavItem("plugin-wizard", "Plugin Quraşdır", "PuzzlePlus"));
+            integration.Add(new NavItem("dev-console", "Tərtibatçı Konsolu", "CodeBraces"));
+            integration.Add(new NavItem("plugin-wizard", "Modul Quraşdır", "PuzzlePlus"));
         }
         // Y-53: menyuya ŞƏRTSİZ əlavə olunurdu, marşrut isə iki bayraqdan birini tələb edir.
         if (Has(Permission.CanViewDashboardBuilder) || Has(Permission.CanEditDashboardWidgets))
@@ -561,7 +561,7 @@ public partial class ShellViewModel : ObservableObject
         // #60 — marşrut `AnyOf(CanViewEmployeeReports, CanExportReports)` qəbul edir;
         // menyu yalnız ikincisini tanıyırdı və Mağaza Meneceri ekranı görmürdü.
         if (Has(Permission.CanExportReports) || Has(Permission.CanViewEmployeeReports))
-            reports.Add(new NavItem("benchmark", "Benchmark", "ChartLineVariant"));
+            reports.Add(new NavItem("benchmark", "Müqayisə", "ChartLineVariant"));
 
         // Y-53: «Analitika» da şərtsiz əlavə olunurdu.
         if (Has(Permission.CanViewEmployeeReports) || Has(Permission.CanExportReports))

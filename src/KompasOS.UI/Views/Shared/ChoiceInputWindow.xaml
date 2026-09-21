@@ -1,14 +1,16 @@
-<Window x:Class="KompasOS.UI.Views.Shared.ChoiceInputWindow"
+﻿<Window x:Class="KompasOS.UI.Views.Shared.ChoiceInputWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
-        Width="520" Height="420"
         WindowStartupLocation="CenterOwner"
-        WindowStyle="None"
-        AllowsTransparency="True"
+        SizeToContent="WidthAndHeight"
+        WindowStyle="SingleBorderWindow"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="ClearType"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
-        Background="Transparent"
+        Background="{DynamicResource Bg.Content}"
         Foreground="{DynamicResource Text.Primary}">
     <!--
       `ReasonInputWindow` ilə EYNİ Liquid Glass naxışı: GlassPanel WRAPPER deyil, QARDAŞ
@@ -16,16 +18,16 @@
       `x:Name` ilə adlandırılmış uşaqlar (ChoiceList, OkButton) code-behind-dan görünmür.
     -->
     <Grid>
-        <!-- QARA HAŞİYƏ DÜZƏLİŞİ (2026-09-21): bu düzbucaqlı `Fill="#80000000"` idi.
-                     Məqsəd «arxa fonu qaraltmaq» idi, LAKİN o, dialoqun ÖZ pəncərəsinin
-                     içindədir və pəncərə sabit ölçülüdür — yəni proqramı qaralda BİLMİRDİ,
-                     yalnız kartın ətrafında qara zolaq çəkirdi (kart pəncərədən kiçikdir).
-                     `Transparent` saxlanılır, `{x:Null}` DEYİL: null fırça hit-test almır və
-                     kənara klikləyib bağlamaq (`Scrim_MouseDown`) işləməz olardı. -->
-        <Rectangle Fill="Transparent" MouseDown="Scrim_MouseDown" Cursor="Arrow" />
+    <!-- 2026-09-21: bu pencere QESDEN opaqdir. `AllowsTransparency="True"` WPF-de
+         ClearType-i TAMAMILE sondurur (subpiksel yerine boz antialias) ve metn
+         «yayilmis» gorunur — istifadecinin «hersey piksel pikseldir, net olmalidir»
+         qeydinin olculmus sebebi mehz bu idi (14 pencereden 14-u seffaf idi).
+         Eveze: native cercive + DWM kolgesi/yuvarlaq kunc. Kenara klikleyib baglamaq
+         ARADAN QALXDI — pencere artiq kart olcusundedir, «kenar» yoxdur; Esc ve
+         «Legv et» qalir (modal dialoqda tesadufi klikle data itkisi de azalir). -->
         <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
               MaxWidth="440" MinWidth="360"
-              Effect="{DynamicResource Shadow.Xl}">
+             >
             <glass:GlassPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                               Padding="0" />
             <StackPanel Margin="24">

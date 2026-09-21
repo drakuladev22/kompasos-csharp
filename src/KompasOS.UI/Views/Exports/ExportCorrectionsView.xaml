@@ -22,11 +22,11 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0">
-                <TextBlock Text="Export Düzəlişləri" Style="{StaticResource Text.PageTitle}"
+                <TextBlock Text="İxrac Düzəlişləri" Style="{StaticResource Text.PageTitle}"
                            Foreground="{DynamicResource Text.Primary}" />
                 <TextBlock Foreground="{DynamicResource Text.Secondary}"
                            TextWrapping="Wrap"
-                           Text="Düzəliş davamiyyət qeydinə YAZILMIR — o, kamera-təsdiqli faktdır. Düzəliş onun üstündə ayrıca sətirdir və yalnız export anında tətbiq olunur; hər iki rəqəm aşağıda görünür." />
+                           Text="Düzəliş davamiyyət qeydinə YAZILMIR — o, kamera-təsdiqli faktdır. Düzəliş onun üstündə ayrıca sətirdir və yalnız ixrac anında tətbiq olunur; hər iki rəqəm aşağıda görünür." />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                 <DatePicker SelectedDate="{Binding RangeStart}" Width="130"

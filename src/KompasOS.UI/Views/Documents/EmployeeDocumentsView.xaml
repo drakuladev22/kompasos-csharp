@@ -21,7 +21,7 @@
         </Grid.ColumnDefinitions>
 
         <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Margin="{StaticResource Padding.Md}">
-            <TextBlock Text="İşçi sənədləri" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="İşçi Sənədləri" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.Employees;
@@ -60,8 +60,6 @@ public partial class EmployeeEditWindow : Window
     }
 
     /// <summary>Fon qatına klik = ləğv (qalan modal pəncərələrlə eyni davranış).</summary>
-    private void Scrim_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        => DialogResult = false;
 
     /// <summary>
     /// `PasswordBox` binding etmədiyinə görə «Yarat» düyməsinin vəziyyəti dəyişməlidirsə

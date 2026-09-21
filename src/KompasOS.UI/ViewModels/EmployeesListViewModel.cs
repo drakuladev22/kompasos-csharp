@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
+using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
 using KompasOS.UI.Services.Employees;
 using Microsoft.Extensions.Logging;
@@ -16,12 +17,24 @@ namespace KompasOS.UI.ViewModels;
 /// <summary>
 /// İşçilər siyahısı — HR/Admin/CEO/Root üçün (bax <see cref="ICurrentActorContext"/>).
 /// <para>
-/// <b>Bilinən boşluq (team-lead-ə eskalasiya edilib, domain-p1 təsdiqlədi):</b>
-/// <see cref="IEmployeeDirectory.ListActiveAsync"/> yalnız AKTİV işçiləri qaytarır (SQL həmişə
-/// <c>WHERE is_active = TRUE</c>) — "məzuniyyətdə/işdən çıxarılıb" dəyərləri bu axından struktur
-/// olaraq görünə bilməz, ona görə BURADA göstərilmir (uydurmaq əvəzinə). <see cref="EmployeeSummary.StoreId"/>
-/// indi mövcuddur, amma infrastruktur tərəfi (<c>SupabaseEmployeeDirectory</c>) hələ onu DB-dən
-/// doldurmur — "Mağaza" sütunu buna görə hələ hamıda "Təyin edilməyib" göstərə bilər.
+/// <b>Bilinən boşluq:</b> <see cref="IEmployeeDirectory.ListActiveAsync"/> yalnız AKTİV
+/// işçiləri qaytarır (SQL həmişə <c>WHERE is_active = TRUE</c>) — «məzuniyyətdə/işdən
+/// çıxarılıb» dəyərləri bu axından struktur olaraq görünə bilməz, ona görə BURADA
+/// göstərilmir (uydurmaq əvəzinə).
+/// </para>
+/// <para>
+/// <b>2026-09-21 — «Mağaza» sütunu XAM GUID göstərirdi.</b> Kod
+/// <c>id.ToString("N")[..8]</c> yazırdı və istifadəçi cədvəldə «0C479900» görürdü;
+/// üstəlik sütun monospace şriftlə verilmişdi, yəni terminal çıxışı kimi oxunurdu.
+/// Filial adları onsuz da <see cref="IBenchmarkMetricProvider.ActiveStoresAsync"/>-dan
+/// gəlir (eyni port <c>BulkOperationsViewModel</c> və <c>TransferApprovalViewModel</c>-də
+/// işlənir) — indi buradan da oxunur. Ad tapılmasa qısa ID FALLBACK olaraq QALIR:
+/// boş xana «filialı yoxdur» kimi səhv oxunardı.
+/// </para>
+/// <para>
+/// <b>«Vəzifə» sütunu da xam idi:</b> <c>e.Position</c> bazadakı KODdur («HR_Admin»).
+/// İndi <see cref="RoleDisplayName.Describe"/>-dan keçir — tanınmayan custom vəzifə
+/// kodun özü ilə qalır.
 /// </para>
 /// </summary>
 public partial class EmployeesListViewModel : ObservableObject
@@ -31,6 +44,7 @@ public partial class EmployeesListViewModel : ObservableObject
     private const string NoStoreLabel = "Təyin edilməyib";
 
     private readonly IEmployeeDirectory _directory;
+    private readonly IBenchmarkMetricProvider _stores;
     private readonly ICurrentActorContext _actor;
     private readonly IEmployeeFormLauncher _form;
     private readonly ILogger<EmployeesListViewModel> _log;
@@ -46,13 +60,18 @@ public partial class EmployeesListViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
+    /// <summary>Filial ID → ad. Hər yükləmədə yenilənir; boş qalsa qısa ID göstərilir.</summary>
+    private readonly Dictionary<Guid, string> _storeNames = new();
+
     public EmployeesListViewModel(
         IEmployeeDirectory directory,
+        IBenchmarkMetricProvider stores,
         ICurrentActorContext actor,
         IEmployeeFormLauncher form,
         ILogger<EmployeesListViewModel> log)
     {
         _directory = directory;
+        _stores = stores;
         _actor = actor;
         _form = form;
         _log = log;
@@ -76,6 +95,7 @@ public partial class EmployeesListViewModel : ObservableObject
             StatusMessage = "İşçilər yüklənir…";
             // ConfigureAwait(true) — davamı UI thread-də qalır (ObservableCollection UI-only).
             var list = await _directory.ListActiveAsync(_actor.CurrentScope);
+            await LoadStoreNamesAsync().ConfigureAwait(true);
 
             _all.Clear();
             _all.AddRange(list);
@@ -134,23 +154,45 @@ public partial class EmployeesListViewModel : ObservableObject
         }
     }
 
-    private static string DisplayPosition(EmployeeSummary e) => e.Position ?? RoleNameAz(e.Role);
-
-    /// <summary>Mağaza adı kataloqu yoxdur (bax sinif başlığı) — qısa ID göstərilir.</summary>
-    private static string DisplayStore(EmployeeSummary e) =>
-        e.StoreId is Guid id ? id.ToString("N")[..8].ToUpperInvariant() : NoStoreLabel;
-
-    private static string RoleNameAz(SystemRole role) => role switch
+    /// <summary>
+    /// Filial adlarını oxuyur. Uğursuzluq siyahını BLOKLAMIR — ad olmasa qısa ID
+    /// göstərilir, işçi siyahısının özü isə görünməyə davam edir.
+    /// </summary>
+    private async Task LoadStoreNamesAsync()
     {
-        SystemRole.Root => "Root",
-        SystemRole.Ceo => "CEO",
-        SystemRole.Admin => "Admin",
-        SystemRole.HrAdmin => "HR Admin",
-        SystemRole.StoreManager => "Mağaza Meneceri",
-        SystemRole.CameraOperator => "Kamera Nəzarətçisi",
-        SystemRole.Seller => "Satıcı",
-        _ => role.ToString(),
-    };
+        try
+        {
+            var all = await _stores.ActiveStoresAsync(_actor.CurrentScope).ConfigureAwait(true);
+            _storeNames.Clear();
+            foreach (var kv in all) _storeNames[kv.Key] = kv.Value;
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "STORE_NAMES_UNAVAILABLE — «Mağaza» sütunu ID göstərəcək.");
+        }
+    }
+
+    /// <summary>
+    /// Vəzifə adı. <c>e.Position</c> bazadakı KODdur («HR_Admin», «MAGAZA_MENECERI») —
+    /// <see cref="RoleDisplayName.Describe"/> onu azərbaycancaya çevirir, tanımırsa
+    /// kodun özünü qaytarır (custom vəzifələr belə qorunur).
+    /// </summary>
+    private static string DisplayPosition(EmployeeSummary e) =>
+        e.Position is { Length: > 0 } code
+            ? RoleDisplayName.Describe(code)
+            : RoleDisplayName.For(e.Role);
+
+    /// <summary>
+    /// Filial adı. Ad kataloqda yoxdursa qısa ID FALLBACK olaraq qalır — boş xana
+    /// «filialı yoxdur» kimi səhv oxunardı, halbuki filial var, sadəcə adı gəlməyib.
+    /// </summary>
+    private string DisplayStore(EmployeeSummary e)
+    {
+        if (e.StoreId is not Guid id) return NoStoreLabel;
+        return _storeNames.TryGetValue(id, out var name) && !string.IsNullOrWhiteSpace(name)
+            ? name
+            : id.ToString("N")[..8].ToUpperInvariant();
+    }
 
     /// <summary>
     /// «Yeni işçi» modalını açır və uğurdan sonra siyahını yeniləyir.

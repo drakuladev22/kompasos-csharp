@@ -1,4 +1,4 @@
-using System.Windows.Controls;
+﻿using System.Windows.Controls;
 
 namespace KompasOS.UI.Views.Placeholder;
 
@@ -14,11 +14,11 @@ public sealed class KioskPlaceholderView : ComingSoonView
 }
 public sealed class AdminPlaceholderView : ComingSoonView
 {
-    public AdminPlaceholderView() { DataContext = new PlaceholderContext("Admin Panel", "İşçi idarəetmə, permission ekranları, hesabatlar."); }
+    public AdminPlaceholderView() { DataContext = new PlaceholderContext("İdarəetmə Paneli", "İşçi idarəetmə, permission ekranları, hesabatlar."); }
 }
 public sealed class RootPlaceholderView : ComingSoonView
 {
-    public RootPlaceholderView() { DataContext = new PlaceholderContext("Root Control Center", "23 parametrin 4 tab-lı redaktoru — indi bu ekranı qurmağa keçirik."); }
+    public RootPlaceholderView() { DataContext = new PlaceholderContext("Root İdarəetmə Mərkəzi", "23 parametrin 4 tab-lı redaktoru — indi bu ekranı qurmağa keçirik."); }
 }
 public sealed class RecoveryPlaceholderView : ComingSoonView
 {

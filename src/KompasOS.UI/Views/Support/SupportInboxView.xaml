@@ -14,7 +14,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="Dəstək Inbox-u" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="Dəstək Müraciətləri" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 

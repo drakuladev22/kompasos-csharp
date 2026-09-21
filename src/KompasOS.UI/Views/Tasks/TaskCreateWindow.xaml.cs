@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -78,8 +78,6 @@ public partial class TaskCreateWindow : Window
         Validate();
     }
 
-    private void Scrim_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        => DialogResult = false;
 
     private void Field_Changed(object sender, RoutedEventArgs e) => Validate();
 

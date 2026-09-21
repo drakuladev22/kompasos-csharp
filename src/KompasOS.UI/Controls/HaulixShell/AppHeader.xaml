@@ -89,20 +89,22 @@
                     </StackPanel>
                 </Button>
 
+                <!-- AllowsTransparency=False: WPF-də şəffaf Popup da pəncərə kimi ClearType-ı
+                     söndürür və menyu mətni «yayılmış» görünür. Əvəzi kvadrat künc +
+                     kölgəsizlik — DWM Popup-a yuvarlaqlıq vermir, şəffaflıqsız kölgə isə
+                     kənarda kəsilib ləkə buraxardı. -->
                 <Popup x:Name="CompanyPopup"
                        PlacementTarget="{Binding ElementName=CompanyButton}"
                        Placement="Bottom"
                        VerticalOffset="8"
                        StaysOpen="False"
-                       AllowsTransparency="True"
+                       AllowsTransparency="False"
                        PopupAnimation="Fade">
                     <Border Width="308"
                             Background="{DynamicResource Bg.Card}"
-                            BorderBrush="{DynamicResource Border.Card}"
+                            BorderBrush="{DynamicResource Border.Default}"
                             BorderThickness="1"
-                            CornerRadius="{DynamicResource Radius.Cell}"
-                            Padding="16"
-                            Effect="{DynamicResource Shadow.Lg}">
+                            Padding="16">
                         <StackPanel>
                             <TextBlock Text="Şirkət seçin"
                                        FontFamily="{DynamicResource Font.Sans}"
@@ -265,21 +267,23 @@
                         `HorizontalOffset` düyməni sağ kənara görə hizalayır ki, panel
                         ekrandan kənara çıxmasın.
                     -->
+                    <!-- AllowsTransparency=False: WPF-də şəffaf Popup da pəncərə kimi ClearType-ı
+                         söndürür və menyu mətni «yayılmış» görünür. Əvəzi kvadrat künc +
+                         kölgəsizlik — DWM Popup-a yuvarlaqlıq vermir, şəffaflıqsız kölgə isə
+                         kənarda kəsilib ləkə buraxardı. -->
                     <Popup x:Name="NotificationsPopup"
                            PlacementTarget="{Binding ElementName=NotificationsButton}"
                            Placement="Bottom"
                            HorizontalOffset="-268"
                            VerticalOffset="8"
                            StaysOpen="False"
-                           AllowsTransparency="True"
+                           AllowsTransparency="False"
                            PopupAnimation="Fade">
                         <Border Width="308"
                                 Background="{DynamicResource Bg.Card}"
-                                BorderBrush="{DynamicResource Border.Card}"
+                                BorderBrush="{DynamicResource Border.Default}"
                                 BorderThickness="1"
-                                CornerRadius="{DynamicResource Radius.Cell}"
-                                Padding="16"
-                                Effect="{DynamicResource Shadow.Lg}">
+                                Padding="16">
                             <StackPanel>
                                 <TextBlock Text="Bildirişlər"
                                            FontFamily="{DynamicResource Font.Sans}"

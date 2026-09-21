@@ -35,6 +35,7 @@ namespace KompasOS.UI.ViewModels.Profile;
 public partial class EmployeeProfileViewModel : ObservableObject
 {
     private readonly IEmployeeDirectory _directory;
+    private readonly IBenchmarkMetricProvider _stores;
     private readonly IEmployeeRepository _repo;
     private readonly EmployeeProfileUseCase _profile;
     private readonly UserManagementUseCase _users;
@@ -78,6 +79,20 @@ public partial class EmployeeProfileViewModel : ObservableObject
     [ObservableProperty] private bool _canSeeDateOfBirth;
 
     /// <summary>
+    /// «Şəxsi məlumat» kartında göstəriləcək BİR sahə olsun var.
+    ///
+    /// <para>
+    /// Doğum tarixi və bildiriş e-poçtu — hər ikisi icazəyə bağlıdır. İkisi də
+    /// gizlənəndə kart tamamilə boş qalırdı və istifadəçi bunu «yüklənmədi» kimi
+    /// oxuyurdu. İndi kart bu bayraqla boş halını AÇIQ izah edir.
+    /// </para>
+    /// </summary>
+    public bool HasPersonalDetails => CanSeeDateOfBirth || IsSelf;
+
+    partial void OnIsSelfChanged(bool value) => OnPropertyChanged(nameof(HasPersonalDetails));
+    partial void OnCanSeeDateOfBirthChanged(bool value) => OnPropertyChanged(nameof(HasPersonalDetails));
+
+    /// <summary>
     /// Redaktə olunan bildiriş e-poçtu. <b>Yalnız ÖZ profilində</b> doldurulur —
     /// başqasının profilində <see cref="EmployeeProfileUseCase"/> onu <c>null</c> qaytarır
     /// (e-poçt şəxsi əlaqə məlumatıdır, profilə baxmaq icazəsi onu görməyə icazə demək deyil).
@@ -98,6 +113,26 @@ public partial class EmployeeProfileViewModel : ObservableObject
     partial void OnNotificationEmailChanged(string? value) => SaveContactCommand.NotifyCanExecuteChanged();
 
     private static string? Normalize(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+
+    /// <summary>
+    /// Filial ID-sini ada çevirir. Ad mənbəyi <see cref="IBenchmarkMetricProvider"/>-dır —
+    /// eyni port işçi siyahısında və köçürmə ekranında da işlənir, yəni ad hər yerdə eynidir.
+    /// Sorğu uğursuz olsa profil YENƏ göstərilir (ad ikinci dərəcəli məlumatdır).
+    /// </summary>
+    private async Task<string> DescribeStoreAsync(Guid? storeId)
+    {
+        if (storeId is not Guid id) return "Təyin edilməyib";
+        try
+        {
+            var all = await _stores.ActiveStoresAsync(_actor.CurrentScope).ConfigureAwait(true);
+            if (all.TryGetValue(id, out var name) && !string.IsNullOrWhiteSpace(name)) return name;
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "STORE_NAME_UNAVAILABLE store={Store}", id);
+        }
+        return id.ToString("N")[..8].ToUpperInvariant();
+    }
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
@@ -126,6 +161,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
 
     public EmployeeProfileViewModel(
         IEmployeeDirectory directory,
+        IBenchmarkMetricProvider stores,
         IEmployeeRepository repo,
         EmployeeProfileUseCase profile,
         UserManagementUseCase users,
@@ -135,6 +171,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
     {
         _limits = limits;
         _directory = directory;
+        _stores = stores;
         _repo = repo;
         _profile = profile;
         _users = users;
@@ -255,7 +292,10 @@ public partial class EmployeeProfileViewModel : ObservableObject
 
             FullName = view.FullName;
             RoleNameAz = view.RoleNameAz;
-            StoreText = view.StoreId?.ToString("N")[..8].ToUpperInvariant() ?? "Təyin edilməyib";
+            // Filial ADI, xam GUID fraqmenti YOX. Əvvəl burada «0C479900» kimi sətir
+            // görünürdü — istifadəçi üçün mənasız. Ad tapılmasa qısa ID fallback olaraq
+            // qalır: boş xana «filialı yoxdur» kimi səhv oxunardı.
+            StoreText = await DescribeStoreAsync(view.StoreId).ConfigureAwait(true);
             HireDateText = view.HireDate?.ToString("dd.MM.yyyy") ?? "—";
             DateOfBirthText = view.DateOfBirth?.ToString("dd.MM.yyyy") ?? "—";
             CanSeeDateOfBirth = view.DateOfBirth is not null;

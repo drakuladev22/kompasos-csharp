@@ -1,4 +1,4 @@
-<Window x:Class="KompasOS.UI.Views.Master.MasterLicensePanelHostWindow"
+﻿<Window x:Class="KompasOS.UI.Views.Master.MasterLicensePanelHostWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -13,6 +13,8 @@
         Foreground="{DynamicResource Text.Primary}"
         TextElement.FontFamily="{StaticResource Font.Sans}"
         TextElement.FontSize="{StaticResource Font.Size.Md}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
         WindowStartupLocation="CenterScreen">
     <Grid>
         <Grid.RowDefinitions>
@@ -29,7 +31,7 @@
                                          Width="24" Height="24" VerticalAlignment="Center"
                                          Foreground="White" Margin="0,0,10,0" />
                 <TextBlock DockPanel.Dock="Left"
-                           Text="MASTER LICENSE PANEL"
+                           Text="MƏRKƏZİ LİSENZİYA PANELİ"
                            FontWeight="Bold" FontSize="16" Foreground="White"
                            VerticalAlignment="Center" />
                 <TextBlock DockPanel.Dock="Right"
@@ -79,12 +81,12 @@
                 <TabItem Header="TELEMETRY">
                     <ContentControl x:Name="TelemetryHost" />
                 </TabItem>
-                <TabItem Header="KILL-SWITCH">
+                <TabItem Header="TƏCİLİ DAYANDIRMA">
                     <Grid Margin="{StaticResource Padding.Lg}">
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="640">
                             <materialDesign:PackIcon Kind="AlertOctagram" Width="72" Height="72"
                                                      Foreground="#B71C1C" HorizontalAlignment="Center" />
-                            <TextBlock Text="Kill-switch əmri" Style="{StaticResource Text.PageTitle}"
+                            <TextBlock Text="Təcili Dayandırma Əmri" Style="{StaticResource Text.PageTitle}"
                                        Foreground="{DynamicResource Text.Primary}"
                                        HorizontalAlignment="Center" Margin="0,12,0,8" />
                             <TextBlock TextWrapping="Wrap" TextAlignment="Center"
@@ -106,7 +108,7 @@
                         </StackPanel>
                     </Grid>
                 </TabItem>
-                <TabItem Header="BROADCASTS">
+                <TabItem Header="YAYIMLAR">
                     <ContentControl x:Name="BroadcastHost" />
                 </TabItem>
             </TabControl>

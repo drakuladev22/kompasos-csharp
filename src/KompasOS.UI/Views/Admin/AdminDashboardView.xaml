@@ -13,7 +13,7 @@
             <DockPanel Margin="0,0,0,16">
                 <shared:HelpButton DockPanel.Dock="Right" TopicKey="admin" VerticalAlignment="Top" />
                 <StackPanel>
-                    <TextBlock Text="Admin Panel" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
+                    <TextBlock Text="İdarəetmə Paneli" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
                 </StackPanel>
             </DockPanel>
 
@@ -44,9 +44,13 @@
                         <haulix:StatusBadge Kind="{Binding DbHealthKind}"
                                             Label="{Binding DbHealthLabel}"
                                             VerticalAlignment="Center" />
+                        <!-- Monospace ÇIXARILDI: bu, kod və ya ID deyil, adi cümlədir
+                             («DB canlıdır — Postgres pooler-i canlıdır»). Terminal şrifti
+                             onu konsol çıxışı kimi göstərirdi. Monospace yalnız rəqəm
+                             sütunları və identifikatorlar üçün qalır. -->
                         <TextBlock Text="{Binding DbHealthMessage, FallbackValue='DB yoxlanılır…'}"
                                    Margin="12,0,0,0" VerticalAlignment="Center"
-                                   FontFamily="{StaticResource Font.Mono}"
+                                   FontFamily="{DynamicResource Font.Sans}"
                                    Foreground="{DynamicResource Text.Primary}" />
                     </StackPanel>
                 </bento:BentoCard>

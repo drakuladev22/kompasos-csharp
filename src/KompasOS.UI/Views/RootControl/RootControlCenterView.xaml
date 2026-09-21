@@ -130,7 +130,7 @@
 
         <!-- Başlıq -->
         <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
-            <TextBlock Text="Root Control Center" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Text="Root İdarəetmə Mərkəzi" Style="{StaticResource Text.PageTitle}" Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 
         <!--
@@ -387,7 +387,7 @@
                         ToolTip="%PROGRAMDATA%\KompasOS\logs">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="FileDocumentOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBlock Text="LOGLAR" />
+                        <TextBlock Text="JURNAL" />
                     </StackPanel>
                 </Button>
                 <TextBlock Text="{Binding OperationsMessage}"

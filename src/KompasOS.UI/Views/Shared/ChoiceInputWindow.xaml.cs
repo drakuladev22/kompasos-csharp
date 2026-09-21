@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -38,8 +38,6 @@ public partial class ChoiceInputWindow : Window
         KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
     }
 
-    private void Scrim_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        => DialogResult = false;
 
     private void ChoiceList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         => OkButton.IsEnabled = ChoiceList.SelectedIndex >= 0;

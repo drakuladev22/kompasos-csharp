@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using MaterialDesignThemes.Wpf;
 
 namespace KompasOS.UI.Views.Shared;
@@ -62,10 +62,6 @@ public partial class ReasonInputWindow : Window
         KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
     }
 
-    private void Scrim_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        DialogResult = false;
-    }
 
     private void ReasonBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
         => OkButton.IsEnabled = ReasonBox.Text.Trim().Length >= _minLength;

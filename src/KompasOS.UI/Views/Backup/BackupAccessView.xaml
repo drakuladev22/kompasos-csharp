@@ -18,7 +18,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
-            <TextBlock Text="Ehtiyat nüsxə və bərpa" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="Ehtiyat Nüsxə və Bərpa" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 

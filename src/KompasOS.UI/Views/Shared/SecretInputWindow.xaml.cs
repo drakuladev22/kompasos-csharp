@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Input;
 
@@ -82,7 +82,6 @@ public partial class SecretInputWindow : Window
         Closed -= OnClosed;
     }
 
-    private void Scrim_MouseDown(object sender, MouseButtonEventArgs e) => DialogResult = false;
 
     /// <summary>PIN sahəsinə rəqəm OLMAYAN simvol ümumiyyətlə düşmür (yapışdırma daxil).</summary>
     private void Secret_PreviewTextInput(object sender, TextCompositionEventArgs e)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -49,8 +49,6 @@ public partial class DualControlWindow : Window
         KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
     }
 
-    private void Scrim_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        => DialogResult = false;
 
     /// <summary>Üç sahənin HAMISI dolmayınca təsdiq düyməsi bağlıdır.</summary>
     private void Input_Changed(object sender, EventArgs e)

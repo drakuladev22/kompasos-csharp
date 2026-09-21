@@ -13,7 +13,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="İcra Xülasəsi (Executive Digest)" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="İcra Xülasəsi" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 

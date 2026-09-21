@@ -1,10 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Benchmarks;
 using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
@@ -518,8 +519,27 @@ public class EmployeeCreationFormTests
 
     private static EmployeesListViewModel NewListViewModel(
         IEmployeeDirectory directory, IEmployeeFormLauncher launcher, ICurrentActorContext? actor = null) =>
-        new(directory, actor ?? new FakeActor(), launcher,
+        new(directory, new NoStoreNames(), actor ?? new FakeActor(), launcher,
             NullLogger<EmployeesListViewModel>.Instance);
+
+    /// <summary>
+    /// Filial adı verməyən saxta port. Bu testlər «Mağaza» sütununun MƏTNİ ilə maraqlanmır —
+    /// onlar formanın davranışını yoxlayır. Adların özü
+    /// <c>EmployeesListStoreNameTests</c>-dədir.
+    /// </summary>
+    private sealed class NoStoreNames : IBenchmarkMetricProvider
+    {
+        public Task<IReadOnlyDictionary<Guid, string>> ActiveStoresAsync(
+            Guid tenantId, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyDictionary<Guid, string>>(
+                new Dictionary<Guid, string>());
+
+        public Task<IReadOnlyDictionary<Guid, double>> MetricValuesAsync(
+            Guid tenantId, BenchmarkMetric metric, DateOnly start, DateOnly end,
+            CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyDictionary<Guid, double>>(
+                new Dictionary<Guid, double>());
+    }
 
     /// <summary>
     /// Portu qeydə alan saxta implementasiya. Use case-lərin ÖZ davranışı Core

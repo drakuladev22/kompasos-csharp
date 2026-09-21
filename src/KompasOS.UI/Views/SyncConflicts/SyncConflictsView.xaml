@@ -36,7 +36,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0">
-                <TextBlock Text="Sinxronizasiya Konfliktləri" Style="{StaticResource Text.PageTitle}"
+                <TextBlock Text="Sinxronizasiya Ziddiyyətləri" Style="{StaticResource Text.PageTitle}"
                            Foreground="{DynamicResource Text.Primary}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
@@ -93,7 +93,7 @@
                                         <haulix:StatusBadge Kind="Problem" Label="AUDIT-KRİTİK"
                                                             Margin="0,0,0,4"
                                                             Visibility="{Binding IsAuditCritical, Converter={StaticResource BoolToVisibility}}" />
-                                        <haulix:StatusBadge Kind="Diqqət" Label="APPEND-ONLY"
+                                        <haulix:StatusBadge Kind="Diqqət" Label="YALNIZ ƏLAVƏ"
                                                             Visibility="{Binding IsAppendOnly, Converter={StaticResource BoolToVisibility}}" />
                                     </StackPanel>
                                 </Grid>

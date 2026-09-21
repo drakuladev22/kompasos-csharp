@@ -16,7 +16,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
-            <TextBlock Text="Telegram bildirişləri" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="Telegram Bildirişləri" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 
@@ -77,7 +77,7 @@
                                    Style="{StaticResource Text.CardTitle}"
                                    Foreground="{DynamicResource Text.Primary}"
                                    Margin="0,0,0,8" />
-                        <TextBlock Text="Cərimə nəşri, dual-control override, break-glass tətbiqi, sistem sağlamlıq siqnalları — hamısı bu chat ID-yə göndərilir. Ayrı-ayrı hadisə tipləri Root Panel &gt; Sistem parametrləri altındadır."
+                        <TextBlock Text="Cərimə nəşri, ikiqat təsdiq override, fövqəladə giriş tətbiqi, sistem sağlamlıq siqnalları — hamısı bu chat ID-yə göndərilir. Ayrı-ayrı hadisə tipləri Root Panel &gt; Sistem parametrləri altındadır."
                                    TextWrapping="Wrap"
                                    Style="{StaticResource Text.Caption}"
                                    Foreground="{DynamicResource Text.Secondary}" />

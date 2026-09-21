@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Documents;
 using KompasOS.UI.Services;
@@ -22,7 +22,6 @@ public partial class HelpPopupWindow : Window
         KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
     }
 
-    private void Scrim_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => Close();
 
     private void RenderBody(string body)
     {

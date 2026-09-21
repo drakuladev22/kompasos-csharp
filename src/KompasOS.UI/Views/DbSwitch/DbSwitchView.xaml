@@ -45,7 +45,7 @@
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Md}">
             <StackPanel>
-                <TextBlock Text="ENDPOINT KATALOQU"
+                <TextBlock Text="ÜNVAN KATALOQU"
                            Style="{StaticResource Text.SectionLabel}"
                            Foreground="{DynamicResource Text.Secondary}"
                            Margin="0,0,0,8" />

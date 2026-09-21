@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.WhatsNew.WhatsNewView"
+﻿<UserControl x:Class="KompasOS.UI.Views.WhatsNew.WhatsNewView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -15,7 +15,7 @@
             <materialDesign:PackIcon Kind="NewBox" Width="28" Height="28"
                                      Foreground="{DynamicResource Accent.Primary}"
                                      VerticalAlignment="Center" />
-            <TextBlock Text="Nə Yeni?" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="Yeniliklər" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}"
                        VerticalAlignment="Center" Margin="12,0,0,0" />
         </StackPanel>

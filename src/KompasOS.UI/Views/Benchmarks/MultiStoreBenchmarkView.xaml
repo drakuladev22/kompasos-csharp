@@ -15,7 +15,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="Çox-Mağaza Benchmark" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="Mağazalar Arası Müqayisə" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
         </StackPanel>
 

@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Master.TenantSubscriptionListView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Master.TenantSubscriptionListView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -179,7 +179,7 @@
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                             Margin="0,0,0,4"
                             Height="{StaticResource TouchTarget.Min}" />
-                    <TextBlock Text="Kill-switch üçün ayrı 4-addımlı sihirbaz istifadə edin (bax pəncərənin üstündəki tab)."
+                    <TextBlock Text="Təcili dayandırma üçün ayrı 4-addımlı sihirbaz istifadə edin (bax pəncərənin üstündəki tab)."
                                Style="{StaticResource Text.Caption}"
                                Foreground="{DynamicResource Text.Secondary}"
                                TextWrapping="Wrap"

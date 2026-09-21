@@ -87,15 +87,9 @@
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Ad Soyad" Binding="{Binding FullName}" Width="2*" />
                     <DataGridTextColumn Header="Vəzifə" Binding="{Binding DisplayPosition}" Width="*" />
-                                        <DataGridTextColumn Header="Mağaza" Binding="{Binding DisplayStore}" Width="140">
-                        <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock" BasedOn="{StaticResource Kompas.DataGrid.CellText}">
-                                <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}" />
-                                <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
-                                <Setter Property="VerticalAlignment" Value="Center" />
-                            </Style>
-                        </DataGridTextColumn.ElementStyle>
-                    </DataGridTextColumn>
+                    <!-- Monospace CIXARILDI: sutun artiq filialin ADINI gosterir, xam
+                         GUID fraqmentini yox. Terminal sriftinde ad «kod» kimi oxunurdu. -->
+                    <DataGridTextColumn Header="Mağaza" Binding="{Binding DisplayStore}" Width="160" />
                     <DataGridTemplateColumn Header="Status" Width="120">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>

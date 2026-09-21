@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 
 namespace KompasOS.UI.Views.Shared;
@@ -72,8 +72,6 @@ public partial class DateInputWindow : Window
         Validate();
     }
 
-    private void Scrim_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        => DialogResult = false;
 
     private void Date_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {

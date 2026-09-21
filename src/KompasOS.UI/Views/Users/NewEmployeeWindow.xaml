@@ -5,6 +5,8 @@
         xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
         Width="600" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         Background="{DynamicResource Bg.Content}"

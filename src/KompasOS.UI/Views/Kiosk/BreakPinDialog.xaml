@@ -1,4 +1,4 @@
-<Window x:Class="KompasOS.UI.Views.Kiosk.BreakPinDialog"
+﻿<Window x:Class="KompasOS.UI.Views.Kiosk.BreakPinDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -10,6 +10,8 @@
         Background="#CC000000"
         AllowsTransparency="False"
         WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
         FocusManager.FocusedElement="{Binding ElementName=DigitButton1}">
     <!--
       Fasiləyə çıxış / qayıdış zamanı istifadəçidən PIN alan modal.
