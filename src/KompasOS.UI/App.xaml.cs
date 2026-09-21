@@ -1626,6 +1626,8 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Licensing.LicenseBlockedViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Licensing.LicenseBlockedView>();
                 // «Mənim günüm» — kiosk məntiqinin adi proqramdakı qarşılığı.
+                // «Yadda saxla» — yalnız istifadəçi adı, PAROL YOX (bax sinif şərhi).
+                services.AddSingleton<KompasOS.UI.Services.RememberedUserStore>();
                 services.AddTransient<KompasOS.UI.ViewModels.MyDay.MyDayViewModel>();
                 services.AddTransient<KompasOS.UI.Views.MyDay.MyDayView>();
                 services.AddHostedService<KompasOS.UI.Services.LicenseHeartbeatWorker>();

@@ -26,6 +26,8 @@ public partial class LoginViewModel : ObservableObject
     private readonly ISessionLifecycle? _sessions;
     private readonly ILogger<LoginViewModel> _log;
     private readonly IPermissionService _permissions;
+    private readonly RememberedUserStore? _remembered;
+    private readonly KompasOS.Infrastructure.FaceControl.FaceVerificationService? _face;
 
     [ObservableProperty] private string _username = string.Empty;
     [ObservableProperty] private string _password = string.Empty;
@@ -35,6 +37,18 @@ public partial class LoginViewModel : ObservableObject
 
     /// <summary>Bir dəfə uğursuz cəhddən sonra saya-görüş — istifadəçi izləyə bilər.</summary>
     [ObservableProperty] private int _failedAttempts;
+
+    /// <summary>
+    /// «Yadda saxla» — YALNIZ istifadəçi adını xatırlayır.
+    ///
+    /// <para>
+    /// Parol QƏSDƏN saxlanılmır. Mağaza kompüteri paylaşılan maşındır; orada saxlanılan
+    /// parol (şifrəli olsa belə) həmin maşına çıxışı olan hər kəsə hesabı açardı. Ad isə
+    /// sirr deyil — onsuz da ekranda görünür. Yəni qutucuq yazı işini azaldır,
+    /// təhlükəsizlik səviyyəsini aşağı salmır.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _rememberUsername;
 
     /// <param name="sessions">
     /// Y-06 — uğurlu login-dən sonra SEC-011 sessiyası burada başlayır. Nullable-dir ki,
@@ -49,7 +63,9 @@ public partial class LoginViewModel : ObservableObject
         ILogger<LoginViewModel> log,
         IPermissionService permissions,
         SnackbarMessageQueue? snackbar = null,
-        ISessionLifecycle? sessions = null)
+        ISessionLifecycle? sessions = null,
+        RememberedUserStore? remembered = null,
+        KompasOS.Infrastructure.FaceControl.FaceVerificationService? face = null)
     {
         _auth = auth;
         _nav = nav;
@@ -58,12 +74,21 @@ public partial class LoginViewModel : ObservableObject
         _permissions = permissions;
         _snackbar = snackbar;
         _sessions = sessions;
+        // Hər ikisi NULLABLE: mövcud testlər login MƏNTİQİNİ mini-konteynerlə yoxlayır və
+        // orada nə fayl sistemi, nə ONNX var. Produksiyada DI onları həmişə verir —
+        // `ProductionRepositoryRegistrationTests` qeydiyyatı kilidləyir.
+        _remembered = remembered;
+        _face = face;
     }
 
     /// <summary>UI görünəndə çağırılır — mövcud state-i təmizlə.</summary>
     public Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        Username = string.Empty;
+        // Ad bərpa olunur, PAROL HƏMİŞƏ boşdur — bax `RememberUsername`.
+        var saved = _remembered?.Read();
+        Username = saved ?? string.Empty;
+        RememberUsername = saved is not null;
+
         Password = string.Empty;
         StatusMessage = null;
         IsInvalid = false;
@@ -104,9 +129,27 @@ public partial class LoginViewModel : ObservableObject
                         Password = string.Empty;
                         break;
                     }
+                    // ÜZ QAPISI — parol doğrudur, indi «bu, həqiqətən həmin adamdırmı?».
+                    // Aktor artıq qurulub (scope lazımdır), ona görə rədd halında SESSİYA
+                    // GERİ ALINIR: yarımçıq açıq sessiya buraxmaq ən pis nəticədir.
+                    var faceRefusal = await VerifyFaceAsync(actor).ConfigureAwait(true);
+                    if (faceRefusal is not null)
+                    {
+                        _actor.SignOut();
+                        StatusMessage = faceRefusal;
+                        IsInvalid = true;
+                        Password = string.Empty;
+                        break;
+                    }
+
                     _log.LogInformation("Login uğurlu: {User} rol={Role}", r.Username, r.Role);
                     StatusMessage = "Uğurlu — səhifəyə keçid…";
                     Password = string.Empty;
+
+                    // Ad YALNIZ uğurlu girişdən sonra yadda saxlanılır — səhv yazılmış adı
+                    // xatırlamaq istifadəçini hər dəfə eyni səhvlə qarşılayardı.
+                    if (RememberUsername) _remembered?.Save(r.Username);
+                    else _remembered?.Clear();
 
                     // EKRAN KEÇİDİ ƏVVƏL. Aralarında I/O OLMAMALIDIR: shell artıq açıqdır,
                     // burada gözlənilən hər milisaniyə istifadəçiyə «panellər açıldı, amma
@@ -389,6 +432,67 @@ public partial class LoginViewModel : ObservableObject
             _log.LogError(ex, "SESSION_START_FAILED employee={Emp} — müddət nəzarəti aktiv deyil.",
                 actor.EmployeeId);
             _snackbar?.Enqueue("Diqqət: sessiya müddəti nəzarəti işə düşmədi (bax jurnal).");
+        }
+    }
+
+    /// <summary>
+    /// Girişdən sonrakı üz təsdiqi. Rədd səbəbini qaytarır; keçid halında <c>null</c>.
+    ///
+    /// <para>
+    /// <b>Nə vaxt BURAXIR:</b>
+    /// <list type="bullet">
+    ///   <item><c>Allowed</c> / <c>AllowedLowConfidence</c> — üz tanındı.</item>
+    ///   <item><c>NotApplicable</c> — bu işçinin üzü QEYDİYYATDAN KEÇMƏYİB. Olmayan
+    ///         şeyi tələb etmək bütün köhnə hesabları proqramdan kənarda qoyardı; qapı
+    ///         yalnız qeydiyyatı olanlara tətbiq olunur.</item>
+    ///   <item>Servis DI-da yoxdursa (test qoşqusu) — qapı ümumiyyətlə işləmir.</item>
+    /// </list>
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Nə vaxt RƏDD EDİR:</b> <c>Blocked</c>, <c>Locked</c>, <c>Retry</c> və əl ilə
+    /// təsdiq tələb edən nəticələr. Diqqət: modellər yüklənməyibsə
+    /// <c>FaceVerificationService</c> özü FAIL-CLOSED davranır və <c>Blocked</c> qaytarır —
+    /// bu, qəsdəndir (bax həmin sinifdəki şərh): modelin yoxluğu «üz nəzarəti sönsün»
+    /// demək deyil, sistem nasazlığıdır.
+    /// </para>
+    /// </summary>
+    private async Task<string?> VerifyFaceAsync(AuthenticatedActor actor)
+    {
+        if (_face is null) return null;
+
+        try
+        {
+            var result = await _face
+                .VerifyAsync(actor.Scope, actor.EmployeeId, FaceGatePoint.Login)
+                .ConfigureAwait(true);
+
+            _log.LogInformation(
+                "LOGIN_FACE_GATE emp={Emp} outcome={Outcome} score={Score:F3}",
+                actor.EmployeeId, result.Outcome, result.Score);
+
+            return result.Outcome switch
+            {
+                FaceGateOutcome.Allowed or FaceGateOutcome.AllowedLowConfidence => null,
+                FaceGateOutcome.NotApplicable => null,
+
+                FaceGateOutcome.Retry =>
+                    "Üz tanınmadı — kameraya düz baxın və yenidən cəhd edin.",
+                FaceGateOutcome.Locked =>
+                    "Üz yoxlaması müvəqqəti kilidlənib. Rəhbərinizə müraciət edin.",
+                FaceGateOutcome.ManualApprovalRequired or FaceGateOutcome.DualControlRequired =>
+                    "Üz yoxlaması əl ilə təsdiq tələb edir — rəhbərinizə müraciət edin.",
+
+                _ => "Üz təsdiqi keçmədi — giriş verilmədi. "
+                     + (string.IsNullOrWhiteSpace(result.Reason) ? string.Empty : result.Reason),
+            };
+        }
+        catch (Exception ex)
+        {
+            // FAIL-CLOSED: üz qapısı işləmirsə giriş verilmir. Sükutla buraxmaq qapını
+            // mənasız edərdi — kamera söndürüb içəri girmək kifayət olardı.
+            _log.LogError(ex, "LOGIN_FACE_GATE_FAILED emp={Emp}", actor.EmployeeId);
+            return UserFacingError.Describe(ex, "Üz yoxlaması aparıla bilmədi — giriş verilmədi");
         }
     }
 
