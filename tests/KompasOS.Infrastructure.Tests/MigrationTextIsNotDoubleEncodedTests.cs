@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -37,10 +37,46 @@ public class MigrationTextIsNotDoubleEncodedTests
     /// İki-qat kodlaşmanın imzaları: latın böyük hərf + idarəetmə/simvol cütü.
     /// Azərbaycan dilində belə ardıcıllıq YAZILMIR, ona görə tapılması birmənalıdır.
     /// </summary>
+    /// <remarks>
+    /// <b>İKİNCİ SİNİF NİYƏ BU QƏDƏR GENİŞDİR.</b> CP1252 <c>0x80–0x9F</c> baytlarını xam
+    /// C1 idarəetmə simvollarına DEYİL, ayrıca hərflərə xəritələyir (<c>0x9F</c> → <c>Ÿ</c>
+    /// U+0178, <c>0x99</c> → <c>™</c> U+2122, <c>0x8A</c> → <c>Š</c> …). Əvvəlki naxış
+    /// yalnız <c>-</c> və U+20xx aralığına baxırdı, ona görə <c>ğ</c>-nin
+    /// korlanmış forması — <c>Ä</c> + <c>Ÿ</c> — TUTULMURDU. Yəni ən çox işlənən
+    /// Azərbaycan hərflərindən biri qapıdan sərbəst keçirdi; qüsur
+    /// <c>reseed-system-positions.sql</c> faylında məhz belə sağ qalmışdı (2026-09-22).
+    /// </remarks>
     private static readonly Regex DoubleEncoded = new(
-        "[ÃÄÅÉÎÐ]" +                 // Ã Ä Å É Î Ð
-        "[\u0080-\u009f -¿–-™­]",         // idarəetmə/simvol cütü
+        "[\u00C2-\u00C5\u00C9\u00CE\u00D0]"     // UTF-8 aparıcı baytı CP1252 kimi
+        + "[\u0080-\u00BF"                     // xam C1 + Latin-1 durğu/işarə
+        + "\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC"  // CP1252-nin xüsusi hərfləri: Œ œ Š š Ÿ Ž ž ƒ ˆ ˜
+        + "\u2013-\u2122]",                    // tire, dırnaq, …, ‰, €, ™
         RegexOptions.Compiled);
+
+    /// <summary>
+    /// QAPININ ÖZ HƏSSASLIĞI — boş yerə yaşıl olmadığının sübutu.
+    ///
+    /// <para>
+    /// Fayllar təmizləndikdən sonra əsas qapı onsuz da keçir; bu isə naxışın həqiqi
+    /// korlanmanı hələ də TANIDIĞINI göstərir. Nümunələr canlı bazadan götürülüb
+    /// (<c>ə</c> → <c>É™</c>, <c>ğ</c> → <c>ÄŸ</c>, <c>ı</c> → <c>Ä±</c>, <c>ç</c> → <c>Ã§</c>).
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData("Kamera NÉ™zarÉ™tÃ§isi")]
+    [InlineData("MaÄŸaza Meneceri")]
+    [InlineData("SatÄ±cÄ±")]
+    public void The_detector_still_recognises_real_corruption(string corrupted)
+        => Assert.Matches(DoubleEncoded, corrupted);
+
+    /// <summary>Düzgün mətn YANLIŞ müsbət vermir.</summary>
+    [Theory]
+    [InlineData("Kamera Nəzarətçisi")]
+    [InlineData("Mağaza Meneceri")]
+    [InlineData("Satıcı")]
+    [InlineData("İşçi/növbə/cərimə/etiraz idarəetməsi")]
+    public void Correct_azerbaijani_text_is_not_flagged(string clean)
+        => Assert.DoesNotMatch(DoubleEncoded, clean);
 
     [Fact]
     public void No_migration_file_contains_double_encoded_azerbaijani_text()
@@ -79,6 +115,22 @@ public class MigrationTextIsNotDoubleEncodedTests
         return Regex.Replace(sql, @"--[^\n]*", string.Empty);
     }
 
+    /// <summary>
+    /// <c>installer/</c> — BÜTÜNÜ, yalnız <c>migrations/</c> yox.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (2026-09-22).</b> Qapı yalnız <c>installer/migrations</c>-a baxırdı.
+    /// Korlanmış mətn isə <c>installer/reseed-system-positions.sql</c>-də oturmuşdu — tam
+    /// sıfırlamadan sonra sistem vəzifələrini BƏRPA EDƏN operator aləti. Yəni qüsur
+    /// bazadan silinsə də, növbəti sıfırlamada geri qayıdırdı: yeddi rolun həm adı, həm
+    /// təsviri yenidən «Kamera NÉ™zarÉ™tÃ§isi» kimi yazılardı.
+    /// </para>
+    ///
+    /// <para>
+    /// Qovluq ALT-QOVLUQLARI ilə oxunur: yeni operator skripti harada yaransa da qapıdan
+    /// keçir. Dar əhatə məhz bu qüsurun yaşamasına imkan vermişdi.
+    /// </para>
+    /// </summary>
     private static string MigrationsRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -86,6 +138,6 @@ public class MigrationTextIsNotDoubleEncodedTests
             dir = dir.Parent;
 
         Assert.NotNull(dir);
-        return Path.Combine(dir!.FullName, "installer", "migrations");
+        return Path.Combine(dir!.FullName, "installer");
     }
 }
