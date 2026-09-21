@@ -136,6 +136,63 @@ public class LoadingOverlayFullScreenTests
             ownSize: new Size(899.4, 599.5),
             current: new Thickness(-40, -40, -40, -40)));
 
+    // ─────────── «YÜKLƏMƏ İKONU SAĞ-AŞAĞIDADIR» (2026-09-21) ───────────
+
+    /// <summary>
+    /// ÖLÇÜLMƏMİŞ PƏRDƏ HESABLANMIR — qüsurun KÖKÜ budur.
+    ///
+    /// <para>
+    /// Pərdə <c>Collapsed</c>-dən <c>Visible</c>-a keçəndə <c>IsVisibleChanged</c>
+    /// layout-dan ƏVVƏL atəşlənir və o an <c>ActualWidth/ActualHeight</c> hələ 0-dır.
+    /// Ölçülmüş real ekranda (kök 1266×786, pərdə yuvası 280,104-də) bu,
+    /// <c>gapRight = 1266 − 280 − 0 = 986</c> verirdi və kənar
+    /// <c>-280,-104,-986,-682</c> olurdu: pərdə 2212×1400-ə şişir, mərkəzi isə
+    /// pəncərə mərkəzindən 473px sağa, 307px aşağı sürüşürdü.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Ölçülməmiş_pərdə_üçün_kənar_hesablanmır()
+        => Assert.Null(LoadingOverlay.ComputeStretchMargin(
+            offset: new Point(280, 104),
+            rootSize: new Size(1266, 786),
+            ownSize: new Size(0, 0),
+            current: default));
+
+    /// <summary>
+    /// ŞİŞMİŞ VƏZİYYƏTDƏN GERİ QAYIDIŞ — qüsurun İKİNCİ yarısı.
+    ///
+    /// <para>
+    /// Yuxarıdakı səhv kənar bir dəfə tətbiq olunandan sonra pərdə kökdən böyük olur və
+    /// boşluqlar MƏNFİ çıxır. Köhnə «mənfi boşluq → toxunma» qoruyucusu düzəlişi
+    /// bloklayırdı, yəni pərdə əbədi şişmiş qalırdı. İndi düzəliş aparılır və nəticə
+    /// məhz doğru uzanmadır.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Şişmiş_vəziyyətdən_düzgün_uzanmaya_qayıdır()
+    {
+        var m = LoadingOverlay.ComputeStretchMargin(
+            offset: new Point(0, 0),
+            rootSize: new Size(1266, 786),
+            ownSize: new Size(2212, 1400),
+            current: new Thickness(-280, -104, -986, -682));
+
+        Assert.NotNull(m);
+        Assert.Equal(new Thickness(-280, -104, -40, -68), m!.Value);
+    }
+
+    /// <summary>
+    /// Düzəlişdən sonrakı keçid sabit nöqtədir: pərdə kökü tam örtür, yeni yazı yoxdur.
+    /// Bu olmasa 1-ci və 2-ci addım arasında ossilyasiya yaranardı.
+    /// </summary>
+    [Fact]
+    public void Düzəlişdən_sonra_növbəti_keçiddə_yazı_olmur()
+        => Assert.Null(LoadingOverlay.ComputeStretchMargin(
+            offset: new Point(0, 0),
+            rootSize: new Size(1266, 786),
+            ownSize: new Size(1266, 786),
+            current: new Thickness(-280, -104, -40, -68)));
+
     /// <summary>
     /// <b>QAPI:</b> <c>StretchToWindow</c> layout hadisəsinin İÇİNDƏN sinxron
     /// <c>UpdateLayout()</c> çağırmır. Məhz həmin çağırış UI axınını dondururdu; kimsə onu
@@ -163,19 +220,46 @@ public class LoadingOverlayFullScreenTests
     }
 
     /// <summary>
-    /// Pərdə kökdən BÖYÜKdürsə toxunmuruq: müsbət kənar onu sürüşdürər və vəziyyəti
-    /// PİSLƏŞDİRƏRDİ (indiki hal heç olmasa mərkəzdədir).
+    /// Pərdə kökdən BÖYÜKdürsə və kənarı sıxmaqla vəziyyət YAXŞILAŞMIRSA toxunmuruq —
+    /// müsbət kənar onu öz yuvasının içinə sıxıb sürüşdürərdi.
+    ///
+    /// <para>
+    /// <b>Qayda 2026-09-21-də dəqiqləşdirildi.</b> Əvvəl şərt «hər hansı boşluq mənfidirsə
+    /// ÜMUMİYYƏTLƏ toxunma» idi. Həmin blanket qoruyucu şişmiş vəziyyətdən GERİ QAYITMAĞI
+    /// da bloklayırdı: 0×0 ölçü ilə yaranmış nəhəng kənar sonrakı keçiddə mənfi boşluq
+    /// verirdi, qoruyucu «toxunma» deyirdi və pərdə əbədi şişmiş qalırdı (yükləmə ikonu
+    /// sağ-aşağıda). İndi qoruyucu <c>Math.Min(0, …)</c> sıxmasıdır: kənar heç vaxt
+    /// müsbət olmur, yəni sürüşdürmə mümkün deyil, lakin geri qayıtmaq mümkündür.
+    /// Aşağıdakı hallarda sıxma nəticəni dəyişmir, ona görə nəticə yenə <c>null</c>-dur.
+    /// </para>
     /// </summary>
     [Theory]
-    [InlineData(-5, 0, 900, 600, 900, 600)]      // sol offset mənfi
-    [InlineData(0, -5, 900, 600, 900, 600)]      // üst offset mənfi
-    [InlineData(0, 0, 900, 600, 950, 600)]       // pərdə enli
-    [InlineData(0, 0, 900, 600, 900, 650)]       // pərdə hündür
-    public void Kökdən_kənara_çıxan_hal_TOXUNULMUR(
+    [InlineData(0, 0, 900, 600, 950, 600)]       // pərdə enli — sıxma heç nə dəyişmir
+    [InlineData(0, 0, 900, 600, 900, 650)]       // pərdə hündür — eyni
+    public void Sıxmaqla_yaxşılaşmayan_hal_TOXUNULMUR(
         double x, double y, double rw, double rh, double ow, double oh)
     {
         Assert.Null(LoadingOverlay.ComputeStretchMargin(
             new Point(x, y), new Size(rw, rh), new Size(ow, oh)));
+    }
+
+    /// <summary>
+    /// Pərdə bir tərəfdən kökdən kənara çıxıbsa, ƏKS tərəfdəki boşluq İNDİ bağlanır —
+    /// əvvəl bu hal tamamilə «toxunulmaz» sayılırdı və pərdə örtməyən halda qalırdı.
+    /// Kənar yenə müsbətə çevrilmir, yəni pərdə sürüşmür.
+    /// </summary>
+    [Theory]
+    [InlineData(-5, 0, 900, 600, 900, 600, 0, 0, -5, 0)]   // solda 5 çıxıb → sağda 5 bağlanır
+    [InlineData(0, -5, 900, 600, 900, 600, 0, 0, 0, -5)]   // üstdə 5 çıxıb → altda 5 bağlanır
+    public void Bir_tərəfdən_kənara_çıxsa_da_digər_tərəf_bağlanır(
+        double x, double y, double rw, double rh, double ow, double oh,
+        double ml, double mt, double mr, double mb)
+    {
+        var m = LoadingOverlay.ComputeStretchMargin(
+            new Point(x, y), new Size(rw, rh), new Size(ow, oh));
+
+        Assert.NotNull(m);
+        Assert.Equal(new Thickness(ml, mt, mr, mb), m!.Value);
     }
 
     [Fact]

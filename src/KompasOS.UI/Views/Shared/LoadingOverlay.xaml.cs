@@ -152,21 +152,28 @@ public partial class LoadingOverlay : UserControl
     internal static Thickness? ComputeStretchMargin(
         Point offset, Size rootSize, Size ownSize, Thickness current = default)
     {
-        // Ölçülməmiş element (0×0) və ya sıfır ölçülü kök — hesablama mənasızdır.
-        // ƏN BAŞDA yoxlanılır: 0×0 kökdə bütün boşluqlar 0 çıxar və aşağıdakı «artıq
-        // örtür» qolu yanlış olaraq «hər şey qaydasındadır» deyərdi.
+        // Sıfır ölçülü kök — hesablama mənasızdır.
         if (rootSize.Width <= 0 || rootSize.Height <= 0) return null;
 
+        // ÖLÇÜLMƏMİŞ PƏRDƏ (0×0) — HESABLAMA APARILMIR.
+        //
+        // <b>Nə sınmışdı:</b> pərdə `Collapsed`-dən `Visible`-a keçəndə `IsVisibleChanged`
+        // layout-dan ƏVVƏL atəşlənir və həmin an `ActualWidth/ActualHeight` hələ 0-dır.
+        // Ölçülmüş real ekranda bu, `gapRight = 1266 − 280 − 0 = 986` verirdi, yəni
+        // kənar `-280,-104,-986,-682` olurdu: pərdə 2212×1400-ə şişir və mərkəzi
+        // pəncərə mərkəzindən 473px sağa, 307px aşağı sürüşürdü. İstifadəçi bunu
+        // «yükləmə ikonu sağ aşağıdadır» kimi görürdü.
+        //
+        // Ölçülməmiş elementin yerini hesablamaq mümkün deyil — növbəti layout
+        // keçidindəki `SizeChanged` onsuz da düzgün ölçü ilə yenidən çağırır.
+        if (ownSize.Width <= 0 || ownSize.Height <= 0) return null;
+
         // Dörd tərəfdə qalan boşluq — pərdənin kənarı ilə kökün kənarı arasındakı məsafə.
+        // Mənfi dəyər «pərdə həmin tərəfdən kökdən KƏNARA çıxıb» deməkdir.
         var gapLeft = offset.X;
         var gapTop = offset.Y;
         var gapRight = rootSize.Width - offset.X - ownSize.Width;
         var gapBottom = rootSize.Height - offset.Y - ownSize.Height;
-
-        // Mənfi boşluq gözlənilməzdir (pərdə kökdən BÖYÜKdür və ya kökdən kənardadır) —
-        // belə halda TOXUNMURUQ: sıxmaq pərdəni sürüşdürər və vəziyyəti PİSLƏŞDİRƏRDİ.
-        if (gapLeft < -Tolerance || gapTop < -Tolerance
-            || gapRight < -Tolerance || gapBottom < -Tolerance) return null;
 
         // SABİT NÖQTƏ: fərq yarım pikseldən azdırsa dəyişmirik. Bu yoxlama olmasa
         // `TransformToAncestor`-un sub-piksel nəticəsi hər layout keçidində mikroskopik
@@ -175,12 +182,31 @@ public partial class LoadingOverlay : UserControl
             && Math.Abs(gapRight) < Tolerance && Math.Abs(gapBottom) < Tolerance) return null;
 
         // Hər tərəfdə qalan boşluğu CARİ kənardan çıxırıq — nəticə həmin boşluğu bağlayır.
-        return new Thickness(
-            current.Left - gapLeft,
-            current.Top - gapTop,
-            current.Right - gapRight,
-            current.Bottom - gapBottom);
+        //
+        // <b>`Math.Min(0, …)` NİYƏ VAR:</b> kənar heç vaxt MÜSBƏT olmamalıdır. Müsbət
+        // kənar pərdəni öz yuvasının İÇİNƏ sıxardı, yəni onu kiçildib sürüşdürərdi.
+        // Bu qayda əvvəlki «mənfi boşluq varsa ÜMUMİYYƏTLƏ toxunma» qoruyucusunu əvəz
+        // edir və onun məqsədini (sürüşdürmə olmasın) qoruyur — LAKİN həddən artıq
+        // genişlənmiş vəziyyətdən GERİ QAYITMAĞA icazə verir. Köhnə qoruyucu məhz bunu
+        // bloklayırdı: 0×0 ilə yaranmış nəhəng kənar sonrakı keçiddə mənfi boşluq verir,
+        // qoruyucu isə «toxunma» deyib pərdəni əbədi şişmiş saxlayırdı.
+        var corrected = new Thickness(
+            Math.Min(0, current.Left - gapLeft),
+            Math.Min(0, current.Top - gapTop),
+            Math.Min(0, current.Right - gapRight),
+            Math.Min(0, current.Bottom - gapBottom));
+
+        // Sıxma nəticəsində dəyər dəyişmirsə yazmırıq: pərdə kökdən HƏQİQƏTƏN böyükdür
+        // (məs. kök çox kiçikdir) və edə biləcəyimiz bir şey yoxdur. Yazsaydıq hər
+        // layout keçidində eyni dəyər təkrar təyin olunardı.
+        return NearlyEqual(corrected, current) ? null : corrected;
     }
+
+    private static bool NearlyEqual(Thickness a, Thickness b)
+        => Math.Abs(a.Left - b.Left) < Tolerance
+        && Math.Abs(a.Top - b.Top) < Tolerance
+        && Math.Abs(a.Right - b.Right) < Tolerance
+        && Math.Abs(a.Bottom - b.Bottom) < Tolerance;
 
     /// <summary>
     /// Yarım piksel — layout sabit nöqtəsinin tolerantlığı. WPF ölçüləri <c>double</c>-dur
