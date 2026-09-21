@@ -28,7 +28,6 @@ public partial class AdminDashboardViewModel : ObservableObject
     private readonly ISupabaseService _db;
     private readonly IEmployeeDirectory _dir;
     private readonly ICurrentActorContext _actor;
-    private readonly IKioskLauncher _kiosk;
     private readonly ILogger<AdminDashboardViewModel> _log;
 
     public ObservableCollection<StatCard> Stats { get; } = new();
@@ -43,17 +42,6 @@ public partial class AdminDashboardViewModel : ObservableObject
     [ObservableProperty] private string _statusMessage = string.Empty;
 
     [ObservableProperty] private bool _isBusy;
-
-    /// <summary>
-    /// Kiosk-ı başlatmaq üçün icazə: Store Manager və yuxarısı (mağaza terminalını
-    /// aktivləşdirmək store meneceri qərarıdır). Python `start_kiosk` icazə check-i.
-    /// </summary>
-    public bool CanStartKiosk => _actor.IsAuthenticated
-        && (_actor.ActorRole == SystemRole.Root
-         || _actor.ActorRole == SystemRole.Ceo
-         || _actor.ActorRole == SystemRole.Admin
-         || _actor.ActorRole == SystemRole.HrAdmin
-         || _actor.ActorRole == SystemRole.StoreManager);
 
     /// <summary>
     /// «Root Control» sürətli-keçid düyməsinin görünmə qapısı.
@@ -78,25 +66,15 @@ public partial class AdminDashboardViewModel : ObservableObject
         ISupabaseService db,
         IEmployeeDirectory dir,
         ICurrentActorContext actor,
-        IKioskLauncher kiosk,
         ILogger<AdminDashboardViewModel>? log = null)
     {
         _db = db;
         _dir = dir;
         _actor = actor;
-        _kiosk = kiosk;
         _log = log ?? NullLogger<AdminDashboardViewModel>.Instance;
         RebuildStaticStats();
-        // Auth dəyişəndə CanStartKiosk INotifyPropertyChanged fire — düymə görünür/gizli.
-        _actor.AuthChanged += (_, _) =>
-        {
-            OnPropertyChanged(nameof(CanStartKiosk));
-            OnPropertyChanged(nameof(CanOpenRootControl));
-        };
+        _actor.AuthChanged += (_, _) => OnPropertyChanged(nameof(CanOpenRootControl));
     }
-
-    [RelayCommand]
-    private void StartKiosk() => _kiosk.StartKiosk();
 
     /// <summary>
     /// Mənbəsiz (yalnız katalogdan hesablanan) kartlar. HƏMİŞƏ <c>Clear()</c> ilə başlayır:

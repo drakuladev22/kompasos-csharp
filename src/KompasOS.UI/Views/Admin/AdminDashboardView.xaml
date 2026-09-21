@@ -74,22 +74,17 @@
                                 <TextBlock Text="Root Control" FontWeight="SemiBold" />
                             </StackPanel>
                         </Button>
-                        <!-- Kiosk-ı başlat: mağaza terminalını tam-ekran mode-a keçirir.
-                             Yalnız Store Manager və yuxarı — bax AdminDashboardViewModel.CanStartKiosk.
-                             Y-58: qapı `Visibility`-dədir, `IsEnabled`-də YOX — boz düymə də
-                             «bu sistemdə kiosk rejimi var və mənə qadağandır» faktını sızdırır. -->
-                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
-                                Foreground="{DynamicResource Text.Primary}"
-                                Command="{Binding StartKioskCommand}"
-                                Visibility="{Binding CanStartKiosk, Converter={StaticResource BoolToVisibility}}"
-                                ToolTip="Kiosk rejimini başlat — tam ekran, çərçivəsiz. Bağlamaq üçün Ctrl+Shift+Q."
-                                Margin="0,0,8,8">
-                            <StackPanel Orientation="Horizontal">
-                                <materialDesign:PackIcon Kind="MonitorDashboard" VerticalAlignment="Center" Margin="0,0,8,0"
-                                                         Foreground="{DynamicResource Text.Primary}" />
-                                <TextBlock Text="Kiosk-ı başlat" Foreground="{DynamicResource Text.Primary}" />
-                            </StackPanel>
-                        </Button>
+                        <!-- «KİOSK-I BAŞLAT» DÜYMƏSİ GÖTÜRÜLDÜ (2026-09-21, sahibin qərarı:
+                             «kiosk deyə birşey yoxdur artıq»).
+
+                             Kiosk funksiyaları «Şəxsi kabinet» bölməsinə köçürülüb və hər
+                             işçi onlara adi proqramdan çatır — ayrıca tam-ekran qabıq
+                             başlatmaq üçün səbəb qalmadı. Xüsusi mağaza terminalı hələ də
+                             kiosk bayrağı (əmr sətri açarı) ilə açıla bilər; bu, MAŞINA aid
+                             quraşdırma qərarıdır və idarəetmə panelindən idarə olunmamalıdır.
+
+                             XML şərhində iki ardıcıl defis QADAĞANDIR, ona görə bayrağın
+                             adı burada hərfi yazılmır. -->
                         <Button Style="{StaticResource Button.Ghost}"
                                 Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                 CommandParameter="recovery"

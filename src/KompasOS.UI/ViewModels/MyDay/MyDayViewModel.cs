@@ -85,9 +85,23 @@ public partial class MyDayViewModel : ObservableObject
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _log = log ?? throw new ArgumentNullException(nameof(log));
 
-        // Kartdakı «Fasilə» düyməsi kiosk-da da, burada da eyni hadisəni atır —
-        // fərq yalnız onu KİM emal edir.
+        // ────────── KARTLARIN ƏMƏLİYYAT KÖRPÜSÜ ──────────
+        //
+        // NƏ SINMIŞDI. Kiosk qabığı `EmployeeHomeViewModel`-ə DÖRD bağlantı qururdu:
+        // `BreakRequested`, `LogoutRequested`, `Actions`+`Context`, `ReloadRequested`.
+        // Bu ekran yalnız BİRİNCİSİNİ qurmuşdu. Nəticədə:
+        //
+        //   • «Çıxış» düyməsi hadisə atırdı, ONU TUTAN YOX İDİ → tam sükut;
+        //   • «Köçürmə istə», xal, məzuniyyət sorğusu, açıq növbə — bütün kart əmrləri
+        //     `RunActionAsync`-in birinci qapısına çırpılırdı: «Bu terminal əməliyyatlar
+        //     üçün konfiqurasiya olunmayıb». Halbuki konfiqurasiya deyil, BAĞLANTI
+        //     çatmırdı — mesaj istifadəçini mövcud olmayan problemi axtarmağa göndərirdi;
+        //   • əməliyyatdan sonra kartlar təzələnmirdi.
+        //
+        // `Actions`/`Context` konstruktorda deyil, `LoadAsync`-də qurulur: kontekst
+        // aktorun scope-undan asılıdır və login-dən SONRA məlum olur.
         Home.BreakRequested += (_, _) => _ = StartBreakAsync();
+        Home.LogoutRequested += (_, _) => _ = LogoutAsync();
     }
 
     [RelayCommand]
@@ -111,12 +125,23 @@ public partial class MyDayViewModel : ObservableObject
             Home.PositionName = RoleDisplayName.For(_actor.ActorRole);
             Home.DateLabel = DateTime.Now.ToString("dd MMM yyyy · HH:mm");
 
-            await _loader.LoadAsync(
-                Home,
-                new KioskHomeContext(scope, _actor.ActorId, SingleStore()))
-                .ConfigureAwait(true);
+            var ctx = new KioskHomeContext(scope, _actor.ActorId, SingleStore());
 
-            StatusMessage = null;
+            Home.Context = ctx;
+            Home.Actions = _sp.GetService<IEmployeeSelfServiceActions>();
+            Home.ReloadRequested = LoadAsync;
+
+            if (Home.Actions is null)
+                _log.LogWarning("MYDAY_ACTIONS_MISSING — kart əmrləri işləməyəcək.");
+
+            await _loader.LoadAsync(Home, ctx).ConfigureAwait(true);
+
+            // Mağazasız rol (CEO/HR) burada şəxsi əməliyyat apara bilməz — səbəb
+            // ƏVVƏLCƏDƏN deyilir, düyməni basandan sonra yox.
+            StatusMessage = SingleStore() is null
+                ? "Bu bölmə bir filiala bağlı işçi üçündür. Hesabınız tək filiala bağlı "
+                  + "olmadığı üçün fasilə, köçürmə və növbə əməliyyatları burada aparılmır."
+                : null;
         }
         catch (Exception ex)
         {
@@ -143,6 +168,51 @@ public partial class MyDayViewModel : ObservableObject
     /// <summary>«Fasilədən qayıt» — ADDIM 2. Sətir kamera operatorunun təsdiq növbəsinə düşür.</summary>
     [RelayCommand]
     public async Task EndBreakAsync() => await RunBreakStepAsync(isStart: false).ConfigureAwait(true);
+
+    /// <summary>
+    /// «Çıxış» — sessiyanı bağlayır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> kart <see cref="EmployeeHomeViewModel.LogoutRequested"/>
+    /// hadisəsini atırdı, bu ekranda isə ona ABUNƏ OLAN YOX İDİ (kiosk qabığında vardı).
+    /// Düymə basılırdı, heç nə olmurdu — nə mesaj, nə jurnal sətri.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə yalnız <c>EndAsync</c>, özü <c>SignOut</c> etmir:</b> proqramda çıxışın
+    /// TƏK yolu var — <c>ISessionLifecycle.SessionEnded</c> hadisəsi (bax <c>App.xaml.cs</c>),
+    /// o da aktoru təmizləyir, giriş ekranına keçir və istifadəçiyə səbəbi göstərir.
+    /// Burada ikinci nüsxə yazsaydıq, hərəkətsizlik çıxışı ilə əl ilə çıxış iki fərqli
+    /// yoldan gedərdi və biri gec-tez digərindən geri qalardı.
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    public async Task LogoutAsync()
+    {
+        var sessions = _sp.GetService<ISessionLifecycle>();
+        if (sessions is null)
+        {
+            // Sessiya servisi yoxdursa (test qoşqusu) çıxış YENƏ baş verməlidir:
+            // paylaşılan kompüterdə hesabı açıq qoymaq ən pis nəticədir.
+            _actor.SignOut();
+            _sp.GetService<INavigationService>()?.NavigateTo("login");
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            await sessions.EndAsync(SessionEndReason.UserSignOut).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            // Sessiya nizamlı bağlanmasa belə istifadəçi çıxarılır.
+            _log.LogWarning(ex, "MYDAY_LOGOUT_FAILED emp={Emp}", _actor.ActorId);
+            _actor.SignOut();
+            _sp.GetService<INavigationService>()?.NavigateTo("login");
+        }
+        finally { IsBusy = false; }
+    }
 
     private async Task RunBreakStepAsync(bool isStart)
     {

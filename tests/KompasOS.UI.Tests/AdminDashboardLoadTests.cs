@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -128,7 +128,7 @@ public class AdminDashboardLoadTests
         public Fixture()
         {
             ViewModel = new AdminDashboardViewModel(
-                Db, Directory, new FakeActor(), new NoopKioskLauncher(),
+                Db, Directory, new FakeActor(),
                 NullLogger<AdminDashboardViewModel>.Instance);
         }
     }
@@ -157,11 +157,6 @@ public class AdminDashboardLoadTests
                 new EmployeeSummary(Guid.NewGuid(), "Test İşçi", SystemRole.Seller, "Satıcı", null),
             });
         }
-    }
-
-    private sealed class NoopKioskLauncher : IKioskLauncher
-    {
-        public void StartKiosk() { }
     }
 
     private sealed class FakeActor : ICurrentActorContext

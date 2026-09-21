@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Auth;
@@ -61,18 +61,48 @@ public sealed class SupabaseLeaveQuotaReader : TenantScopedRepositoryBase, ILeav
             last_used_at = EXCLUDED.last_used_at";
 
     /// <summary>
-    /// Ayın istifadə cəmi. <c>total_minutes</c> YALNIZ tamamlanmış (qayıdışı təsdiqlənmiş)
-    /// sətirlərdə doludur — açıq icazə hələ «istifadə olunmuş» sayılmır, çünki müddəti
-    /// məlum deyil. <c>COALESCE</c> boş ayda 0 verir.
+    /// Ayın ŞƏXSİ İCAZƏ cəmi. <c>total_minutes</c> YALNIZ tamamlanmış (qayıdışı
+    /// təsdiqlənmiş) sətirlərdə doludur — açıq icazə hələ «istifadə olunmuş» sayılmır,
+    /// çünki müddəti məlum deyil. <c>COALESCE</c> boş ayda 0 verir.
+    ///
+    /// <para>
+    /// <b>NAHAR VƏ ÇAY FASİLƏSİ BU CƏMƏ DAXİL DEYİL — iki ayrı məntiqdir.</b>
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> sorğuda növ süzgəci YOX idi, yəni hər fasilə aylıq şəxsi icazə
+    /// həddinə (<c>MONTHLY_LEAVE_MINUTES_LIMIT</c> = 240 dəq = 4 saat) yazılırdı. Bir
+    /// nahar 60 dəqiqədir və ayda ~22 iş günü var: yalnız naharlar ~1320 dəqiqə edir.
+    /// Nəticədə 4 saatlıq hədd ayın İKİNCİ günündə dolurdu və işçi bundan sonra hər
+    /// fasilədə «aylıq hədd aşıldı» xəbərdarlığı alırdı — hədd faktiki olaraq mənasız idi.
+    /// </para>
+    ///
+    /// <para>
+    /// İki qayda AYRIDIR və ayrı qalmalıdır:
+    /// <list type="bullet">
+    ///   <item><b>Aylıq 4 saat</b> — şəxsi icazə (işdən şəxsi səbəblə çıxmaq).</item>
+    ///   <item><b>Günlük nahar/çay</b> — öz müddəti, öz gündəlik sayı, öz soyuması
+    ///         (<c>LUNCH_*</c> / <c>TEA_*</c> açarları). Şəxsi icazə hesabına yazılmır.</item>
+    /// </list>
+    /// </para>
+    ///
+    /// <para>
+    /// Süzgəc <c>leave_types.break_kind IS NULL</c> üzərindədir — həmin sütun kod tərəfdə
+    /// də növün YEGANƏ mənbəyidir (<c>BreakKindExtensions.FromDbLabel</c>), yəni iki qat
+    /// eyni faktı oxuyur. <c>LEFT JOIN</c>: növü silinmiş köhnə sətir şəxsi icazə sayılır
+    /// (fail-closed — hədd işləməyə davam edir).
+    /// </para>
     /// </summary>
     public const string SelectMonthlyUsedSql = @"
-        SELECT COALESCE(SUM(total_minutes), 0)::int
-          FROM kompasos.leave_requests
-         WHERE tenant_id = @tenantId
-           AND employee_id = @employeeId
-           AND total_minutes IS NOT NULL
-           AND requested_time >= @monthStart
-           AND requested_time <  @monthEnd";
+        SELECT COALESCE(SUM(r.total_minutes), 0)::int
+          FROM kompasos.leave_requests r
+          LEFT JOIN kompasos.leave_types t ON t.id = r.leave_type_id
+         WHERE r.tenant_id = @tenantId
+           AND r.employee_id = @employeeId
+           AND r.total_minutes IS NOT NULL
+           AND t.break_kind IS NULL
+           AND r.requested_time >= @monthStart
+           AND r.requested_time <  @monthEnd";
 
     public const string SelectStoreTimeZoneSql = @"
         SELECT timezone FROM kompasos.stores

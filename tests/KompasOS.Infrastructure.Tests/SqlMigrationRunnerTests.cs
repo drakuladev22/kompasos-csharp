@@ -154,6 +154,9 @@ public class SqlMigrationRunnerTests
                 // Girisde uz qapisi acari. Eyni sebeb: 013 ve 017 ceksumludur, yeni
                 // acar yalniz yeni fayl ile bazaya cata bilir.
                 "018-face-gate-on-login.sql",
+                // Nahar/çay fasiləsini şəxsi icazədən ayırır (`leave_types.break_kind`).
+                // 016-dan SONRA: yenilədiyi sətirləri məhz 016 yaradır.
+                "019-break-kind-separation.sql",
             },
             names);
 

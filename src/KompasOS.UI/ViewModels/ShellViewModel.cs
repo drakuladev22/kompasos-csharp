@@ -327,7 +327,12 @@ public partial class ShellViewModel : ObservableObject
         NavItems.Add(new NavItem("profile", "Profil", "AccountBoxOutline"));
         // «Mənim günüm» — hər işçiyə açıqdır (öz fasiləsi, icazəsi, cəriməsi, xalı).
         // Profil ilə yanaşı durur: ikisi də «mən» bölməsidir, qrupsuzdur.
-        NavItems.Add(new NavItem("my-day", "Mənim günüm", "CalendarTodayOutline"));
+        // «Mənim günüm» ADI DƏYİŞDİ (2026-09-21, sahibin qeydi). Həmin ad bölmənin nə
+        // olduğunu demirdi — gündəlik təqvim kimi oxunurdu, halbuki burada cərimə, xal,
+        // məzuniyyət, növbə, filial köçürməsi və fasilə var. «Şəxsi kabinet» AR HR/dövlət
+        // sistemlərində işçinin öz-xidmət bölməsinin standart adıdır, yəni istifadəçi onu
+        // izahsız tanıyır.
+        NavItems.Add(new NavItem("my-day", "Şəxsi kabinet", "AccountCircleOutline"));
 
         // HR/Users bölməsi
         //

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -43,7 +43,7 @@ public class PermissionGateVisibilityTests
 {
     /// <summary>
     /// Xassə gövdəsində bunlardan biri varsa — bu, İCAZƏ qapısıdır.
-    /// <c>ActorRole</c> də daxildir: rol müqayisəsi (<c>CanStartKiosk</c>) eyni sinifdir.
+    /// <c>ActorRole</c> də daxildir: rol müqayisəsi icazə yoxlaması ilə eyni sinifdir.
     /// </summary>
     private static readonly string[] PermissionMarkers =
     {
@@ -92,7 +92,8 @@ public class PermissionGateVisibilityTests
     /// keçirərdi, amma icazəsiz istifadəçiyə düyməni İŞLƏK verərdi.
     /// </summary>
     [Theory]
-    [InlineData("Admin/AdminDashboardView.xaml", "CanStartKiosk")]
+    // «Kiosk-ı başlat» düyməsi 2026-09-21-də GÖTÜRÜLDÜ (kiosk anlayışı ləğv olundu),
+    // ona görə sətir də silindi — qapısı olmayan xassəni yoxlamaq mənasızdır.
     [InlineData("Catalog/CatalogManagementView.xaml", "CanEditWorkModes")]
     [InlineData("Catalog/CatalogManagementView.xaml", "CanEditFineTypes")]
     [InlineData("Catalog/CatalogManagementView.xaml", "CanEditLeaveTypes")]
