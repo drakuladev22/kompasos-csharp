@@ -2,8 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
-        SizeToContent="Height"
-        Width="560"
+        SizeToContent="WidthAndHeight"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -18,11 +17,25 @@
       kontrastı ZƏMANƏTLƏ verir; bu, dizayn güzəşti deyil, oxunaqlılıq tələbidir
       (xəta mesajı görünməyəcəksə dialoqun mənası yoxdur).
     -->
-    <Grid>
-        <!-- Scrim: arxa fonu qaraldır. Klik BAĞLAMIR — səhv mesajını təsadüfən
-             kənara klikləyib bağlamaq onu oxunmamış itirmək deməkdir. -->
-        <Rectangle Fill="#99000000" />
+    <!--
+      QARA HAŞİYƏ DÜZƏLİŞİ (2026-09-21).
 
+      Burada `<Rectangle Fill="#99000000" />` var idi və məqsədi «arxa fonu qaraltmaq»
+      idi. Lakin o, dialoqun ÖZ pəncərəsinin içindədir, pəncərə isə cəmi 560px enində
+      və məzmun hündürlüyündə idi — yəni scrim proqramı qaralda BİLMİRDİ, sadəcə kartın
+      ətrafında ~20px tünd zolaq çəkirdi. Yanlarda 20px, altda-üstdə demək olar 0:
+      nəticə simmetrik olmayan qara çərçivə idi. Üstəlik `Shadow.Xl` kölgəsinə yer
+      qalmırdı və kölgə kəsilirdi, bu da asimmetriyanı artırırdı.
+
+      İndi: scrim YOXDUR, pəncərə məzmuna görə ÖLÇÜLÜR (`SizeToContent="WidthAndHeight"`)
+      və kartın ətrafında HƏR TƏRƏFDƏN bərabər 28px şəffaf boşluq var — kölgə həmin
+      boşluqda tam açılır.
+
+      Qeyd: həqiqi qaraltma (bütün pəncərəni örtən scrim) dialoqun öz pəncərəsindən
+      mümkün deyil — o, SAHİB pəncərədə overlay tələb edir. Mövcud 20px zolaq həmin
+      işi görmürdü, yalnız görünüşü pozurdu.
+    -->
+    <Grid Margin="28">
         <Border HorizontalAlignment="Center" VerticalAlignment="Center"
                 MaxWidth="520" MinWidth="400"
                 Background="{DynamicResource Bg.Elevated}"
