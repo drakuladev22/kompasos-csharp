@@ -58,6 +58,49 @@ public partial class BulkOperationsViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
+    /// <summary>
+    /// Neçə işçi seçilib — ekranda DAİM görünür.
+    ///
+    /// <para>
+    /// <b>Niyə lazım oldu:</b> operator «İCRA ET» basırdı və heç nə olmurdu. Səbəb
+    /// seçimin BOŞ qalması idi, lakin ekranda bunu göstərən heç nə yox idi — səbəb
+    /// yalnız ən altdakı solğun status sətrinə yazılırdı. İndi say düymənin
+    /// yanındadır: «0 seçilib» yazarsa operator düymənin işləməyəcəyini ƏVVƏLDƏN görür.
+    /// </para>
+    /// </summary>
+    public int SelectedCount => Candidates.Count(c => c.IsSelected);
+
+    /// <summary>«3 / 12 seçilib» — düymənin yanındakı etiket.</summary>
+    public string SelectionSummary => $"{SelectedCount} / {Candidates.Count} seçilib";
+
+    // Əməliyyata UYĞUN olmayan sahələr gizlənir.
+    //
+    // NƏ SINMIŞDI: üç sahə (filial, maaş, vəzifə) EYNİ ANDA görünürdü, əməliyyat
+    // seçimi isə defolt «Filial dəyişikliyi» idi. Operator «Hədəf vəzifə» seçib
+    // «İCRA ET» basanda proqram vəzifəni yox, FİLİALI dəyişməyə çalışırdı — yəni
+    // «seçdiyim şey heç nə etmədi». Doldurulan sahə ilə icra olunan əməliyyat
+    // arasında uyğunsuzluq mümkün olmamalıdır: indi ekranda YALNIZ seçilmiş
+    // əməliyyatın sahəsi var.
+    public bool IsTransfer => SelectedOperation?.Type == BulkOperationType.Transfer;
+    public bool IsSalaryChange => SelectedOperation?.Type == BulkOperationType.SalaryChange;
+    public bool IsRoleChange => SelectedOperation?.Type == BulkOperationType.RoleChange;
+
+    partial void OnSelectedOperationChanged(OperationOption? value) => NotifyOperationFields();
+
+    private void NotifyOperationFields()
+    {
+        OnPropertyChanged(nameof(IsTransfer));
+        OnPropertyChanged(nameof(IsSalaryChange));
+        OnPropertyChanged(nameof(IsRoleChange));
+    }
+
+    /// <summary>Seçim sayğacını yeniləyir — sətir qutucuğu və siyahı dəyişikliyi.</summary>
+    private void RefreshSelectionSummary()
+    {
+        OnPropertyChanged(nameof(SelectedCount));
+        OnPropertyChanged(nameof(SelectionSummary));
+    }
+
     public BulkOperationsViewModel(
         BulkOperationsUseCase bulk,
         IEmployeeDirectory employees,
@@ -71,10 +114,23 @@ public partial class BulkOperationsViewModel : ObservableObject
         _actor = actor ?? throw new ArgumentNullException(nameof(actor));
         _log = log ?? throw new ArgumentNullException(nameof(log));
 
+        // Seçim sayğacı CANLI qalmalıdır: həm siyahı dəyişəndə, həm də sətirdəki
+        // qutucuq işarələnəndə. İkincisi üçün hər sətrə ayrıca abunə lazımdır —
+        // kolleksiya hadisəsi elementə aid xassə dəyişikliyini XƏBƏR VERMİR.
+        Candidates.CollectionChanged += (_, e) =>
+        {
+            foreach (var item in e.OldItems?.Cast<BulkCandidateViewModel>() ?? Enumerable.Empty<BulkCandidateViewModel>())
+                item.PropertyChanged -= OnCandidateChanged;
+            foreach (var item in e.NewItems?.Cast<BulkCandidateViewModel>() ?? Enumerable.Empty<BulkCandidateViewModel>())
+                item.PropertyChanged += OnCandidateChanged;
+            RefreshSelectionSummary();
+        };
+
         Operations.Add(new OperationOption(BulkOperationType.Transfer, "Filial dəyişikliyi"));
         Operations.Add(new OperationOption(BulkOperationType.SalaryChange, "Maaş dəyişikliyi"));
         Operations.Add(new OperationOption(BulkOperationType.RoleChange, "Vəzifə dəyişikliyi"));
         SelectedOperation = Operations[0];
+        NotifyOperationFields();
 
         // Siyahıya yalnız aktordan AŞAĞI pillələr düşür.
         //
@@ -157,16 +213,26 @@ public partial class BulkOperationsViewModel : ObservableObject
     [RelayCommand]
     public async Task ExecuteAsync()
     {
+        // BU İKİ YOL ƏVVƏL SÜKUTLA QAYIDIRDI.
+        //
+        // Metodun qalanı hər rədd səbəbini POPUP ilə deyir, bu iki hal isə yalnız ən
+        // altdakı solğun status sətrini yazırdı. Operator üçün nəticə eynidir: düyməni
+        // basırsan, HEÇ NƏ olmur. İstifadəçinin təkrar bildirdiyi «toplu əməliyyatlar
+        // işləmir» qüsuru məhz bu idi — əməliyyat sınmırdı, seçim boş idi və bunu
+        // deyən heç nə yox idi.
         if (SelectedOperation is not { } operation)
         {
-            StatusMessage = "Əməliyyat növünü seçin.";
+            Refuse("Əməliyyat növünü seçin.");
             return;
         }
 
         var selected = Candidates.Where(c => c.IsSelected).ToList();
         if (selected.Count == 0)
         {
-            StatusMessage = "Ən azı bir işçi seçin.";
+            Refuse(Candidates.Count == 0
+                ? "Seçimə açıq işçi yoxdur — siyahı boşdur."
+                : "Heç bir işçi seçilməyib. Cədvəldəki «Seç» qutucuğunu işarələyin "
+                  + "və ya «HAMISINI SEÇ» düyməsini basın.");
             return;
         }
 
@@ -247,6 +313,21 @@ public partial class BulkOperationsViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Rədd səbəbini HƏM status sətrinə, HƏM də popup-a yazır.
+    ///
+    /// <para>
+    /// Yalnız status sətri kifayət etmir: o, ekranın ən altında, solğun rəngdədir və
+    /// düymə ilə göz arasında yüzlərlə piksel məsafə var — operator onu görmür.
+    /// </para>
+    /// </summary>
+    private void Refuse(string reason)
+    {
+        StatusMessage = reason;
+        KompasDialog.Show(reason, "Toplu əməliyyat",
+            MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    /// <summary>
     /// Sətirləri qurur. <b>Validasiya BURADA, göndərişdən ƏVVƏL</b>: yarımçıq giriş ilə
     /// 50 sətir göndərsəydik, hamısı «uğursuz» qayıdar və operator səbəbi sətir-sətir
     /// oxumalı olardı.
@@ -322,6 +403,7 @@ public partial class BulkOperationsViewModel : ObservableObject
     public void SelectAll()
     {
         foreach (var c in Candidates) c.IsSelected = true;
+        RefreshSelectionSummary();
         StatusMessage = $"{Candidates.Count} işçi seçildi.";
     }
 
@@ -329,7 +411,13 @@ public partial class BulkOperationsViewModel : ObservableObject
     public void ClearSelection()
     {
         foreach (var c in Candidates) c.IsSelected = false;
+        RefreshSelectionSummary();
         StatusMessage = "Seçim təmizləndi.";
+    }
+
+    private void OnCandidateChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(BulkCandidateViewModel.IsSelected)) RefreshSelectionSummary();
     }
 
     public sealed record StoreOption(Guid Id, string Name)

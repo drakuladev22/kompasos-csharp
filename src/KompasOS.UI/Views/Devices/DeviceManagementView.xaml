@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Devices.DeviceManagementView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Devices.DeviceManagementView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -115,7 +115,32 @@
                                         Header="Son görünmə" Binding="{Binding LastSeenText}" Width="130" />
                     <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
                                         Header="Blok səbəbi" Binding="{Binding BlockReason}" Width="200" />
-                    <DataGridCheckBoxColumn Header="Yeni iz" Binding="{Binding HasPendingFingerprint}" Width="70" />
+                    <!--
+                      PROQRAMI ÇÖKDÜRƏN SƏTİR (2026-09-21).
+                      ═══════════════════════════════════
+
+                      `DataGridCheckBoxColumn.Binding` defolt olaraq **TwoWay**-dir, çünki
+                      sütun redaktə oluna bilən sayılır. `HasPendingFingerprint` isə
+                      yalnız-oxu xassədir (`{ get; }`). WPF bunu layout zamanı görür və
+                      `InvalidOperationException` atır — hadisə render mesaj döngəsindən
+                      gəldiyi üçün tutulmur və PROSES ÖLÜR:
+
+                        «A TwoWay or OneWayToSource binding cannot work on the read-only
+                         property HasPendingFingerprint»
+
+                      Niyə indiyə qədər görünmürdü: sütun yalnız SƏTİR OLANDA bağlanır.
+                      Reyestr boş olduğu müddətdə ekran normal açılırdı; bazada ilk cihaz
+                      yarananda isə ekran hər açılışda çökürdü.
+
+                      Sahə vəziyyət göstəricisidir, keçid deyil — ona görə `IsReadOnly`
+                      və açıq `Mode=OneWay`. İkisi də yazılır: `IsReadOnly` istifadəçinin
+                      redaktəsini bağlayır, `Mode=OneWay` isə bağlantının ÖZÜNÜ — biri
+                      digərini əvəz etmir.
+                    -->
+                    <DataGridCheckBoxColumn Header="Yeni iz"
+                                            Binding="{Binding HasPendingFingerprint, Mode=OneWay}"
+                                            IsReadOnly="True"
+                                            Width="70" />
                 </DataGrid.Columns>
             </DataGrid>
         </materialDesign:Card>

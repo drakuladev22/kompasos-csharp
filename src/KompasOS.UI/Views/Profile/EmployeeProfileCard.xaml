@@ -1,0 +1,215 @@
+﻿<UserControl x:Class="KompasOS.UI.Views.Profile.EmployeeProfileCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:vm="clr-namespace:KompasOS.UI.ViewModels.Profile"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:EmployeeProfileViewModel}"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
+    <!--
+      İŞÇİ PROFİLİNİN GÖVDƏSİ — kimlik zolağı + iki sütun.
+      ────────────────────────────────────────────────
+
+      Eyni gövdə İKİ yerdə görünür: «Profil» ekranında (öz profili) və «İşçilər»
+      siyahısının sağ panelində (başqasının profili). İki nüsxə saxlasaydıq birini
+      yeniləyib digərini unutmaq qaçılmaz olardı — yeni sahə əlavə edilən kimi
+      panellərdən biri köhnəlməyə başlayardı.
+
+      <c>DataContext</c> VERİLMİR — valideyndən miras alınır
+      (<c>EmployeeProfileViewModel</c>), çünki hər iki işlədici onsuz da eyni nüsxəni
+      idarə edir.
+    -->
+    <StackPanel>
+            <!-- ══════════ KİMLİK ZOLAĞI ══════════
+                 Şəkil, ad, vəzifə və status BİR sətirdə. Əvvəl şəkil ayrı kartda,
+                 ad ayrı kartda idi — eyni şəxsin kimliyi iki qutuya bölünmüşdü. -->
+            <Border Background="{DynamicResource Bg.Card}"
+                    BorderBrush="{DynamicResource Border.Card}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource Radius.Cell}"
+                    Padding="20">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Şəkil -->
+                    <StackPanel Grid.Column="0" Margin="0,0,20,0">
+                        <Border Width="88" Height="88"
+                                CornerRadius="{StaticResource Radius.Pill}"
+                                Background="{DynamicResource Bg.Surface}"
+                                BorderBrush="{DynamicResource Border.Card}"
+                                BorderThickness="1"
+                                ClipToBounds="True">
+                            <Grid>
+                                <materialDesign:PackIcon Kind="AccountCircleOutline"
+                                                         Width="60" Height="60"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         Foreground="{DynamicResource Text.Secondary}"
+                                                         Visibility="{Binding HasPhotoPreview, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                                <Image Source="{Binding PhotoPreview}"
+                                       Stretch="UniformToFill"
+                                       Visibility="{Binding HasPhotoPreview, Converter={StaticResource BoolToVisibility}}" />
+                            </Grid>
+                        </Border>
+                        <Button Style="{StaticResource Button.Ghost}"
+                                Margin="0,8,0,0"
+                                Padding="6,2"
+                                HorizontalAlignment="Center"
+                                Command="{Binding ChangePhotoCommand}"
+                                Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="Şəkli dəyiş" FontSize="{StaticResource Font.Size.Xs}" />
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Ad + vəzifə -->
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding FullName, TargetNullValue='İşçi seçilməyib'}"
+                                       FontSize="24" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       VerticalAlignment="Center" />
+                            <Border Padding="8,3"
+                                    CornerRadius="{StaticResource Radius.Pill}"
+                                    Background="{DynamicResource State.Info}"
+                                    Margin="12,2,0,0"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Öz profiliniz"
+                                           Foreground="{DynamicResource Text.OnSolid}"
+                                           FontSize="{StaticResource Font.Size.Xs}"
+                                           FontWeight="SemiBold" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding RoleNameAz, TargetNullValue='—'}"
+                                   FontSize="{StaticResource Font.Size.Md}"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   Margin="0,4,0,0" />
+                    </StackPanel>
+
+                    <!-- Status — kimliyin bir hissəsidir, ayrıca kart tələb etmir. -->
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <TextBlock Text="Status"
+                                   Style="{StaticResource Text.SectionLabel}"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   HorizontalAlignment="Right" />
+                        <TextBlock Text="{Binding StatusText, TargetNullValue='—'}"
+                                   FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   HorizontalAlignment="Right"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- ══════════ İKİ SÜTUN ══════════ -->
+            <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- ───── Şəxsi məlumat ───── -->
+                <Border Grid.Column="0"
+                        Background="{DynamicResource Bg.Card}"
+                        BorderBrush="{DynamicResource Border.Card}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource Radius.Cell}"
+                        Padding="20"
+                        VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="Şəxsi məlumat"
+                                   Style="{StaticResource Text.CardTitle}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,0,0,16" />
+
+                        <!-- Kart HEÇ VAXT boş qalmır: doğum tarixi və e-poçt icazəyə
+                             bağlıdır, ikisi də gizlənəndə istifadəçi kartın niyə boş
+                             olduğunu bilməlidir (yüklənmə xətası ilə qarışmasın). -->
+                        <TextBlock Text="Bu profildə sizə açıq şəxsi məlumat yoxdur."
+                                   Style="{StaticResource Text.Caption}"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding HasPersonalDetails, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+
+                        <StackPanel Visibility="{Binding CanSeeDateOfBirth, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="Doğum tarixi" Style="{StaticResource Text.SectionLabel}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="{Binding DateOfBirthText, TargetNullValue='—'}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       Margin="0,2,0,16" />
+                        </StackPanel>
+
+                        <!--
+                            REDAKTƏ OLUNAN YEGANƏ SAHƏ və yalnız ÖZ profilində.
+                            Ad, mağaza və vəzifə qəsdən redaktə olunmur: işçi özünü
+                            adlandıra bilsəydi audit izindəki ad dəyişər, mağazanı özü
+                            dəyişsəydi bütün StoreScope süzgəcləri (cərimə, tabel,
+                            hesabat) sürüşərdi. Onlar HR/Admin qərarıdır — «İstifadəçi
+                            İdarəetməsi» ekranındadır.
+                        -->
+                        <StackPanel Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="Bildiriş e-poçtu" Style="{StaticResource Text.SectionLabel}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBox Text="{Binding NotificationEmail, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     materialDesign:HintAssist.Hint="ad@sirket.az"
+                                     Margin="0,4,0,0" />
+                            <TextBlock Text="Aylıq hesabat və bildirişlər bu ünvana göndərilir."
+                                       Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Secondary}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,4,0,0" />
+                            <Button Content="Yadda saxla"
+                                    Style="{StaticResource Button.Secondary}"
+                                    Command="{Binding SaveContactCommand}"
+                                    HorizontalAlignment="Left"
+                                    Margin="0,12,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ───── İş məlumatı ───── -->
+                <Border Grid.Column="2"
+                        Background="{DynamicResource Bg.Card}"
+                        BorderBrush="{DynamicResource Border.Card}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource Radius.Cell}"
+                        Padding="20"
+                        VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="İş məlumatı"
+                                   Style="{StaticResource Text.CardTitle}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,0,0,16" />
+
+                        <TextBlock Text="Vəzifə" Style="{StaticResource Text.SectionLabel}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBlock Text="{Binding RoleNameAz, TargetNullValue='—'}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,2,0,16" />
+
+                        <TextBlock Text="Mağaza" Style="{StaticResource Text.SectionLabel}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <!-- Monospace ÇIXARILDI: sahə artıq filialın ADIDIR, GUID deyil. -->
+                        <TextBlock Text="{Binding StoreText, TargetNullValue='—'}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,2,0,16" />
+
+                        <TextBlock Text="İşə başlama" Style="{StaticResource Text.SectionLabel}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBlock Text="{Binding HireDateText, TargetNullValue='—'}"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+    </StackPanel>
+</UserControl>

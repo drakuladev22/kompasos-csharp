@@ -34,18 +34,12 @@ namespace KompasOS.UI.ViewModels.Profile;
 /// </summary>
 public partial class EmployeeProfileViewModel : ObservableObject
 {
-    private readonly IEmployeeDirectory _directory;
     private readonly IBenchmarkMetricProvider _stores;
     private readonly IEmployeeRepository _repo;
     private readonly EmployeeProfileUseCase _profile;
     private readonly UserManagementUseCase _users;
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<EmployeeProfileViewModel> _log;
-
-    public ObservableCollection<EmployeeChoice> Candidates { get; } = new();
-
-    /// <summary>Y-18 — namizəd siyahısının nəsil sayğacı.</summary>
-    private readonly LoadGeneration _candidateLoads = new();
 
     /// <summary>
     /// Y-18 — PROFİL yükləməsi. Burada köhnəlmiş nəticə ən ağır formadadır: ekranda bir
@@ -64,17 +58,6 @@ public partial class EmployeeProfileViewModel : ObservableObject
     [ObservableProperty] private string? _photoUrl;
     [ObservableProperty] private BitmapImage? _photoPreview;
     [ObservableProperty] private bool _hasPhotoPreview;
-    /// <summary>
-    /// Aktor BAŞQA işçilərin profilinə baxa bilirmi.
-    ///
-    /// <para>
-    /// Yanlışdırsa namizəd siyahısında YALNIZ özü olur və seçici ekranda göstərilmir
-    /// («bölməni görmək = icazəyə malik olmaq»). Əvvəl siyahı şərtsiz dolurdu, yəni adi
-    /// satıcı da bütün şirkətin kadr tərkibini görə və hər kəsin profilini aça bilirdi.
-    /// </para>
-    /// </summary>
-    [ObservableProperty] private bool _canBrowseOthers;
-
     [ObservableProperty] private bool _isSelf;
     [ObservableProperty] private bool _canSeeDateOfBirth;
 
@@ -160,7 +143,6 @@ public partial class EmployeeProfileViewModel : ObservableObject
     }
 
     public EmployeeProfileViewModel(
-        IEmployeeDirectory directory,
         IBenchmarkMetricProvider stores,
         IEmployeeRepository repo,
         EmployeeProfileUseCase profile,
@@ -170,7 +152,6 @@ public partial class EmployeeProfileViewModel : ObservableObject
         ISystemLimits? limits = null)
     {
         _limits = limits;
-        _directory = directory;
         _stores = stores;
         _repo = repo;
         _profile = profile;
@@ -206,61 +187,42 @@ public partial class EmployeeProfileViewModel : ObservableObject
         }
     }
 
-    public async Task LoadAsync()
+    /// <summary>
+    /// Ekran açılanda ÖZ profilini yükləyir.
+    ///
+    /// <para>
+    /// <b>2026-09-21 — açılan siyahı GÖTÜRÜLDÜ.</b> Bu metod əvvəl bütün aktiv işçiləri
+    /// oxuyub <c>ComboBox</c>-a doldururdu. 100–150 nəfərlik şirkətdə həmin siyahıdan
+    /// adam tapmaq praktikada mümkün deyildi — nə axtarış, nə vəzifə/mağaza süzgəci,
+    /// nə də kimin kim olduğunu ayırd edən sütun vardı; üstəlik ekran açılan kimi
+    /// lazımsız kataloq sorğusu gedirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// İndi başqasının profili «İşçilər» siyahısından açılır: orada axtarış, süzgəclər və
+    /// sütunlar onsuz da var, sətrə basanda sağdan detal paneli açılır
+    /// (<c>EmployeesListViewModel.ShowProfileFor</c>). Bu ekran isə yalnız ÖZ profilidir.
+    /// </para>
+    /// </summary>
+    public Task LoadAsync()
     {
-        var load = _candidateLoads.Begin();
-        try
-        {
-            IsBusy = true;
-
-            // ── KİMİN PROFİLİNƏ BAXA BİLİR — İCAZƏ QAPISI ──
-            //
-            // NƏ SINMIŞDI: siyahı `ListActiveAsync` ilə ŞƏRTSİZ dolurdu, yəni adi satıcı da
-            // açılan siyahıdan İSTƏNİLƏN işçini seçib onun profilini (ad, mağaza, vəzifə,
-            // işə qəbul tarixi, foto, bildiriş e-poçtu) aça bilirdi. Bəzi SAHƏLƏR qorunurdu
-            // (`CanSeeDateOfBirth`), lakin SİYAHININ ÖZÜ və əsas profil hamıya açıq idi —
-            // yəni bütün şirkətin kadr tərkibi hər işçiyə görünürdü.
-            //
-            // CLAUDE.md §0: «bölməni görmək = icazəyə malik olmaq». Seçici sönük də
-            // göstərilmir — icazə yoxdursa siyahıda YALNIZ özü olur.
-            CanBrowseOthers = _actor.HasPermission(Permission.CanManageEmployees)
-                           || _actor.HasPermission(Permission.CanViewEmployeeReports);
-
-            StatusMessage = "Namizədlər yüklənir…";
-
-            var list = CanBrowseOthers
-                ? await _directory.ListActiveAsync(_actor.CurrentScope)
-                : Array.Empty<Core.Interfaces.EmployeeSummary>();
-
-            // Y-18: şirkət keçidi/təkrar naviqasiya zamanı iki yükləmə üst-üstə düşə bilər;
-            // siyahını yalnız sonuncusu doldurur (əks halda dublikat namizədlər).
-            if (load.IsStale) return;
-
-            Candidates.Clear();
-
-            if (CanBrowseOthers)
-            {
-                foreach (var s in list.OrderBy(s => s.FullName))
-                    Candidates.Add(new EmployeeChoice(s.Id, s.FullName));
-            }
-            else
-            {
-                // Yalnız özü. Ad kataloqdan gəlmir (onu oxumaq icazəsi yoxdur) — sonrakı
-                // `LoadProfileAsync` onsuz da öz profilini yükləyib düzgün adı göstərir.
-                Candidates.Add(new EmployeeChoice(_actor.ActorId, "Mənim profilim"));
-            }
-
-            // Defolt: aktoru özünü seç (əgər siyahıda varsa).
-            Selected = Candidates.FirstOrDefault(c => c.Id == _actor.ActorId) ?? Candidates.FirstOrDefault();
-            StatusMessage = CanBrowseOthers ? $"{Candidates.Count} işçi." : "Öz profiliniz.";
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning(ex, "Namizədlər yüklənmədi");
-            if (!load.IsStale) StatusMessage = "Xəta: log-a baxın.";
-        }
-        finally { if (!load.IsStale) IsBusy = false; }
+        // Ad burada məlum deyil (kataloq oxunmur) — `LoadProfileAsync` onsuz da düzgün
+        // adı profil görünüşündən götürüb `FullName`-ə yazır.
+        Selected = new EmployeeChoice(_actor.ActorId, "Mənim profilim");
+        return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Paneldə BAŞQA işçini göstərir — «İşçilər» siyahısındakı sətirdən çağırılır.
+    ///
+    /// <para>
+    /// İcazə qapısı BURADA deyil: həqiqi yoxlama <see cref="EmployeeProfileUseCase.BuildViewAsync"/>-dədir
+    /// və rədd halında ekran «İcazə yoxdur» yazır. Burada təkrar yoxlamaq qapını
+    /// gücləndirmir, yalnız eyni qaydanın ikinci (və köhnələ bilən) nüsxəsini yaradardı.
+    /// </para>
+    /// </summary>
+    public void ShowEmployee(Guid employeeId, string fullName)
+        => Selected = new EmployeeChoice(employeeId, fullName);
 
     partial void OnSelectedChanged(EmployeeChoice? value) => _ = LoadProfileAsync();
 

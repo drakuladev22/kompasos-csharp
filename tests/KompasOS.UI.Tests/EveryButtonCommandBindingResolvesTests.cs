@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -154,19 +154,45 @@ public sealed class EveryButtonCommandBindingResolvesTests
         assembly.GetTypes().Any(t => HasCommand(t, name));
 
     /// <summary>
-    /// ViewModel-i code-behind-dan tapır: <c>public XView(XViewModel vm)</c>.
-    /// <c>DataContext = vm</c> naxışı bütün ekranlarda eynidir (bax CLAUDE.md §6).
+    /// ViewModel-i İKİ yoldan tapır:
+    /// <list type="number">
+    ///   <item>code-behind konstruktoru — <c>public XView(XViewModel vm)</c>;</item>
+    ///   <item>XAML-dəki <c>d:DataContext="{d:DesignInstance Type=vm:XViewModel}"</c>.</item>
+    /// </list>
+    ///
+    /// <para>
+    /// <b>Niyə ikinci yol lazım oldu:</b> DataContext-i VALİDEYNDƏN miras alan fəsil
+    /// nəzarətləri (məs. <c>EmployeeProfileCard</c> — eyni gövdə həm «Profil» ekranında,
+    /// həm «İşçilər» siyahısının sağ panelində işlənir) parametrsiz konstruktora
+    /// məcburdur: XAML onları <c>&lt;profile:EmployeeProfileCard /&gt;</c> kimi qurur.
+    /// Onlara süni VM parametri əlavə etsəydik, həmin parametr HEÇ VAXT işlənməyən
+    /// ölü kod olardı. <c>d:DesignInstance</c> isə WPF-in öz standart elanıdır: həm
+    /// dizayner IntelliSense-i verir, həm də bu testə gözlənilən tipi bildirir.
+    /// </para>
     /// </summary>
     private static Type? ResolvePageViewModel(string xamlPath, Assembly uiAssembly)
     {
         var codeBehind = xamlPath + ".cs";
-        if (!File.Exists(codeBehind)) return null;
+        if (File.Exists(codeBehind))
+        {
+            var src = File.ReadAllText(codeBehind, Encoding.UTF8);
+            var ctor = Regex.Match(src, @"public\s+\w+\s*\(\s*(?<vm>[A-Za-z0-9_.]*ViewModel)\s+\w+");
+            if (ctor.Success && Lookup(uiAssembly, ctor.Groups["vm"].Value) is { } fromCtor)
+                return fromCtor;
+        }
 
-        var src = File.ReadAllText(codeBehind, Encoding.UTF8);
-        var m = Regex.Match(src, @"public\s+\w+\s*\(\s*(?<vm>[A-Za-z0-9_.]*ViewModel)\s+\w+");
-        if (!m.Success) return null;
+        var xaml = File.ReadAllText(xamlPath, Encoding.UTF8);
+        var design = Regex.Match(
+            xaml,
+            @"d:DataContext\s*=\s*""\{\s*d:DesignInstance\s+(?:Type\s*=\s*)?(?<vm>[A-Za-z0-9_.:]*ViewModel)");
 
-        var simple = m.Groups["vm"].Value.Split('.').Last();
+        return design.Success ? Lookup(uiAssembly, design.Groups["vm"].Value) : null;
+    }
+
+    /// <summary>XAML prefiksi (<c>vm:</c>) və ad məkanı atılır — yalnız sadə ad qalır.</summary>
+    private static Type? Lookup(Assembly uiAssembly, string raw)
+    {
+        var simple = raw.Split(':').Last().Split('.').Last();
         return uiAssembly.GetTypes().FirstOrDefault(t => t.Name == simple);
     }
 

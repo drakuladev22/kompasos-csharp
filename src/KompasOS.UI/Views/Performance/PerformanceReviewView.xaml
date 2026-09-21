@@ -1,7 +1,8 @@
-<UserControl x:Class="KompasOS.UI.Views.Performance.PerformanceReviewView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Performance.PerformanceReviewView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:ctl="clr-namespace:KompasOS.UI.Controls"
              Background="{DynamicResource Bg.Content}">
     <Grid Margin="{StaticResource Padding.Md}">
         <Grid.RowDefinitions>
@@ -79,10 +80,25 @@
                                         <TextBlock Text="{Binding LabelAz}" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource Text.Primary}"
                                                    TextWrapping="Wrap" />
+                                        <!--
+                                          YALNIZ 1–5. Ǝvvəl bu sərbəst mətn xanası idi: «9»,
+                                          «-3», «abc» yazıla bilirdi. Rəqəm olmayan dəyər WPF
+                                          bağlantısında SÜKUTLA uğursuz olur — xana yazılanı
+                                          göstərir, model isə köhnə dəyərdə qalır. Aralıqdan kənar
+                                          rəqəm isə göndərişdə süzülüb atılırdı.
+
+                                          Hədd domendən gəlir: <c>PerformanceReview.KpiScoreMin/Max</c>.
+                                          Bu qat yalnız erqonomikadır — əsl qəbul qapısı orada qalır.
+                                        -->
                                         <TextBox Grid.Column="1"
                                                  Style="{StaticResource MaterialDesignOutlinedTextBox}"
                                                  materialDesign:HintAssist.Hint="1–5"
-                                                 Text="{Binding Score, UpdateSourceTrigger=PropertyChanged}" />
+                                                 MaxLength="1"
+                                                 ctl:NumericRangeInput.Min="1"
+                                                 ctl:NumericRangeInput.Max="5"
+                                                 Text="{Binding Score, Mode=TwoWay,
+                                                        Converter={StaticResource ZeroToEmpty},
+                                                        UpdateSourceTrigger=PropertyChanged}" />
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>

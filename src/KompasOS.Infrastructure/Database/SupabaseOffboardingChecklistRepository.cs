@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -132,7 +132,12 @@ public sealed class SupabaseOffboardingChecklistRepository
 
         await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
-            @"SELECT c.id, c.employee_id, c.status, c.created_at, c.completed_at,
+            // Ad BURADA həll olunur: `employees` ilə LEFT JOIN `is_active`-ə BAXMIR.
+            // Ekran adı əvvəl `ListActiveAsync`-dən götürürdü və deaktiv işçi — yəni
+            // offboarding-in bütün subyektləri — adsız qalırdı.
+            @"SELECT c.id, c.employee_id,
+                     COALESCE(NULLIF(TRIM(CONCAT_WS(' ', e.first_name, e.last_name)), ''), '—'),
+                     c.status, c.created_at, c.completed_at,
                      (SELECT count(*) FROM kompasos.employee_offboarding_checklist_items i
                        WHERE i.checklist_id = c.id),
                      (SELECT count(*) FROM kompasos.employee_offboarding_checklist_items i
@@ -140,6 +145,7 @@ public sealed class SupabaseOffboardingChecklistRepository
                      (SELECT count(*) FROM kompasos.employee_offboarding_checklist_items i
                        WHERE i.checklist_id = c.id AND i.is_blocking AND i.passed IS DISTINCT FROM true)
                 FROM kompasos.employee_offboarding_checklists c
+                LEFT JOIN kompasos.employees e ON e.id = c.employee_id
                WHERE (@t::uuid IS NULL OR c.tenant_id = @t)
                  AND (@all = true OR c.status = 'IN_PROGRESS')
                ORDER BY c.created_at DESC", session.Connection);
@@ -153,14 +159,74 @@ public sealed class SupabaseOffboardingChecklistRepository
             rows.Add(new OffboardingSummary(
                 ChecklistId: r.GetGuid(0),
                 EmployeeId: r.GetGuid(1),
-                Status: StatusFromDb(r.GetString(2)),
-                CreatedAt: r.GetFieldValue<DateTimeOffset>(3).ToUniversalTime(),
-                CompletedAt: r.IsDBNull(4) ? null : r.GetFieldValue<DateTimeOffset>(4).ToUniversalTime(),
-                TotalItems: (int)r.GetInt64(5),
-                UnansweredItems: (int)r.GetInt64(6),
-                OpenBlockingItems: (int)r.GetInt64(7)));
+                EmployeeName: r.GetString(2),
+                Status: StatusFromDb(r.GetString(3)),
+                CreatedAt: r.GetFieldValue<DateTimeOffset>(4).ToUniversalTime(),
+                CompletedAt: r.IsDBNull(5) ? null : r.GetFieldValue<DateTimeOffset>(5).ToUniversalTime(),
+                TotalItems: (int)r.GetInt64(6),
+                UnansweredItems: (int)r.GetInt64(7),
+                OpenBlockingItems: (int)r.GetInt64(8)));
         }
 
+        return rows;
+    }
+
+    /// <summary>
+    /// Deaktiv edilmiş, lakin checklist-i OLMAYAN işçilər.
+    ///
+    /// <para>
+    /// <c>NOT EXISTS</c> hər hansı statusda checklist-i olanı kənarlaşdırır — tamamlanmışı
+    /// da. Yalnız açıq olanları süzsəydik, tamamlanmış proses siyahıda yenidən peyda olar
+    /// və HR ikinci dəfə başlatmağa çalışardı (use-case bunu rədd edərdi, lakin səbəbi
+    /// ekranda görünməzdi).
+    /// </para>
+    ///
+    /// <para>
+    /// Anonimləşdirilmiş sətirlər (<c>data_anonymized_at</c>) siyahıya düşmür: onların adı
+    /// onsuz da silinib və proses geriyə dönməz şəkildə bağlanıb.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<OffboardingCandidate>> ListAwaitingOffboardingAsync(
+        Guid tenantId, CancellationToken ct = default)
+    {
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+        {
+            // Fail-loud: boş siyahı «hamısının prosesi başlayıb» kimi oxunardı.
+            throw new InvalidOperationException(
+                "Postgres bağlantısı yoxdur — işdən çıxmış işçilər siyahısı oxuna bilmir.");
+        }
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT e.id,
+                     COALESCE(NULLIF(TRIM(CONCAT_WS(' ', e.first_name, e.last_name)), ''), '—'),
+                     e.deactivated_at
+                FROM kompasos.employees e
+               WHERE (@t::uuid IS NULL OR e.tenant_id = @t)
+                 AND e.is_active = FALSE
+                 AND e.data_anonymized_at IS NULL
+                 AND NOT EXISTS (
+                       SELECT 1 FROM kompasos.employee_offboarding_checklists c
+                        WHERE c.employee_id = e.id
+                          AND (@t::uuid IS NULL OR c.tenant_id = @t))
+               ORDER BY e.deactivated_at NULLS LAST", session.Connection);
+        AddTenant(cmd, scope);
+
+        var rows = new List<OffboardingCandidate>();
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            rows.Add(new OffboardingCandidate(
+                EmployeeId: r.GetGuid(0),
+                FullName: r.GetString(1),
+                DeactivatedAt: r.IsDBNull(2) ? null : r.GetFieldValue<DateTimeOffset>(2).ToUniversalTime()));
+        }
+
+        _log.LogInformation("OFFBOARDING_AWAITING tenant={Tenant} rows={Rows}", tenantId, rows.Count);
         return rows;
     }
 

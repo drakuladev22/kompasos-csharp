@@ -5,24 +5,32 @@
         xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
         Width="960" Height="680"
         WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="ClearType"
         ResizeMode="CanResize"
         ShowInTaskbar="False"
         Background="{DynamicResource Bg.Content}"
         Foreground="{DynamicResource Text.Primary}"
         Title="Rol icazə matrisi">
     <!--
-        Faza 9 (Group B) — GlassModal-tərzi Border wrapping. F-1 pentest fix
-        code-behind-da qorunub saxlanılır (ex.Message MessageBox-a atılmır).
-        GlassModal komponenti öz scrim-i ilə birlikdə Window modality-si üstünə
-        ikinci scrim yaradardı — o səbəbdən burada Glass.Modal stilli Border
-        tətbiq olunur, GlassModal UserControl-un özü embed edilmir.
+      2026-09-21 — NATİV WINDOWS BAŞLIQ ZOLAĞI GÖTÜRÜLDÜ.
+      ════════════════════════════════════════════════
+
+      Bu pəncərə defolt `WindowStyle` ilə açılırdı, yəni proqramın öz dizaynının
+      ortasında boz Windows çərçivəsi və sistem başlığı görünürdü — qalan bütün
+      dialoqlar artıq proqramdaxili popup formasındadır (sahibin açıq tələbi:
+      «proqram içində popup, əlavə Windows ekranı yox»). İndi başlıq, bağlama
+      düyməsi və sürüklənmə zolağı bizimdir.
+
+      `AllowsTransparency` TƏYİN EDİLMİR (yəni `false`): WPF-də onu açmaq ClearType-ı
+      tamamilə söndürür və mətn boz antialias ilə «yayılmış» görünür. Eyni səbəbdən
+      kənar kölgə (`Shadow.Xl`) və yarımşəffaf `Glass.Modal` qatı da çıxarıldı —
+      onlar şəffaf pəncərə olmadan onsuz da kəsilir, yalnız kənarı bulanıq göstərirdi.
     -->
-    <Grid Margin="16">
-        <Border Effect="{DynamicResource Shadow.Xl}">
-            <Border Style="{DynamicResource Glass.Modal}" />
-        </Border>
+    <Grid>
         <Grid Margin="{StaticResource Padding.Md}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -31,11 +39,29 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <!--
+              Öz başlıq zolağı. `MouseLeftButtonDown` ilə sürüklənir, çünki nativ
+              başlıq yoxdur — onsuz pəncərə yerindən tərpədilə bilməzdi.
+            -->
+            <Grid Grid.Row="0" Margin="0,0,0,12" Background="Transparent"
+                  MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <TextBlock x:Name="TitleText"
+                           Grid.Column="0"
                            Style="{StaticResource Text.PageTitle}"
+                           VerticalAlignment="Center"
                            Foreground="{DynamicResource Text.Primary}" />
-            </StackPanel>
+                <Button Grid.Column="1"
+                        Style="{StaticResource Button.Icon.Square}"
+                        Width="32" Height="32"
+                        Click="Close_Click"
+                        ToolTip="Bağla (Esc)">
+                    <materialDesign:PackIcon Kind="Close" Width="18" Height="18" />
+                </Button>
+            </Grid>
 
             <TabControl x:Name="Tabs"
                         Grid.Row="1"

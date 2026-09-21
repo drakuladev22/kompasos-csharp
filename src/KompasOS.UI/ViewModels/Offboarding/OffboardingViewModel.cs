@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -36,16 +36,47 @@ public partial class OffboardingViewModel : ObservableObject
     /// <summary>
     /// Yeni checklist üçün standart bəndlər. <b>Root parametri DEYİL</b>: bunlar prosesin
     /// TƏRİFİDİR (avadanlıq → hesablaşma → müsahibə) və <c>checklist_item_templates</c>
-    /// cədvəli doldurulanda oradan gələcək. Hazırda şablon cədvəli boşdur, ona görə minimal
+    /// cədvəli doldurulanda oradan gələcək. Hazırda şablon cədvəli boşdur, ona görə
     /// standart dəst kodda saxlanılır — boş checklist yaratmaq prosesi mənasız edərdi.
+    ///
+    /// <para>
+    /// <b>2026-09-21 — dəst genişləndirildi.</b> Əvvəlki beş bənd pərakəndə şəbəkəsi üçün
+    /// natamam idi; aşağıdakılar ƏLAVƏ olundu və niyəsi yazıldı:
+    /// </para>
+    /// <list type="bullet">
+    ///   <item><b>Sistem girişi bağlandı</b> — ən kritik bənd və əvvəl ÜMUMİYYƏTLƏ yox idi.
+    ///         İşdən çıxmış işçinin hesabı, PIN-i və 1C/POS girişi açıq qalırsa, avadanlıq
+    ///         geri alınsa belə şəbəkəyə giriş davam edir. Bloklayıcıdır.</item>
+    ///   <item><b>Maddi məsuliyyət təhvili</b> — kassir/satıcı üçün ən böyük maliyyə riski.
+    ///         İnventarizasiya aparılmadan proses bağlanarsa, kəsir sonradan «kimsəsiz»
+    ///         qalır. Bloklayıcıdır.</item>
+    ///   <item><b>İstifadə olunmamış məzuniyyət kompensasiyası</b> — AR Əmək Məcəlləsi
+    ///         üzrə xitam zamanı ödənilməli məbləğdir; «son əməkhaqqı» bəndi onu əhatə
+    ///         etmir, çünki ayrıca hesablanır. Bloklayıcıdır.</item>
+    ///   <item><b>Xitam əmri və arayış təhvil verildi</b> — sənəd öhdəliyi. Bloklayıcı
+    ///         DEYİL: sənədin işçiyə çatdırılması bəzən poçtla, günlər sonra baş verir və
+    ///         bu, avadanlıq/hesablaşma prosesini gözlətməməlidir.</item>
+    /// </list>
+    ///
+    /// <para>
+    /// <b>Bloklayıcı seçimi qaydası:</b> pul və ya təhlükəsizlik riski yaradan bənd
+    /// bloklayıcıdır; yalnız sənəd/məlumat xarakterli bənd deyil. Çıxış müsahibəsi
+    /// bloklayıcı deyil — işçi ondan imtina edə bilər və bu, prosesi dayandırmamalıdır.
+    /// </para>
     /// </summary>
     internal static readonly IReadOnlyList<(ChecklistItemCategory Category, string Text, bool Blocking)>
         DefaultTemplate = new[]
         {
+            // Təhlükəsizlik ƏVVƏLDİR: giriş bağlanmayıbsa qalan hər şey ikinci dərəcəlidir.
+            (ChecklistItemCategory.Equipment, "Sistem girişi bağlandı (hesab, PIN, 1C/POS)", true),
             (ChecklistItemCategory.Equipment, "Kassa açarı və kart geri alındı", true),
-            (ChecklistItemCategory.Equipment, "Форма/geyim geri alındı", false),
+            (ChecklistItemCategory.Equipment, "Maddi məsuliyyət təhvil verildi (inventarizasiya)", true),
+            // Əvvəl «Форма/geyim» yazılmışdı — kiril əlifbası Azərbaycan dilli interfeysdə.
+            (ChecklistItemCategory.Equipment, "İş geyimi və şəxsi nişan geri alındı", false),
             (ChecklistItemCategory.Settlement, "Son əməkhaqqı hesablandı", true),
+            (ChecklistItemCategory.Settlement, "İstifadə olunmamış məzuniyyət kompensasiyası ödənildi", true),
             (ChecklistItemCategory.Settlement, "Açıq cərimə/borc bağlandı", true),
+            (ChecklistItemCategory.ExitInterview, "Xitam əmri və arayış təhvil verildi", false),
             (ChecklistItemCategory.ExitInterview, "Çıxış müsahibəsi keçirildi", false),
         };
 
@@ -63,6 +94,13 @@ public partial class OffboardingViewModel : ObservableObject
     [ObservableProperty] private ChecklistItemViewModel? _selectedItem;
     [ObservableProperty] private EmployeeOption? _selectedEmployee;
     [ObservableProperty] private string _itemNote = string.Empty;
+
+    /// <summary>
+    /// «Çıxmış işçilər» siyahısı oxuna bilmədisə səbəb. Ayrıca xassədir, çünki bu xəta
+    /// ƏSAS siyahını bloklamır: mövcud checklist-lər yenə göstərilməlidir. Ümumi
+    /// <see cref="StatusMessage"/>-a yazsaydıq, iki müstəqil nəticə bir-birini silərdi.
+    /// </summary>
+    [ObservableProperty] private string? _candidateLoadError;
     [ObservableProperty] private bool _showCompleted;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
@@ -96,22 +134,29 @@ public partial class OffboardingViewModel : ObservableObject
             IsBusy = true;
             StatusMessage = "Yüklənir…";
 
-            var names = await ResolveNamesAsync(scope).ConfigureAwait(true);
+            // NAMİZƏDLƏR = İŞDƏN ÇIXMIŞ, PROSESİ BAŞLAMAMIŞ İŞÇİLƏR.
+            //
+            // Əvvəl siyahı `IEmployeeDirectory.ListActiveAsync`-dən qurulurdu, yəni
+            // AKTİV işçilərdən. Checklist isə tərifə görə deaktivasiyadan SONRA yaradılır —
+            // nəticədə açılan siyahıda hələ işləyən adamlar vardı, həqiqətən çıxmış adam
+            // isə heç vaxt görünmürdü. Proses özü-özünü inkar edirdi.
+            await LoadCandidatesAsync(scope).ConfigureAwait(true);
 
-            Candidates.Clear();
-            foreach (var kv in names.OrderBy(k => k.Value, StringComparer.CurrentCulture))
-                Candidates.Add(new EmployeeOption(kv.Key, kv.Value));
-            SelectedEmployee ??= Candidates.FirstOrDefault();
-
+            // Ad artıq SORĞUDAN gəlir (`OffboardingSummary.EmployeeName`) — deaktiv işçi
+            // üçün də doğru işləyir.
             var rows = await _repo.ListOpenAsync(scope.TenantId, ShowCompleted).ConfigureAwait(true);
 
             Checklists.Clear();
             foreach (var s in rows)
-                Checklists.Add(new OffboardingRowViewModel(s, names.TryGetValue(s.EmployeeId, out var n) ? n : "—"));
+                Checklists.Add(new OffboardingRowViewModel(s));
 
+            var blocked = Checklists.Count(c => c.OpenBlockingItems > 0);
             StatusMessage = Checklists.Count == 0
                 ? (ShowCompleted ? "Offboarding qeydi yoxdur." : "Açıq offboarding yoxdur.")
-                : $"{Checklists.Count} checklist — {Checklists.Count(c => c.OpenBlockingItems > 0)}-də bloklayıcı bənd açıqdır.";
+                : $"{Checklists.Count} checklist — {blocked}-də bloklayıcı bənd açıqdır."
+                  + (Candidates.Count > 0
+                      ? $" Prosesi başlamamış {Candidates.Count} çıxmış işçi var."
+                      : string.Empty);
         }
         catch (NotSupportedException)
         {
@@ -125,21 +170,50 @@ public partial class OffboardingViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
-    private async Task<Dictionary<Guid, string>> ResolveNamesAsync(TenantScope scope)
+    /// <summary>
+    /// «İşçi seç» siyahısı — işdən çıxmış, lakin prosesi başlamamış işçilər.
+    ///
+    /// <para>
+    /// Siyahının boş olması YAXŞI xəbərdir: hər çıxmış işçi üçün proses başlayıb. Ona görə
+    /// boşluq xəta kimi göstərilmir, lakin oxu SINSA bu, açıq deyilir — sükutla boş
+    /// siyahı «hamısı qaydasındadır» kimi oxunardı.
+    /// </para>
+    /// </summary>
+    private async Task LoadCandidatesAsync(TenantScope scope)
     {
-        var map = new Dictionary<Guid, string>();
+        var previous = SelectedEmployee?.Id;
+        Candidates.Clear();
+
         try
         {
-            foreach (var e in await _employees.ListActiveAsync(scope).ConfigureAwait(true))
-                map[e.Id] = e.FullName;
+            foreach (var c in await _repo.ListAwaitingOffboardingAsync(scope.TenantId).ConfigureAwait(true))
+                Candidates.Add(new EmployeeOption(c.EmployeeId, DescribeCandidate(c)));
+        }
+        catch (NotSupportedException)
+        {
+            CandidateLoadError = "Bu quraşdırmada «çıxmış işçilər» siyahısı dəstəklənmir.";
+            return;
         }
         catch (Exception ex)
         {
-            // Ad çözülməsə siyahı YENƏ göstərilir — açıq offboarding-i gizlətmək daha pisdir.
-            _log.LogDebug(ex, "OFFBOARDING_NAME_RESOLVE_FAILED");
+            _log.LogWarning(ex, "OFFBOARDING_CANDIDATES_FAILED");
+            CandidateLoadError = UserFacingError.Describe(ex, "Çıxmış işçilər siyahısı oxunmadı");
+            return;
         }
-        return map;
+
+        CandidateLoadError = null;
+        // Seçim saxlanılır: siyahı yeniləndikdən sonra HR-ın işlədiyi ad itməməlidir.
+        SelectedEmployee = Candidates.FirstOrDefault(c => c.Id == previous) ?? Candidates.FirstOrDefault();
     }
+
+    /// <summary>
+    /// «Ad Soyad — 12.03.2026-dan bəri gözləyir». Tarix ada BİTİŞİK göstərilir, çünki HR
+    /// üçün ən vacib sual «kim ən çox gözləyir» sualıdır və siyahı məhz ona görə sıralanıb.
+    /// </summary>
+    private static string DescribeCandidate(OffboardingCandidate c) =>
+        c.DeactivatedAt is { } d
+            ? $"{c.FullName} — {d.LocalDateTime:dd.MM.yyyy} tarixindən"
+            : c.FullName;
 
     /// <summary>Seçilmiş checklist-in bəndlərini yükləyir.</summary>
     [RelayCommand]
@@ -214,6 +288,18 @@ public partial class OffboardingViewModel : ObservableObject
     [RelayCommand]
     public Task MarkFailedAsync() => AnswerAsync(passed: false);
 
+    /// <summary>
+    /// «Keçmədi» cavabı üçün tələb olunan minimum səbəb uzunluğu.
+    ///
+    /// <para>
+    /// <b>Root parametri DEYİL</b> — insan-erqonomikası həddidir, eyni naxış
+    /// <c>AttendanceApprovalUseCase.MinRejectReasonLength</c>-dədir. «Keçmədi» bəndi
+    /// prosesi DAYANDIRIR; səbəbsiz dayanma növbəti gün heç kimin nə edəcəyini bilmədiyi
+    /// bir sətrə çevrilir. Root onu 0-a endirsəydi qayda mənasını itirərdi.
+    /// </para>
+    /// </summary>
+    internal const int MinFailureReasonLength = 10;
+
     private async Task AnswerAsync(bool passed)
     {
         if (SelectedChecklist is not { } row || SelectedItem is not { } item)
@@ -223,6 +309,16 @@ public partial class OffboardingViewModel : ObservableObject
         }
 
         var note = string.IsNullOrWhiteSpace(ItemNote) ? null : ItemNote.Trim();
+
+        // «Keçmədi» = proses dayanır. Səbəb olmadan bu, sabah heç kimin izah edə
+        // bilmədiyi bir sətrə çevrilir — xüsusən bloklayıcı bənddə.
+        if (!passed && (note is null || note.Length < MinFailureReasonLength))
+        {
+            StatusMessage =
+                $"«Keçmədi» üçün səbəb yazın (ən azı {MinFailureReasonLength} simvol) — "
+                + "bənd prosesi dayandırır.";
+            return;
+        }
 
         await RunAsync(
             () => _offboarding.AnswerItemAsync(
@@ -307,10 +403,15 @@ public partial class OffboardingViewModel : ObservableObject
 /// <summary>Siyahının bir sətri — sayğaclarla.</summary>
 public sealed class OffboardingRowViewModel
 {
-    public OffboardingRowViewModel(OffboardingSummary summary, string employeeName)
+    /// <summary>
+    /// Ad ARTIQ <see cref="OffboardingSummary.EmployeeName"/>-dədir (sorğuda həll olunur).
+    /// Əvvəl ayrıca parametr idi və ekran onu aktiv işçilər siyahısından axtarırdı —
+    /// deaktiv işçi, yəni offboarding-in bütün subyektləri, «—» kimi görünürdü.
+    /// </summary>
+    public OffboardingRowViewModel(OffboardingSummary summary)
     {
         ChecklistId = summary.ChecklistId;
-        EmployeeName = employeeName;
+        EmployeeName = summary.EmployeeName;
         Status = summary.Status;
         CreatedAt = summary.CreatedAt;
         CompletedAt = summary.CompletedAt;

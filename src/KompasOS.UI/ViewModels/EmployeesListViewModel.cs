@@ -60,6 +60,21 @@ public partial class EmployeesListViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
 
+    /// <summary>
+    /// Sağ paneldə göstərilən işçi — siyahıda sətrə basılanda təyin olunur.
+    ///
+    /// <para>
+    /// «Seçilmiş sətir» və «panel açıqdır» İKİ ayrı vəziyyətdir: istifadəçi paneli
+    /// bağlayanda sətir seçili QALIR (hansı sətrə baxdığı görünsün), panel isə bağlanır.
+    /// Tək bayraqla işləsəydik bağlamaq seçimi də sıfırlayardı və siyahıda yer itərdi.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private EmployeeRowViewModel? _selectedEmployee;
+
+    /// <summary>Sağ detal paneli açıqdırmı.</summary>
+    [ObservableProperty] private bool _isProfilePaneOpen;
+
+
     /// <summary>Filial ID → ad. Hər yükləmədə yenilənir; boş qalsa qısa ID göstərilir.</summary>
     private readonly Dictionary<Guid, string> _storeNames = new();
 
@@ -223,6 +238,37 @@ public partial class EmployeesListViewModel : ObservableObject
     }
 
     private bool CanCreateEmployee() => CanCreateEmployees;
+
+    /// <summary>
+    /// Sətrə basılanda sağ detal paneli açılır.
+    ///
+    /// <para>
+    /// <b>Niyə belə:</b> əvvəl başqasının profili «Profil» ekranındakı açılan siyahıdan
+    /// seçilirdi. 100–150 nəfərdə hemin siyahı işləmir: axtarış, vəzifə/mağaza süzgəci və
+    /// eyniadlıları ayırd edən sütun yoxdur. Bu ekranda üçü də onsuz da var — ona görə
+    /// profil məhz buradan açılır.
+    /// </para>
+    ///
+    /// <para>
+    /// İcazə qapısı burada TƏKRARLANMIR: profil məzmununu <c>EmployeeProfileUseCase</c>
+    /// qurur və rədd halında panel «İcazə yoxdur» yazır. Burada ikinci yoxlama qoysaydıq,
+    /// eyni qaydanın köhnələ bilən nüsxəsi yaranardı.
+    /// </para>
+    /// </summary>
+    partial void OnSelectedEmployeeChanged(EmployeeRowViewModel? value)
+    {
+        if (value is null) return;
+
+        // Panelin MƏZMUNUNU ekran doldurur (bax `EmployeesListView` konstruktoru) —
+        // burada yalnız «açıq/qapalı» vəziyyəti var.
+        IsProfilePaneOpen = true;
+    }
+
+    /// <summary>
+    /// Paneli bağlayır. Seçilmiş sətir QALIR — istifadəçi siyahıda yerini itirməsin.
+    /// </summary>
+    [RelayCommand]
+    private void CloseProfilePane() => IsProfilePaneOpen = false;
 }
 
 /// <summary>Bir işçi sətrinin göstərim modeli (Ad/Vəzifə/Mağaza əvvəlcədən hesablanıb).</summary>

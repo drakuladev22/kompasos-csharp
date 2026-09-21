@@ -24,8 +24,14 @@
                              UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}" Margin="0,0,0,12">
             <WrapPanel>
-                <ComboBox Width="240" Margin="0,0,12,8"
-                          materialDesign:HintAssist.Hint="İşçi"
+                <!--
+                  Siyahı ARTIQ «bütün işçilər» deyil: yalnız işdən çıxmış və prosesi
+                  başlamamış adamlardır (bax `LoadCandidatesAsync`). Hint bunu deyir,
+                  çünki boş siyahı burada NORMAL və YAXŞI haldır — «hamısının prosesi
+                  başlayıb» deməkdir və istifadəçi onu nasazlıqla qarışdırmamalıdır.
+                -->
+                <ComboBox Width="280" Margin="0,0,12,8"
+                          materialDesign:HintAssist.Hint="Çıxmış işçi (prosesi başlamayan)"
                           Style="{StaticResource MaterialDesignOutlinedComboBox}"
                           ItemsSource="{Binding Candidates}"
                           SelectedItem="{Binding SelectedEmployee}"
@@ -34,11 +40,24 @@
                 <Button Content="CHECKLIST BAŞLAT" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                         Command="{Binding CreateCommand}" />
 
+                <!--
+                  Namizəd oxusunun xətası AYRICA görünür: o, əsas siyahını bloklamır və
+                  ümumi status sətrinə yazsaydıq iki müstəqil nəticə bir-birini silərdi.
+                -->
+                <TextBlock Text="{Binding CandidateLoadError}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,12,8"
+                           TextWrapping="Wrap"
+                           MaxWidth="320"
+                           Foreground="{DynamicResource State.Danger}"
+                           Visibility="{Binding CandidateLoadError, Converter={StaticResource StringNotEmptyToVisibility}}" />
+
                 <Button Content="BƏNDLƏRİ AÇ" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding LoadItemsCommand}" />
 
-                <TextBox Width="220" Margin="0,0,8,8"
-                         materialDesign:HintAssist.Hint="Bənd qeydi (istəyə bağlı)"
+                <!-- «KEÇDİ» üçün istəyə bağlı, «KEÇMƏDİ» üçün MƏCBURİ (bax `MinFailureReasonLength`). -->
+                <TextBox Width="260" Margin="0,0,8,8"
+                         materialDesign:HintAssist.Hint="Bənd qeydi — «keçmədi» üçün məcburi"
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding ItemNote, UpdateSourceTrigger=PropertyChanged}" />
 

@@ -282,3 +282,32 @@ public sealed class SupportEnumToAzConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotSupportedException("Süzgəc etiketi yalnız göstəriş üçündür.");
 }
+
+/// <summary>
+/// <c>0</c> ⇄ boş mətn. «Dəyər verilməyib» halını rəqəm xanasında BOŞ göstərmək üçündür.
+///
+/// <para>
+/// <b>Niyə lazımdır:</b> KPI balında <c>0</c> «bal verilməyib» deməkdir (icazəli aralıq
+/// 1–5-dir). Xanada «0» görünsəydi, qiymətləndirən onu VERİLMİŞ ən aşağı bal kimi
+/// oxuyardı. Tərs istiqamət də vacibdir: xananı təmizləmək <c>int</c> bağlantısında
+/// çevirmə xətası verir və dəyər köhnə qalır — yəni səhv yazılmış balı silmək mümkün
+/// olmazdı. Burada boş mətn açıq şəkildə <c>0</c>-a qayıdır.
+/// </para>
+/// </summary>
+public sealed class ZeroToEmptyConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => value is int i && i != 0 ? i.ToString(CultureInfo.InvariantCulture) : string.Empty;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var raw = (value as string)?.Trim();
+        if (string.IsNullOrEmpty(raw)) return 0;
+        return int.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            // Buraya normalda çatılmır — `NumericRangeInput` rəqəm olmayanı onsuz da
+            // xanaya buraxmır. Çatılarsa köhnə dəyəri saxlamaq ən pis nəticədir
+            // (ekranda bir rəqəm, modeldə başqası), ona görə «verilməyib»-ə qayıdılır.
+            : 0;
+    }
+}

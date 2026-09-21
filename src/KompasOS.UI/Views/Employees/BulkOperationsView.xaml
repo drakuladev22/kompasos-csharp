@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Employees.BulkOperationsView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Employees.BulkOperationsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -31,23 +31,34 @@
                           SelectedItem="{Binding SelectedOperation}"
                           DisplayMemberPath="LabelAz" />
 
+                <!--
+                  YALNIZ SEÇİLMİŞ ƏMƏLİYYATIN SAHƏSİ GÖRÜNÜR.
+
+                  Əvvəl üçü də eyni anda görünürdü, əməliyyat seçimi isə defolt
+                  «Filial dəyişikliyi» idi. Operator «Hədəf vəzifə» doldurub «İCRA ET»
+                  basanda proqram FİLİAL dəyişikliyi icra edirdi — yəni doldurulan sahə
+                  ilə görülən iş uyğun gəlmirdi. İndi belə uyğunsuzluq mümkün deyil.
+                -->
                 <ComboBox Width="180" Margin="0,0,12,8"
                           materialDesign:HintAssist.Hint="Hədəf filial"
                           Style="{StaticResource MaterialDesignOutlinedComboBox}"
                           ItemsSource="{Binding Stores}"
                           SelectedItem="{Binding TargetStore}"
-                          DisplayMemberPath="Name" />
+                          DisplayMemberPath="Name"
+                          Visibility="{Binding IsTransfer, Converter={StaticResource BoolToVisibility}}" />
 
                 <TextBox Width="140" Margin="0,0,12,8"
                          materialDesign:HintAssist.Hint="Yeni maaş"
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                         Text="{Binding NewSalary, UpdateSourceTrigger=PropertyChanged}" />
+                         Text="{Binding NewSalary, UpdateSourceTrigger=PropertyChanged}"
+                         Visibility="{Binding IsSalaryChange, Converter={StaticResource BoolToVisibility}}" />
 
                 <ComboBox Width="160" Margin="0,0,12,8"
                           materialDesign:HintAssist.Hint="Hədəf vəzifə"
                           Style="{StaticResource MaterialDesignOutlinedComboBox}"
                           ItemsSource="{Binding RoleChoices}"
-                          SelectedItem="{Binding TargetRole}" />
+                          SelectedItem="{Binding TargetRole}"
+                          Visibility="{Binding IsRoleChange, Converter={StaticResource BoolToVisibility}}" />
 
                 <Button Content="HAMISINI SEÇ" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding SelectAllCommand}" />
@@ -58,6 +69,17 @@
                 <Button Content="İCRA ET" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                         Command="{Binding ExecuteCommand}"
                         ToolTip="Hər sətir ayrıca yoxlanılır — qismən uğur mümkündür" />
+
+                <!--
+                  Seçim sayı DÜYMƏNİN YANINDADIR, ekranın altındakı status sətrində yox:
+                  «0 / 7 seçilib» yazısı operatorun «İCRA ET»-dən nə gözləyəcəyini
+                  basmadan ƏVVƏL göstərir.
+                -->
+                <TextBlock Text="{Binding SelectionSummary}"
+                           VerticalAlignment="Center"
+                           Margin="4,0,12,8"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource Text.Secondary}" />
 
                 <Button Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"
                         Command="{Binding LoadCommand}" ToolTip="Yenilə">
@@ -84,7 +106,29 @@
                           Background="Transparent"
                           Foreground="{DynamicResource Text.Primary}">
                     <DataGrid.Columns>
-                        <DataGridCheckBoxColumn Header="Seç" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="50" />
+                        <!--
+                          TƏK KLİK İŞARƏLƏYİR.
+
+                          Əvvəl burada `DataGridCheckBoxColumn` vardı. WPF-də o sütun
+                          REDAKTƏ rejimi tələb edir: birinci klik xananı fokuslayır,
+                          yalnız İKİNCİ klik qutucuğu dəyişir. Operator bir dəfə basıb
+                          «seçdim» sanır, «İCRA ET» basır və heç nə olmur — çünki
+                          `IsSelected` həqiqətən `false` qalıb. `DataGridTemplateColumn`
+                          içindəki adi `CheckBox` bu aralıq rejimi ümumiyyətlə tanımır.
+
+                          `UpdateSourceTrigger=PropertyChanged` da vacibdir: defolt
+                          `LostFocus` olsaydı, son işarələnən sətir düyməyə keçidə qədər
+                          modelə yazılmazdı.
+                        -->
+                        <DataGridTemplateColumn Header="Seç" Width="50" SortMemberPath="IsSelected">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                         <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
                                             Header="İşçi" Binding="{Binding FullName}" IsReadOnly="True" Width="*" />
                         <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"

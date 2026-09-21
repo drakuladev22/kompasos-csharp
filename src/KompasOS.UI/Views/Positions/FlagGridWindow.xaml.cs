@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -302,6 +302,42 @@ public partial class FlagGridWindow : Window
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => TryCloseWithResult(ChangesApplied);
+
+    /// <summary>
+    /// Öz başlıq zolağımızdan sürükləmə — nativ çərçivə olmadığı üçün lazımdır.
+    ///
+    /// <para>
+    /// <c>DragMove</c> düymə buraxılıbsa istisna atır (siçan «tutulmuş» sayılmır),
+    /// ona görə hər çağırış qorunur: pəncərəni sürükləmək cəhdi proqramı öldürməməlidir.
+    /// </para>
+    /// </summary>
+    private void TitleBar_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.ButtonState != System.Windows.Input.MouseButtonState.Pressed) return;
+        try { DragMove(); }
+        catch (InvalidOperationException ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"[FlagGridWindow.DragMove] {ex}");
+        }
+    }
+
+    /// <summary>
+    /// Esc bağlayır. <c>IsCancel="True"</c> QƏSDƏN işlədilmir: o, həm də
+    /// <c>DialogResult</c> təyin edir və artıq bağlanmış pəncərədə
+    /// <see cref="InvalidOperationException"/> verir — layihədə bu, digər
+    /// dialoqlarda bir dəfə baş verib.
+    /// </summary>
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        if (e is not null && e.Key == System.Windows.Input.Key.Escape)
+        {
+            e.Handled = true;
+            TryCloseWithResult(ChangesApplied);
+            return;
+        }
+
+        base.OnPreviewKeyDown(e!);
+    }
 }
 
 public sealed class FlagCategory

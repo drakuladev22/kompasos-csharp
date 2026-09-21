@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,6 +36,34 @@ public interface IOffboardingChecklistRepository
         throw new NotSupportedException(
             "Bu anbar offboarding siyahısını dəstəkləmir — " +
             "`IOffboardingChecklistRepository.ListOpenAsync` implementasiya olunmayıb.");
+
+    /// <summary>
+    /// İŞDƏN ÇIXIB, LAKİN PROSESİ BAŞLAMAYIB — HR-ın əsl iş siyahısı.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı.</b> Ekranın «işçi seç» siyahısı AKTİV işçilərdən qurulurdu
+    /// (<c>IEmployeeDirectory.ListActiveAsync</c>). Halbuki checklist tərifə görə
+    /// deaktivasiyadan SONRA yaradılır — yəni siyahıda hələ işləyən adamlar vardı,
+    /// həqiqətən çıxmış adam isə YOX idi. Proses özü-özünü inkar edirdi: yalnız hələ
+    /// getməmiş adam üçün «işdən çıxma» başlatmaq olurdu.
+    /// </para>
+    ///
+    /// <para>
+    /// İndi siyahı deaktiv edilmiş və hələ checklist-i olmayan işçilərdir. Bu, HR üçün
+    /// eyni zamanda NƏZARƏT siyahısıdır: burada qalan ad «avadanlığı geri alınmamış,
+    /// hesablaşması bağlanmamış adam» deməkdir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Boş siyahı QAYTARILMIR</b> (defolt istisna atır): dəstəklənməyən anbarda boş
+    /// nəticə «hamısının prosesi başlayıb» kimi oxunardı — yəni sükutla yanlış rahatlıq.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<OffboardingCandidate>> ListAwaitingOffboardingAsync(
+        Guid tenantId, CancellationToken ct = default) =>
+        throw new NotSupportedException(
+            "Bu anbar «prosesi başlamamış çıxmış işçilər» siyahısını dəstəkləmir — " +
+            "`IOffboardingChecklistRepository.ListAwaitingOffboardingAsync` implementasiya olunmayıb.");
 }
 
 /// <summary>
@@ -45,12 +73,35 @@ public interface IOffboardingChecklistRepository
 /// Cavablanmamış və ya «keçmədi» olan BLOKLAYICI bəndlərin sayı. Sıfır olmayan checklist
 /// tamamlana bilməz — ekranın ən vacib sütunu budur.
 /// </param>
+/// <param name="EmployeeName">
+/// İşçinin adı — SORĞUDA həll olunur.
+///
+/// <para>
+/// <b>Niyə burada, ekranda yox:</b> ekran adı <c>ListActiveAsync</c>-dən götürürdü, offboarding
+/// isə DEAKTİV işçinin prosesidir. Nəticədə siyahıda məhz həmin adamların adı həmişə «—»
+/// görünürdü — yəni sütun elə hallarda boş qalırdı ki, onların hamısı üçün lazım idi.
+/// <c>employees</c> ilə <c>LEFT JOIN</c> <c>is_active</c>-ə baxmır.
+/// </para>
+/// </param>
 public sealed record OffboardingSummary(
     Guid ChecklistId,
     Guid EmployeeId,
+    string EmployeeName,
     OffboardingStatus Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset? CompletedAt,
     int TotalItems,
     int UnansweredItems,
     int OpenBlockingItems);
+
+/// <summary>
+/// İşdən çıxmış, lakin offboarding prosesi hələ başlamamış işçi.
+/// </summary>
+/// <param name="DeactivatedAt">
+/// Deaktivasiya anı — siyahı buna görə sıralanır (ən çox gözləyən ən yuxarıda).
+/// <c>null</c> ola bilər: köhnə sətirlərdə sütun doldurulmayıb.
+/// </param>
+public sealed record OffboardingCandidate(
+    Guid EmployeeId,
+    string FullName,
+    DateTimeOffset? DeactivatedAt);

@@ -72,7 +72,17 @@
                   «Keçirilmiş» sütunu audit sualına cavabdır: həftəsonuna düşən bayram iş
                   gününə keçirilir və növbəti il kimsə həmin sətri «səhv» sanıb silməsin.
                 -->
-                <DataGridCheckBoxColumn Header="Keçirilmiş" Binding="{Binding IsObserved}" Width="110" />
+                <!--
+                  `PublicHoliday` — positional record, `IsObserved` `init`-dir. Bağlantı
+                  TwoWay qalsaydı xana redaktə oluna bilən görünərdi, dəyişiklik isə
+                  yalnız yaddaşdakı obyektə düşüb bazaya HEÇ VAXT getməzdi. Bayram
+                  günlərinin əlavəsi aşağıdakı formadadır (`NewIsObserved`), cədvəl isə
+                  yalnız oxuyur.
+                -->
+                <DataGridCheckBoxColumn Header="Keçirilmiş"
+                                        Binding="{Binding IsObserved, Mode=OneWay}"
+                                        IsReadOnly="True"
+                                        Width="110" />
             </DataGrid.Columns>
         </DataGrid>
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -110,6 +110,8 @@ public sealed class OffboardingChecklistUseCase
         Guid tenantId, Guid checklistId, Guid itemId, bool passed, string? notes,
         CancellationToken ct)
     {
+        var auditScope = TenantScope.Create(tenantId);
+
         var (now, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
         if (trust == TimeTrustLevel.Untrusted)
             return new OffboardingResult(OffboardingOutcome.UntrustedClock, null);
@@ -117,13 +119,29 @@ public sealed class OffboardingChecklistUseCase
         var checklist = await _repo.GetByIdAsync(tenantId, checklistId, ct).ConfigureAwait(false);
         if (checklist is null) return new OffboardingResult(OffboardingOutcome.NotFound, null);
 
-        try { checklist.AnswerItem(itemId, passed, now, notes); }
+        OffboardingChecklistItem answered;
+        try { answered = checklist.AnswerItem(itemId, passed, now, notes); }
         catch (InvalidOperationException)
         {
             return new OffboardingResult(OffboardingOutcome.InvalidState, checklist);
         }
 
         await _repo.SaveAsync(checklist, ct).ConfigureAwait(false);
+
+        // AUDİT — bənd cavabı da yazılır.
+        //
+        // NƏ SINMIŞDI: yalnız `created` və `completed` audit olunurdu. Halbuki mübahisədə
+        // lazım olan məhz BƏND cavabıdır: «son əməkhaqqı hesablandı — bəli, kim tərəfindən,
+        // nə vaxt». Onsuz jurnalda yalnız «proses başladı» və «proses bitdi» qalırdı,
+        // aradakı qərarlar isə heç yerdə görünmürdü.
+        //
+        // Açar bloklayıcı bənd üçün AYRIDIR: bloklayıcı bəndin «keçmədi» olması prosesi
+        // dayandırır və jurnalda süzülə bilən olmalıdır.
+        var key = answered.IsBlocking
+            ? (passed ? "offboarding.item.blocking_passed" : "offboarding.item.blocking_failed")
+            : (passed ? "offboarding.item.passed" : "offboarding.item.failed");
+        await _audit.WriteAsync(key, checklist.InitiatedBy, auditScope, ct).ConfigureAwait(false);
+
         return new OffboardingResult(OffboardingOutcome.Ok, checklist);
     }
 

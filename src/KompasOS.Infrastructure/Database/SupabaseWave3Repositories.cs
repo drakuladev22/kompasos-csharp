@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
@@ -2041,12 +2041,29 @@ public sealed class SupabaseAttritionSignalProvider : TenantScopedRepositoryBase
                                 AND (@tenantId::uuid IS NULL OR ar.tenant_id = @tenantId)
                                 AND ar.is_unauthorized_absence = TRUE
                                 AND ar.work_date BETWEEN @winStart AND @asof), 0)::int AS unauthorized,
-                    COALESCE((SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (lr.end_at - lr.start_at))/60), 0)::int
+                    -- SXEM DÜZƏLİŞİ (2026-09-21): bu alt-sorğu MÖVCUD OLMAYAN üç ada
+                    -- müraciət edirdi — `lr.end_at`, `lr.start_at` və `status = 'APPROVED'`.
+                    -- Nəticə: hər çağırış `42703: column lr.end_at does not exist` ilə
+                    -- dayanırdı və ekran «Attrition siqnal join-i başa çatmadı — boş
+                    -- nəticə» yazıb BOŞ siyahı göstərirdi. Yəni işdən-çıxma riski
+                    -- hesablaması səssizcə heç vaxt işləməmişdi.
+                    --
+                    -- Canlı sütunlar: `requested_time` (başlanğıc), `actual_return_time`
+                    -- (faktiki qayıdış), `total_minutes` (onsuz da hesablanmış müddət).
+                    -- Fərqi yenidən hesablamırıq: `total_minutes` cərimə məntiqinin
+                    -- işlətdiyi EYNİ rəqəmdir, ikinci hesablama iki fərqli «həqiqət» yaradardı.
+                    --
+                    -- Status: `leave_status` enum-unda `APPROVED` YOXDUR
+                    -- (OUTSIDE / PENDING_RETURN_VERIFICATION / VERIFIED /
+                    --  TIMEOUT_ESCALATED / CANCELLED). Sayılan — TAMAMLANMIŞ icazədir,
+                    -- yəni `VERIFIED`. Davam edən (`OUTSIDE`) və ləğv edilən daxil
+                    -- edilmir: birincisinin müddəti hələ məlum deyil, ikincisi baş tutmayıb.
+                    COALESCE((SELECT COALESCE(SUM(lr.total_minutes), 0)::int
                               FROM kompasos.leave_requests lr
                               WHERE lr.employee_id = e.id
                                 AND (@tenantId::uuid IS NULL OR lr.tenant_id = @tenantId)
-                                AND lr.status = 'APPROVED'
-                                AND lr.start_at::date >= @monthStart), 0)::int AS leave_minutes
+                                AND lr.status = 'VERIFIED'
+                                AND lr.requested_time::date >= @monthStart), 0)::int AS leave_minutes
                 FROM kompasos.employees e
                 LEFT JOIN kompasos.fines f ON f.employee_id = e.id
                                           AND (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId)

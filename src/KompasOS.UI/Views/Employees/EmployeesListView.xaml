@@ -6,6 +6,7 @@
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
              xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
+             xmlns:profile="clr-namespace:KompasOS.UI.Views.Profile"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
     <Grid>
@@ -79,9 +80,17 @@
         </WrapPanel>
 
         <Grid Grid.Row="2" Margin="{StaticResource Padding.Md}">
+            <!--
+              SƎTRƎ BASMAQ = PROFİLİ AÇMAQ.
+              <c>SelectedItem</c> görünüş modelinə bağlandı; o da sağ paneli açır.
+              Qoşa klik seçilmədi — tək klik daha az əməliyyatdır və sətir onsuz da
+              yalnız baxmaq üçündür (<c>IsReadOnly</c>).
+            -->
             <DataGrid ItemsSource="{Binding Employees}"
+                      SelectedItem="{Binding SelectedEmployee}"
                       IsReadOnly="True"
                       SelectionMode="Single"
+                      SelectionUnit="FullRow"
                       VirtualizingPanel.IsVirtualizing="True"
                       VirtualizingPanel.VirtualizationMode="Recycling"
                       ScrollViewer.CanContentScroll="True"
@@ -118,6 +127,59 @@
             <TextBlock Text="{Binding StatusMessage}"
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
+        </Border>
+
+        <!--
+          ══════════ SAĞ DETAL PANELİ ══════════
+
+          Niyə panel, ayrı pəncərə yox: istifadəçi siyahını GÖRMƎYƎ davam edir — bir nəfərə
+          baxıb növbətiyə keçmək üçün pəncərə bağlamaq lazım gəlmir. Ayrıca pəncərə həm də
+          sahibin açıq qərarına ziddir: «proqram içində popup, əlavə Windows ekranı yox».
+
+          QARA SCRIM YOXDUR: panel modal deyil, siyahı işlək qalır. Eyni səbəbdən
+          <c>Opacity</c>/<c>Effect</c> də işlədilmir — yarışəffaf səth ClearType-ı söndürür
+          və mətn pikselləşir.
+        -->
+        <Border Grid.RowSpan="99"
+                HorizontalAlignment="Right"
+                Width="520"
+                Background="{DynamicResource Bg.Surface}"
+                BorderBrush="{DynamicResource Border.Card}"
+                BorderThickness="1,0,0,0"
+                Visibility="{Binding IsProfilePaneOpen, Converter={StaticResource BoolToVisibility}}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="16,12,12,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="İşçi məlumatı"
+                               Style="{StaticResource Text.CardTitle}"
+                               Foreground="{DynamicResource Text.Primary}"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1"
+                            Style="{StaticResource Button.Icon.Square}"
+                            Width="32" Height="32"
+                            Command="{Binding CloseProfilePaneCommand}"
+                            ToolTip="Paneli bağla (Esc)">
+                        <materialDesign:PackIcon Kind="Close" Width="18" Height="18" />
+                    </Button>
+                </Grid>
+
+                <!-- DataContext code-behind-da verilir (bax konstruktor izahı). -->
+                <ScrollViewer x:Name="ProfilePaneHost"
+                              Grid.Row="1"
+                              VerticalScrollBarVisibility="Auto"
+                              Padding="16,0,16,16">
+                    <profile:EmployeeProfileCard />
+                </ScrollViewer>
+            </Grid>
         </Border>
 
         <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
