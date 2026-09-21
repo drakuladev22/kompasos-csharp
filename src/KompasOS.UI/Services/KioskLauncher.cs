@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using KompasOS.UI.ViewModels;
 using KompasOS.UI.Views.Kiosk;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +34,14 @@ public sealed class KioskLauncher : IKioskLauncher
     {
         // Hər başlatmada yeni instans — köhnə state (aktiv işçi, kart data) sızmasın
         var vm = _sp.GetRequiredService<KioskShellViewModel>();
+
+        // Kiosk AÇIQ sessiyanın içindən açılırsa, kimlik ARTIQ məlumdur. Ötürülməsəydi
+        // kiosk kimliyi yalnız PIN-ə görə tapar və başqasının PIN-i sessiyanı onun adına
+        // açardı (bax `KioskShellViewModel.ExpectedEmployeeId`). Xüsusi terminal rejimində
+        // (`--kiosk`, heç kim login etməyib) dəyər `null` qalır və davranış dəyişmir.
+        var actor = _sp.GetService(typeof(ICurrentActorContext)) as ICurrentActorContext;
+        if (actor is { IsAuthenticated: true } && actor.ActorId != Guid.Empty)
+            vm.ExpectedEmployeeId = actor.ActorId;
         var kiosk = new KioskWindow(
             vm,
             KioskChrome.For(_mode),

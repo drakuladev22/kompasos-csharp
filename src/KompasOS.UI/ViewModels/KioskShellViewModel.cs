@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -168,6 +168,32 @@ public partial class KioskShellViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Kiosk AÇIQ sessiyanın içindən başladılıbsa — həmin işçinin kimliyi.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> kiosk kimliyi YALNIZ PIN-ə görə tapır (paylaşılan terminal
+    /// məntiqi) və kimin login etdiyinə ÜMUMİYYƏTLƏ baxmırdı. Canlı bazada ölçüldü:
+    /// CEO hesabının (<c>m.dev</c>) kiosk PIN-i YOXDUR, HR hesabının (<c>r.adm</c>) var.
+    /// Nəticədə CEO «Kiosk-ı başlat» edib PIN yazanda yeganə uyğun gələ bilən namizəd
+    /// HR sətri olurdu və sessiya BAŞQA adamın adına açılırdı — davamiyyət, fasilə və
+    /// cərimə həmin şəxsə yazılırdı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə bloklayır, sükutla qəbul etmir:</b> kimlik dəyişməsi maliyyə nəticəsi olan
+    /// yazılara (davamiyyət, cərimə) gedir. Fail-closed: uyğunsuzluq halında sessiya
+    /// AÇILMIR və səbəb ekranda deyilir.
+    /// </para>
+    ///
+    /// <para>
+    /// <c>null</c> = xüsusi terminal rejimi (<c>--kiosk</c>): heç kim login etməyib,
+    /// kimlik doğrudan da PIN-lə müəyyən olunur. Bu, paylaşılan kassa terminalının
+    /// normal iş rejimidir və dəyişmir.
+    /// </para>
+    /// </summary>
+    public Guid? ExpectedEmployeeId { get; set; }
+
+    /// <summary>
     /// PIN tamamlandı. <b>Tam guard-lıdır (K-10):</b> config oxunuşu, autentifikasiya və
     /// davamiyyət yazısı — üçü də şəbəkədən asılıdır və üçü də istisna ata bilər.
     /// </summary>
@@ -198,6 +224,23 @@ public partial class KioskShellViewModel : ObservableObject
             // Şəbəkə/DB düşüb. FAIL-CLOSED: sessiya AÇILMIR, işçi səbəbi ekranda görür.
             _log.LogError(ex, "KIOSK_PIN_AUTH_FAILED — PIN doğrulanmadı");
             _pinPadVm?.ShowError("Sistem xətası — PIN yoxlanmadı. Bir azdan yenidən cəhd edin.");
+            return;
+        }
+
+        // KİMLİK QAPISI — bax `ExpectedEmployeeId`. Açıq sessiyanın içindən açılan kiosk
+        // yalnız HƏMİN adamı buraxır; başqasının PIN-i sessiyanı onun adına açmır.
+        if (r.Outcome == KioskAuthOutcome.Success
+            && ExpectedEmployeeId is Guid expected
+            && r.EmployeeId is Guid actual
+            && actual != expected)
+        {
+            _log.LogWarning(
+                "KIOSK_IDENTITY_MISMATCH expected={Expected} actual={Actual} — "
+                + "açıq sessiyanın sahibindən fərqli işçi PIN-i daxil edildi, giriş rədd edildi.",
+                expected, actual);
+            _pinPadVm?.ShowError(
+                "Bu PIN başqa işçiyə aiddir. Açıq sessiyada yalnız öz PIN-inizi daxil edə "
+                + "bilərsiniz. PIN-iniz yoxdursa, HR-dan təyin etməsini xahiş edin.");
             return;
         }
 
