@@ -220,7 +220,8 @@ public partial class ShellViewModel : ObservableObject
 
     private void ApplyAuthState()
     {
-        IsKioskLocked = _actor.IsAuthenticated && _actor.ActorRole is SystemRole.Seller;
+        // Bax `SystemRoleExtensions.IsKioskOnly` — siyahı Core-dadır, burada TƏKRARLANMIR.
+        IsKioskLocked = _actor.IsAuthenticated && _actor.ActorRole.IsKioskOnly();
         if (IsKioskLocked) IsSidebarExpanded = false;
         RefreshNavItems();
 

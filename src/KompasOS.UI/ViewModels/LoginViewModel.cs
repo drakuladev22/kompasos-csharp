@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -399,16 +399,28 @@ public partial class LoginViewModel : ObservableObject
         // (header+sidebar) gizlənirdi, AMMA mərkəzdəki ContentControl-da AdminDashboardView
         // tam ekranda render olunurdu (DB health, işçi sayı, permission statistikası) —
         // CLAUDE.md-nin "görmək = səlahiyyət" qaydasının pozuntusu.
-        var route = role switch
-        {
-            // Satıcı kiosk ekranına düşür — admin panelini görmür.
-            SystemRole.Seller => "kiosk",
-            // K-13: kamera operatoru öz İŞ YERİNƏ düşür. Əvvəl o da «kiosk»-a gedirdi və
-            // bu, kilidin açılmasını mənasız edərdi: yan menyu görünsə də, açılan ekran
-            // yenə kiosk olardı. Onun yeganə vəzifəsi qayıdışları təsdiqləməkdir.
-            SystemRole.CameraOperator => "leave-verification",
-            _ => "admin",
-        };
+        // Kiosk-yönlü rollar TƏK mənbədən gəlir (`SystemRoleExtensions.IsKioskOnly`) —
+        // eyni siyahı `ShellViewModel.ApplyAuthState`-də shell kilidini də qurur. Əvvəl
+        // hər iki yerdə `is SystemRole.Seller` ayrıca yazılmışdı və birini yeniləyib
+        // digərini unutmaq mümkün idi.
+        var route = role.IsKioskOnly()
+            ? "kiosk"
+            : role switch
+            {
+                // K-13: kamera operatoru öz İŞ YERİNƏ düşür. Əvvəl o da «kiosk»-a gedirdi
+                // və bu, kilidin açılmasını mənasız edərdi: yan menyu görünsə də, açılan
+                // ekran yenə kiosk olardı. Onun yeganə vəzifəsi qayıdışları təsdiqləməkdir.
+                SystemRole.CameraOperator => "leave-verification",
+
+                // 2026-09-21: Mağaza Meneceri də ÖZ iş ekranına düşür, «admin»-ə yox.
+                // Onun 7 vəzifəsindən GÜNDƏLİK olanı tabeldir (`can_fill_daily_attendance`);
+                // qalanları (tapşırıq, performans, insident, filial söhbəti, hesabat)
+                // yan menyudan əlçatandır. Əvvəl o da idarəetmə panelinə düşürdü — orada
+                // isə DB sağlamlığı, icazə statistikası kimi ona aid OLMAYAN bloklar var.
+                SystemRole.StoreManager => "daily-attendance",
+
+                _ => "admin",
+            };
 
         _nav.NavigateTo(route);
 
