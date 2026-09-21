@@ -192,8 +192,24 @@ public sealed class MorningCheckInUseCase
         // daxil) rədd olunur.
         switch (face.Outcome)
         {
-            case FaceGateOutcome.Allowed:
-            case FaceGateOutcome.AllowedLowConfidence:
+            // ═══ `NotApplicable` KEÇİR — 2026-09-21 düzəlişi ═══
+            //
+            // NƏ SINMIŞDI: yuxarıdakı allow-list düzgün bir qüsuru (fail-open) həll
+            // edərkən `NotApplicable`-ı da blok siyahısına saldı. Lakin `NotApplicable`
+            // «qapı RƏDD ETDİ» demək DEYİL — «qapı TƏTBİQ OLUNMUR» deməkdir: işçinin üz
+            // qeydiyyatı yoxdur, yaxud ONNX model faylları quraşdırılmayıb (CLAUDE.md §4,
+            // «möhtəşəm deqradasiya»).
+            //
+            // NƏTİCƏ ÖLÇÜLDÜ (QA iş günü ssenarisi): model faylları olmayan quraşdırmada
+            // — yəni HAZIRKI buraxılışda — hər səhər girişi `face_blocked:NotApplicable`
+            // ilə dayanırdı. Yeni işə götürülmüş işçi ümumiyyətlə işə başlaya bilmirdi;
+            // davamiyyət sistemi bütövlükdə ölü idi və heç bir ekranda səbəb görünmürdü.
+            //
+            // Qərar kod bazasında ARTIQ VAR: `FaceControlUseCase.AllowsOperation` və onun
+            // şərhi məhz bu halı təsvir edir — «praktiki nəticəsi: səhər növbəsi açıla
+            // bilməyən mağaza». Burada onu TƏKRAR yazmaq əvəzinə həmin funksiya çağırılır:
+            // iki nüsxə olduğu üçün biri düzələndə digəri sükutla köhnəlmişdi.
+            case var allowed when FaceControlUseCase.AllowsOperation(allowed):
                 break; // keç
 
             case FaceGateOutcome.ManualApprovalRequired:
@@ -206,7 +222,8 @@ public sealed class MorningCheckInUseCase
                 return new CheckInResult(CheckInOutcome.FaceRejected, null);
 
             default:
-                // Retry, Blocked, Locked, NotApplicable + gələcəkdə əlavə olunan hər şey.
+                // Retry, Blocked, Locked + gələcəkdə əlavə olunan hər şey. Bunlar qapının
+                // TƏTBİQ OLUNUB RƏDD ETDİYİ hallardır — `NotApplicable`-dan fərqi budur.
                 await _audit.WriteAsync($"checkin.step_b.face_blocked:{face.Outcome}",
                     employeeId, scope, ct).ConfigureAwait(false);
                 return new CheckInResult(CheckInOutcome.FaceRejected, null);

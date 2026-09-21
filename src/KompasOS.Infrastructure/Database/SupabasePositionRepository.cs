@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -258,9 +258,49 @@ public sealed class SupabasePositionRepository : TenantScopedRepositoryBase, IPo
                 list.Add(ReadPosition(r));
         }
 
+        list = DeduplicateAgainstSystemTemplates(list, tenantScope);
+
         foreach (var p in list)
             await LoadFlagsAsync(session.Connection, p, ct).ConfigureAwait(false);
         return list;
+    }
+
+    /// <summary>
+    /// SİSTEM ŞABLONU İLƏ TENANT NÜSXƏSİ EYNİ SİYAHIDA GÖRÜNMÜR.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (QA ssenarisində tapıldı, 2026-09-21).</b> Sorğu QƏSDƏN həm
+    /// tenant-ın öz vəzifələrini, həm də sistem şablonlarını (<c>tenant_id IS NULL</c>)
+    /// gətirir — yeni şirkətdə şablon hələ kopyalanmamış ola bilər. Lakin kopyalandıqdan
+    /// SONRA hər kod İKİ dəfə qayıdırdı: «Root, Root, CEO, CEO, …».
+    /// </para>
+    ///
+    /// <para>
+    /// Nəticə istifadəçidə birbaşa görünürdü — «Rol İdarəetməsi» ekranı 7 rol əvəzinə 14
+    /// sətir, «Yeni işçi» dialoqunun vəzifə siyahısı isə hər adı iki dəfə göstərirdi.
+    /// Daha pisi: siyahıdan ŞABLON seçilsəydi, işçi heç bir şirkətə aid olmayan vəzifəyə
+    /// (<c>tenant_id IS NULL</c>) bağlanardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə kodda, SQL-də yox:</b> Root (cross-tenant) oxusunda süzgəc TƏTBİQ
+    /// EDİLMİR — orada bütün şirkətlərin vəzifələri göstərilməlidir və koda görə eyni
+    /// kodlu sətirlər fərqli şirkətlərə aiddir. Bu şərti SQL-də ifadə etmək
+    /// <c>DISTINCT ON</c> + şərti qruplaşdırma tələb edərdi və oxunmaz olardı.
+    /// </para>
+    /// </summary>
+    private static List<Position> DeduplicateAgainstSystemTemplates(
+        List<Position> rows, TenantScope tenantScope)
+    {
+        if (tenantScope.IsRoot) return rows;
+
+        var ownCodes = rows
+            .Where(p => p.TenantId is not null)
+            .Select(p => p.Code)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // Şablon YALNIZ tenant-da hələ nüsxəsi olmayan kod üçün qalır.
+        return rows.Where(p => p.TenantId is not null || !ownCodes.Contains(p.Code)).ToList();
     }
 
     [Obsolete("Wave 9 Batch B: TenantScope overload istifadə et — scope aqreqatın TenantId-si ilə uyğunlaşdırılır")]

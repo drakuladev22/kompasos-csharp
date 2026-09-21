@@ -39,6 +39,30 @@ public partial class App : Application
     private string? _captureMode;
 
     /// <summary>
+    /// `--scenario <qovluq>` — REAL İŞ GÜNÜ ssenarisi (bax <see cref="Diagnostics.WorkdayScenario"/>).
+    ///
+    /// <para>
+    /// Ayrı QA şirkətində işləyir: tenant/mağaza/CEO ID-ləri env-dən gəlir
+    /// (<c>KOMPASOS_SCENARIO_TENANT</c>, <c>_STORE</c>, <c>_CEO</c>, <c>_ROOT</c>) ki,
+    /// alət heç vaxt müştərinin real şirkətinə YAZMASIN. ID verilməsə rejim işə düşmür.
+    /// </para>
+    /// </summary>
+    private string? _scenarioMode;
+
+    /// <summary>
+    /// `--capture-role <rol>` — çəkilişin HANSI ROLLA aparılacağı.
+    ///
+    /// <para>
+    /// <b>Niyə lazım oldu:</b> çəkiliş həmişə <c>Root</c> ilə işləyirdi, yəni skrinşot
+    /// dəsti «Root nə görür» sualına cavab verirdi. Sahibin sualı isə «HƏR ROL nə görür,
+    /// düymələri işləyirmi» idi — ona yalnız hər rolla ayrıca gəzinti cavab verir.
+    /// Verilməsə əvvəlki davranış qalır (Root).
+    /// </para>
+    /// </summary>
+    private KompasOS.Core.Domain.Auth.SystemRole _captureRole =
+        KompasOS.Core.Domain.Auth.SystemRole.Root;
+
+    /// <summary>
     /// ÖLÜ DÜYMƏ AUDİTİNİN toplayıcısı — çəkilən hər ekrandan tapıntılar bura yığılır.
     /// Yalnız çəkiliş rejimində doldurulur; bax <see cref="InteractionAudit"/>.
     /// </summary>
@@ -329,6 +353,16 @@ public partial class App : Application
             return;
         }
 
+        // `--scenario <dir>` — real iş günü ssenarisi. Çəkilişlə EYNİ qabığı işlədir
+        // (tam DI konteyneri qurulur), lakin ekran çəkmir: use-case-ləri real bazada,
+        // real rollarla icra edir.
+        var scenarioIdx = Array.IndexOf(e.Args, "--scenario");
+        if (scenarioIdx >= 0)
+        {
+            _scenarioMode = scenarioIdx + 1 < e.Args.Length ? e.Args[scenarioIdx + 1] : "scenario-out";
+            System.IO.Directory.CreateDirectory(_scenarioMode);
+        }
+
         // `--capture-screens <dir>` — hər view-u ardıcıl renderləyib PNG-yə saxlayır.
         // Sənədləşmə/skrinşot üçün istifadə olunur.
         var capIdx = Array.IndexOf(e.Args, "--capture-screens");
@@ -370,6 +404,15 @@ public partial class App : Application
                 {
                     _captureSize = (capW, capH);
                 }
+            }
+
+            // `--capture-role <rol>` — gəzintinin aparılacağı rol (bax `_captureRole`).
+            var roleIdx = Array.IndexOf(e.Args, "--capture-role");
+            if (roleIdx >= 0 && roleIdx + 1 < e.Args.Length
+                && Enum.TryParse<KompasOS.Core.Domain.Auth.SystemRole>(
+                    e.Args[roleIdx + 1], ignoreCase: true, out var capRole))
+            {
+                _captureRole = capRole;
             }
 
             // `--capture-actor <guid>` — REAL işçi ID-si; bax `_captureActorId` şərhi.
@@ -2016,6 +2059,12 @@ public partial class App : Application
             _ = CaptureAllViewsAsync(main, nav, _captureMode);
         }
 
+        // Ssenari rejimi: iş gününü icra et və hesabatı yaz.
+        if (_scenarioMode is not null)
+        {
+            _ = RunWorkdayScenarioAsync(_scenarioMode);
+        }
+
         // Fon: PIN hash pepper-ini BİR DƏFƏ yüklə (SEC-005).
         // Auth bug #1: əvvəl Argon2PinHasher pepper-i lazy, sinxron `.GetAwaiter().GetResult()`
         // ilə yükləyirdi — yəni ilk PIN yoxlaması UI thread-i bloklaya bilirdi (Python-era
@@ -3660,11 +3709,44 @@ public partial class App : Application
             _captureTenantId is null ? "ROOT (cross-tenant)" : "TENANT",
             _captureTenantId?.ToString() ?? "-",
             _captureActorId?.ToString() ?? "sintetik");
+        var captureActorId = _captureActorId ?? Guid.NewGuid();
         actor.SetAuthenticatedActor(
-            _captureActorId ?? Guid.NewGuid(),
-            KompasOS.Core.Domain.Auth.SystemRole.Root,
+            captureActorId,
+            _captureRole,
             tenantScope,
             KompasOS.Core.Domain.Auth.StoreScope.AllStores(tenantScope));
+
+        // ─── EFFEKTİV İCAZƏLƏR BAZADAN ──────────────────────────────────────
+        //
+        // Yüklənməsə `ICurrentActorContext` ROL DEFOLTLARINA düşür. Defolt dəst bazadakı
+        // fərdi grant/revoke-dan GENİŞDİR, yəni gəzinti istifadəçinin HEÇ VAXT görmədiyi
+        // ekranları açar və «işləyir» deyərdi. Real işçi ID-si verildikdə oxunur; sintetik
+        // ID-də oxunacaq sətir yoxdur, ona görə defolt davranış qalır.
+        if (_captureActorId is Guid realActor && !tenantScope.IsRoot)
+        {
+            try
+            {
+                var permissions = _host?.Services.GetService<KompasOS.Core.Interfaces.IPermissionService>();
+                if (permissions is not null)
+                {
+                    var effective = await permissions
+                        .ListEffectiveAsync(tenantScope, realActor).ConfigureAwait(true);
+                    if (effective is not null)
+                    {
+                        actor.SetEffectivePermissions(effective);
+                        _logger?.LogInformation(
+                            "CAPTURE_PERMISSIONS role={Role} flags={Count} — bazadan.",
+                            _captureRole, effective.Count);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // Oxunmasa rol defoltları ilə davam edirik — gəzinti dayanmamalıdır,
+                // lakin səbəb jurnalda qalır ki, hesabat yanlış oxunmasın.
+                _logger?.LogWarning(ex, "CAPTURE_PERMISSIONS_FAILED — rol defoltlarına düşülür.");
+            }
+        }
 
         // Qalan HƏR marşrut — eyni tək mənbədən. `license-blocked` PreAuth-dur, ona görə
         // yuxarıdakı dövrədə artıq çəkilib və burada təkrarlanmır.
@@ -3771,6 +3853,75 @@ public partial class App : Application
         }
 
         await main.Dispatcher.InvokeAsync(() => Shutdown(0));
+    }
+
+    /// <summary>
+    /// İŞ GÜNÜ SSENARİSİNİ icra edir və hesabatı yazır.
+    ///
+    /// <para>
+    /// <b>Niyə proqramın İÇİNDƏ, ayrı alət deyil:</b> use-case-lərin 74-ü DI konteynerində
+    /// qurulur və onların asılılıq qrafı (repozitoriya, saat, audit, icazə servisi) məhz
+    /// burada tamamlanır. Ayrı konsol aləti həmin qrafı TƏKRAR qurmalı olardı — və o
+    /// nüsxə zamanla sürüşərdi, yəni ssenari proqramın həqiqi davranışını yox, öz
+    /// nüsxəsini yoxlayardı.
+    /// </para>
+    /// </summary>
+    private async System.Threading.Tasks.Task RunWorkdayScenarioAsync(string outDir)
+    {
+        var report = new Diagnostics.ScenarioReport();
+
+        try
+        {
+            static Guid? EnvGuid(string key) =>
+                Guid.TryParse(Environment.GetEnvironmentVariable(key), out var value) && value != Guid.Empty
+                    ? value : null;
+
+            var tenantId = EnvGuid("KOMPASOS_SCENARIO_TENANT");
+            var storeId = EnvGuid("KOMPASOS_SCENARIO_STORE");
+            var ceoId = EnvGuid("KOMPASOS_SCENARIO_CEO");
+            var rootId = EnvGuid("KOMPASOS_SCENARIO_ROOT");
+
+            // ID-lər MƏCBURİDİR. Defolt qoysaydıq alət təsadüfən müştərinin real
+            // şirkətində yazı apara bilərdi — bu, geri qaytarıla bilməyən səhvdir.
+            if (tenantId is null || storeId is null || ceoId is null || rootId is null)
+            {
+                report.Note("KOMPASOS_SCENARIO_TENANT/_STORE/_CEO/_ROOT verilməyib — ssenari işə düşmədi.");
+            }
+            else
+            {
+                var reportPath = System.IO.Path.Combine(outDir, "workday.txt");
+                var scenario = new Diagnostics.WorkdayScenario(
+                    _host!.Services, report, tenantId.Value, storeId.Value)
+                {
+                    // Hər mərhələdən sonra diskə yaz — uzun qaçış yarıda kəsilsə də
+                    // əldə nəticə qalsın.
+                    Checkpoint = r =>
+                    {
+                        try { System.IO.File.WriteAllText(reportPath, r.Build(), System.Text.Encoding.UTF8); }
+                        catch (Exception) { /* aralıq yazı uğursuzluğu qaçışı dayandırmır */ }
+                    },
+                };
+                await scenario.RunAsync(ceoId.Value, rootId.Value).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            report.Note("SSENARİ DAYANDI: " + ex);
+        }
+
+        try
+        {
+            System.IO.File.WriteAllText(
+                System.IO.Path.Combine(outDir, "workday.txt"), report.Build(), System.Text.Encoding.UTF8);
+            _logger?.LogInformation(
+                "SCENARIO_REPORT yazıldı: {Passed} keçdi, {Failed} tapıntı.", report.Passed, report.Failed);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "SCENARIO_REPORT_WRITE_FAILED");
+        }
+
+        await Dispatcher.InvokeAsync(() => Shutdown(0));
     }
 
     /// <summary>
