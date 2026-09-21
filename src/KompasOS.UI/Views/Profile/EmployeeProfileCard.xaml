@@ -156,13 +156,27 @@
                             İdarəetməsi» ekranındadır.
                         -->
                         <StackPanel Visibility="{Binding IsSelf, Converter={StaticResource BoolToVisibility}}">
+                            <!--
+                              İKİ ETİKET ÜST-ÜSTƏ DÜŞÜRDÜ (2026-09-21).
+                              ═══════════════════════════════════════
+
+                              Sahənin HƏM xarici etiketi («Bildiriş e-poçtu»), HƏM də
+                              MaterialDesign-ın `HintAssist.Hint`-i («ad@sirket.az») vardı.
+                              Həmin ipucu BOŞ xanada içəridə dayanır, xana dolanda isə
+                              YUXARI ÜZÜB çərçivənin üstünə oturur — yəni düz xarici
+                              etiketin yerinə. Nəticədə iki yazı bir-birinin üstünə düşürdü.
+
+                              Etiket SAXLANILIR, ipucu GÖTÜRÜLÜR: qonşu sahələr
+                              («Doğum tarixi», «Vəzifə», «Mağaza») eyni «etiket + dəyər»
+                              naxışındadır və sahə onlarla bir sütundadır. Format nümunəsi
+                              itmir — aşağıdakı izah sətrinə keçdi.
+                            -->
                             <TextBlock Text="Bildiriş e-poçtu" Style="{StaticResource Text.SectionLabel}"
                                        Foreground="{DynamicResource Text.Secondary}" />
                             <TextBox Text="{Binding NotificationEmail, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                                     materialDesign:HintAssist.Hint="ad@sirket.az"
                                      Margin="0,4,0,0" />
-                            <TextBlock Text="Aylıq hesabat və bildirişlər bu ünvana göndərilir."
+                            <TextBlock Text="Aylıq hesabat və bildirişlər bu ünvana göndərilir. Nümunə: ad@sirket.az"
                                        Style="{StaticResource Text.Caption}"
                                        Foreground="{DynamicResource Text.Secondary}"
                                        TextWrapping="Wrap"

@@ -1,11 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Interfaces;
 using KompasOS.UI.Services;
 using MaterialDesignThemes.Wpf;
 
@@ -19,6 +21,7 @@ public partial class ShellViewModel : ObservableObject
     private readonly INavigationService _nav;
     private readonly ICurrentActorContext _actor;
     private readonly ISessionLifecycle? _sessions;
+    private readonly IEmployeeRepository? _employees;
 
     [ObservableProperty] private UserControl? _currentView;
     [ObservableProperty] private string? _currentRoute;
@@ -122,18 +125,43 @@ public partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Header-in avatar blokunun BİRİNCİ sətri. <see cref="ICurrentActorContext"/> hazırda
-    /// yalnız <c>ActorId</c> və <c>ActorRole</c> saxlayır — ad/soyad orada YOXDUR, ona görə
-    /// bu sətir boş qalır və header onu tamamilə gizlədir (rol sətri tək qalır). Kontekstə
-    /// display-name əlavə ediləndə yalnız bu xassə doldurulmalıdır.
+    /// Header-in avatar blokunun BİRİNCİ sətri — daxil olmuş işçinin adı.
+    ///
+    /// <para>
+    /// <b>Əvvəl sabit boş sətir idi:</b> <see cref="ICurrentActorContext"/> yalnız
+    /// <c>ActorId</c> və <c>ActorRole</c> saxlayır, ad orada yoxdur. İndi ad
+    /// <c>employees</c> sətrindən oxunur (<see cref="LoadActorIdentityAsync"/>) — şəkillə
+    /// EYNİ sorğudan, ona görə əlavə yük yoxdur. Repozitoriya verilməyibsə sətir boş
+    /// qalır və header onu tamamilə gizlədir (rol sətri tək qalır).
+    /// </para>
     /// </summary>
-    public string ActorDisplayName => string.Empty;
+    [ObservableProperty] private string _actorDisplayName = string.Empty;
+
+    /// <summary>
+    /// Header avatarındakı profil şəkli. <c>null</c> olanda avatar
+    /// <see cref="ActorInitials"/>-ə düşür — şəkil yükləməmiş istifadəçinin halı budur.
+    /// </summary>
+    [ObservableProperty] private System.Windows.Media.ImageSource? _actorPhoto;
 
     /// <summary>Header-in avatar blokunun İKİNCİ sətri — rolun Azərbaycanca adı.</summary>
     public string ActorRoleLabel => _actor.IsAuthenticated ? RoleLabel(_actor.ActorRole) : string.Empty;
 
-    /// <summary>Avatar dairəsindəki hərflər. Ad olmadığından rolun qısaltması işlənir.</summary>
-    public string ActorInitials => _actor.IsAuthenticated ? RoleInitials(_actor.ActorRole) : string.Empty;
+    /// <summary>
+    /// Avatar kvadratındakı hərflər — şəkil OLMAYANDA göstərilir.
+    ///
+    /// <para>
+    /// Ad varsa ondan götürülür («Rəşad Tağıyev» → «RT»; qısaltmanı
+    /// <c>AvatarControl</c> özü edir). Ad hələ yüklənməyibsə və ya repozitoriya
+    /// qoşulmayıbsa rolun qısaltmasına düşür — boş avatar göstərməkdənsə rol göstərmək
+    /// istifadəçiyə daha çox şey deyir.
+    /// </para>
+    /// </summary>
+    public string ActorInitials =>
+        !string.IsNullOrWhiteSpace(ActorDisplayName) ? ActorDisplayName
+        : _actor.IsAuthenticated ? RoleInitials(_actor.ActorRole)
+        : string.Empty;
+
+    partial void OnActorDisplayNameChanged(string value) => OnPropertyChanged(nameof(ActorInitials));
 
     private static string RoleLabel(SystemRole role) => role switch
     {
@@ -168,16 +196,23 @@ public partial class ShellViewModel : ObservableObject
     /// sətir `auth_sessions`-da açıq qalar və oğurlanmış token öz müddəti bitənədək
     /// işləyərdi. Nullable — mövcud shell testləri sessiya qoşqusu qurmur.
     /// </param>
+    /// <param name="employees">
+    /// Header-in avatarı üçün YEGANƏ mənbə: ad və profil şəkli <c>employees</c> sətrindən
+    /// oxunur. Nullable — shell testləri mini-konteyner qurur və orada repozitoriya yoxdur;
+    /// olmadıqda avatar rolun hərflərinə düşür (əvvəlki davranış).
+    /// </param>
     public ShellViewModel(
         INavigationService nav,
         ICurrentActorContext actor,
         SnackbarMessageQueue notificationQueue,
         ISessionLifecycle? sessions = null,
-        ILicenseGate? license = null)
+        ILicenseGate? license = null,
+        IEmployeeRepository? employees = null)
     {
         _nav = nav;
         _actor = actor;
         _sessions = sessions;
+        _employees = employees;
         NotificationQueue = notificationQueue;
 
         // Lisenziya qapısı OPSİONALdır: test qoşquları mini-konteyner qurur və orada
@@ -261,9 +296,60 @@ public partial class ShellViewModel : ObservableObject
 
         OnPropertyChanged(nameof(IsAuthenticated));
         OnPropertyChanged(nameof(IsShellVisible));
-        OnPropertyChanged(nameof(ActorDisplayName));
         OnPropertyChanged(nameof(ActorRoleLabel));
         OnPropertyChanged(nameof(ActorInitials));
+
+        BeginLoadActorIdentity();
+    }
+
+    /// <summary>
+    /// Header avatarının ad və şəklini yükləyir.
+    ///
+    /// <para>
+    /// <b>Niyə fon sorğusu:</b> ad/şəkil <c>employees</c> sətrindədir,
+    /// <see cref="ICurrentActorContext"/>-də isə yalnız ID və rol var. Sorğunu
+    /// <see cref="ApplyAuthState"/>-in içində GÖZLƏSƏYDİK, login anında UI axını bazanı
+    /// gözləyərdi — bu layihədə məhz belə donmalar əsas problem olub (CLAUDE.md).
+    /// </para>
+    /// </summary>
+    private void BeginLoadActorIdentity()
+    {
+        if (!_actor.IsAuthenticated)
+        {
+            // Çıxışda DƏRHAL təmizlənir: növbəti istifadəçi login ekranından keçərkən
+            // əvvəlkinin şəkli bir an görünərdi.
+            ActorDisplayName = string.Empty;
+            ActorPhoto = null;
+            return;
+        }
+
+        if (_employees is null) return;
+
+        _ = LoadActorIdentityAsync(_actor.ActingScope.TenantId, _actor.ActorId);
+    }
+
+    private async Task LoadActorIdentityAsync(Guid tenantId, Guid actorId)
+    {
+        try
+        {
+            var employee = await _employees!.GetByIdAsync(tenantId, actorId).ConfigureAwait(true);
+
+            // KÖHNƏLMİŞ NƏTİCƏ ATILIR. Sorğu davam edərkən istifadəçi çıxıb başqası daxil
+            // ola bilər; nəticəni yoxlamadan yazsaydıq header-də BİR adamın şəkli,
+            // altında BAŞQASININ rolu görünərdi.
+            if (!_actor.IsAuthenticated || _actor.ActorId != actorId) return;
+            if (employee is null) return;
+
+            ActorDisplayName = employee.FullName;
+            ActorPhoto = ProfilePhotoImage.TryDecode(employee.ProfilePhotoUrl);
+        }
+        catch (Exception ex)
+        {
+            // Avatar İKİNCİ DƏRƏCƏLİ məlumatdır: sorğu sınsa header rolun hərfləri ilə
+            // qalır və proqram işləməyə davam edir. Səbəb jurnala yazılır — sükutla
+            // buraxılmır, çünki bütün header-lərdə şəklin yoxa çıxması diaqnoz tələb edir.
+            Serilog.Log.Debug(ex, "ACTOR_IDENTITY_UNAVAILABLE actor={Actor}", actorId);
+        }
     }
 
     /// <summary>

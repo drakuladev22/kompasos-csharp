@@ -50,6 +50,7 @@
                           LogoSource="{DynamicResource Brand.Logo.Source.Small}"
                           UnreadCount="0"
                           UserInitials="{Binding ActorInitials}"
+                          UserPhoto="{Binding ActorPhoto}"
                           UserName="{Binding ActorDisplayName}"
                           UserRole="{Binding ActorRoleLabel}"
                           ProfileCommand="{Binding NavigateCommand}"

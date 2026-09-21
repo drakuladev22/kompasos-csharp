@@ -62,6 +62,28 @@ public partial class EmployeeProfileViewModel : ObservableObject
     [ObservableProperty] private bool _canSeeDateOfBirth;
 
     /// <summary>
+    /// SAXLANILMIŞ ŞƏKLİ EKRANA ÇIXARIR.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>PhotoUrl</c> bazadan oxunurdu, amma <c>PhotoPreview</c>-ni
+    /// YALNIZ fayl seçimi doldururdu. Nəticədə şəkil yalnız yükləndiyi sessiyada
+    /// görünürdü: proqram yenidən açılanda sətir bazada qalır, kartda isə boş ikon
+    /// olurdu. Qüsur səssizdir — nə xəta, nə jurnal.
+    /// </para>
+    ///
+    /// <para>
+    /// Çevirmə <c>PhotoUrl</c>-in HƏR dəyişməsinə bağlanıb (yükləmə, saxlama, silmə) —
+    /// bir yolda unudulma ehtimalı belə qalmasın.
+    /// </para>
+    /// </summary>
+    partial void OnPhotoUrlChanged(string? value)
+    {
+        var decoded = ProfilePhotoImage.TryDecode(value);
+        PhotoPreview = decoded;
+        HasPhotoPreview = decoded is not null;
+    }
+
+    /// <summary>
     /// «Şəxsi məlumat» kartında göstəriləcək BİR sahə olsun var.
     ///
     /// <para>
@@ -428,6 +450,13 @@ public partial class EmployeeProfileViewModel : ObservableObject
             // bütün sistemi yavaşladardı. 256 px avatar üçün kifayətdir.
             var dataUri = BuildThumbnailDataUri(bmp);
             await SavePhotoAsync(dataUri).ConfigureAwait(true);
+
+            // GÖRÜNƏN = SAXLANILAN. Yuxarıda ön-baxış dərhal göstərildi (fayl oxunması
+            // gözlənilməsin deyə), lakin saxlama UĞURSUZ olsaydı ekranda bazaya HEÇ VAXT
+            // yazılmamış şəkil qalardı — istifadəçi onu «saxlanıldı» kimi oxuyardı.
+            // Bu sətir ekranı sətrin FAKTİKİ dəyərinə qaytarır (uğurda thumbnail, xətada
+            // köhnə şəkil).
+            OnPhotoUrlChanged(PhotoUrl);
             return;
 
             // PARİTET QEYDİ (TODO deyil): profil şəkli üçün yükləmə qatı Python
@@ -536,6 +565,10 @@ public partial class EmployeeProfileViewModel : ObservableObject
         PhotoPreview = null;
         HasPhotoPreview = false;
         await SavePhotoAsync(null).ConfigureAwait(true);
+
+        // Silmə uğursuz olsa şəkil GERİ qayıdır — əks halda ekran «silindi» göstərər,
+        // baza isə şəkli saxlamağa davam edərdi (bax `ChangePhotoAsync`-dəki eyni sətir).
+        OnPhotoUrlChanged(PhotoUrl);
     }
 
     private Employee SynthActor()

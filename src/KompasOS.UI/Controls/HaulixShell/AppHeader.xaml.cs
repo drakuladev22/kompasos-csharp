@@ -61,6 +61,24 @@ public partial class AppHeader : UserControl
         nameof(UserName), typeof(string), typeof(AppHeader),
         new PropertyMetadata(string.Empty, OnUserNameChanged));
 
+    /// <summary>
+    /// Avatarda göstərilən profil şəkli (<c>employees.profile_photo_url</c>).
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <see cref="Views.Shared.AvatarControl"/> şəkil dəstəkləyirdi,
+    /// lakin header ona YALNIZ hərfləri ötürürdü — yəni şəkil bazada olsa da yuxarı
+    /// sağda heç vaxt görünmürdü. Bağlanmayan bir xassə nə xəta, nə boş çərçivə verir:
+    /// hərflər düzgün göründüyü üçün hər şey işlək sanılır.
+    /// </para>
+    ///
+    /// <para>
+    /// <c>null</c> olanda avatar hərflərə düşür — şəkli olmayan istifadəçinin halı budur.
+    /// </para>
+    /// </summary>
+    public static readonly DependencyProperty UserPhotoProperty = DependencyProperty.Register(
+        nameof(UserPhoto), typeof(ImageSource), typeof(AppHeader),
+        new PropertyMetadata(null, OnUserPhotoChanged));
+
     public static readonly DependencyProperty SearchTextProperty = DependencyProperty.Register(
         nameof(SearchText), typeof(string), typeof(AppHeader),
         new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnSearchTextChanged));
@@ -356,6 +374,13 @@ public partial class AppHeader : UserControl
         set => SetValue(UserNameProperty, value);
     }
 
+    /// <inheritdoc cref="UserPhotoProperty"/>
+    public ImageSource? UserPhoto
+    {
+        get => (ImageSource?)GetValue(UserPhotoProperty);
+        set => SetValue(UserPhotoProperty, value);
+    }
+
     /// <summary>Avatarın yanındakı İKİNCİ sətir — rol adı (referansdakı «Admin» sətri).</summary>
     public string UserRole
     {
@@ -399,6 +424,11 @@ public partial class AppHeader : UserControl
     private static void OnUserInitialsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is AppHeader h) h.Avatar.Initials = (string)e.NewValue ?? string.Empty;
+    }
+
+    private static void OnUserPhotoChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is AppHeader h) h.Avatar.ImageSource = e.NewValue as ImageSource;
     }
 
     private static void OnUserNameChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
