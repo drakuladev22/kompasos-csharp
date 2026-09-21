@@ -21,7 +21,13 @@
           Bu, təhlükəsizlik qapısıdır: təsadüfi klik onu «ləğv» kimi bağlasa, istifadəçi
           keçidin baş verib-vermədiyini anlamaya bilər. Çıxış YALNIZ açıq düymə ilədir.
         -->
-        <Rectangle Fill="#80000000" Cursor="Arrow" />
+        <!-- QARA HAŞİYƏ DÜZƏLİŞİ (2026-09-21): bu düzbucaqlı `Fill="#80000000"` idi.
+                     Məqsəd «arxa fonu qaraltmaq» idi, LAKİN o, dialoqun ÖZ pəncərəsinin
+                     içindədir və pəncərə sabit ölçülüdür — yəni proqramı qaralda BİLMİRDİ,
+                     yalnız kartın ətrafında qara zolaq çəkirdi (kart pəncərədən kiçikdir).
+                     `Transparent` saxlanılır, `{x:Null}` DEYİL: null fırça hit-test almır və
+                     kənara klikləyib bağlamaq (`Scrim_MouseDown`) işləməz olardı. -->
+        <Rectangle Fill="Transparent" Cursor="Arrow" />
         <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
               MaxWidth="440" MinWidth="380"
               Effect="{DynamicResource Shadow.Xl}">
