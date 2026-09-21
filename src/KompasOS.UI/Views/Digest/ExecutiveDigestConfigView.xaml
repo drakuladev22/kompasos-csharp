@@ -39,7 +39,9 @@
                               materialDesign:HintAssist.Hint="Alıcı rol"
                               Style="{StaticResource MaterialDesignOutlinedComboBox}"
                               ItemsSource="{Binding RecipientRoleChoices}"
-                              SelectedItem="{Binding RecipientRole}" />
+                              DisplayMemberPath="Label"
+                              SelectedValuePath="Value"
+                              SelectedValue="{Binding RecipientRole}" />
 
                     <ComboBox Margin="0,0,0,12"
                               materialDesign:HintAssist.Hint="Tezlik"
@@ -93,7 +95,7 @@
                           ScrollViewer.CanContentScroll="True">
                     <DataGrid.Columns>
                         <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
-                                            Header="Alıcı" Binding="{Binding Config.RecipientRole}" Width="120" />
+                                            Header="Alıcı" Binding="{Binding RecipientRoleLabel}" Width="160" />
                         <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
                                             Header="Tezlik" Binding="{Binding FrequencyLabel}" Width="100" />
                         <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"

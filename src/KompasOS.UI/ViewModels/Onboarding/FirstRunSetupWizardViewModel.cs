@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Application.Onboarding;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Onboarding;
 using Microsoft.Extensions.Logging;
 
@@ -117,9 +118,42 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
     [ObservableProperty] private string _inviteFirstName = string.Empty;
     [ObservableProperty] private string _inviteLastName = string.Empty;
     [ObservableProperty] private string _inviteUsername = string.Empty;
-    [ObservableProperty] private string _inviteRoleCode = "HR_ADMIN";
+    /// <summary>
+    /// Dəvət olunan şəxsin rolu — KANONİK DB kodu (<c>HR_ADMIN</c>, <c>MAGAZA_MENECERI</c>…).
+    /// Ekranda kod yox, azərbaycanca ad görünür: <see cref="InviteRoleOptions"/>.
+    /// </summary>
+    [ObservableProperty] private string _inviteRoleCode =
+        RoleCodeParser.ToDbCode(SystemRole.HrAdmin);
     [ObservableProperty] private string _inviteTemporaryPassword = string.Empty;
     [ObservableProperty] private string? _inviteEmail;
+
+    /// <summary>
+    /// Dəvət rolu üçün açılan siyahı.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> siyahı XAML-də sabit sətir massivi idi və İNGİLİSCƏ ALIAS-lar
+    /// yazılmışdı (<c>STORE_MANAGER</c>, <c>SELLER</c>, <c>CAMERA_OPERATOR</c>). Kanonik
+    /// kodlar isə azərbaycancadır (<c>MAGAZA_MENECERI</c>, <c>SATICI</c>,
+    /// <c>KAMERA_NEZARETCISI</c>) — <see cref="RoleCodeParser"/> alias-ları tanıdığı üçün
+    /// dəvət İŞLƏYİRDİ, lakin bazaya kanonik olmayan kod düşürdü. Eyni sürüşmə
+    /// <c>009-support-branch-channel.sql</c>-də də olub. İndi siyahı <b>tək mənbədən</b>
+    /// qurulur, yəni sürüşmək üçün yer qalmır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Root və CEO siyahıda yoxdur:</b> Root təchizatçıdır, CEO isə elə bu sehrbazın
+    /// ÖZÜNÜN yaratdığı icraçı hesabdır — onu dəvətlə ikinci dəfə yaratmaq mənasızdır.
+    /// </para>
+    /// </summary>
+    public IReadOnlyList<RoleOption> InviteRoleOptions { get; } =
+        RoleDisplayName
+            .OptionsFor(new[]
+            {
+                SystemRole.Admin, SystemRole.HrAdmin, SystemRole.StoreManager,
+                SystemRole.CameraOperator, SystemRole.Seller,
+            })
+            .Select(o => new RoleOption(RoleCodeParser.ToDbCode(o.Role), o.Label))
+            .ToList();
 
     // Step 4 — provisioning
     [ObservableProperty] private bool _provisionTenant = true;
@@ -458,6 +492,19 @@ public partial class FirstRunSetupWizardViewModel : ObservableObject
 
 public sealed record StoreDraftRow(string Code, string Name, string Brand, string Address);
 
+/// <summary>Açılan siyahı sətri: bazaya gedən kanonik kod + ekranda görünən ad.</summary>
+public sealed record RoleOption(string Code, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public sealed record InviteDraftRow(
     string FirstName, string LastName, string Username, string RoleCode,
-    string TemporaryPassword, string? Email);
+    string TemporaryPassword, string? Email)
+{
+    /// <summary>
+    /// Siyahıda kod yox, azərbaycanca ad göstərilir. `RoleCode` özü QALIR — bazaya gedən
+    /// dəyər odur və dəvəti yoxlayan operator lazım gələrsə onu logda görür.
+    /// </summary>
+    public string RoleLabel => RoleDisplayName.Describe(RoleCode);
+}

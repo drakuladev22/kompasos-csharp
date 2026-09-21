@@ -84,7 +84,8 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding DocType}" FontWeight="SemiBold"
+                                    <!-- Xam kod («MUQAVILE») deyil, kataloqdakı ad göstərilir. -->
+                                    <TextBlock Text="{Binding DocTypeLabel}" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Text.Primary}" />
                                     <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                                         <TextBlock Text="{Binding DocNumber, StringFormat='№ {0}'}"
@@ -124,6 +125,18 @@
                                             <materialDesign:PackIcon Kind="AlertOctagonOutline"
                                                                      VerticalAlignment="Center" Margin="0,0,6,0" />
                                             <TextBlock Text="Bloklama" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource Button.Ghost}"
+                                            Command="{Binding DataContext.ChangeExpiryCommand,
+                                                RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            IsEnabled="{Binding IsActive}"
+                                            Margin="0,0,4,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="CalendarEditOutline"
+                                                                     VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock Text="Müddət" />
                                         </StackPanel>
                                     </Button>
                                     <Button Style="{StaticResource MaterialDesignOutlinedButton}"

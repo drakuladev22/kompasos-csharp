@@ -243,9 +243,15 @@ public partial class UserManagementViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
-    /// <summary>Vəzifə dəyişikliyi — hazırda hədəf rolu <see cref="SystemRole"/> siyahısından
-    /// seçilir; custom rol seçici <see cref="PositionManagementViewModel"/>-in yaratdığı rollardan
-    /// gələndə (v-2 iterasiyasında) buraya inject olunacaq.</summary>
+    /// <summary>
+    /// Vəzifə dəyişikliyi — hədəf rol AÇILAN SİYAHIDAN seçilir.
+    /// <para>
+    /// Siyahıya yalnız aktordan AŞAĞI pillələr düşür (<c>(int)r &gt; (int)actorRole</c>,
+    /// STRICT). Bu, <c>RoleGuard.CanActOn</c>-un UI güzgüsüdür: həqiqi qapı use-case-dədir,
+    /// burada isə istifadəçi rədd ediləcək seçimi ümumiyyətlə görməməlidir
+    /// («görmək = səlahiyyətin olması»).
+    /// </para>
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ChangePosition(EmployeeRow row)
     {
@@ -261,19 +267,27 @@ public partial class UserManagementViewModel : ObservableObject
             return;
         }
 
-        // Y-56 — bu, SƏBƏB deyil, ROL KODUdur: hint və tək-sətir rejimi açıq verilir.
-        var picked = ReasonInputWindow.Prompt(
+        // AÇILAN SİYAHI. Əvvəl rol kodu ƏL İLƏ yazdırılırdı («Yol verilənlər: Admin,
+        // HrAdmin, …») — istifadəçi C# enum adını hərfi-hərfinə köçürməli idi və bir
+        // hərf səhvi «Rol tanınmadı» verirdi. Siyahıdan seçim həm səhvi mümkünsüz edir,
+        // həm də `Enum.TryParse` yoxlamasını artıq edir: seçim ONSUZ DA `candidates`-dəndir.
+        //
+        // Açar NİYƏ `string`, `SystemRole` DEYİL: `ChoiceInputWindow.Prompt` ləğv halında
+        // `default(TKey)` qaytarır. `SystemRole` üçün bu, `Root`-dur (0) — yəni «ləğv
+        // etdim» ilə «Root seçdim» eyni dəyərə düşərdi. Kanonik DB kodu sətirdir və onun
+        // default-u `null`, yəni iki hal AYRILIR.
+        var chosen = ChoiceInputWindow.Prompt(
             "Vəzifə dəyişdir",
-            $"Yeni rol kodu daxil edin. Yol verilənlər: {string.Join(", ", candidates)}",
-            minLength: 3,
-            hint: "Rol kodu",
-            multiline: false);
-        if (picked is null) return;
-
-        if (!Enum.TryParse<SystemRole>(picked.Trim(), true, out var target)
-            || !candidates.Contains(target))
+            $"«{row.FullName}» üçün yeni vəzifə seçin.",
+            RoleDisplayName.OptionsFor(candidates)
+                .Select(o => (Key: RoleCodeParser.ToDbCode(o.Role), o.Label))
+                .ToList());
+        if (chosen is null) return;
+        if (!RoleCodeParser.TryParse(chosen, out var picked) || !candidates.Contains(picked))
         {
-            KompasDialog.Show("Rol tanınmadı və ya bu aktora icazə verilmir.", "Vəzifə dəyişikliyi",
+            // Bura düşmək kod qüsurudur (siyahı `candidates`-dən qurulub), sükutla
+            // buraxmırıq — yoxsa düymə heç nə etməzdi və səbəb görünməzdi.
+            KompasDialog.Show("Seçilmiş vəzifə bu aktora icazə verilmir.", "Vəzifə dəyişikliyi",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -282,9 +296,9 @@ public partial class UserManagementViewModel : ObservableObject
         {
             IsBusy = true;
             var actor = SynthActor();
-            var newPosition = Position.CreateSystemRole(target);
+            var newPosition = Position.CreateSystemRole(picked);
             await _users.ChangePositionAsync(ScopeTenantId, actor, row.Id, newPosition);
-            StatusMessage = $"Vəzifə dəyişdirildi: {row.FullName} → {target}.";
+            StatusMessage = $"Vəzifə dəyişdirildi: {row.FullName} → {RoleDisplayName.For(picked)}.";
             await LoadAsync();
         }
         catch (Exception ex) { Warn(ex, "Vəzifə dəyişikliyi uğursuz oldu"); }
@@ -333,8 +347,10 @@ public sealed class EmployeeRow
     {
         Id = summary.Id;
         FullName = summary.FullName;
-        RoleName = summary.Role.ToString();
-        Position = summary.Position ?? summary.Role.ToString();
+        // Ekranda C# enum adı («HrAdmin», «StoreManager») deyil, azərbaycanca ad görünür.
+        // `Position` custom vəzifənin ÖZ adıdır — varsa o üstündür, yoxdursa rolun adı.
+        RoleName = RoleDisplayName.For(summary.Role);
+        Position = summary.Position ?? RoleDisplayName.For(summary.Role);
     }
     public Guid Id { get; }
     public string FullName { get; }

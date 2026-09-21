@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -217,18 +217,13 @@ public partial class RoleOption : ObservableObject
 
     public SystemRole Role { get; }
 
-    /// <summary>Ekranda görünən ad — rol adları ingiliscədir, etiket isə istifadəçi dilində.</summary>
-    public string LabelAz => Role switch
-    {
-        SystemRole.Root => "Root",
-        SystemRole.Ceo => "CEO",
-        SystemRole.Admin => "Admin",
-        SystemRole.HrAdmin => "HR Admin",
-        SystemRole.StoreManager => "Mağaza Meneceri",
-        SystemRole.CameraOperator => "Kamera Operatoru",
-        SystemRole.Seller => "Satıcı",
-        _ => Role.ToString(),
-    };
+    /// <summary>
+    /// Ekranda görünən ad. Əvvəl burada etiketlərin İKİNCİ nüsxəsi vardı və artıq
+    /// sürüşmüşdü: bu siyahı «Kamera Operatoru» yazırdı, proqramın qalanı isə
+    /// «Kamera Nəzarətçisi» (kanonik kod da <c>KAMERA_NEZARETCISI</c>-dir). İki nüsxə
+    /// saxlamaq terminologiyanı dağıdır — indi tək mənbədən oxunur.
+    /// </summary>
+    public string LabelAz => RoleDisplayName.For(Role);
 
     [ObservableProperty] private bool _isSelected;
 }

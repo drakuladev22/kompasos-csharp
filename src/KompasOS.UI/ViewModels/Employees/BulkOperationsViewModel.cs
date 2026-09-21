@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -74,7 +74,18 @@ public partial class BulkOperationsViewModel : ObservableObject
         Operations.Add(new OperationOption(BulkOperationType.RoleChange, "Vəzifə dəyişikliyi"));
         SelectedOperation = Operations[0];
 
-        foreach (var role in Enum.GetValues<SystemRole>())
+        // Siyahıya yalnız aktordan AŞAĞI pillələr düşür.
+        //
+        // Əvvəl `Enum.GetValues<SystemRole>()` OLDUĞU KİMİ əlavə olunurdu — yəni açılan
+        // siyahıda `Root` da vardı və HR admini toplu əməliyyatla işçiləri təchizatçı
+        // pilləsinə qaldırmağa CƏHD edə bilirdi. Use-case onu rədd edərdi, amma
+        // «görmək = səlahiyyətin olması» qaydası belə seçimin ekranda ümumiyyətlə
+        // görünməməsini tələb edir (CLAUDE.md): rədd ediləcək seçim istifadəçiyə sistemin
+        // strukturunu açıqlayır və «niyə mən bunu edə bilmirəm?» sualını yaradır.
+        //
+        // Müqayisə STRICT-dir (`>`), `RoleGuard.CanActOn` ilə eyni: aktor öz pilləsinə də
+        // təyinat edə bilməz.
+        foreach (var role in Enum.GetValues<SystemRole>().Where(r => (int)r > (int)_actor.ActorRole))
             RoleChoices.Add(new RoleChoice(role));
     }
 
@@ -283,7 +294,11 @@ public partial class BulkOperationsViewModel : ObservableObject
 
     public sealed record RoleChoice(SystemRole Role)
     {
-        public override string ToString() => Role.ToString();
+        /// <summary>
+        /// Ekranda azərbaycanca ad görünür. Əvvəl `Role.ToString()` idi və istifadəçi
+        /// açılan siyahıda C# enum adlarını («HrAdmin», «StoreManager») görürdü.
+        /// </summary>
+        public override string ToString() => RoleDisplayName.For(Role);
     }
 }
 
@@ -294,8 +309,9 @@ public partial class BulkCandidateViewModel : ObservableObject
     {
         Id = summary.Id;
         FullName = summary.FullName;
-        RoleName = summary.Role.ToString();
-        PositionAz = summary.Position ?? summary.Role.ToString();
+        // Ekranda C# enum adı deyil, azərbaycanca ad — tək mənbə `RoleDisplayName`.
+        RoleName = RoleDisplayName.For(summary.Role);
+        PositionAz = summary.Position ?? RoleDisplayName.For(summary.Role);
     }
 
     public Guid Id { get; }

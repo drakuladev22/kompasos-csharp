@@ -189,7 +189,7 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               Visibility="{Binding IsStep2Visible, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
-                        <TextBlock Text="HR_ADMIN, STORE_MANAGER, SELLER üçün dəvətlər. Hər dəvət olunan öz şifrəsini MƏCBURİ dəyişəcək."
+                        <TextBlock Text="HR admini, mağaza meneceri, satıcı və digər vəzifələr üçün dəvətlər. Hər dəvət olunan ilk girişdə öz şifrəsini MƏCBURİ dəyişəcək."
                                    Foreground="{DynamicResource Text.Secondary}"
                                    TextWrapping="Wrap"
                                    Margin="0,0,0,12" />
@@ -221,19 +221,12 @@
                                      Margin="0,0,8,0" />
                             <ComboBox Grid.Column="1"
                                       Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                                      materialDesign:HintAssist.Hint="Rol kodu"
-                                      SelectedItem="{Binding InviteRoleCode}"
-                                      Margin="8,0,0,0">
-                                <ComboBox.ItemsSource>
-                                    <x:Array Type="{x:Type sys:String}"
-                                             xmlns:sys="clr-namespace:System;assembly=System.Runtime">
-                                        <sys:String>HR_ADMIN</sys:String>
-                                        <sys:String>STORE_MANAGER</sys:String>
-                                        <sys:String>SELLER</sys:String>
-                                        <sys:String>CAMERA_OPERATOR</sys:String>
-                                    </x:Array>
-                                </ComboBox.ItemsSource>
-                            </ComboBox>
+                                      materialDesign:HintAssist.Hint="Vəzifə"
+                                      ItemsSource="{Binding InviteRoleOptions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="Code"
+                                      SelectedValue="{Binding InviteRoleCode}"
+                                      Margin="8,0,0,0" />
                         </Grid>
                         <TextBox Style="{StaticResource MaterialDesignOutlinedTextBox}"
                                  materialDesign:HintAssist.Hint="Bildiriş e-poçtu (istəyə bağlı)"
@@ -280,7 +273,7 @@
                                                 </TextBlock>
                                                 <TextBlock Style="{StaticResource Text.Caption}"
                                                            Foreground="{DynamicResource Text.Secondary}"
-                                                           Text="{Binding RoleCode, StringFormat='Rol: {0}'}" />
+                                                           Text="{Binding RoleLabel, StringFormat='Vəzifə: {0}'}" />
                                                 <TextBlock Style="{StaticResource Text.Caption}"
                                                            Foreground="{DynamicResource Text.Secondary}"
                                                            Text="{Binding Username, StringFormat='İstifadəçi adı: {0}'}" />

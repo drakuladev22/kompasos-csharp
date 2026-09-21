@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -126,7 +126,7 @@ public partial class PerformanceReviewViewModel : ObservableObject
 
             if (e.StoreId is Guid sid && !storeScope.CoversStore(sid)) continue;
 
-            Candidates.Add(new EmployeeOption(e.Id, e.FullName, e.Position ?? e.Role.ToString()));
+            Candidates.Add(new EmployeeOption(e.Id, e.FullName, e.Position ?? RoleDisplayName.For(e.Role)));
         }
 
         SelectedEmployee ??= Candidates.FirstOrDefault();

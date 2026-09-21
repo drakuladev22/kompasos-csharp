@@ -174,21 +174,34 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
     {
         if (SelectedEmployee is null) return;
 
-        // Y-56 — bunlar SƏBƏB deyil: hər sahə öz hintini və tək-sətir rejimini alır.
-        var type = ReasonInputWindow.Prompt(
-            "Sənəd növü",
-            "Növ kodu (MUQAVILE, SAGLAMLIQ, SERTIFIKAT, ...). Yaradılışdan sonra dəyişmir.",
-            EmployeeDocument.MinDocTypeLength,
-            hint: "Növ kodu",
-            multiline: false);
+        // Növ AÇILAN SİYAHIDAN seçilir. Əvvəl sərbəst mətn soruşulurdu və eyni sənəd
+        // «MUQAVILE»/«MÜQAVİLƏ»/«muqavile» kimi üç fərqli növ kimi yazılırdı; `DocType`
+        // yaradılışdan sonra dəyişmədiyi üçün səhvi düzəltmək də mümkün deyildi.
+        var type = PromptForDocumentType();
         if (type is null) return;
 
+        // Y-56 — bu SƏBƏB deyil: sahə öz hintini və tək-sətir rejimini alır.
         var number = ReasonInputWindow.Prompt(
             "Sənəd nömrəsi",
             "Sənəd nömrəsi (istəyə bağlı, boş qoyulur olur — «-» yazın atmaq üçün).",
             minLength: 1,
             hint: "Sənəd nömrəsi",
             multiline: false);
+
+        // Müddət: əvvəl `expiryDate: null` HARDCODE idi — yəni bitmə tarixi heç vaxt
+        // təyin oluna bilmirdi və 14 günlük xəbərdarlıq siyahısı həmişə boş qalırdı.
+        var entry = EmployeeDocumentTypeCatalog.TryDescribe(type);
+        var expiry = DateInputWindow.Prompt(
+            "Sənədin bitmə tarixi",
+            $"«{EmployeeDocumentTypeCatalog.Describe(type)}» sənədinin etibarlılıq müddəti. "
+            + $"Bitməsinə {ExpiryWindowDays} gün qalmış xəbərdarlıq siyahısında görünəcək.",
+            fieldLabel: "Bitmə tarixi",
+            // Adətən müddətli olan növlərdə defolt bir illik müddət təklif olunur; müddətsiz
+            // növlərdə qutucuq işarəli açılır. İkisi də yalnız DEFOLTDUR, məcburiyyət deyil.
+            initial: entry?.UsuallyExpires == true
+                ? DateOnly.FromDateTime(DateTime.Today.AddYears(1))
+                : null);
+        if (expiry is null) return;   // ləğv — sənəd YARADILMIR
 
         try
         {
@@ -197,11 +210,85 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
             var doc = await _docs.AddAsync(
                 ScopeTenantId, actor, SelectedEmployee.Id,
                 type, number == "-" ? null : number, fileRef: null,
-                expiryDate: null, isBlocking: false);
-            StatusMessage = $"Əlavə edildi: {doc.DocType} ({doc.Id.ToString("N")[..8]}).";
+                expiryDate: expiry.Date, isBlocking: false);
+            StatusMessage = $"Əlavə edildi: {EmployeeDocumentTypeCatalog.Describe(doc.DocType)} "
+                + $"({doc.Id.ToString("N")[..8]}).";
             await LoadDocumentsAsync();
         }
         catch (Exception ex) { Warn(ex, "Sənəd əlavəsi uğursuz oldu"); }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Sənəd növünü kataloqdan seçdirir; «Digər» seçilərsə sərbəst kod soruşur.
+    ///
+    /// <para>
+    /// <b>Niyə «Digər» saxlanılır:</b> kataloq TƏKLİFDİR, məhdudiyyət deyil. Müştəriyə xas
+    /// sənəd növü (məs. daxili razılıq forması) proqram yenilənməsini gözləməməlidir.
+    /// </para>
+    /// </summary>
+    private static string? PromptForDocumentType()
+    {
+        var options = EmployeeDocumentTypeCatalog.All
+            .Select(e => (Key: e.Code, Label: $"{e.Label}  ({e.Code})"))
+            .Append((Key: EmployeeDocumentTypeCatalog.OtherCode, Label: "Digər — kodu özüm yazıram"))
+            .ToList();
+
+        var chosen = ChoiceInputWindow.Prompt(
+            "Sənəd növü",
+            "Növü seçin. Seçim yaradılışdan sonra DƏYİŞMİR — səhv olsa sətir deaktiv edilib "
+            + "yenidən yaradılmalıdır.",
+            options);
+        if (chosen is null) return null;
+
+        if (!string.Equals(chosen, EmployeeDocumentTypeCatalog.OtherCode, StringComparison.Ordinal))
+            return chosen;
+
+        var custom = ReasonInputWindow.Prompt(
+            "Digər sənəd növü",
+            "Növ kodu (latın hərfləri, məs. RAZILIQ_FORMASI). Yaradılışdan sonra dəyişmir.",
+            EmployeeDocument.MinDocTypeLength,
+            hint: "Növ kodu",
+            multiline: false);
+        return custom is null ? null : EmployeeDocumentTypeCatalog.Normalize(custom);
+    }
+
+    /// <summary>
+    /// Mövcud sənədin bitmə tarixini dəyişir. <see cref="EmployeeDocument.DocType"/>-dan
+    /// fərqli olaraq müddət DƏYİŞƏ BİLƏR (müqavilə uzadılır, arayış yenilənir) — bu düymə
+    /// olmasa səhv daxil edilmiş tarix yalnız sətri deaktiv etməklə düzəldilərdi.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanManage))]
+    private async Task ChangeExpiry(DocumentRow row)
+    {
+        if (row is null) return;
+        if (!row.Document.IsActive)
+        {
+            KompasDialog.Show("Deaktiv sənədin müddəti dəyişdirilə bilməz.", "Deaktiv sənəd",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var expiry = DateInputWindow.Prompt(
+            "Müddəti dəyiş",
+            $"«{row.DocTypeLabel}» sənədinin bitmə tarixi.",
+            fieldLabel: "Bitmə tarixi",
+            initial: row.Document.ExpiryDate);
+        if (expiry is null) return;
+
+        try
+        {
+            IsBusy = true;
+            var actor = SynthActor();
+            await _docs.UpdateAsync(
+                ScopeTenantId, actor, row.Id,
+                row.Document.DocNumber, expiry.Date, row.Document.IsBlocking);
+            StatusMessage = expiry.Date is DateOnly d
+                ? $"«{row.DocTypeLabel}» → bitmə tarixi: {d:dd.MM.yyyy}."
+                : $"«{row.DocTypeLabel}» → müddətsiz.";
+            await LoadDocumentsAsync();
+        }
+        catch (Exception ex) { Warn(ex, "Müddət dəyişikliyi uğursuz oldu"); }
         finally { IsBusy = false; }
     }
 
@@ -216,7 +303,7 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
             await _docs.UpdateAsync(
                 ScopeTenantId, actor, row.Id,
                 row.Document.DocNumber, row.Document.ExpiryDate, !row.Document.IsBlocking);
-            StatusMessage = $"«{row.DocType}» → bloklayıcı: {(!row.Document.IsBlocking)}.";
+            StatusMessage = $"«{row.DocTypeLabel}» → bloklayıcı: {(!row.Document.IsBlocking)}.";
             await LoadDocumentsAsync();
         }
         catch (Exception ex) { Warn(ex, "Yeniləmə uğursuz oldu"); }
@@ -235,7 +322,7 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
         }
         var reason = ReasonInputWindow.Prompt(
             "Sənədi deaktiv et",
-            $"«{row.DocType}» sənədi soft-delete edilir. Səbəb " +
+            $"«{row.DocTypeLabel}» sənədi soft-delete edilir. Səbəb " +
             $"(minimum {EmployeeDocument.MinDeactivationReasonLength} simvol):",
             EmployeeDocument.MinDeactivationReasonLength);
         if (reason is null) return;
@@ -245,7 +332,7 @@ public partial class EmployeeDocumentsViewModel : ObservableObject
             IsBusy = true;
             var actor = SynthActor();
             await _docs.DeactivateAsync(ScopeTenantId, actor, row.Id, reason);
-            StatusMessage = $"Deaktiv edildi: {row.DocType}.";
+            StatusMessage = $"Deaktiv edildi: {row.DocTypeLabel}.";
             await LoadDocumentsAsync();
         }
         catch (Exception ex) { Warn(ex, "Deaktivasiya uğursuz oldu"); }
@@ -284,6 +371,9 @@ public sealed class DocumentRow
         Document = doc;
         Id = doc.Id;
         DocType = doc.DocType;
+        // Ekranda insan dilində ad göstərilir, xam kod («MUQAVILE») deyil. Kataloqda
+        // olmayan köhnə kodlar OLDUĞU kimi qalır — bax `EmployeeDocumentTypeCatalog`.
+        DocTypeLabel = EmployeeDocumentTypeCatalog.Describe(doc.DocType);
         DocNumber = doc.DocNumber ?? "—";
         ExpiryText = doc.ExpiryDate?.ToString("dd.MM.yyyy") ?? "Müddətsiz";
         BlockingText = doc.IsBlocking ? "Bloklayıcı" : "Xəbərdarlıq";
@@ -292,7 +382,10 @@ public sealed class DocumentRow
     }
     public EmployeeDocument Document { get; }
     public Guid Id { get; }
+    /// <summary>Bazadakı xam kod — audit mətnlərində və axtarışda işlənir.</summary>
     public string DocType { get; }
+    /// <summary>Ekran adı (kataloqdan); kataloqda olmayan kod üçün kodun özü.</summary>
+    public string DocTypeLabel { get; }
     public string DocNumber { get; }
     public string ExpiryText { get; }
     public string BlockingText { get; }

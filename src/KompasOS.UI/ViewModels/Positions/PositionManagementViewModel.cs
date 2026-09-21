@@ -160,18 +160,68 @@ public partial class PositionManagementViewModel : ObservableObject
             multiline: false);
         if (name is null) return;
 
+        // Baza pilləsi AÇILAN SİYAHIDAN seçilir. Əvvəl `SystemRole.Seller`-ə HARDCODE idi:
+        // yaradılan hər custom rol Satıcı pilləsində doğulurdu və onu qaldırmağın yolu
+        // yox idi — nəticədə «Baş Kassir» kimi rol Satıcıdan yuxarı heç kimə təsir edə
+        // bilmirdi. Pillə rolun səlahiyyət iyerarxiyasındakı YERİDİR, sonradan flag
+        // verməklə əvəz olunmur (bax `RoleGuard.CanActOn`).
+        var tier = PromptForBaseTier();
+        if (tier is null) return;
+
         try
         {
             IsBusy = true;
             var actor = SynthActor();
-            // Defolt: Satıcı pilləsi — Root/CEO sonradan flag verib gücləndirə bilər.
-            var draft = new RoleDraft(code, name, SystemRole.Seller);
+            var draft = new RoleDraft(code, name, tier.Value);
             var created = await _positions.CreateRoleAsync(ScopeTenantId, actor, draft);
             StatusMessage = $"Yaradıldı: {created.NameAz} ({created.Code}).";
             await LoadAsync();
         }
         catch (Exception ex) { Warn(ex, "Rol yaradılması uğursuz oldu"); }
         finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Yeni custom rolun BAZA PİLLƏSİNİ seçdirir.
+    ///
+    /// <para>
+    /// Siyahıya yalnız aktordan AŞAĞI pillələr düşür — özündən güclü (və ya bərabər) rol
+    /// yaratmaq səlahiyyət qazanmağın ən sadə yolu olardı. Bu, <c>RoleGuard.CanActOn</c>
+    /// STRICT qaydasının UI güzgüsüdür; həqiqi qapı use-case-dədir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Root siyahıda yoxdur:</b> Root təchizatçı pilləsidir və custom rol kimi
+    /// təkrarlanmır — hətta Root-un özü üçün də.
+    /// </para>
+    /// </summary>
+    private SystemRole? PromptForBaseTier()
+    {
+        var candidates = Enum.GetValues<SystemRole>()
+            .Where(r => r != SystemRole.Root && (int)r > (int)_actor.ActorRole)
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            KompasDialog.Show(
+                "Sizdən aşağı pillə yoxdur — bu aktor yeni rol yarada bilməz.",
+                "Rol yaradılması", MessageBoxButton.OK, MessageBoxImage.Information);
+            return null;
+        }
+
+        // Açar sətirdir, `SystemRole` deyil: ləğv halında dialoq `default(TKey)` qaytarır
+        // və `default(SystemRole)` = `Root` (0) olduğundan iki hal qarışardı.
+        var chosen = ChoiceInputWindow.Prompt(
+            "Baza pilləsi",
+            "Yeni rol hansı pillədə olsun? Pillə rolun iyerarxiyadakı yeridir — kimə "
+            + "təsir edə biləcəyini müəyyən edir və sonradan flag verməklə əvəz olunmur.",
+            RoleDisplayName.OptionsFor(candidates)
+                .Select(o => (Key: RoleCodeParser.ToDbCode(o.Role), o.Label))
+                .ToList());
+        if (chosen is null) return null;
+
+        return RoleCodeParser.TryParse(chosen, out var role) && candidates.Contains(role)
+            ? role
+            : null;
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
@@ -251,7 +301,7 @@ public sealed class RoleRow
         Id = s.Position.Id;
         Code = s.Position.Code;
         NameAz = s.Position.NameAz;
-        Effective = s.Position.EffectiveSystemRole.ToString();
+        Effective = RoleDisplayName.For(s.Position.EffectiveSystemRole);
         IsSystem = s.Position.IsSystem;
         IsEditable = s.IsEditable;
         FlagCount = s.FlagCount;

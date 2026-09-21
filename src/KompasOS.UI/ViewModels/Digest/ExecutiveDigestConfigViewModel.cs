@@ -35,13 +35,22 @@ public partial class ExecutiveDigestConfigViewModel : ObservableObject
     {
         DigestFrequency.Daily, DigestFrequency.Weekly, DigestFrequency.Monthly
     };
-    public IReadOnlyList<string> RecipientRoleChoices { get; } = new[]
-    {
-        SystemRole.Ceo.ToString(), SystemRole.Admin.ToString(),
-        SystemRole.HrAdmin.ToString(), SystemRole.StoreManager.ToString()
-    };
+    /// <summary>
+    /// Alıcı rol siyahısı. Saxlanan dəyər <see cref="SystemRole"/>-un ADI-dır
+    /// (<c>Ceo</c>, <c>HrAdmin</c>…) — bu, bazadakı mövcud sətirlərin formasıdır və
+    /// dəyişdirilsə köhnə konfiqurasiyalar tanınmaz olardı. Ekranda isə azərbaycanca
+    /// ad görünür: əvvəl istifadəçi birbaşa «HrAdmin» oxuyurdu.
+    /// </summary>
+    public IReadOnlyList<RoleRecipientOption> RecipientRoleChoices { get; } =
+        RoleDisplayName
+            .OptionsFor(new[]
+            {
+                SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin, SystemRole.StoreManager,
+            })
+            .Select(o => new RoleRecipientOption(o.Role.ToString(), o.Label))
+            .ToList();
 
-    [ObservableProperty] private string _recipientRole = "Ceo";
+    [ObservableProperty] private string _recipientRole = nameof(SystemRole.Ceo);
     [ObservableProperty] private DigestFrequency _frequency = DigestFrequency.Daily;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
@@ -139,7 +148,7 @@ public partial class ExecutiveDigestConfigViewModel : ObservableObject
     {
         if (row?.Config.Id is not Guid id) return;
         var confirm = KompasDialog.Show(
-            $"«{row.Config.RecipientRole}» ({row.Config.Frequency}) xülasəsi deaktiv edilsin?",
+            $"«{row.RecipientRoleLabel}» ({row.FrequencyLabel}) xülasəsi deaktiv edilsin?",
             "Xülasəni söndür", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (confirm != MessageBoxResult.Yes) return;
         try
@@ -177,11 +186,19 @@ public partial class MetricSelection : ObservableObject
     [ObservableProperty] private bool _isChecked;
 }
 
+/// <summary>Açılan siyahı sətri: saxlanan dəyər + ekranda görünən ad.</summary>
+public sealed record RoleRecipientOption(string Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public sealed class DigestConfigRow
 {
     public DigestConfigRow(ExecutiveDigestConfig c)
     {
         Config = c;
+        // Cədvəldə saxlanan dəyər («HrAdmin») deyil, azərbaycanca ad göstərilir.
+        RecipientRoleLabel = RoleDisplayName.Describe(c.RecipientRole);
         FrequencyLabel = c.Frequency.LabelAz();
         MetricsLabel = string.Join(", ", c.Metrics);
         LastSentText = c.LastSentAt is DateTimeOffset ls
@@ -191,6 +208,7 @@ public sealed class DigestConfigRow
         StatusToken = c.IsActive ? "State.Success" : "State.Danger";
     }
     public ExecutiveDigestConfig Config { get; }
+    public string RecipientRoleLabel { get; }
     public string FrequencyLabel { get; }
     public string MetricsLabel { get; }
     public string LastSentText { get; }
