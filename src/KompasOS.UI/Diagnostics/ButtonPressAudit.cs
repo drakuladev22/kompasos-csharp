@@ -51,6 +51,19 @@ public sealed class ButtonPressAudit
     private readonly Guid _tenantId;
     private readonly List<Press> _presses = new();
 
+    /// <summary>
+    /// Modal nəzarətçisi — basış zamanı AÇILAN dialoqu görmək üçün.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır:</b> «Məzuniyyət istə», «Köçürmə istə», «Təhvil qeydi yaz» kimi
+    /// düymələr əvvəlcə GİRİŞ DİALOQU açır (tarix, filial, səbəb). Nəzarətçi onu bağlayır,
+    /// əmr «istifadəçi ləğv etdi» yolu ilə sükutla qayıdır — nə status, nə baza izi.
+    /// Hesabatda bu, «ölü düymə» kimi görünürdü, halbuki düymə işləyir; sadəcə audit
+    /// forma doldura bilmir.
+    /// </para>
+    /// </summary>
+    public ModalWatchdog? Watchdog { get; set; }
+
     public ButtonPressAudit(IServiceProvider sp, Guid tenantId)
     {
         _sp = sp;
@@ -116,6 +129,8 @@ public sealed class ButtonPressAudit
             }
 
             var before = await SnapshotAsync(ct).ConfigureAwait(true);
+            var statusBefore = ReadStatuses(button.DataContext);
+            var dialogsBefore = Watchdog?.ClosedCount ?? 0;
             KompasDialog.LastAuditedMessage = null;
             string outcome;
 
@@ -141,6 +156,17 @@ public sealed class ButtonPressAudit
             }
 
             var after = await SnapshotAsync(ct).ConfigureAwait(true);
+
+            // EKRANIN CAVABI. Bu olmadan «sorğu getmədi» sətrində ölü düymə ilə HAQLI
+            // rədd («filial təyin edilməyib») fərqlənmirdi — auditin ən böyük kor nöqtəsi
+            // məhz bu idi.
+            var said = Changed(statusBefore, ReadStatuses(button.DataContext));
+            if (said is not null) outcome += " | ekran: " + Short(said);
+
+            // Basış GİRİŞ DİALOQU açdısa nəticə şərtlidir — audit formanı doldura bilmir.
+            if ((Watchdog?.ClosedCount ?? 0) > dialogsBefore)
+                outcome += " | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)";
+
             _presses.Add(new Press(route, label, outcome,
                 Diff(before, after, reads: true), Diff(before, after, reads: false)));
         }
@@ -277,6 +303,74 @@ public sealed class ButtonPressAudit
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// DataContext-in «status/mesaj» xassələrinin anlıq şəkli.
+    ///
+    /// <para>
+    /// <b>Niyə refleksiya:</b> hər ekranın öz modeli var və sahənin adı da fərqlidir
+    /// (<c>StatusMessage</c>, <c>ActionStatus</c>, <c>PointsStatus</c>…). Ortaq interfeys
+    /// yoxdur, ona görə ad üzrə axtarılır. Bu, YALNIZ diaqnostika kodudur — məhsul
+    /// heç yerdə belə etmir.
+    /// </para>
+    ///
+    /// <para>
+    /// Alt-obyektlərə BİR səviyyə enilir: «Şəxsi kabinet» statusu <c>Home.ActionStatus</c>
+    /// kimi iç modeldədir və yalnız üst səviyyəyə baxsaydıq görünməzdi.
+    /// </para>
+    /// </summary>
+    private static Dictionary<string, string> ReadStatuses(object? context)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (context is null) return result;
+
+        Collect(context, string.Empty, depth: 0);
+        return result;
+
+        void Collect(object target, string prefix, int depth)
+        {
+            foreach (var property in target.GetType().GetProperties(
+                         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            {
+                if (property.GetIndexParameters().Length > 0) continue;
+
+                var name = property.Name;
+                var isStatus = name.Contains("Status", StringComparison.Ordinal)
+                            || name.Contains("Message", StringComparison.Ordinal)
+                            || name.Contains("Notice", StringComparison.Ordinal)
+                            || name.Contains("Error", StringComparison.Ordinal);
+
+                object? value;
+                try { value = property.GetValue(target); }
+                catch (Exception) { continue; }   // xassə istisna atsa audit dayanmır
+
+                if (isStatus && property.PropertyType == typeof(string))
+                {
+                    result[prefix + name] = value as string ?? string.Empty;
+                    continue;
+                }
+
+                // Bir səviyyə dərinlik: yalnız ÖZ ekran modellərimiz (kitabxana tipləri yox).
+                if (depth == 0 && value is not null && !property.PropertyType.IsValueType
+                    && property.PropertyType.Namespace?.StartsWith("KompasOS", StringComparison.Ordinal) == true)
+                {
+                    Collect(value, name + ".", depth + 1);
+                }
+            }
+        }
+    }
+
+    /// <summary>Basışdan sonra DƏYİŞƏN status mətni — dəyişməyən köhnə mesajdır, səs-küydür.</summary>
+    private static string? Changed(Dictionary<string, string> before, Dictionary<string, string> after)
+    {
+        foreach (var (key, now) in after)
+        {
+            if (string.IsNullOrWhiteSpace(now)) continue;
+            if (before.TryGetValue(key, out var was) && string.Equals(was, now, StringComparison.Ordinal)) continue;
+            return now;
+        }
+        return null;
     }
 
     private static string Describe(FrameworkElement element)

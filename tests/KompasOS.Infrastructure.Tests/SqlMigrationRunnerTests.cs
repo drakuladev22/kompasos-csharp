@@ -159,6 +159,8 @@ public class SqlMigrationRunnerTests
                 "019-break-kind-separation.sql",
                 "020-fix-position-text-encoding.sql",
                 "021-root-sees-every-screen.sql",
+                "022-app-role-grants.sql",
+                "023-position-update-is-not-silently-discarded.sql",
             },
             names);
 

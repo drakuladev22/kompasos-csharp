@@ -191,6 +191,21 @@ public partial class ManualFineIssueViewModel : ObservableObject
                 StatusMessage = "Mağaza müəyyən edilmədi — cərimə yazmaq üçün kiosk mağazası lazımdır.";
             else if (Employees.Count == 0)
                 StatusMessage = "Bu mağazada aktiv işçi tapılmadı.";
+            else if (FineTypes.Count == 0)
+                // BOŞ KATALOQ SÜKUTLA BURAXILMIR (QA ssenarisində tapıldı, 2026-09-21).
+                //
+                // `fine_types` yeni şirkətdə SEED OLUNMUR — yəni hər təzə quraşdırmada bu
+                // siyahı boşdur. Əvvəl ekran normal açılırdı: açılan siyahı boş, «İcra et»
+                // sönük, səbəb heç yerdə yazılmırdı. Operator nə səhv etdiyini tapa
+                // bilmirdi, çünki səhv onda DEYİLDİ.
+                //
+                // Avtomatik cərimələr (gecikmə, icazədən gec qayıtma) növ tələb etmir və
+                // işləməyə davam edir — bloklanan yalnız MANUAL cərimədir; mesaj da məhz
+                // bunu deyir.
+                StatusMessage =
+                    "Cərimə növü kataloqu boşdur — manual cərimə yazıla bilməz. "
+                    + "«Kataloqlar» ekranından ən azı bir cərimə növü əlavə edilməlidir "
+                    + "(bu, CEO səlahiyyətidir). Avtomatik cərimələr bundan asılı deyil.";
         }
         catch (Exception ex)
         {

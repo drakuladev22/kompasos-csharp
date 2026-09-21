@@ -3774,6 +3774,7 @@ public partial class App : Application
             // onu yalnız AYRI axın bağlaya bilər (bax `ModalWatchdog` başlığı).
             var handle = new System.Windows.Interop.WindowInteropHelper(main).Handle;
             _modalWatchdog = new Diagnostics.ModalWatchdog(handle);
+            _buttonAudit.Watchdog = _modalWatchdog;
         }
 
         // Qalan HƏR marşrut — eyni tək mənbədən. `license-blocked` PreAuth-dur, ona görə
