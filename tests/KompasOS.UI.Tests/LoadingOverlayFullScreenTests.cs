@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 using System.Windows;
@@ -306,9 +306,17 @@ public class LoadingOverlayFullScreenTests
             xaml, "<!--.*?-->", string.Empty,
             System.Text.RegularExpressions.RegexOptions.Singleline);
 
-        Assert.Contains("Background=\"{DynamicResource Overlay.Scrim}\"", markup, StringComparison.Ordinal);
+        // Pərdə TAM SAHƏ fonudur — kart deyil.
         Assert.DoesNotContain("GlassPanel", markup, StringComparison.Ordinal);
         Assert.DoesNotContain("Shadow.Lg", markup, StringComparison.Ordinal);
+
+        // 2026-09-21: fon OPAQ oldu. Əvvəl `Overlay.Scrim` (#B3 qara / #99) idi və
+        // yükləmə zamanı ekranın üstünə boz-qara yarı-şəffaf pərdə düşürdü — altdakı
+        // interfeys yarı görünür, nəticə «çirkli» çıxırdı. Yarı-şəffaflığın yeganə
+        // faydası «altda nə var» sualına cavab vermək idi, halbuki yükləmə anında
+        // həmin məzmun onsuz da köhnədir.
+        Assert.Contains("Background=\"{DynamicResource Bg.Content}\"", markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("Overlay.Scrim", markup, StringComparison.Ordinal);
     }
 
     private static string RepoRoot()

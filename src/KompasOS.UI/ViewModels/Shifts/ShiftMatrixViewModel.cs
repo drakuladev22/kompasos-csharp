@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
@@ -11,6 +12,7 @@ using KompasOS.Core.Domain.Shifts;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
+using KompasOS.UI.Views.Shared;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.UI.ViewModels.Shifts;
@@ -67,6 +69,13 @@ public partial class ShiftMatrixViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private ShiftCellViewModel? _selectedCell;
+
+    /// <summary>
+    /// Yadda saxlanılmamış xana sayı. «YADDA SAXLA» düyməsinin mətni və aktivliyi buna
+    /// bağlıdır — istifadəçi neçə dəyişikliyin gözlədiyini ekranda görməlidir, əks halda
+    /// pəncərəni bağlayıb planı itirə bilər.
+    /// </summary>
+    [ObservableProperty] private int _pendingCount;
 
     /// <summary>
     /// Yükləmə nəsli — köhnəlmiş nəticəni atmaq üçün.
@@ -311,73 +320,168 @@ public partial class ShiftMatrixViewModel : ObservableObject
 
     // ─────────────── redaktə ───────────────
 
-    /// <summary>Seçilmiş xanaya iş günü təyin edir.</summary>
-    [RelayCommand]
-    private Task AssignWorkAsync() => MutateAsync(async (cell, scope) =>
-    {
-        // İki fərqli hal, iki fərqli cavab. Əvvəl ikisi də «Əvvəlcə iş rejimi seçin»
-        // alırdı — kataloq BOŞ olanda bu mesaj mənasız idi, çünki seçiləcək heç nə yox
-        // idi və istifadəçi haraya getməli olduğunu bilmirdi. Canlı bazada ölçüldü:
-        // `work_modes` = 0 sətir, yəni iş günü təyinatı ÜMUMİYYƏTLƏ mümkün deyildi.
-        if (WorkModes.Count == 0)
-            throw new InvalidOperationException(
-                "İş rejimi kataloqu boşdur — «Kataloq İdarəetməsi» ekranından ən azı bir "
-                + "iş rejimi (məs. «Səhər növbəsi 08:00–16:00») yaradın.");
-        if (SelectedWorkMode is null)
-            throw new InvalidOperationException("Əvvəlcə iş rejimi seçin.");
-
-        return await _shifts.AssignWorkDayAsync(
-            _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
-            cell.EmployeeId, cell.StoreId!.Value, cell.Day, SelectedWorkMode.Id).ConfigureAwait(true);
-    });
-
-    /// <summary>Seçilmiş xananı istirahət günü edir.</summary>
-    [RelayCommand]
-    private Task AssignOffAsync() => MutateAsync(async (cell, scope) =>
-        await _shifts.AssignOffDayAsync(
-            _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
-            cell.EmployeeId, cell.StoreId!.Value, cell.Day).ConfigureAwait(true));
-
     /// <summary>
-    /// Planı silir. <b>Bu, istirahət günü DEYİL</b> — plansız gün üçün check-in olmasa
-    /// «İcazəsiz Qayıb» yazılır, ona görə nəticə mesajında AÇIQ xəbərdarlıq verilir.
+    /// Seçilmiş xanaya iş günü QARALAMASI qoyur — bazaya YAZMIR.
+    ///
+    /// <para>
+    /// <b>Niyə dəyişdi:</b> əvvəl hər klik ayrıca şəbəkə gedişi idi. Bir həftəni yeddi
+    /// işçiyə qurmaq 49 ardıcıl sorğu deməkdir və hər birindən sonra matris tam yenidən
+    /// yüklənirdi — istifadəçinin sözü ilə «proqram çox düşünür». İndi klik yalnız
+    /// xananı işarələyir; yazma «YADDA SAXLA» ilə BİR dəfə baş verir.
+    /// </para>
+    ///
+    /// <para>
+    /// İş rejimi (səhər/günorta/axşam) məhz BU anda xanaya yapışdırılır, ona görə bir
+    /// həftədə fərqli günlərə fərqli növbə qoymaq mümkündür — yuxarıdakı seçicini
+    /// dəyişib növbəti xananı işarələmək kifayətdir.
+    /// </para>
     /// </summary>
     [RelayCommand]
-    private Task ClearDayAsync() => MutateAsync(async (cell, scope) =>
-        await _shifts.ClearDayAsync(
-            _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
-            cell.EmployeeId, cell.StoreId!.Value, cell.Day).ConfigureAwait(true),
-        successNote: "Plan silindi — DİQQƏT: plansız gün istirahət günü SAYILMIR.");
-
-    private async Task MutateAsync(
-        Func<ShiftCellViewModel, TenantScope, Task<ShiftChangeResult>> action,
-        string? successNote = null)
+    private void AssignWork()
     {
-        if (SelectedCell is null) { StatusMessage = "Əvvəlcə bir xana seçin."; return; }
+        if (!TryTakeCell(out var cell)) return;
 
-        var scope = _actor.CurrentScope;
-        if (scope.IsRoot) { StatusMessage = "Root sessiyasında dəyişiklik mümkün deyil."; return; }
+        if (WorkModes.Count == 0)
+        {
+            StatusMessage = "İş rejimi kataloqu boşdur — «Kataloq İdarəetməsi» ekranından "
+                + "ən azı bir iş rejimi (məs. «Səhər növbəsi 08:00–16:00») yaradın.";
+            return;
+        }
+        if (SelectedWorkMode is null) { StatusMessage = "Əvvəlcə iş rejimi seçin."; return; }
 
-        // Filialı məlum olmayan işçi üçün təyinat yazıla bilməz — əvvəl belə hal
-        // `Guid.Empty` ilə bazaya düşürdü və plan heç bir filiala aid olmurdu.
+        cell.MarkWork(SelectedWorkMode.Id, SelectedWorkMode.Name);
+        AfterDraftChanged();
+    }
+
+    /// <summary>Seçilmiş xananı istirahət günü kimi işarələyir (qaralama).</summary>
+    [RelayCommand]
+    private void AssignOff()
+    {
+        if (!TryTakeCell(out var cell)) return;
+        cell.MarkOff();
+        AfterDraftChanged();
+    }
+
+    /// <summary>
+    /// Planın silinməsini işarələyir. <b>Bu, istirahət günü DEYİL</b> — plansız gün üçün
+    /// check-in olmasa «İcazəsiz Qayıb» yazılır.
+    /// </summary>
+    [RelayCommand]
+    private void ClearDay()
+    {
+        if (!TryTakeCell(out var cell)) return;
+        cell.MarkClear();
+        AfterDraftChanged();
+    }
+
+    /// <summary>
+    /// Xananın işarələnməyə hazır olduğunu yoxlayır. Filialsız işçi üçün təyinat yazıla
+    /// bilməz — əvvəl belə hal `Guid.Empty` ilə bazaya düşürdü və plan heç bir filiala
+    /// aid olmurdu. Səbəb QARALAMA anında deyilir, «Yadda saxla»ya qədər gözlənilmir.
+    /// </summary>
+    private bool TryTakeCell(out ShiftCellViewModel cell)
+    {
+        cell = null!;
+        if (SelectedCell is null) { StatusMessage = "Əvvəlcə bir xana seçin."; return false; }
+        if (_actor.CurrentScope.IsRoot)
+        {
+            StatusMessage = "Root sessiyasında dəyişiklik mümkün deyil.";
+            return false;
+        }
         if (SelectedCell.StoreId is null)
         {
             StatusMessage = "Bu işçi heç bir filiala bağlı deyil — əvvəlcə filial təyin edin.";
-            return;
+            return false;
         }
+        cell = SelectedCell;
+        return true;
+    }
+
+    private void AfterDraftChanged()
+    {
+        PendingCount = Rows.SelectMany(r => r.Cells).Count(c => c.HasDraft);
+        StatusMessage = PendingCount == 0
+            ? "Yadda saxlanılmamış dəyişiklik yoxdur."
+            : $"{PendingCount} dəyişiklik gözləyir — «YADDA SAXLA» ilə təsdiqləyin.";
+    }
+
+    /// <summary>
+    /// Bütün qaralamaları BİR gedişdə yazır.
+    ///
+    /// <para>
+    /// Matris yalnız SONDA bir dəfə yenilənir. Əvvəl hər xanadan sonra tam yenidən
+    /// yüklənirdi — həftəlik plan qurarkən ekran onlarla dəfə sıfırlanırdı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Uğursuz sətir qaralamanı SİLMİR:</b> yazıla bilməyən xana işarəli qalır ki,
+    /// istifadəçi nəyin keçmədiyini görsün və təkrar cəhd edə bilsin. Sükutla təmizləsək,
+    /// «yadda saxladım» təəssüratı yaranar, plan isə natamam qalardı.
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveChangesAsync()
+    {
+        var scope = _actor.CurrentScope;
+        if (scope.IsRoot) { StatusMessage = "Root sessiyasında dəyişiklik mümkün deyil."; return; }
+
+        var drafts = Rows.SelectMany(r => r.Cells).Where(c => c.HasDraft).ToList();
+        if (drafts.Count == 0) { StatusMessage = "Yadda saxlanılmamış dəyişiklik yoxdur."; return; }
+
+        var ok = 0;
+        var conflicts = new List<string>();
+        var failures = new List<string>();
 
         try
         {
             IsBusy = true;
-            var result = await action(SelectedCell, scope).ConfigureAwait(true);
+            foreach (var cell in drafts)
+            {
+                if (cell.StoreId is not Guid storeId) continue;
+                try
+                {
+                    var result = cell.Draft switch
+                    {
+                        ShiftCellDraft.Work => await _shifts.AssignWorkDayAsync(
+                            _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
+                            cell.EmployeeId, storeId, cell.Day,
+                            cell.DraftWorkModeId!.Value).ConfigureAwait(true),
+                        ShiftCellDraft.Off => await _shifts.AssignOffDayAsync(
+                            _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
+                            cell.EmployeeId, storeId, cell.Day).ConfigureAwait(true),
+                        _ => await _shifts.ClearDayAsync(
+                            _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId,
+                            cell.EmployeeId, storeId, cell.Day).ConfigureAwait(true),
+                    };
 
-            // Münaqişələr SÜKUTLA udulmur: məzuniyyət üst-üstə düşməsi, ardıcıl iş günü həddi
-            // və sənəd uyğunsuzluğu planlayıcının GÖRMƏLİ olduğu şeylərdir.
-            StatusMessage = result.Conflicts.Count > 0
-                ? "Xəbərdarlıq: " + string.Join(" · ", result.Conflicts.Select(c => c.MessageAz))
-                : successNote ?? "Yadda saxlanıldı.";
+                    ok++;
+                    cell.ClearDraft();
+                    foreach (var c in result.Conflicts) conflicts.Add(c.MessageAz);
+                }
+                catch (Exception ex)
+                {
+                    // Bir xananın uğursuzluğu QALANLARI dayandırmır: yarımçıq həftə
+                    // buraxmaqdansa nə qədər mümkündürsə o qədər yazmaq daha yaxşıdır,
+                    // uğursuzlar isə işarəli qalır.
+                    _log.LogWarning(ex, "SHIFT_SAVE_CELL_FAILED day={Day}", cell.Day);
+                    failures.Add($"{cell.Day:dd.MM}: {UserFacingError.Describe(ex, "yazılmadı")}");
+                }
+            }
 
             await ReloadMatrixAsync().ConfigureAwait(true);
+            AfterDraftChanged();
+
+            var parts = new List<string> { $"{ok} dəyişiklik yazıldı" };
+            if (failures.Count > 0) parts.Add($"{failures.Count} uğursuz");
+            if (conflicts.Count > 0) parts.Add("xəbərdarlıq: " + string.Join(" · ", conflicts.Distinct()));
+            StatusMessage = string.Join(" · ", parts);
+
+            if (failures.Count > 0)
+            {
+                KompasDialog.Show(
+                    string.Join(Environment.NewLine, failures), "Növbə planı",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
         catch (UnauthorizedAccessException)
         {
@@ -385,11 +489,21 @@ public partial class ShiftMatrixViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "SHIFT_MATRIX_MUTATE_FAILED");
-            StatusMessage = UserFacingError.Describe(ex, "Dəyişiklik alınmadı");
+            _log.LogWarning(ex, "SHIFT_SAVE_FAILED");
+            StatusMessage = UserFacingError.Describe(ex, "Yadda saxlanmadı");
         }
         finally { IsBusy = false; }
     }
+
+    /// <summary>Bütün qaralamaları atır — matris yenidən oxunmur, yalnız işarələr silinir.</summary>
+    [RelayCommand]
+    private void DiscardChanges()
+    {
+        foreach (var cell in Rows.SelectMany(r => r.Cells)) cell.ClearDraft();
+        AfterDraftChanged();
+    }
+
+
 
     private async Task ReloadSafelyAsync()
     {
@@ -440,8 +554,29 @@ public sealed class ShiftRowViewModel
     public IReadOnlyList<ShiftCellViewModel> Cells { get; }
 }
 
-/// <summary>Matris xanası — bir işçinin bir günü.</summary>
-public sealed class ShiftCellViewModel
+/// <summary>Xananın YADDA SAXLANILMAMIŞ niyyəti.</summary>
+public enum ShiftCellDraft
+{
+    /// <summary>Dəyişiklik yoxdur — xana bazadakı vəziyyəti göstərir.</summary>
+    None = 0,
+    /// <summary>İş günü təyin ediləcək (<see cref="ShiftCellViewModel.DraftWorkModeId"/> ilə).</summary>
+    Work = 1,
+    /// <summary>İstirahət günü təyin ediləcək.</summary>
+    Off = 2,
+    /// <summary>Mövcud plan silinəcək.</summary>
+    Clear = 3,
+}
+
+/// <summary>
+/// Matris xanası — bir işçinin bir günü.
+///
+/// <para>
+/// <b>Qaralama modeli (2026-09-21):</b> klik artıq bazaya yazmır, yalnız bu xanada
+/// niyyəti saxlayır. Yazma «YADDA SAXLA» ilə BİR gedişdə olur. Səbəb: həftəlik plan
+/// qurarkən hər xana ayrıca şəbəkə gedişi + tam matris yenilənməsi demək idi.
+/// </para>
+/// </summary>
+public sealed partial class ShiftCellViewModel : ObservableObject
 {
     public ShiftCellViewModel(Guid employeeId, Guid? storeId, DateOnly day, ShiftAssignment? assignment)
     {
@@ -450,6 +585,57 @@ public sealed class ShiftCellViewModel
         Day = day;
         Assignment = assignment;
     }
+
+    [ObservableProperty] private ShiftCellDraft _draft;
+    [ObservableProperty] private Guid? _draftWorkModeId;
+    [ObservableProperty] private string? _draftWorkModeName;
+
+    partial void OnDraftChanged(ShiftCellDraft value)
+    {
+        OnPropertyChanged(nameof(HasDraft));
+        OnPropertyChanged(nameof(Label));
+    }
+
+    partial void OnDraftWorkModeNameChanged(string? value) => OnPropertyChanged(nameof(Label));
+
+    /// <summary>Bu xanada yazılmamış dəyişiklik varmı.</summary>
+    public bool HasDraft => Draft != ShiftCellDraft.None;
+
+    /// <summary>İş günü qaralaması — seçilmiş rejim xanaya YAPIŞDIRILIR.</summary>
+    public void MarkWork(Guid workModeId, string workModeName)
+    {
+        DraftWorkModeId = workModeId;
+        DraftWorkModeName = workModeName;
+        Draft = ShiftCellDraft.Work;
+    }
+
+    public void MarkOff()
+    {
+        DraftWorkModeId = null;
+        DraftWorkModeName = null;
+        Draft = ShiftCellDraft.Off;
+    }
+
+    public void MarkClear()
+    {
+        DraftWorkModeId = null;
+        DraftWorkModeName = null;
+        Draft = ShiftCellDraft.Clear;
+    }
+
+    public void ClearDraft()
+    {
+        DraftWorkModeId = null;
+        DraftWorkModeName = null;
+        Draft = ShiftCellDraft.None;
+    }
+
+    /// <summary>
+    /// Rejimin qısa göstəricisi: adın İLK sözünün ilk hərfi («Səhər növbəsi» → «S»).
+    /// Xana 40px-dir, tam ad sığmır; hərf isə hansı növbənin seçildiyini bir baxışda verir.
+    /// </summary>
+    private string DraftBadge =>
+        string.IsNullOrWhiteSpace(DraftWorkModeName) ? "İŞ" : DraftWorkModeName!.Trim()[..1].ToUpperInvariant();
 
     public Guid EmployeeId { get; }
 
@@ -465,7 +651,15 @@ public sealed class ShiftCellViewModel
     /// Üç vəziyyət — və üçüncüsü ikincidən FƏRQLİDİR: «—» plansız gündür və həmin gün üçün
     /// check-in olmasa «İcazəsiz Qayıb» yazılır, «İ» isə rəsmi istirahətdir.
     /// </summary>
-    public string Label => Assignment is null ? "—" : Assignment.IsOffDay ? "İ" : "İŞ";
+    public string Label => Draft switch
+    {
+        // Nöqtə qaralamanı bildirir: eyni xana «yazılıb» və «yazılacaq» hallarında
+        // fərqli görünməlidir, əks halda istifadəçi nəyin saxlanıldığını bilmir.
+        ShiftCellDraft.Work => DraftBadge + "•",
+        ShiftCellDraft.Off => "İ•",
+        ShiftCellDraft.Clear => "—•",
+        _ => Assignment is null ? "—" : Assignment.IsOffDay ? "İ" : "İŞ",
+    };
 
     public bool IsPlanned => Assignment is not null;
     public bool IsOffDay => Assignment?.IsOffDay == true;

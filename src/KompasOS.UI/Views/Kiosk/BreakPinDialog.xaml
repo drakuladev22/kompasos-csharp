@@ -7,12 +7,15 @@
         WindowState="Maximized"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
-        Background="#CC000000"
+        Background="{DynamicResource Bg.Content}"
         AllowsTransparency="False"
         WindowStartupLocation="CenterScreen"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         FocusManager.FocusedElement="{Binding ElementName=DigitButton1}">
+    <!-- Fon OPAQDIR. Əvvəl `#CC000000` (80% qara) idi: tam ekran pəncərə kiosk
+         görüntüsünün üstünə boz-qara pərdə çəkirdi və kənarlar «çirkli» görünürdü.
+         Kiosk onsuz da tam ekrandır — altdakını göstərməyin faydası yox idi. -->
     <!--
       Fasiləyə çıxış / qayıdış zamanı istifadəçidən PIN alan modal.
       Tam ekran qara scrim + mərkəzdə PIN pad — kiosk terminalını başqa işçi

@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Application.Employees;
@@ -13,6 +14,7 @@ using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
+using KompasOS.UI.Views.Shared;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.UI.ViewModels.Employees;
@@ -170,7 +172,12 @@ public partial class BulkOperationsViewModel : ObservableObject
 
         if (!TryBuildItems(operation.Type, selected, out var items, out var validationError))
         {
+            // POPUP, sadəcə status sətri DEYİL. Əvvəl səbəb ekranın ən altındakı solğun
+            // `Text.Secondary` sətrində görünürdü — operator «İcra et» basır, heç nə
+            // dəyişmir kimi görünürdü və əməliyyatın niyə getmədiyini bilmirdi.
             StatusMessage = validationError;
+            KompasDialog.Show(validationError, "Toplu əməliyyat",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -190,18 +197,33 @@ public partial class BulkOperationsViewModel : ObservableObject
             }
 
             // Rəqəmlər OLDUĞU KİMİ göstərilir — «tamamlandı» sözü qismən uğuru gizlədərdi.
-            StatusMessage =
+            var summary =
                 $"{result.TotalCount} sətir: {result.SuccessCount} uğurlu, {result.FailureCount} uğursuz.";
+            StatusMessage = summary;
+
+            // Nəticə də POPUP-la bildirilir: uğurlu icra da görünməlidir, əks halda
+            // operator əməliyyatın ümumiyyətlə işləyib-işləmədiyini bilmir.
+            var detail = result.FailureCount > 0
+                ? summary + Environment.NewLine + Environment.NewLine
+                    + "Uğursuz sətirlərin səbəbi aşağıdakı cədvəldədir."
+                : summary;
+            KompasDialog.Show(detail, "Toplu əməliyyat",
+                MessageBoxButton.OK,
+                result.FailureCount > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
 
             if (result.SuccessCount > 0) await LoadAsync().ConfigureAwait(true);
         }
         catch (UnauthorizedAccessException ex)
         {
             StatusMessage = ex.Message;
+            KompasDialog.Show(ex.Message, "İcazə yoxdur",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (InvalidOperationException ex)
         {
             StatusMessage = ex.Message;
+            KompasDialog.Show(ex.Message, "Toplu əməliyyat",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (NotSupportedException ex)
         {
@@ -211,11 +233,15 @@ public partial class BulkOperationsViewModel : ObservableObject
             // ekran əlindəki dəqiq izahı UDURDU və istifadəçini log oxumağa göndərirdi.
             _log.LogWarning(ex, "BULK_EXECUTE_UNSUPPORTED");
             StatusMessage = ex.Message;
+            KompasDialog.Show(ex.Message, "Toplu əməliyyat",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "BULK_EXECUTE_FAILED");
-            StatusMessage = "Əməliyyat alınmadı — jurnala baxın.";
+            StatusMessage = UserFacingError.Describe(ex, "Əməliyyat alınmadı");
+            KompasDialog.Show(StatusMessage, "Toplu əməliyyat",
+                MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally { IsBusy = false; }
     }
@@ -242,10 +268,13 @@ public partial class BulkOperationsViewModel : ObservableObject
                 return true;
 
             case BulkOperationType.SalaryChange:
-                if (!decimal.TryParse(NewSalary.Trim(), NumberStyles.Number,
-                        CultureInfo.InvariantCulture, out var amount) || amount <= 0)
+                // «1200,00» DA qəbul edilir. Əvvəl yalnız `InvariantCulture` işlədilirdi,
+                // yəni onluq ayırıcı MƏCBURİ nöqtə idi — Azərbaycan klaviaturasında
+                // vergül yazan operator «Maaş müsbət rəqəm olmalıdır» alırdı və səbəbi
+                // başa düşmürdü (rəqəm həqiqətən müsbət idi).
+                if (!TryParseMoney(NewSalary, out var amount) || amount <= 0)
                 {
-                    error = "Maaş müsbət rəqəm olmalıdır (məs. 1200.00).";
+                    error = "Maaş müsbət rəqəm olmalıdır (məs. 1200.00 və ya 1200,00).";
                     return false;
                 }
                 items = selected
@@ -266,6 +295,27 @@ public partial class BulkOperationsViewModel : ObservableObject
                 error = $"Dəstəklənməyən əməliyyat növü: {type}";
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Məbləği oxuyur: onluq ayırıcı həm nöqtə, həm vergül ola bilər.
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca funksiya, sadəcə <c>CurrentCulture</c> deyil:</b> cari mədəniyyət
+    /// maşından asılıdır və eyni fayl iki terminalda fərqli davranardı. Burada qayda
+    /// AÇIQdır: vergül nöqtəyə çevrilir, sonra invariant oxunur. Minlik ayırıcı QƏBUL
+    /// EDİLMİR — «1.200» ilə «1,200» arasındakı fərq mədəniyyətə görə dəyişir və səhv
+    /// oxunuş burada birbaşa səhv MAAŞ deməkdir.
+    /// </para>
+    /// </summary>
+    internal static bool TryParseMoney(string? raw, out decimal value)
+    {
+        value = 0m;
+        var cleaned = (raw ?? string.Empty).Trim().Replace(',', '.');
+        if (cleaned.Length == 0) return false;
+        return decimal.TryParse(
+            cleaned, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+            CultureInfo.InvariantCulture, out value);
     }
 
     [RelayCommand]

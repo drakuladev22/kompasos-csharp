@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Threading;
@@ -271,6 +271,14 @@ public sealed class SupabaseDeviceStore : TenantScopedRepositoryBase, IDeviceSto
                 BlockReason: reader.IsDBNull(9) ? string.Empty : reader.GetString(9),
                 HasPendingFingerprint: !reader.IsDBNull(10) && reader.GetBoolean(10)));
         }
+
+        // DİAQNOSTİKA: ekran «Qeydiyyatdan keçmiş cihaz yoxdur» göstərəndə səbəbi
+        // ayırd etmək üçün — sorğu HƏQİQƏTƏN boş qayıtdı, yoxsa siyahı yuxarıda itdi.
+        // Bazada sətir olduğu halda bu sətrin `rows=0` yazması sorğu/RLS tərəfini,
+        // `rows=1` yazması isə UI tərəfini göstərir.
+        _log.LogInformation(
+            "DEVICE_LIST tenant={Tenant} rows={Rows}",
+            tenantId?.ToString() ?? "(config-də yoxdur → Root scope)", rows.Count);
 
         return rows;
     }

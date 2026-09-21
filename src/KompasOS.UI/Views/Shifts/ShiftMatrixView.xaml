@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Shifts.ShiftMatrixView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Shifts.ShiftMatrixView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -68,6 +68,29 @@
                         Command="{Binding ClearDayCommand}"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                         Visibility="{Binding CanEdit, Converter={StaticResource BoolToVisibility}}" />
+                <!-- YAZMA NÖQTƏSİ BİRDİR. Yuxarıdakı üç düymə yalnız xananı İŞARƏLƏYİR;
+                     bazaya yazma məhz burada, bir gedişdə baş verir. Əvvəl hər klik
+                     ayrıca sorğu + tam matris yeniləməsi idi — həftəlik plan qurmaq
+                     onlarla gediş demək idi. -->
+                <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
+                        Command="{Binding SaveChangesCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                        Visibility="{Binding CanEdit, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="İşarələnmiş bütün xanaları bir dəfəyə yaz">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="ContentSaveOutline"
+                                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="YADDA SAXLA" />
+                        <TextBlock Text="{Binding PendingCount, StringFormat=' ({0})'}"
+                                   FontWeight="Bold"
+                                   Visibility="{Binding PendingCount, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}" />
+                    </StackPanel>
+                </Button>
+                <Button Content="DƏYİŞİKLİKLƏRİ AT" Style="{StaticResource Button.Ghost}" Margin="0,0,8,0"
+                        Command="{Binding DiscardChangesCommand}"
+                        Visibility="{Binding PendingCount, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}"
+                        ToolTip="Yazılmamış işarələri təmizlə" />
+
                 <Button Content="YENİLƏ" Style="{StaticResource Button.Ghost}"
                         Command="{Binding RefreshCommand}" />
             </WrapPanel>
@@ -157,6 +180,18 @@
                                                                 </DataTrigger>
                                                                 <DataTrigger Binding="{Binding IsPlanned}" Value="False">
                                                                     <Setter Property="Opacity" Value="0.45" />
+                                                                </DataTrigger>
+                                                                <!-- QARALAMA ƏN SONDA: yazılmamış xana həmişə
+                                                                     tam görünür və vurğulu haşiyə alır, əks halda
+                                                                     «plansız» tətikləyicisinin solğunluğu onu
+                                                                     gizlədərdi və istifadəçi nə işarələdiyini
+                                                                     görməzdi. -->
+                                                                <DataTrigger Binding="{Binding HasDraft}" Value="True">
+                                                                    <Setter Property="Opacity" Value="1" />
+                                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                                    <Setter Property="BorderThickness" Value="2" />
+                                                                    <Setter Property="BorderBrush" Value="{DynamicResource Accent.Primary}" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource Accent.Primary}" />
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>

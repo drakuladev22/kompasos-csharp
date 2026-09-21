@@ -120,8 +120,12 @@
                 <ControlTemplate TargetType="{x:Type lg:GlassModal}">
                     <!-- PART_RootLayer — code-behind animasiya hədəfi. -->
                     <Grid x:Name="PART_RootLayer">
-                        <!-- PART_Scrim — code-behind MouseDown hook. -->
-                        <Rectangle x:Name="PART_Scrim" Fill="#80000000" Cursor="Arrow" />
+                        <!-- PART_Scrim — code-behind MouseDown hook.
+                             `Fill` 2026-09-21-də `#80000000`-dan `Transparent`-ə keçdi:
+                             50% qara pərdə modalın ətrafında boz-qara haşiyə kimi
+                             görünürdü. `{x:Null}` DEYİL — null fırça hit-test almır və
+                             kənara klikləyib bağlamaq işləməz olardı. -->
+                        <Rectangle x:Name="PART_Scrim" Fill="Transparent" Cursor="Arrow" />
                         <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
                               Effect="{DynamicResource Shadow.Xl}"
                               MaxWidth="720">
