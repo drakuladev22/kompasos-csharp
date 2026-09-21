@@ -147,6 +147,10 @@ public class SqlMigrationRunnerTests
                 // baza sxemindən SONRA olmalıdır; 013-dən asılı deyil (o, `system_limits`
                 // yazır, bu isə `work_modes`/`leave_types`/`positions`).
                 "016-seed-operational-catalogs.sql",
+                // Hərəkətsizlik həddi 30 → 15. 013 ÇEKSUMLUDUR (tətbiq olunub), ona görə
+                // dəyər yeni faylla gəlir — 013-ü redaktə etsək qoşucu onu təkrar icra
+                // etmir və dəyişiklik heç bir bazaya çatmaz.
+                "017-idle-timeout-15-minutes.sql",
             },
             names);
 

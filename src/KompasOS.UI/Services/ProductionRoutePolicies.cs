@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using KompasOS.Core.Domain.Auth;
 
@@ -50,6 +50,12 @@ public static class ProductionRoutePolicies
 
         // ── Hər authenticated işçi üçün ──────────────────────────────────────
         new("kiosk", typeof(Views.Kiosk.KioskMainView), RouteAccessPolicy.AuthenticatedOnly),
+
+        // «Mənim günüm» — hər autentifikasiya olunmuş işçiyə açıqdır, çünki bu, ONUN ÖZ
+        // günüdür: fasilə, icazə sorğusu, öz cəriməsi, öz xalları. Ayrıca icazə flag-i
+        // QOYULMUR — «öz məlumatını görmək» üçün icazə tələb etmək mənasızdır və hər
+        // yeni işçi üçün HR-ın əlavə iş görməsini tələb edərdi.
+        new("my-day", typeof(Views.MyDay.MyDayView), RouteAccessPolicy.AuthenticatedOnly),
         new("profile", typeof(Views.Profile.EmployeeProfileView), RouteAccessPolicy.AuthenticatedOnly),
 
         // Elanlar — bayram aralığı və sərbəst bildiriş YARATMA ekranı. Oxu tərəfi (işçinin

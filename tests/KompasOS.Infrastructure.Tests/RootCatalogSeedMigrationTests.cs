@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -63,6 +63,27 @@ public sealed class RootCatalogSeedMigrationTests
     /// dəyəri köhnə saxlamaq ən sakit sürüşmə formasıdır — baza bir rəqəm, kod başqasını
     /// bilərdi və heç bir yerdə xəta çıxmazdı.
     /// </summary>
+    /// <summary>
+    /// Defoltu SONRAKI miqrasiya dəyişmiş açarlar.
+    ///
+    /// <para>
+    /// <c>013</c> artıq tətbiq olunub və <c>schema_migrations</c>-da ÇEKSUMU var — faylı
+    /// redaktə etsək qoşucu onu təkrar icra ETMİR, yəni dəyişiklik heç bir bazaya çatmaz.
+    /// Ona görə dəyər yeniləmələri ayrıca fayl ilə gəlir və bu test həmin açarları
+    /// 013-ün MƏTNİ ilə tutuşdurmamalıdır: orada qəsdən KÖHNƏ rəqəm qalır.
+    /// </para>
+    ///
+    /// <para>
+    /// Siyahı QISA qalmalıdır. Hər sətir bir «kod ilə 013 razı deyil» halıdır və onu
+    /// gətirən miqrasiya adı ilə yazılır ki, izi itməsin.
+    /// </para>
+    /// </summary>
+    private static readonly HashSet<string> DefaultChangedByALaterMigration = new(StringComparer.Ordinal)
+    {
+        // 017-idle-timeout-15-minutes.sql — 30 → 15 dəqiqə (sahibin qərarı, 2026-09-21).
+        "ADMIN_PANEL_SESSION_IDLE_TIMEOUT_MINUTES",
+    };
+
     [Fact]
     public void Every_seeded_row_carries_the_same_default_and_bounds_as_the_catalog()
     {
@@ -72,6 +93,7 @@ public sealed class RootCatalogSeedMigrationTests
         foreach (var p in RootControlCatalog.All)
         {
             if (!seeded.TryGetValue(p.Key, out var row)) continue;   // yuxarıdakı test tutur
+            if (DefaultChangedByALaterMigration.Contains(p.Key)) continue;
 
             if (row.Value != p.DefaultRaw)
                 problems.Add($"{p.Key}: defolt kod={p.DefaultRaw} fayl={row.Value}");

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 using KompasOS.Core.Domain.Auth;
@@ -28,14 +28,18 @@ public class AuthGuardRegressionTests
     });
 
     [Fact]
-    public async Task Login_As_Seller_NavigatesTo_Kiosk_And_KioskLockdown_Kicks_In()
+    public async Task Login_As_Seller_NavigatesTo_MyDay_And_Never_To_Admin()
     {
-        // TƏHLÜKƏSİZLİK REQRESSİYASI: əvvəl bu test Seller üçün `"admin"` route-unu
-        // GÖZLƏYİRDİ və beləliklə bir bug-ı sabitləşdirirdi. Shell chrome (header/sidebar)
-        // kiosk lockdown-da gizlənsə də, mərkəzdəki ContentControl-da AdminDashboardView
-        // tam ekranda render olunurdu — Seller DB health, işçi sayı və permission
-        // statistikasını görürdü. CLAUDE.md: "görmək = səlahiyyət".
-        // İndi Seller/CameraOperator birbaşa "kiosk" route-una düşür.
+        // TƏHLÜKƏSİZLİK REQRESSİYASI (qalır): bir vaxtlar bu test Seller üçün `"admin"`
+        // route-unu GÖZLƏYİRDİ və beləliklə bir bug-ı sabitləşdirirdi — satıcı DB
+        // sağlamlığını, işçi sayını və icazə statistikasını görürdü.
+        //
+        // 2026-09-21 — İKİNCİ DƏYİŞİKLİK (sahibin qərarı: «kiosk məntiqini proqramla
+        // birləşdirək»): satıcı ARTIQ kiosk qabığına kilidlənmir. Kiosk funksiyaları adi
+        // proqramın «Mənim günüm» bölməsinə köçdü; bölmələri isə onsuz da İCAZƏLƏR süzür.
+        // Kilid yalnız `--kiosk` ilə açılmış ortaq terminal maşınında mənalıdır.
+        //
+        // DƏYİŞMƏYƏN zəmanət: satıcı HEÇ VAXT idarəetmə panelinə düşmür.
         await RunStaAsync(async () =>
         {
             var (shell, actor, nav, sp) = BuildShell();
@@ -45,11 +49,11 @@ public class AuthGuardRegressionTests
 
             Assert.True(actor.IsAuthenticated);
             Assert.Equal(SystemRole.Seller, actor.ActorRole);
-            Assert.Equal("kiosk", nav.CurrentRoute);
+            Assert.Equal("my-day", nav.CurrentRoute);
             Assert.NotEqual("admin", nav.CurrentRoute);
-            Assert.True(shell.IsKioskLocked);
-            Assert.False(shell.IsSidebarExpanded);
-            Assert.Empty(shell.NavItems);
+
+            // Shell artıq gizlədilmir — satıcı öz bölmələrini görməlidir.
+            Assert.False(shell.IsKioskLocked);
         });
     }
 
@@ -147,7 +151,8 @@ public class AuthGuardRegressionTests
         var sp = services.BuildServiceProvider();
         var nav = sp.GetRequiredService<NavigationService>();
         // Bütün route-lar üçün eyni stub view — CurrentRoute string-i yoxlanılır.
-        foreach (var route in new[] { "login", "kiosk", "admin", "recovery", "leave-verification" })
+        foreach (var route in new[]
+                 { "login", "kiosk", "admin", "recovery", "leave-verification", "my-day", "daily-attendance" })
             nav.Register(route, typeof(StubView));
 
         var shell = sp.GetRequiredService<ShellViewModel>();

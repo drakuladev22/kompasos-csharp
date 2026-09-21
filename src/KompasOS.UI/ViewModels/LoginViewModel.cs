@@ -403,8 +403,11 @@ public partial class LoginViewModel : ObservableObject
         // eyni siyahı `ShellViewModel.ApplyAuthState`-də shell kilidini də qurur. Əvvəl
         // hər iki yerdə `is SystemRole.Seller` ayrıca yazılmışdı və birini yeniləyib
         // digərini unutmaq mümkün idi.
+        // Satıcı ARTIQ kiosk qabığına atılmır — kiosk məntiqi adi proqramın «Mənim günüm»
+        // bölməsinə köçürüldü (sahibin qərarı). Ayrıca kiosk yalnız ortaq terminal maşını
+        // üçün qalır və ora `--kiosk` ilə açılır, rola görə yox.
         var route = role.IsKioskOnly()
-            ? "kiosk"
+            ? "my-day"
             : role switch
             {
                 // K-13: kamera operatoru öz İŞ YERİNƏ düşür. Əvvəl o da «kiosk»-a gedirdi

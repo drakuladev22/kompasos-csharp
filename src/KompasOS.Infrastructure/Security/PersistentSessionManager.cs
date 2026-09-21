@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -59,7 +59,12 @@ public sealed class PersistentSessionManager : ISessionManager
     /// bilmədikdə (DB əlçatmaz) TƏTBİQ OLUNAN, yəni ƏN QISA təhlükəsiz dəyərlərdir —
     /// «oxunmadı, deməli limitsiz» qərarı SEC-011-i ləğv edərdi.
     /// </summary>
-    public static readonly TimeSpan FallbackAdminIdle = TimeSpan.FromMinutes(30);
+    /// <summary>
+    /// Fallback — həqiqi mənbə <c>system_limits.ADMIN_PANEL_SESSION_IDLE_TIMEOUT_MINUTES</c>.
+    /// 2026-09-21: 30 → 15 dəqiqə (sahibin qərarı); kataloq defoltu ilə eyni saxlanılır ki,
+    /// limit oxunmayanda davranış Root panelində görünən dəyərdən fərqlənməsin.
+    /// </summary>
+    public static readonly TimeSpan FallbackAdminIdle = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan FallbackAdminAbsolute = TimeSpan.FromHours(8);
     public static readonly TimeSpan FallbackCameraAbsolute = TimeSpan.FromHours(12);
 

@@ -272,7 +272,10 @@ public static class DefaultLimits
         [SystemLimitKey.WorkerLeaveEscalationScanMinutes] = "2",
         [SystemLimitKey.CameraQueueStoreFilterThreshold] = "3",
         [SystemLimitKey.DashboardGridColumns] = "2",
-        [SystemLimitKey.AdminPanelSessionIdleTimeoutMinutes] = "30",
+        // 2026-09-21: 30 → 15 dəqiqə (sahibin qərarı). Kataloq defoltu ilə EYNİ olmalıdır —
+        // `RootCatalogMatchesWiredLimitsTests` bunu qapı kimi yoxlayır: iki default
+        // ayrılsaydı, Root panelində görünən rəqəm ilə faktiki davranış fərqlənərdi.
+        [SystemLimitKey.AdminPanelSessionIdleTimeoutMinutes] = "15",
         [SystemLimitKey.AdminPanelSessionAbsoluteTimeoutHours] = "8",
         // Bir iş növbəsi — kamera operatoru növbə ərzində panelə baxır.
         [SystemLimitKey.CameraDashboardSessionAbsoluteTimeoutHours] = "12",

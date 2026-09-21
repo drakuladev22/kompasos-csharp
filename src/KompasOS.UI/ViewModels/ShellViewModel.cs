@@ -220,8 +220,14 @@ public partial class ShellViewModel : ObservableObject
 
     private void ApplyAuthState()
     {
-        // Bax `SystemRoleExtensions.IsKioskOnly` — siyahı Core-dadır, burada TƏKRARLANMIR.
-        IsKioskLocked = _actor.IsAuthenticated && _actor.ActorRole.IsKioskOnly();
+        // KİOSK KİLİDİ ROLDAN GƏLMİR (2026-09-21 — sahibin qərarı: «kiosk məntiqini
+        // proqramla birləşdirək»). Əvvəl Satıcı login edən kimi shell tamamilə gizlənir
+        // və o, yalnız kiosk qabığını görürdü. İndi kiosk funksiyaları adi proqramın
+        // «Mənim günüm» bölməsindədir; bölmələri isə onsuz da İCAZƏLƏR süzür.
+        //
+        // Kilid YALNIZ xüsusi terminal rejimində (`--kiosk` ilə açılmış maşın) mənalıdır
+        // və orada pəncərənin özü kioskdur — shell onsuz da qurulmur.
+        IsKioskLocked = false;
         if (IsKioskLocked) IsSidebarExpanded = false;
         RefreshNavItems();
 
@@ -319,6 +325,9 @@ public partial class ShellViewModel : ObservableObject
 
         // Hər kəs öz profilinə çıxış (admin-tier rolları)
         NavItems.Add(new NavItem("profile", "Profil", "AccountBoxOutline"));
+        // «Mənim günüm» — hər işçiyə açıqdır (öz fasiləsi, icazəsi, cəriməsi, xalı).
+        // Profil ilə yanaşı durur: ikisi də «mən» bölməsidir, qrupsuzdur.
+        NavItems.Add(new NavItem("my-day", "Mənim günüm", "CalendarTodayOutline"));
 
         // HR/Users bölməsi
         //

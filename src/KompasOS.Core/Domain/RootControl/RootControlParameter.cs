@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -231,8 +231,10 @@ public static class RootControlCatalog
         new("LATE_TOLERANCE_MINUTES", "İşə gecikmə güzəşti (dəq)",
             RootParamCategory.TimeAndAccess, RootParamType.Int, "15", "0", "120",
             HelpAz: "Bu qədər gecikmə cərimə sayılmır."),
+        // 2026-09-21: defolt 30 → 15 dəqiqə (sahibin qərarı). Parametr Root panelindən
+        // dəyişdirilə bilir; burada yalnız YENİ quraşdırmanın başlanğıc dəyəri var.
         new("ADMIN_PANEL_SESSION_IDLE_TIMEOUT_MINUTES", "Admin paneli — hərəkətsizlik həddi (dəq)",
-            RootParamCategory.TimeAndAccess, RootParamType.Int, "30", "5", "480"),
+            RootParamCategory.TimeAndAccess, RootParamType.Int, "15", "5", "480"),
         new("ADMIN_PANEL_SESSION_ABSOLUTE_TIMEOUT_HOURS", "Admin paneli — maksimum sessiya (saat)",
             RootParamCategory.TimeAndAccess, RootParamType.Int, "8", "1", "24"),
         new("CAMERA_DASHBOARD_SESSION_ABSOLUTE_TIMEOUT_HOURS", "Kamera paneli — maksimum sessiya (saat)",

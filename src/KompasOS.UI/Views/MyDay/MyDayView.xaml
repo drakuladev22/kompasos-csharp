@@ -1,0 +1,79 @@
+<UserControl x:Class="KompasOS.UI.Views.MyDay.MyDayView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             Background="{DynamicResource Bg.Content}">
+    <!--
+      «Mənim günüm» — kiosk qabığının işçi tərəfi, adi proqramın içində.
+
+      Kart şəbəkəsinin ÖZÜ təkrar yazılmır: `EmployeeHomeView` artıq 8 kartı real
+      məlumatla göstərir və WPF-dən başqa heç nəyə bağlı deyil. Buradakı fərq yalnız
+      başlıq zolağı və iki əməliyyat düyməsidir — kioskdan fərqli olaraq pəncərə
+      KİLİDLƏNMİR, çünki işçi eyni kompüterdə 1C də işlədir.
+    -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <TextBlock Text="Mənim günüm" Style="{StaticResource Text.PageTitle}"
+                       Foreground="{DynamicResource Text.Primary}" />
+        </StackPanel>
+
+        <WrapPanel Grid.Row="1" Margin="{StaticResource Padding.Md}">
+            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                    Command="{Binding StartBreakCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                    ToolTip="Nahar və ya çay fasiləsi — PIN ilə təsdiqlənir">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="CoffeeOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="FASİLƏYƏ ÇIX" />
+                </StackPanel>
+            </Button>
+
+            <Button Style="{StaticResource MaterialDesignOutlinedButton}" Margin="0,0,8,8"
+                    Command="{Binding EndBreakCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
+                    ToolTip="Qayıdışınız kamera operatorunun təsdiq növbəsinə düşür">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="ArrowLeftBoldOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="FASİLƏDƏN QAYIT" />
+                </StackPanel>
+            </Button>
+
+            <Button Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                    Command="{Binding LoadCommand}">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="YENİLƏ" />
+                </StackPanel>
+            </Button>
+        </WrapPanel>
+
+        <!-- Kartlar code-behind-da qoşulur: `EmployeeHomeView` konstruktorda öz
+             ViewModel-ini alır, ona görə XAML-də birbaşa yaradıla bilmir. -->
+        <ContentControl Grid.Row="2" x:Name="CardsHost" Margin="0,0,0,0" />
+
+        <Border Grid.Row="3"
+                Background="{DynamicResource Bg.Surface}"
+                Padding="{StaticResource Padding.Md}"
+                BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource Border.Divider}"
+                Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Foreground="{DynamicResource Text.Primary}"
+                       TextWrapping="Wrap" />
+        </Border>
+
+        <shared:LoadingOverlay Grid.RowSpan="99"
+                               Message="Yüklənir…"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+    </Grid>
+</UserControl>

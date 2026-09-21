@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Windows.Controls;
 using KompasOS.Core.Domain.Auth;
@@ -42,19 +42,49 @@ public class KioskLockdownReachabilityTests
     });
 
     /// <summary>
-    /// Satıcı üçün kiosk davranışı DƏYİŞMƏMƏLİDİR — onun kioskla təması giriş/çıxışdır,
-    /// tam ekran doğru davranışdır.
+    /// SATIÇI ARTIQ KİOSKA KİLİDLƏNMİR (2026-09-21, sahibin qərarı).
+    ///
+    /// <para>
+    /// Əvvəl satıcı login edən kimi shell tamamilə gizlənirdi və o, yalnız kiosk
+    /// qabığını görürdü. Bu, iki problem yaradırdı: (1) satıcı eyni kompüterdə 1C
+    /// işlədir, tam ekran qabıq maşını ələ keçirirdi; (2) öz cəriməsini, icazəsini,
+    /// filial danışığını proqramdan görə bilmirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// İndi kiosk funksiyaları adi proqramın «Mənim günüm» bölməsindədir, bölmələri isə
+    /// İCAZƏLƏR süzür. Kilid yalnız `--kiosk` ilə açılmış ortaq terminal maşınında
+    /// mənalıdır — orada pəncərənin özü kioskdur və shell onsuz da qurulmur.
+    /// </para>
     /// </summary>
     [Fact]
-    public void The_seller_stays_locked_into_the_kiosk() => Sta.Run(() =>
+    public void The_seller_is_no_longer_locked_into_a_kiosk_shell() => Sta.Run(() =>
     {
         var (shell, actor) = BuildShell();
 
         Authenticate(actor, SystemRole.Seller);
 
-        Assert.True(shell.IsKioskLocked);
-        Assert.False(shell.IsShellVisible);
-        Assert.Empty(shell.NavItems);
+        Assert.False(shell.IsKioskLocked);
+        Assert.True(shell.IsShellVisible);
+
+        // «Mənim günüm» hər işçiyə açıqdır — öz fasiləsi, icazəsi, cəriməsi oradadır.
+        Assert.Contains(shell.NavItems, i => i.Route == "my-day");
+    });
+
+    /// <summary>
+    /// Kilidin açılması satıcıya ADMIN bölmələrini AÇMIR — süzgəc icazələrdədir
+    /// («görmək = səlahiyyət»). Bu, əvvəlki kilidin qorumaq istədiyi əsl zəmanətdir.
+    /// </summary>
+    [Fact]
+    public void Unlocking_the_seller_does_not_expose_admin_sections() => Sta.Run(() =>
+    {
+        var (shell, actor) = BuildShell();
+
+        Authenticate(actor, SystemRole.Seller);
+
+        Assert.DoesNotContain(shell.NavItems, i => i.Route == "users");
+        Assert.DoesNotContain(shell.NavItems, i => i.Route == "root");
+        Assert.DoesNotContain(shell.NavItems, i => i.Route == "devices");
     });
 
     /// <summary>

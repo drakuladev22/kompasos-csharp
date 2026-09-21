@@ -73,6 +73,9 @@ public partial class App : Application
     /// </summary>
     private Guid? _captureActorId;
 
+    /// <summary>Sistem səviyyəli hərəkətsizlik sayğacı — bax <c>SystemIdleProbe</c>.</summary>
+    private KompasOS.UI.Services.SystemIdleProbe? _systemIdleProbe;
+
     /// <summary>
     /// `--capture-size <en>x<hündürlük>` — skrinşot alınmazdan əvvəl pəncərənin ölçüsü.
     ///
@@ -1622,6 +1625,9 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Services.ILicenseGate, KompasOS.UI.Services.LicenseGate>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Licensing.LicenseBlockedViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Licensing.LicenseBlockedView>();
+                // «Mənim günüm» — kiosk məntiqinin adi proqramdakı qarşılığı.
+                services.AddTransient<KompasOS.UI.ViewModels.MyDay.MyDayViewModel>();
+                services.AddTransient<KompasOS.UI.Views.MyDay.MyDayView>();
                 services.AddHostedService<KompasOS.UI.Services.LicenseHeartbeatWorker>();
                 // Y-63 — Master səlahiyyəti REAL vendor bazasından yoxlanılır.
                 // Əvvəl `InMemoryMasterAuthGuard` qeydiyyatdaydı: onun whitelist-i heç vaxt
@@ -2122,6 +2128,15 @@ public partial class App : Application
                 lifecycle.NotifyActivity();
             }
         };
+
+        // SİSTEM SƏVİYYƏLİ HƏRƏKƏT. Yuxarıdakı `InputManager` yalnız BU pəncərəyə düşən
+        // hadisəni görür; satıcı isə iş vaxtının çoxunu 1C-də keçirir və KompasOS arxa
+        // planda qalır. Yalnız proqram daxilində ölçsəydik, kompüterin qarşısında oturub
+        // işləyən adamı «hərəkətsiz» sayıb çıxarardıq (bax `SystemIdleProbe`).
+        _systemIdleProbe = new KompasOS.UI.Services.SystemIdleProbe(
+            lifecycle,
+            _host!.Services.GetRequiredService<ILogger<KompasOS.UI.Services.SystemIdleProbe>>());
+        _systemIdleProbe.Start();
 
         lifecycle.SessionEnded += (_, ended) =>
         {
