@@ -194,6 +194,16 @@ public sealed class ExecutiveDigestUseCase
         _ => m.ToString(),
     };
 
+    /// <summary>
+    /// Göndəriləcək dövr. Aralıq YARI-AÇIQDIR: <c>[Start, End)</c>.
+    ///
+    /// <para>
+    /// <b>Niyə vurğulanır:</b> SQL tərəfi əvvəl <c>BETWEEN</c> işlədirdi və bitişi DƏ
+    /// daxil edirdi. Nəticədə gündəlik digest dünəni VƏ bugünkü natamam günü sayırdı;
+    /// sabahkı digest isə həmin günü BİR DAHA sayırdı. Rəqəmlər ağlabatan göründüyü
+    /// üçün qüsur uzun müddət görünməz qalırdı (düzəldildi 2026-09-21).
+    /// </para>
+    /// </summary>
     internal static (DateOnly Start, DateOnly End)? DueWindow(
         ExecutiveDigestConfig config, DateOnly today, int weeklyWeekdayIso)
     {

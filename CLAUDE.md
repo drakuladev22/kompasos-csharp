@@ -276,11 +276,27 @@ Birini dəyişəndə DİGƏRİ də dəyişməlidir.
 
 ### Audit yazısı istisna udmur
 
-`IAuditLog.WriteAsync()` uğursuz olarsa bütün əməliyyat geri qaytarılır —
-məcburi olan bir şeyin sükutla buraxılması onu məcburi olmaqdan çıxarır.
-Loglama fallback-i **əlavə** ola bilər (Serilog-a), amma exception AŞAĞIYA
-buraxılmalıdır. Hazırkı `SupabaseAuditLog`-un davranışı bu qaydaya uyğundur
+`IAuditLog.WriteAsync()` uğursuz olarsa istisna AŞAĞIYA buraxılır — sükutla
+udulmur. Loglama fallback-i (Serilog-a) **əlavə** ola bilər, əvəz yox. Hazırkı
+`SupabaseAuditLog`-un davranışı bu qaydaya uyğundur
 (bax `Infrastructure/Database/SupabaseAuditLog.cs` başlığı).
+
+**ZƏMANƏTİN HƏDDİ — ölçüldü 2026-09-21, oxumadan yazma.** Bu bölmə əvvəl «bütün
+əməliyyat geri qaytarılır» deyirdi. **Belə deyil və heç vaxt olmayıb.** Repozitoriya
+ilə audit AYRI bağlantılarda işləyir, yəni ortaq tranzaksiya yoxdur. Ölçü:
+`StoreManagementUseCase` audit aktoru qüsuru ilə sınanda `stores` cədvəlində sətir
+QALDI (QA02, 16:29:06), `audit_logs`-da isə `store.%` sətri sıfır idi — çağıran isə
+istisna aldı. Yəni faktiki davranış budur:
+
+| Nə | Zəmanətlidirmi |
+|---|---|
+| Audit uğursuzluğu çağırana ÇATIR (sükutla udulmur) | ✅ bəli |
+| Audit uğursuz olsa iş sətri də geri qaytarılır | ❌ **XEYR** |
+
+Bu, arxitektura boşluğudur: düzəlişi repozitoriya ilə auditin eyni
+`TenantScopedNpgsqlSession`/tranzaksiyanı paylaşmasını tələb edir və bütün
+use-case-lərə toxunur. Yeni kod yazarkən **atomiklik fərz etməyin**; audit
+uğursuzluğu «heç nə olmadı» demək deyil, «bir hissəsi oldu, izi yoxdur» deməkdir.
 
 ### Bunlardan KƏNARDA qalan hər şey soft-coded-dir
 

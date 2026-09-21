@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1845,25 +1845,32 @@ public sealed class SupabaseDigestMetricProvider : TenantScopedRepositoryBase, I
             await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
             // Hər aqreqat SQL-i tenant filter-ini `(@t::uuid IS NULL OR tenant_id = @t)` ilə
             // saxlayır — Root aktoru bütün tenantları toplu şəkildə görür (vendor icmalı).
+            // ARALIQ YARI-AÇIQDIR: `>= @s AND < @e`, `BETWEEN` DEYİL.
+            //
+            // `BETWEEN` hər iki ucu daxil edir. Çağıranlar isə bitiş sərhədini XARİC
+            // nəzərdə tutur: `MonthBounds` növbəti ayın 1-ni qaytarır, `DueWindow` isə
+            // bugünkü tarixi. `BETWEEN` ilə həmin gün İKİ dövrə birdən düşürdü —
+            // sentyabrın hesabatında oktyabrın 1-i, oktyabrın hesabatında da o.
+            // Gündəlik digest-də isə bugünkü natamam gün həm bu gün, həm sabah sayılırdı.
             var sql = metric switch
             {
                 DigestMetric.FineCount =>
                     @"SELECT COUNT(*)::int FROM kompasos.fines
-                      WHERE (@t::uuid IS NULL OR tenant_id = @t) AND fine_date BETWEEN @s AND @e",
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t) AND fine_date >= @s AND fine_date < @e",
                 DigestMetric.OvertimeHours =>
                     @"SELECT COALESCE(SUM(hours_over_norm),0)::numeric FROM kompasos.overtime_log
-                      WHERE (@t::uuid IS NULL OR tenant_id = @t) AND work_date BETWEEN @s AND @e",
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t) AND work_date >= @s AND work_date < @e",
                 // FAZA 6 / T-08: `exception_records` canlıda yoxdur — cədvəlin adı `exceptions`.
                 DigestMetric.OpenExceptionCount =>
                     @"SELECT COUNT(*)::int FROM kompasos.exceptions
                       WHERE (@t::uuid IS NULL OR tenant_id = @t)
-                        AND created_at::date BETWEEN @s AND @e AND status='OPEN'",
+                        AND created_at::date >= @s AND created_at::date < @e AND status='OPEN'",
                 // FAZA 6: `attendance_records`-da `check_in_at` sütunu YOXDUR — gün
                 // `work_date` (date) sütunundadır; `::date` cast-ı da artıqdır.
                 DigestMetric.LateCheckInCount =>
                     @"SELECT COUNT(*)::int FROM kompasos.attendance_records
                       WHERE (@t::uuid IS NULL OR tenant_id = @t)
-                        AND work_date BETWEEN @s AND @e AND is_late = TRUE",
+                        AND work_date >= @s AND work_date < @e AND is_late = TRUE",
                 DigestMetric.TurnoverRisk =>
                     // Turnover riskini hesablamaq üçün ayrıca sxem lazımdır; hazırda konservativ 0.
                     // Bu port aqreqatı hesablamır — Python analytics servisi qaytarır. Boşluq açıq etiraf.
@@ -1964,18 +1971,25 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
             await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
             // Hər aqreqat SQL-i tenant filter-ini `(@t::uuid IS NULL OR ... = @t)` ilə saxlayır —
             // Root aktoru bütün tenant-ların per-store aqreqatlarını görür (vendor analytics).
+            // ARALIQ YARI-AÇIQDIR: `>= @s AND < @e`, `BETWEEN` DEYİL.
+            //
+            // `BETWEEN` hər iki ucu daxil edir. Çağıranlar isə bitiş sərhədini XARİC
+            // nəzərdə tutur: `MonthBounds` növbəti ayın 1-ni qaytarır, `DueWindow` isə
+            // bugünkü tarixi. `BETWEEN` ilə həmin gün İKİ dövrə birdən düşürdü —
+            // sentyabrın hesabatında oktyabrın 1-i, oktyabrın hesabatında da o.
+            // Gündəlik digest-də isə bugünkü natamam gün həm bu gün, həm sabah sayılırdı.
             var sql = metric switch
             {
                 BenchmarkMetric.FineCount =>
                     @"SELECT store_id, COUNT(*)::float FROM kompasos.fines
                       WHERE (@t::uuid IS NULL OR tenant_id = @t)
-                        AND store_id IS NOT NULL AND fine_date BETWEEN @s AND @e
+                        AND store_id IS NOT NULL AND fine_date >= @s AND fine_date < @e
                       GROUP BY store_id",
                 BenchmarkMetric.OvertimeHours =>
                     @"SELECT e.store_id, COALESCE(SUM(o.hours_over_norm),0)::float
                       FROM kompasos.overtime_log o JOIN kompasos.employees e ON e.id = o.employee_id
                       WHERE (@t::uuid IS NULL OR o.tenant_id = @t)
-                        AND e.store_id IS NOT NULL AND o.work_date BETWEEN @s AND @e
+                        AND e.store_id IS NOT NULL AND o.work_date >= @s AND o.work_date < @e
                       GROUP BY e.store_id",
                 BenchmarkMetric.AttendanceRate =>
                     // Sadə model: verified/total oranı — 0..1 arası. Empty dövr üçün sətir gəlmir.
@@ -1987,7 +2001,7 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
                               / NULLIF(COUNT(*),0)::float)
                       FROM kompasos.attendance_records
                       WHERE (@t::uuid IS NULL OR tenant_id = @t)
-                        AND store_id IS NOT NULL AND work_date BETWEEN @s AND @e
+                        AND store_id IS NOT NULL AND work_date >= @s AND work_date < @e
                       GROUP BY store_id",
                 // FAZA 6 / T-09: `points_entries` canlıda yoxdur — cədvəl `points_ledger`,
                 // xal sütunu isə `points` deyil, `delta_points`-dir.
@@ -1995,7 +2009,7 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
                     @"SELECT e.store_id, COALESCE(SUM(p.delta_points),0)::float
                       FROM kompasos.points_ledger p JOIN kompasos.employees e ON e.id = p.employee_id
                       WHERE (@t::uuid IS NULL OR p.tenant_id = @t)
-                        AND e.store_id IS NOT NULL AND p.created_at::date BETWEEN @s AND @e
+                        AND e.store_id IS NOT NULL AND p.created_at::date >= @s AND p.created_at::date < @e
                       GROUP BY e.store_id",
                 BenchmarkMetric.TurnoverRisk =>
                     // Turnover riskini burada hesablamırıq — Python analytics servisi qaytarır.
@@ -2021,6 +2035,86 @@ public sealed class SupabaseBenchmarkMetricProvider : TenantScopedRepositoryBase
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Benchmark metriki alınmadı: tenant={Tenant} metric={Metric}",
+                tenantScope.IsRoot ? "root" : tenantScope.TenantId.ToString(), metric);
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// Bütün pəncərəni AY-AY BİR sorğuda qaytarır (port şərhinə bax: trend ekranı
+    /// əvvəl hər ayı ayrıca soruşurdu və «Yenilə» ~6 saniyə çəkirdi).
+    ///
+    /// <para>
+    /// SQL yuxarıdakı aylıq-olmayan variantın eynidir, üstəgəl
+    /// <c>date_trunc('month', …)::date</c> həm <c>SELECT</c>-də, həm <c>GROUP BY</c>-da.
+    /// Nisbət metriki (<c>AttendanceRate</c>) də düzgün qalır, çünki bölmə artıq
+    /// qrup DAXİLİNDƏ aparılır.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyDictionary<(Guid StoreId, DateOnly Month), double>> MetricValuesByMonthAsync(
+        TenantScope tenantScope, BenchmarkMetric metric, DateOnly start, DateOnly end,
+        CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
+        var map = new Dictionary<(Guid, DateOnly), double>();
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return map;
+        try
+        {
+            await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+            var sql = metric switch
+            {
+                BenchmarkMetric.FineCount =>
+                    @"SELECT store_id, date_trunc('month', fine_date)::date, COUNT(*)::float
+                      FROM kompasos.fines
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t)
+                        AND store_id IS NOT NULL AND fine_date >= @s AND fine_date < @e
+                      GROUP BY store_id, 2",
+                BenchmarkMetric.OvertimeHours =>
+                    @"SELECT e.store_id, date_trunc('month', o.work_date)::date,
+                             COALESCE(SUM(o.hours_over_norm),0)::float
+                      FROM kompasos.overtime_log o JOIN kompasos.employees e ON e.id = o.employee_id
+                      WHERE (@t::uuid IS NULL OR o.tenant_id = @t)
+                        AND e.store_id IS NOT NULL AND o.work_date >= @s AND o.work_date < @e
+                      GROUP BY e.store_id, 2",
+                BenchmarkMetric.AttendanceRate =>
+                    @"SELECT store_id, date_trunc('month', work_date)::date,
+                             (SUM(CASE WHEN check_in_status = 'VERIFIED' THEN 1 ELSE 0 END)::float
+                              / NULLIF(COUNT(*),0)::float)
+                      FROM kompasos.attendance_records
+                      WHERE (@t::uuid IS NULL OR tenant_id = @t)
+                        AND store_id IS NOT NULL AND work_date >= @s AND work_date < @e
+                      GROUP BY store_id, 2",
+                BenchmarkMetric.PointsBalance =>
+                    @"SELECT e.store_id, date_trunc('month', p.created_at::date)::date,  -- WHERE ilə EYNİ ifadə:
+                             -- `created_at` timestamptz-dir, `date_trunc` onu sessiya saat
+                             -- qurşağında kəsərdi və ay sərhədi WHERE-dən sürüşərdi.
+                             COALESCE(SUM(p.delta_points),0)::float
+                      FROM kompasos.points_ledger p JOIN kompasos.employees e ON e.id = p.employee_id
+                      WHERE (@t::uuid IS NULL OR p.tenant_id = @t)
+                        AND e.store_id IS NOT NULL
+                        AND p.created_at::date >= @s AND p.created_at::date < @e
+                      GROUP BY e.store_id, 2",
+                // Aylıq-olmayan variantla eyni: mənbə burada deyil.
+                BenchmarkMetric.TurnoverRisk or BenchmarkMetric.AuditScore =>
+                    "SELECT NULL::uuid, NULL::date, 0.0::float WHERE FALSE",
+                _ => throw new ArgumentOutOfRangeException(nameof(metric), metric, "Naməlum benchmark metriki."),
+            };
+            await using var cmd = new NpgsqlCommand(sql, session.Connection);
+            cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value =
+                tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+            cmd.Parameters.Add("@s", NpgsqlDbType.Date).Value = start;
+            cmd.Parameters.Add("@e", NpgsqlDbType.Date).Value = end;
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                if (r.IsDBNull(0) || r.IsDBNull(1) || r.IsDBNull(2)) continue;
+                map[(r.GetGuid(0), DateOnly.FromDateTime(r.GetDateTime(1)))] = r.GetDouble(2);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Aylıq benchmark metriki alınmadı: tenant={Tenant} metric={Metric}",
                 tenantScope.IsRoot ? "root" : tenantScope.TenantId.ToString(), metric);
         }
         return map;

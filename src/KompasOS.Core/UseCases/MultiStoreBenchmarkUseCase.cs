@@ -207,15 +207,32 @@ public sealed class MultiStoreBenchmarkUseCase
         if (months < 1) months = 1;
 
         var anchor = MonthBounds(DateOnly.FromDateTime(moment.UtcDateTime)).Start;
+        var windowStart = ShiftMonths(anchor, -(months - 1));
+        var windowEnd = ShiftMonths(anchor, 1);
+
+        // BÜTÜN pəncərə BİR sorğuda. Əvvəl hər ay ayrıca soruşulurdu — 6 ay ≈ 12
+        // gediş-gəliş və «Yenilə» ~6 saniyə. Bax `MetricValuesByMonthAsync` şərhi.
+        var byMonth = await _provider
+            .MetricValuesByMonthAsync(scope, metric, windowStart, windowEnd, ct).ConfigureAwait(false);
+
         var points = new List<TrendPoint>();
         for (var offset = months - 1; offset >= 0; offset--)
         {
             var monthStart = ShiftMonths(anchor, -offset);
-            var monthEnd = ShiftMonths(monthStart, 1);
-            var values = await _provider.MetricValuesAsync(scope, metric, monthStart, monthEnd, ct).ConfigureAwait(false);
-            double? value = storeId is Guid s
-                ? (values.TryGetValue(s, out var sv) ? (double?)sv : null)
-                : NetworkValue(values, metric);
+            double? value;
+            if (storeId is Guid s)
+            {
+                value = byMonth.TryGetValue((s, monthStart), out var sv) ? sv : null;
+            }
+            else
+            {
+                // Şəbəkə dəyəri həmin AYIN filial dəyərlərindən hesablanır — əvvəlki
+                // davranışla eyni, sadəcə mənbə artıq tək sorğunun nəticəsidir.
+                var monthValues = byMonth
+                    .Where(kv => kv.Key.Month == monthStart)
+                    .ToDictionary(kv => kv.Key.StoreId, kv => kv.Value);
+                value = NetworkValue(monthValues, metric);
+            }
             points.Add(new TrendPoint($"{monthStart:yyyy-MM}", value));
         }
         return points;
@@ -382,5 +399,51 @@ public interface IBenchmarkMetricProvider
 #pragma warning disable CS0618
         return MetricValuesAsync(tenantScope?.TenantId ?? Guid.Empty, metric, start, end, ct);
 #pragma warning restore CS0618
+    }
+
+    /// <summary>
+    /// <c>[start, end)</c> aralığı AY-AY: <c>(filial, ayın 1-i) → dəyər</c>.
+    /// Məlumatı olmayan (filial, ay) cütü dict-də YOXDUR (sıfır DEYİL).
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca metod.</b> Trend ekranı 6 ay göstərir və əvvəl hər ayı AYRICA
+    /// soruşurdu. Ölçüldü: sorğunun özü 0.085 ms, lakin hər çağırış öz tenant-scoped
+    /// sessiyasını açır (əlavə <c>set_config</c> gediş-gəlişi), yəni 6 ay ≈ 12 gediş-gəliş
+    /// və «Yenilə» ~6 saniyə çəkirdi. İş bazada deyil, gediş-gəlişdə idi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə paralel deyil.</b> 6 sorğunu eyni anda buraxmaq da sürətləndirərdi, lakin
+    /// pooler <b>sessiya rejimindədir</b> (<c>pool_size = 15</c>) — bir ekran 6 bağlantı
+    /// tutsaydı çox-mağazalı şəbəkədə bağlantı tükənərdi. Bir sorğu bu riski ümumiyyətlə
+    /// yaratmır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Defolt implementasiya köhnə davranışdır</b> — ayları bir-bir soruşur. Yeni
+    /// provayder (test ikiliyi, yaddaş provayderi) yazan hər kəsi dərhal yeniləməyə
+    /// məcbur etməmək üçün; sürət qazancı yalnız override edən provayderdədir.
+    /// </para>
+    /// </summary>
+    async Task<IReadOnlyDictionary<(Guid StoreId, DateOnly Month), double>> MetricValuesByMonthAsync(
+        TenantScope tenantScope, BenchmarkMetric metric, DateOnly start, DateOnly end,
+        CancellationToken ct = default)
+    {
+        var result = new Dictionary<(Guid, DateOnly), double>();
+        for (var month = FirstOfMonth(start); month < end; month = AddMonth(month, 1))
+        {
+            var next = AddMonth(month, 1);
+            var values = await MetricValuesAsync(tenantScope, metric, month, next, ct).ConfigureAwait(false);
+            foreach (var (storeId, value) in values) result[(storeId, month)] = value;
+        }
+        return result;
+    }
+
+    private static DateOnly FirstOfMonth(DateOnly reference) => new(reference.Year, reference.Month, 1);
+
+    private static DateOnly AddMonth(DateOnly reference, int delta)
+    {
+        var total = reference.Year * 12 + (reference.Month - 1) + delta;
+        return new DateOnly(total / 12, (total % 12) + 1, 1);
     }
 }

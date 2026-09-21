@@ -150,6 +150,14 @@ public sealed class ButtonPressAudit
                     ? "dialoq: " + Short(dialog)
                     : "icra olundu";
             }
+            catch (TimeoutException)
+            {
+                // AUDİTİN ÖZ HƏDDİ, ÇÖKMƏ DEYİL. Əvvəl bu hal «TimeoutException» kimi
+                // yazılırdı və hesabatı oxuyan onu qəza sanırdı — halbuki həmin sətirlərdə
+                // «oxudu/YAZDI» izi var, yəni düymə işini GÖRÜB, sadəcə 6 saniyəyə
+                // sığmayıb. Ayrı etiket bu iki halı qarışdırmır.
+                outcome = "6 saniyəyə bitmədi (audit gözləməni kəsdi — düymə işini davam etdirir)";
+            }
             catch (Exception ex)
             {
                 outcome = ex.GetType().Name + ": " + Short(ex.GetBaseException().Message);
@@ -273,6 +281,27 @@ public sealed class ButtonPressAudit
         sb.AppendLine(CultureInfo.InvariantCulture, $"  BAZAYA HEÇ NƏ: {silent}  ← diqqət tələb edir");
         sb.AppendLine(CultureInfo.InvariantCulture, $"Basılmadı    : {_presses.Count - pressed.Count} (təhlükəli)");
         sb.AppendLine();
+
+        // «NƏ ÇÖKDÜ» SUALINA BİRBAŞA CAVAB. Əvvəl bu rəqəm yox idi və oxuyan onu
+        // sətirləri sayaraq çıxarmalı olurdu — halbuki hesabatın əsas sualı budur.
+        // Auditin öz 6 saniyəlik həddi BURAYA DAXİL DEYİL: o, çökmə deyil (həmin
+        // sətirlərdə baza izi var, yəni düymə işini görüb).
+        var crashed = pressed.Where(p => p.Outcome.Contains("Exception", StringComparison.Ordinal)).ToList();
+        var slow = pressed.Count(p => p.Outcome.StartsWith("6 saniyəyə", StringComparison.Ordinal));
+
+        sb.AppendLine(CultureInfo.InvariantCulture, $"İSTİSNA ATDI : {crashed.Count}");
+        sb.AppendLine(CultureInfo.InvariantCulture,
+            $"6 san.-ə sığmadı: {slow} (audit gözləməni kəsdi — çökmə deyil)");
+        sb.AppendLine();
+
+        if (crashed.Count > 0)
+        {
+            sb.AppendLine("İSTİSNA ATAN DÜYMƏLƏR");
+            sb.AppendLine(new string('-', 78));
+            foreach (var p in crashed)
+                sb.AppendLine(CultureInfo.InvariantCulture, $"  [{p.Route}] «{p.Label}» → {p.Outcome}");
+            sb.AppendLine();
+        }
 
         // ƏN VACİB SİYAHI ƏVVƏLDƏ: basıldı, amma bazaya heç bir sorğu getmədi.
         var suspicious = pressed.Where(p => p.Read == "-" && p.Written == "-").ToList();
