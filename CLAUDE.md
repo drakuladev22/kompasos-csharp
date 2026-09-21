@@ -504,6 +504,37 @@ geri qayıtmağın yeganə yolu odur.
 | `KOMPASOS_ONBOARD_PG_DSN` | ✅ (yalnız onboard rejimi) | Bootstrap zamanı config-ə yazılır |
 | `KOMPASOS_ONBOARD_SUPABASE_URL`, `_ANON` | ✅ | REST client üçün — hazırda istifadə olunmur |
 | `DOTNET_CLI_TELEMETRY_OPTOUT`, `DOTNET_NOLOGO` | ✅ | Build çıxışını təmizləyir |
+| `KOMPASOS_SCENARIO_TENANT/_STORE/_CEO/_ROOT` | ❌ (ssenari rejimində) | QA iş günü ssenarisinin hədəfi — bax aşağı |
+
+### QA: real iş günü ssenarisi (`--scenario`)
+
+Statik audit (ekran açılırmı, düymə bağlıdırmı) «işləyirmi» sualına cavab **vermir**.
+Ssenari rejimi əməliyyatın ÖZÜNÜ real bazada icra edir:
+
+```powershell
+# 1) Atılacaq QA şirkəti yarat (məhsulun öz provisioning yolu)
+$env:KOMPASOS_PROVISION_COMPANY_NAME="QA Test Sebekesi"; # + STORE_*, CEO_*, ROOT_* — bax §7
+KompasOS.UI.exe --provision-tenant     # → %PROGRAMDATA%\KompasOS\provision-tenant.result
+
+# 2) İş gününü qaçır (ID-lər 1-ci addımın nəticəsindən)
+$env:KOMPASOS_SCENARIO_TENANT="<TENANT_ID>"; $env:KOMPASOS_SCENARIO_STORE="<STORE_ID>"
+$env:KOMPASOS_SCENARIO_CEO="<CEO_ID>";       $env:KOMPASOS_SCENARIO_ROOT="<ROOT_ID>"
+KompasOS.UI.exe --scenario qa-out      # → qa-out\workday.txt
+```
+
+CEO 5 rol hesabı açır; satıcı PIN ilə girir, fasiləyə çıxıb qayıdır; kamera nəzarətçisi
+təsdiqləyir və cərimə hesablanır; Root hardlock/self-escalation sınayır. Sonra **26
+use-case-in 40 oxu metodu hər 7 rolla** çağırılır — rol sərhədi xəritəsi çıxır.
+
+- **ID-lər məcburidir** — defolt qoyulsaydı alət təsadüfən müştərinin real şirkətinə yaza bilərdi.
+- **«İcazə yoxdur» tapıntı DEYİL** — ayrıca kateqoriyadır (rol sərhədi).
+- **Təkrar qaçış eyni nəticəni vermir**: vaxt saxtalaşdırılmır, soyuma müddəti real keçməlidir.
+
+Rol üzrə UI gəzintisi (hər rolun gördüyü ekranlar + ölü düymə auditi):
+
+```powershell
+KompasOS.UI.exe --capture-screens out --capture-tenant <T> --capture-actor <ID> --capture-role Seller
+```
 
 ### Runtime asılılıqlar
 
