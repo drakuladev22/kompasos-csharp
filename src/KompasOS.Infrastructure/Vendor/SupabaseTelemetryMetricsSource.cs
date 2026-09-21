@@ -58,9 +58,21 @@ public sealed class SupabaseTelemetryMetricsSource : ITelemetryMetricsSource
         SELECT count(*) FROM kompasos.fines
          WHERE tenant_id = @tenantId AND created_at >= @start AND created_at < @end";
 
+    /// <summary>
+    /// Vaxt sütunu <c>detected_at</c>-dır, <c>created_at</c> DEYİL.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> sorğu <c>created_at</c> yazırdı və Postgres hər tikdə
+    /// <c>42703: column "created_at" does not exist</c> qaytarırdı. Metrik oxunmayanda
+    /// SIFIR sayılır (qəsdən — bir metrik bütün telemetriya tikini dağıtmamalıdır), ona
+    /// görə vendor panelində «konflikt sayı: 0» görünürdü. Bu, ən pis formadır: rəqəm
+    /// VAR, inandırıcıdır və YANLIŞDIR — «oxuna bilmədi» ilə «konflikt yoxdur» eyni
+    /// görünürdü. Digər üç sorğu yoxlanıldı, onların sütun adları sxemlə uyğundur.
+    /// </para>
+    /// </summary>
     internal const string ConflictsSql = @"
         SELECT count(*) FROM kompasos.sync_conflicts
-         WHERE tenant_id = @tenantId AND created_at >= @start AND created_at < @end";
+         WHERE tenant_id = @tenantId AND detected_at >= @start AND detected_at < @end";
 
     private readonly IConfigManager _config;
     private readonly ILogger<SupabaseTelemetryMetricsSource> _log;

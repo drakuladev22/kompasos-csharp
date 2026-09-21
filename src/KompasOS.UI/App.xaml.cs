@@ -39,6 +39,12 @@ public partial class App : Application
     private string? _captureMode;
 
     /// <summary>
+    /// ÖLÜ DÜYMƏ AUDİTİNİN toplayıcısı — çəkilən hər ekrandan tapıntılar bura yığılır.
+    /// Yalnız çəkiliş rejimində doldurulur; bax <see cref="InteractionAudit"/>.
+    /// </summary>
+    private readonly List<KompasOS.UI.Services.InteractionAudit.Finding> _deadControls = new();
+
+    /// <summary>
     /// <c>--capture-tenant &lt;guid&gt;</c> ilə verilən şirkət. <c>null</c> → Root (cross-tenant) sessiya.
     ///
     /// <para>
@@ -3745,6 +3751,25 @@ public partial class App : Application
             }
         }
 
+        // ÖLÜ DÜYMƏ HESABATI — bağlantı hesabatının qardaşı.
+        //
+        // Bağlantı hesabatı bağlantının SINDIĞINI tutur; bu, NƏTİCƏYƏ baxır: əmr
+        // yerindədirmi. Xassə mövcud olub həmişə `null` qaytaranda bağlantı xətası
+        // YOXDUR, düymə isə ölüdür — o hal yalnız buradan görünür.
+        try
+        {
+            System.IO.File.WriteAllText(
+                System.IO.Path.Combine(outDir, "dead-controls.txt"),
+                KompasOS.UI.Services.InteractionAudit.BuildReport(_deadControls),
+                System.Text.Encoding.UTF8);
+            _logger?.LogInformation("DEAD_CONTROL_REPORT yazıldı: {Count} xam tapıntı.",
+                _deadControls.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "DEAD_CONTROL_REPORT_WRITE_FAILED");
+        }
+
         await main.Dispatcher.InvokeAsync(() => Shutdown(0));
     }
 
@@ -3840,6 +3865,13 @@ public partial class App : Application
 
             await main.Dispatcher.InvokeAsync(
                 () => CaptureWindowToPng(main, System.IO.Path.Combine(outDir, $"{route}.png")));
+
+            // ÖLÜ DÜYMƏ AUDİTİ — şəkil çəkildikdən SONRA, eyni render olunmuş ağac üzərində.
+            // Şəkil nəyin göründüyünü, bu isə nəyin İŞLƏDİYİNİ yoxlayır.
+            var dead = await main.Dispatcher.InvokeAsync(
+                () => KompasOS.UI.Services.InteractionAudit.Inspect(main, route));
+            _deadControls.AddRange(dead);
+
             _logger?.LogInformation("Captured ({Phase}): {Route}", phase, route);
         }
         catch (Exception ex)

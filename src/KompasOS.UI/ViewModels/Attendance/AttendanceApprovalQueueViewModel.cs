@@ -117,9 +117,14 @@ public partial class AttendanceApprovalQueueViewModel : ObservableObject
             var pending = await _store.ListPendingAsync(scope.TenantId, storeFilter, PageSize);
             foreach (var p in pending) Rows.Add(new PendingCheckInRow(p));
 
-            StatusMessage = Rows.Count == 0
-                ? "Təsdiq gözləyən gəliş yoxdur."
-                : $"{Rows.Count} işçi təsdiq gözləyir.";
+            // BOŞ HALDA STATUS SƏTRİ SUSUR — mesajı `EmptyState` bloku deyir.
+            //
+            // Əvvəl hər ikisi eyni cümləni yazırdı: ekranın yuxarısında «Təsdiq gözləyən
+            // gəliş yoxdur.», ortasında isə ikonla birlikdə yenə həmin cümlə. Bir ekranda
+            // eyni mətnin iki dəfə görünməsi istifadəçini «bu ikisi fərqli şeydirmi?»
+            // deyə axtarmağa məcbur edir. Dolu halda status sətri SAY verir — bu, boş-hal
+            // blokunun demədiyi məlumatdır, ona görə orada qalır.
+            StatusMessage = Rows.Count == 0 ? string.Empty : $"{Rows.Count} işçi təsdiq gözləyir.";
         }
         catch (NotSupportedException)
         {

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -126,7 +126,10 @@ public sealed class OneCSalesSyncUseCase
             await _cursors.MarkSuccessAsync(scope, connection.ServerId, now, ct).ConfigureAwait(false);
             await _audit.WriteAsync(
                 $"erp.sync.ok:{connection.ServerName}:fetched={fetched}:inserted={inserted}:review={needsReview}",
-                Guid.Empty, scope, ct).ConfigureAwait(false);
+                // AKTOR `null` — sinxronizasiya SİSTEM əməliyyatıdır, insan aktoru yoxdur.
+                // `Guid.Empty` belə işçi olmadığı üçün `audit_logs_actor_id_fkey`-i pozur
+                // və audit yazısı istisna udmadığından BÜTÜN sinxronizasiyanı uğursuz edir.
+                null, scope, ct).ConfigureAwait(false);
 
             return new OneCSyncReport(
                 connection.ServerId, fetched, inserted, needsReview, pages, truncated, null);
@@ -139,7 +142,9 @@ public sealed class OneCSalesSyncUseCase
             await _cursors
                 .MarkFailureAsync(scope, connection.ServerId, ex.Message, now, ct).ConfigureAwait(false);
             await _audit.WriteAsync(
-                $"erp.sync.failed:{connection.ServerName}:{ex.GetType().Name}", Guid.Empty, scope, ct)
+                // AKTOR `null` — yuxarıdakı eyni səbəb. Burada nəticə daha pisdir: FK
+                // pozuntusu ƏSL sinxronizasiya xətasını əvəz edib gizlədərdi.
+                $"erp.sync.failed:{connection.ServerName}:{ex.GetType().Name}", null, scope, ct)
                 .ConfigureAwait(false);
 
             return new OneCSyncReport(

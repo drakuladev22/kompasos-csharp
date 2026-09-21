@@ -239,9 +239,14 @@ public sealed class ExceptionEngineUseCase
                 finding.Severity, finding.Context, finding.DedupeKey, ct).ConfigureAwait(false);
         }
 
+        // AKTOR `null` — yuxarıdakı eyni səbəb. Bu sətir UĞUR yolundadır və düzəliş
+        // ilk dəfə YALNIZ xəta yoluna tətbiq edilmişdi: nəticədə mühərrik qaydaları
+        // qiymətləndirib bitirir, sonuncu audit yazısında isə FK pozuntusu ilə dayanırdı.
+        // Yəni hər 15 dəqiqədə bir bütün qaçış itirdi və jurnalda yenə eyni FK izi
+        // görünürdü — düzəliş «işləmədi» kimi oxunurdu, halbuki yarısı düzəlmişdi.
         await _audit.WriteAsync(
             $"EXCEPTION_ENGINE_RUN:rules={report.RulesRun}:accepted={report.TotalAccepted}:failed={report.RulesFailed}",
-            Guid.Empty, scope, ct).ConfigureAwait(false);
+            null, scope, ct).ConfigureAwait(false);
 
         return report;
     }
