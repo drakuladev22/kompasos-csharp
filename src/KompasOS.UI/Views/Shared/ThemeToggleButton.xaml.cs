@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 using KompasOS.UI.Services;
@@ -20,16 +20,28 @@ public partial class ThemeToggleButton : UserControl
     public ThemeToggleButton()
     {
         InitializeComponent();
+
+        // VM DƏRHAL qurulur, `Loaded`-da YOX.
+        //
+        // NƏ SINMIŞDI: `Loaded`-a qədər `RootButton` valideynin DataContext-ini miras alır
+        // (LoginViewModel / ShellViewModel) və `{Binding IconKind}` / `{Binding ToolTipText}`
+        // məhz orada axtarılır. Düymə `Loaded`-dan sonra işləməyə başlayırdı, lakin HƏR
+        // ekran açılışında iki bağlantı xətası yazılırdı. Bağlantı auditində (bax
+        // `BindingErrorRecorder`) bu, siqnalı boğan ən səsli təkrar idi.
+        EnsureViewModel();
+
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// <c>Unloaded</c> VM-i atır (abunə sızmasın), ona görə yenidən yüklənmədə o, TƏKRAR
+    /// qurulmalıdır — həm konstruktor, həm <c>Loaded</c> bura düşür.
+    /// </summary>
+    private void OnLoaded(object sender, RoutedEventArgs e) => EnsureViewModel();
+
+    private void EnsureViewModel()
     {
-        // BUG FIX: əvvəl `if (DataContext is not null) return;` yazılmışdı — UserControl-un
-        // DataContext-i valideyn view-dan (LoginViewModel və s.) INHERIT olunduğu üçün bu şərt
-        // həmişə doğru çıxır, VM heç vaxt qurulmurdu və `{Binding IconKind}` boş düymə verirdi.
-        // İndi VM birbaşa daxili Button-a verilir — valideyn DataContext-i ilə toqquşmur.
         if (_vm is not null) return;
         if (Application.Current is not App app) return;
 

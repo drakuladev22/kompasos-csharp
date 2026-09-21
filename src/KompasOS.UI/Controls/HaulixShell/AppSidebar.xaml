@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Controls.HaulixShell.AppSidebar"
+﻿<UserControl x:Class="KompasOS.UI.Controls.HaulixShell.AppSidebar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -144,6 +144,14 @@
                                             Grid.ColumnSpan="2"
                                             CornerRadius="10"
                                             Background="Transparent" />
+                                    <!--
+                                      QRUP BAŞLIĞININ ikonu: əvvəl `NavItem.Header` BOŞ
+                                      sətir verirdi və boş sətir `PackIconKind` enum-una
+                                      çevrilə bilmirdi. Düzəliş MƏNBƏDƏDİR: `NavItem.Header`
+                                      artıq `Blank` (həqiqi, boşluq çəkən ikon) verir — bax
+                                      həmin metodun izahı. Burada fallback saxlamaq qüsuru
+                                      gizlədərdi, düzəltməzdi.
+                                    -->
                                     <materialDesign:PackIcon x:Name="NavIcon"
                                                              Grid.Column="0"
                                                              Kind="{Binding IconKind}"

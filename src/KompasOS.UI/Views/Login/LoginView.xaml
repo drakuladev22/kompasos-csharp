@@ -6,8 +6,14 @@
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
              Background="{DynamicResource Bg.Content}"
-             FocusManager.FocusedElement="{Binding ElementName=UsernameBox}"
              mc:Ignorable="d">
+    <!--
+      `FocusManager.FocusedElement="{Binding ElementName=UsernameBox}"` GÖTÜRÜLDÜ (2026-09-21).
+      Atribut KÖK elementdə idi, `UsernameBox` isə ağacın içindədir: kök qiymətləndiriləndə
+      ad sahəsi hələ dolmur və bağlantı HƏR açılışda «Cannot find source for binding with
+      reference ElementName=UsernameBox» verirdi. Fokus onsuz da code-behind-dadır
+      (`UsernameBox?.Focus()`), yəni bu sətir yalnız jurnalı doldururdu.
+    -->
     <!--
       Python `AdminLoginScreen` ekvivalenti (group_a_entry.py). Səhər gündəlik ilk
       giriş — hər işçi öz account-u ilə (username + parol). PIN yalnız gün boyu

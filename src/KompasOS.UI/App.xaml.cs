@@ -91,6 +91,17 @@ public partial class App : Application
     /// <summary>Y-16 — UI donmasını AYRI axından ölçən nəzarətçi (bax <c>WireSessionTimeout</c> yaxınlığı).</summary>
     private KompasOS.UI.Services.MainThreadWatchdog? _uiWatchdog;
 
+    /// <summary>
+    /// Çəkiliş rejimində bağlantı xətalarını toplayan qeydedici.
+    ///
+    /// <para>
+    /// Ölü düymə heç bir yerdə xəta vermir — WPF onu yalnız izləmə mənbəyinə yazır.
+    /// Bütün marşrutlar ardıcıl açıldığı üçün bir qaçış BÜTÜN ekranların qüsurlarını verir
+    /// (bax <see cref="KompasOS.UI.Services.BindingErrorRecorder"/>).
+    /// </para>
+    /// </summary>
+    private KompasOS.UI.Services.BindingErrorRecorder? _bindingErrors;
+
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host hələ qurulmayıb.");
 
     protected override void OnStartup(StartupEventArgs e)
@@ -319,6 +330,16 @@ public partial class App : Application
         {
             var outDir = capIdx + 1 < e.Args.Length ? e.Args[capIdx + 1] : "screenshots";
             System.IO.Directory.CreateDirectory(outDir);
+
+            // BAĞLANTI XƏTASI QEYDEDİCİSİ — yalnız çəkiliş rejimində.
+            //
+            // Ölü düymə (`Command="{Binding X}"` həll olunmur) heç bir yerdə xəta vermir:
+            // WPF əmri sadəcə `null` qoyur və düymə sükutla işləmir. Yeganə maşın-oxunan
+            // iz `PresentationTraceSources`-dadır və onun defolt səviyyəsi `Critical`-dır,
+            // yəni bu xəbərdarlıq ÜMUMİYYƏTLƏ yazılmır. Çəkiliş bütün marşrutları ardıcıl
+            // açdığı üçün bir qaçış BÜTÜN ekranların bağlantı qüsurlarını verir.
+            _bindingErrors = KompasOS.UI.Services.BindingErrorRecorder.Attach();
+
             // Serilog qurulmadan davam edirik — capture mode Serilog-a ehtiyac duymur.
             _captureMode = outDir;
 
@@ -3701,6 +3722,29 @@ public partial class App : Application
         }
 
         await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(1));
+        // BAĞLANTI XƏTASI HESABATI — çəkilişin əsl dəyəri buradadır.
+        //
+        // Şəkillər nəyin GÖRÜNDÜYÜNÜ göstərir; bu fayl nəyin İŞLƏMƏDİYİNİ. Ölü düymə
+        // şəkildə normal görünür, ona görə auditin gözü yalnız buradan keçir.
+        if (_bindingErrors is not null)
+        {
+            try
+            {
+                var report = _bindingErrors.BuildReport();
+                System.IO.File.WriteAllText(
+                    System.IO.Path.Combine(outDir, "binding-errors.txt"), report,
+                    System.Text.Encoding.UTF8);
+                _logger?.LogInformation("BINDING_REPORT yazıldı: {Count} fərqli hal.",
+                    _bindingErrors.Entries.Count);
+            }
+            catch (Exception ex)
+            {
+                // Hesabat yazıla bilmədi — çəkilişin özü onsuz da bitib, prosesi
+                // öldürmək mənasızdır.
+                _logger?.LogWarning(ex, "BINDING_REPORT_WRITE_FAILED");
+            }
+        }
+
         await main.Dispatcher.InvokeAsync(() => Shutdown(0));
     }
 
@@ -3728,6 +3772,9 @@ public partial class App : Application
     {
         try
         {
+            // Bağlantı xətaları BU ekranın adına yazılsın.
+            _bindingErrors?.SetScreen(route);
+
             await main.Dispatcher.InvokeAsync(() => nav.NavigateTo(route));
             var settled = await WaitUntilSettledAsync(main, nav);
 

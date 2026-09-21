@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Controls;
@@ -60,9 +60,17 @@ public class NavGroupingTests
     /// <summary>
     /// Başlıq naviqasiya hədəfi DEYİL. Route boş olmalıdır ki, «aktiv element hansıdır»
     /// müqayisəsi ona heç vaxt uyğun gəlməsin və klik heç yerə aparmasın.
+    ///
+    /// <para>
+    /// <b>İkon BOŞ SƏTİR DEYİL, <c>None</c>-dur (2026-09-21).</b> Şablon hər sətir üçün
+    /// <c>PackIcon</c> qurur və <c>Kind</c> enum-dur; boş sətir enum-a çevrilə bilmir və
+    /// WPF hər menyu qurulmasında bağlantı xətası yazırdı — menyuda neçə başlıq varsa,
+    /// o qədər. <c>PackIconKind.None</c> həqiqi üzvdür və heç nə çəkmir, yəni görüntü
+    /// eynidir. Test də «görünən ikon yoxdur» qaydasını indi bu formada kilidləyir.
+    /// </para>
     /// </summary>
     [Fact]
-    public void Group_headers_carry_no_route_and_no_icon() => Sta.Run(() =>
+    public void Group_headers_carry_no_route_and_no_visible_icon() => Sta.Run(() =>
     {
         var headers = NavFor(SystemRole.Root).Where(i => i.IsHeader).ToList();
 
@@ -70,7 +78,7 @@ public class NavGroupingTests
         Assert.All(headers, h =>
         {
             Assert.Equal(string.Empty, h.Route);
-            Assert.Equal(string.Empty, h.IconKind);
+            Assert.Equal("None", h.IconKind);
             Assert.False(string.IsNullOrWhiteSpace(h.TitleAz));
         });
     });

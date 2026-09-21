@@ -726,8 +726,20 @@ public partial class ShellViewModel : ObservableObject
 /// </summary>
 public sealed record NavItem(string Route, string TitleAz, string IconKind)
 {
-    /// <summary>Qrup başlığı. İkon YOXDUR — başlıq kliklənmir və seçilmir.</summary>
-    public static NavItem Header(string titleAz) => new(string.Empty, titleAz, string.Empty);
+    /// <summary>
+    /// Qrup başlığı. İkon GÖRÜNMÜR — başlıq kliklənmir və seçilmir.
+    ///
+    /// <para>
+    /// <b>Niyə boş sətir deyil, <c>None</c>:</b> şablon hər sətir üçün <c>PackIcon</c>
+    /// qurur və <c>Kind</c> enum-dur. Boş sətir enum-a çevrilə bilmir, WPF isə hər menyu
+    /// qurulmasında «converter failed to convert value ''» yazırdı — menyuda neçə başlıq
+    /// varsa, o qədər bağlantı xətası. <c>PackIconKind.None</c> HƏQİQİ üzvdür və heç nə
+    /// çəkmir: çevirmə uğurlu olur, görüntü dəyişmir. (İlk cəhddə <c>Blank</c> yazılmışdı —
+    /// belə üzv YOXDUR, 13 640 addan biri deyil; xəta yalnız adı dəyişdi.)
+    /// Başlıq sətrində ikon onsuz da trigger ilə gizlənir.
+    /// </para>
+    /// </summary>
+    public static NavItem Header(string titleAz) => new(string.Empty, titleAz, "None");
 
     /// <summary>Bu sətir naviqasiya elementi deyil, qrup başlığıdır.</summary>
     public bool IsHeader => Route.Length == 0;
