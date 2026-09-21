@@ -61,7 +61,39 @@ public partial class ShellViewModel : ObservableObject
     /// tam ekranı doldurur (Kompas "görmək = səlahiyyət" qaydası).
     /// </summary>
     public bool IsAuthenticated => _actor.IsAuthenticated;
-    public bool IsShellVisible => _actor.IsAuthenticated && !IsKioskLocked;
+    public bool IsShellVisible => _actor.IsAuthenticated && !IsKioskLocked && !IsLicenseBlocked;
+
+    /// <summary>
+    /// Lisenziya bloklanıbmı — bloklananda shell TAMAMİLƏ gizlənir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <see cref="IsShellVisible"/> yalnız autentifikasiya və kiosk
+    /// kilidini nəzərə alırdı. Lisenziya bloklananda naviqasiya <c>license-blocked</c>
+    /// marşrutuna keçirdi, LAKİN o, shell-in MƏRKƏZİNDƏKİ <c>ContentControl</c>-dur —
+    /// header, yan menyu, status sətri və şirkət seçicisi yerində qalırdı. Yəni «lisenziya
+    /// aktiv deyil» ekranında istifadəçi hələ də bölmələrin siyahısını, öz rolunu və
+    /// şirkət adını görürdü.
+    /// </para>
+    /// <para>
+    /// Bu, təhlükəsizlik qapısı DEYİL — həqiqi qapı serverdədir. Lakin lisenziyası
+    /// bitmiş quraşdırmada proqramın strukturunu göstərmək məhz «görmək = səlahiyyət»
+    /// qaydasının pozuntusudur: bağlı ekran bağlı görünməlidir.
+    /// </para>
+    /// <para>
+    /// <b>Niyə kiosk kilidi ilə eyni naxış:</b> ikisi də «autentifikasiya var, amma shell
+    /// göstərilmir» halıdır. Ayrı mexanizm qursaydıq, biri dəyişəndə digəri sükutla
+    /// köhnələrdi.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _isLicenseBlocked;
+
+    partial void OnIsLicenseBlockedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsShellVisible));
+        // Bloklu vəziyyətdə menyu boş olmalıdır: gizli shell açılanda köhnə siyahı
+        // bir an görünərdi.
+        RefreshNavItems();
+    }
 
     /// <summary>
     /// Header-in avatar blokunun BİRİNCİ sətri. <see cref="ICurrentActorContext"/> hazırda
@@ -114,12 +146,29 @@ public partial class ShellViewModel : ObservableObject
         INavigationService nav,
         ICurrentActorContext actor,
         SnackbarMessageQueue notificationQueue,
-        ISessionLifecycle? sessions = null)
+        ISessionLifecycle? sessions = null,
+        ILicenseGate? license = null)
     {
         _nav = nav;
         _actor = actor;
         _sessions = sessions;
         NotificationQueue = notificationQueue;
+
+        // Lisenziya qapısı OPSİONALdır: test qoşquları mini-konteyner qurur və orada
+        // `ILicenseGate` yoxdur. Yoxdursa shell mövcud qaydalarla işləyir — lisenziya
+        // tətbiq olunmayan quraşdırmada davranış dəyişmir.
+        if (license is not null)
+        {
+            IsLicenseBlocked = license.IsBlocked;
+            license.Changed += (_, _) =>
+            {
+                // `Changed` arxa fon yoxlamasından gəlir — UI xassəsi yalnız UI axınında
+                // dəyişdirilir, əks halda binding istisna atar.
+                var d = System.Windows.Application.Current?.Dispatcher;
+                if (d is null) { IsLicenseBlocked = license.IsBlocked; return; }
+                d.BeginInvoke(new Action(() => IsLicenseBlocked = license.IsBlocked));
+            };
+        }
         _nav.Navigated += (_, _) =>
         {
             CurrentView = _nav.CurrentView;
@@ -198,6 +247,12 @@ public partial class ShellViewModel : ObservableObject
 
         // Kiosk lockdown: Satıcı üçün sidebar YOX (K-13: kamera operatoru artıq daxil deyil).
         if (IsKioskLocked) return;
+
+        // Lisenziya bloklanıb: bağlı ekranda bölmələrin siyahısı görünməməlidir.
+        // `IsShellVisible` onsuz da shell-i gizlədir, lakin siyahını da boşaltmaq
+        // lazımdır — əks halda lisenziya bərpa olunanda köhnə (ola bilsin artıq
+        // etibarsız) menyu bir an görünərdi.
+        if (IsLicenseBlocked) return;
 
         // ─────────────────────────────────────────────────────────────────────
         // BUG FIX — MENYU FƏRDİ İCAZƏLƏRİ GÖRMÜRDÜ.
