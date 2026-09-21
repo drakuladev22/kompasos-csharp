@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -240,7 +240,10 @@ public partial class ShiftMatrixViewModel : ObservableObject
                 cells.Add(new ShiftCellViewModel(
                     person.Id, person.StoreId ?? SelectedStore?.Id, day, found));
             }
-            built.Add(new ShiftRowViewModel(person.Id, person.FullName, person.Position, cells));
+            // Xam kod («HR_Admin») deyil, azerbaycanca ad — bax `RoleDisplayName.ForEmployee`.
+            built.Add(new ShiftRowViewModel(
+                person.Id, person.FullName,
+                RoleDisplayName.ForEmployee(person.Position, person.Role), cells));
         }
 
         // ── Yeganə sinxron yeniləmə nöqtəsi ──────────────────────────────────────────

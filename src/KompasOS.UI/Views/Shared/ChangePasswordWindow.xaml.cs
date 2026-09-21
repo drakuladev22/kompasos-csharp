@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -181,5 +181,33 @@ public partial class ChangePasswordWindow : Window
     {
         DialogResult = false;
         Close();
+    }
+
+    /// <summary>
+    /// Esc dialoqu ləğv edir.
+    ///
+    /// <para>
+    /// <b>Niyə əl ilə yazılır:</b> pəncərə <c>WindowStyle="None"</c>-dur, yəni native «X»
+    /// düyməsi yoxdur; kənara klikləyib bağlamaq da götürülüb (pəncərə artıq kart
+    /// ölçüsündədir, «kənar» qalmayıb). Esc olmasaydı yeganə çıxış «Ləğv et» düyməsi
+    /// olardı — klaviatura ilə işləyən istifadəçi üçün tələ.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə <c>IsCancel="True"</c> deyil:</b> o, düymənin <c>Click</c>-ini atəşləyir və
+    /// WPF ƏLAVƏ olaraq özü <c>DialogResult</c>-u qoyur. Mövcud <c>Cancel_Click</c>
+    /// handler-lərimiz onu onsuz da qoyur — ikinci təyinat artıq bağlanmış pəncərədə
+    /// <c>InvalidOperationException</c> atır. Bir yol seçilir, iki yol deyil.
+    /// </para>
+    /// </summary>
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        if (e is not null && e.Key == System.Windows.Input.Key.Escape)
+        {
+            e.Handled = true;
+            DialogResult = false;
+            return;
+        }
+        base.OnPreviewKeyDown(e!);
     }
 }

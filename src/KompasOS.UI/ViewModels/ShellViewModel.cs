@@ -61,7 +61,33 @@ public partial class ShellViewModel : ObservableObject
     /// tam ekranı doldurur (Kompas "görmək = səlahiyyət" qaydası).
     /// </summary>
     public bool IsAuthenticated => _actor.IsAuthenticated;
+    /// <summary>
+    /// Shell chrome görünürmü.
+    ///
+    /// <para>
+    /// <b>Niyə lisenziya bloku HƏLƏ DƏ burada, popup olmasına baxmayaraq:</b> örtük opaqdır
+    /// və arxanı gizlədir, LAKİN gizlətmək ≠ söndürmək. Shell vizual ağacda qalsaydı,
+    /// Tab düyməsi ilə fokus örtüyün ARXASINDAKI yan menyu düymələrinə keçə bilərdi —
+    /// istifadəçi görmədiyi düyməni basardı. İki qat qəsdəndir: örtük gözü, bu şərt isə
+    /// klaviaturanı bağlayır.
+    /// </para>
+    /// </summary>
     public bool IsShellVisible => _actor.IsAuthenticated && !IsKioskLocked && !IsLicenseBlocked;
+
+    /// <summary>
+    /// Lisenziya bloklandıqda göstərilən POPUP-ın məzmunu (<c>LicenseBlockedView</c>).
+    ///
+    /// <para>
+    /// <b>Niyə xassə, marşrut deyil:</b> əvvəl bloklama AYRICA EKRANA naviqasiya idi —
+    /// istifadəçi işlədiyi ekranı itirirdi, blok açılanda isə kod onu «hansı ekrana
+    /// qaytarım?» sualı ilə geri sürükləməli olurdu (və sessiya yoxdursa login-ə atırdı).
+    /// Xəta məzmunu proqramın ÜSTÜNDƏ görünməlidir, proqramı ƏVƏZ ETMƏMƏLİDİR.
+    /// Popup tam pəncərəni örtür və OPAQDIR — yəni arxadakı bölmələr yenə görünmür.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private object? _licenseBlockedView;
+
+
 
     /// <summary>
     /// Lisenziya bloklanıbmı — bloklananda shell TAMAMİLƏ gizlənir.

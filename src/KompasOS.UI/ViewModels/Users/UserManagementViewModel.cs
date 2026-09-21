@@ -350,7 +350,7 @@ public sealed class EmployeeRow
         // Ekranda C# enum adı («HrAdmin», «StoreManager») deyil, azərbaycanca ad görünür.
         // `Position` custom vəzifənin ÖZ adıdır — varsa o üstündür, yoxdursa rolun adı.
         RoleName = RoleDisplayName.For(summary.Role);
-        Position = summary.Position ?? RoleDisplayName.For(summary.Role);
+        Position = RoleDisplayName.ForEmployee(summary.Position, summary.Role);
     }
     public Guid Id { get; }
     public string FullName { get; }

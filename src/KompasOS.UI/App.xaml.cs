@@ -73,6 +73,18 @@ public partial class App : Application
     /// </summary>
     private Guid? _captureActorId;
 
+    /// <summary>
+    /// `--capture-size <en>x<hündürlük>` — skrinşot alınmazdan əvvəl pəncərənin ölçüsü.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır:</b> alət yalnız maksimal pəncərədə render edirdi və DAR pəncərədə
+    /// sınan tərtibatlar (sütunların üst-üstə düşməsi, mətnin kəsilməsi) heç vaxt görünmürdü.
+    /// Məhz belə bir qüsur istifadəçi tərəfindən tapıldı: profil paneli tam ekranda
+    /// düzgün, kiçildilmiş pəncərədə isə dağınıq idi.
+    /// </para>
+    /// </summary>
+    private (int Width, int Height)? _captureSize;
+
     /// <summary>Y-16 — UI donmasını AYRI axından ölçən nəzarətçi (bax <c>WireSessionTimeout</c> yaxınlığı).</summary>
     private KompasOS.UI.Services.MainThreadWatchdog? _uiWatchdog;
 
@@ -263,6 +275,19 @@ public partial class App : Application
                 && capTenant != Guid.Empty)
             {
                 _captureTenantId = capTenant;
+            }
+
+            // `--capture-size <en>x<hündürlük>` — dar pəncərə tərtibatını yoxlamaq üçün.
+            var sizeIdx = Array.IndexOf(e.Args, "--capture-size");
+            if (sizeIdx >= 0 && sizeIdx + 1 < e.Args.Length)
+            {
+                var parts = e.Args[sizeIdx + 1].Split('x', 'X');
+                if (parts.Length == 2
+                    && int.TryParse(parts[0], out var capW) && capW >= 480
+                    && int.TryParse(parts[1], out var capH) && capH >= 360)
+                {
+                    _captureSize = (capW, capH);
+                }
             }
 
             // `--capture-actor <guid>` — REAL işçi ID-si; bax `_captureActorId` şərhi.
@@ -1808,6 +1833,16 @@ public partial class App : Application
         WireSessionTimeout(actor, nav, snackbar);
         WireLicenseGate(nav, snackbar);
 
+        // Lisenziya POPUP-inin mezmunu. Marsrut kimi QEYDIYYATDA QALIR (kohne
+        // `--capture-screens` ve diaqnostika yollari ucun), lakin blok zamani ora
+        // NAVIQASIYA OLUNMUR — gorunt u shell-in ustunde ortuk kimi acilir.
+        // Capture rejiminde ortuk lazim deyil: orada blok onsuz da sondurulub.
+        if (_captureMode is null)
+        {
+            _host!.Services.GetRequiredService<ShellViewModel>().LicenseBlockedView =
+                _host!.Services.GetService<KompasOS.UI.Views.Licensing.LicenseBlockedView>();
+        }
+
         // Y-16 — UI donmasının aşkarlanması. Nəzarətçi AYRI axındadır: `PerformanceMonitor`
         // `CompositionTarget.Rendering`-ə abunə olduğu üçün UI donanda o da susurdu, yəni
         // ölçmək istədiyimiz hadisə anında alət işləmirdi.
@@ -2021,9 +2056,10 @@ public partial class App : Application
         // Blok açılanda hara qayıtmaq lazım olduğunu bilmək üçün sessiya vəziyyəti lazımdır.
         var actor = _host!.Services.GetRequiredService<KompasOS.UI.Services.ICurrentActorContext>();
 
-        // Bloklamadan ƏVVƏLKİ marşrut yadda saxlanılır ki, lisenziya bərpa olunanda
-        // istifadəçi məhz işlədiyi ekrana qayıtsın, «login»-ə atılmasın.
-        string? routeBeforeBlock = null;
+        // «Bərpa olundu» bildirişi YALNIZ həqiqətən bloklu vəziyyətdən çıxanda göstərilir.
+        // Əvvəl bu, cari marşrutun `license-blocked` olub-olmamasından asılı idi — popup
+        // naxışında marşrut dəyişmədiyi üçün artıq öz bayrağımızı saxlayırıq.
+        var wasBlocked = gate.IsBlocked;
 
         gate.Changed += (_, _) =>
         {
@@ -2033,27 +2069,23 @@ public partial class App : Application
             {
                 try
                 {
+                    // NAVİQASİYA TOXUNULMUR — bax `MainWindow.xaml`-dakı popup qatı.
+                    // Əvvəl burada `nav.NavigateTo("license-blocked")` vardı: istifadəçi
+                    // işlədiyi ekranı itirirdi və blok açılanda kod onu geri sürükləməyə
+                    // çalışırdı (sessiya yoxdursa login-ə atırdı). Popup bu problemi
+                    // tamamilə aradan qaldırır: ekran yerində qalır, üstünə örtük düşür.
                     if (gate.IsBlocked)
                     {
-                        if (nav.CurrentRoute == "license-blocked") return;
-                        routeBeforeBlock = nav.CurrentRoute;
                         _logger.LogWarning(
-                            "LICENSE_BLOCK_ENGAGED əvvəlki marşrut={Route} — {Text}",
-                            routeBeforeBlock ?? "-", gate.StatusText);
-                        nav.NavigateTo("license-blocked");
+                            "LICENSE_BLOCK_ENGAGED marşrut={Route} — {Text}",
+                            nav.CurrentRoute ?? "-", gate.StatusText);
                     }
-                    else if (nav.CurrentRoute == "license-blocked")
+                    else if (wasBlocked)
                     {
                         _logger.LogInformation("LICENSE_BLOCK_RELEASED — {Text}", gate.StatusText);
                         snackbar.Enqueue("Lisenziya yenidən aktivdir.");
-                        // Sessiya açıqdırsa «login» yanlış geri-dönüş nöqtəsidir: giriş
-                        // formu açıq shell-in içində görünərdi. `profile` hər autentifikasiya
-                        // olunmuş aktor üçün əlçatandır — ən aşağı tələbli ekran.
-                        var back = routeBeforeBlock
-                            ?? (actor.IsAuthenticated ? "profile" : "login");
-                        nav.NavigateTo(back);
-                        routeBeforeBlock = null;
                     }
+                    wasBlocked = gate.IsBlocked;
                 }
                 catch (Exception ex)
                 {
@@ -3499,6 +3531,17 @@ public partial class App : Application
             .ToArray();
         // Rədd edilən marşrutlar — sonda TOPLU şəkildə bildirilir (bax `CaptureRouteAsync`).
         var skipped = new List<string>();
+
+        // Ölçü verilibsə pəncərə maksimal rejimdən çıxarılır: dar tərtibat yalnız
+        // həqiqi dar pəncərədə üzə çıxır, `RenderTargetBitmap`-i kiçiltmək kifayət etmir
+        // (o, artıq ARRANGE olunmuş ağacı çəkir).
+        if (_captureSize is { } sz)
+        {
+            main.WindowState = WindowState.Normal;
+            main.Width = sz.Width;
+            main.Height = sz.Height;
+            main.UpdateLayout();
+        }
 
         await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(2));
         foreach (var route in preAuthRoutes)

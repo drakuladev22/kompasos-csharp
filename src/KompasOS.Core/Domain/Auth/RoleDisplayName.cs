@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 
@@ -73,6 +73,19 @@ public static class RoleDisplayName
 
         return code.Trim();
     }
+
+    /// <summary>
+    /// İşçi sətri üçün ekran adı: custom vəzifə kodu varsa ondan, yoxdursa sistem rolundan.
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca metod:</b> eyni iki sətirlik məntiq beş ekranda təkrarlanırdı
+    /// (<c>e.Position ?? e.Role.ToString()</c>) və hər biri ayrıca səhv edirdi — biri
+    /// kodu XAM göstərirdi («HR_Admin»), digəri C# enum adını. Tək funksiya olanda
+    /// düzəliş bir yerdədir.
+    /// </para>
+    /// </summary>
+    public static string ForEmployee(string? positionCode, SystemRole role)
+        => string.IsNullOrWhiteSpace(positionCode) ? For(role) : Describe(positionCode);
 
     /// <summary>
     /// Açılan siyahı üçün hazır cütlər: rol + ekran adı, iyerarxiya sırası ilə

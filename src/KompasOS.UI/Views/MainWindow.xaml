@@ -10,8 +10,8 @@
         Title="KompasOS"
         Icon="/Assets/logo_256.png"
         Height="800" Width="1280"
-        MinWidth="640"
-        MinHeight="480"
+        MinWidth="960"
+        MinHeight="600"
         Background="{DynamicResource Bg.Content}"
         Foreground="{DynamicResource Text.Primary}"
         TextElement.FontFamily="{StaticResource Font.Sans}"
@@ -22,6 +22,14 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         WindowStyle="SingleBorderWindow">
+    <!--
+      DƏSTƏKLƏNƏN MİNİMUM ÖLÇÜ (2026-09-21): MinWidth 640 → 960, MinHeight 480 → 600.
+      640×480 heç vaxt ölçülməmişdi. 700px-də ölçüldü: alət zolaqlarındakı sabit
+      sütunlar öz enini saxlayır, `*` sütun isə qalana sıxılır — «İşçilər» ekranında
+      AXTARIŞ XANASI sıfır enə düşüb tamamilə görünməz olurdu. Bu, sıx idarəetmə
+      tətbiqidir: yan menyu (64px) + cədvəl sütunları + filtr zolağı üçün real döşəmə
+      ~960px-dir. Daha kiçik hədd «işləyir» demək deyil, sadəcə sınığı gizlətməkdir.
+    -->
 
     <Grid>
         <Grid.RowDefinitions>
@@ -88,6 +96,24 @@
 
         <!-- =============== STATUS BAR (Haulix AppStatusBar, 32px) ===============
              Auth və shell açıqdırsa görünür — Login/Kiosk lockdown-da gizli. -->
+        <!--
+          LİSENZİYA XƏTASI — POPUP, AYRICA EKRAN DEYİL (2026-09-21).
+          Əvvəl blok `license-blocked` MARŞRUTUNA naviqasiya idi: istifadəçi işlədiyi
+          ekranı itirir, blok açılanda kod onu geri sürükləməyə çalışırdı (sessiya
+          yoxdursa login-ə atırdı). İndi məzmun proqramın ÜSTÜNDƏ, bütün sətirləri
+          örtən qat kimi göstərilir — naviqasiya toxunulmur.
+
+          Fon QƏSDƏN opaqdır (`Bg.Content`), yarı-şəffaf deyil: bloklu vəziyyətdə
+          arxadakı bölmə adları, rol və şirkət adı görünməməlidir.
+          `ZIndex` header/sidebar/status sətrindən yuxarıdır, yəni klik də keçmir.
+        -->
+        <ContentControl Grid.Row="0" Grid.RowSpan="3"
+                        Panel.ZIndex="900"
+                        Background="{DynamicResource Bg.Content}"
+                        Focusable="False"
+                        Content="{Binding LicenseBlockedView}"
+                        Visibility="{Binding IsLicenseBlocked, Converter={StaticResource BoolToVisibility}}" />
+
         <haulix:AppStatusBar Grid.Row="2"
                              x:Name="AppStatusBar"
                              TenantName="KompasOS"

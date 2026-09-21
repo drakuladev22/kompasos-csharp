@@ -178,9 +178,7 @@ public partial class EmployeesListViewModel : ObservableObject
     /// kodun özünü qaytarır (custom vəzifələr belə qorunur).
     /// </summary>
     private static string DisplayPosition(EmployeeSummary e) =>
-        e.Position is { Length: > 0 } code
-            ? RoleDisplayName.Describe(code)
-            : RoleDisplayName.For(e.Role);
+        RoleDisplayName.ForEmployee(e.Position, e.Role);
 
     /// <summary>
     /// Filial adı. Ad kataloqda yoxdursa qısa ID FALLBACK olaraq qalır — boş xana

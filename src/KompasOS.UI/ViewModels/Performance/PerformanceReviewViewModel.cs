@@ -126,7 +126,7 @@ public partial class PerformanceReviewViewModel : ObservableObject
 
             if (e.StoreId is Guid sid && !storeScope.CoversStore(sid)) continue;
 
-            Candidates.Add(new EmployeeOption(e.Id, e.FullName, e.Position ?? RoleDisplayName.For(e.Role)));
+            Candidates.Add(new EmployeeOption(e.Id, e.FullName, RoleDisplayName.ForEmployee(e.Position, e.Role)));
         }
 
         SelectedEmployee ??= Candidates.FirstOrDefault();

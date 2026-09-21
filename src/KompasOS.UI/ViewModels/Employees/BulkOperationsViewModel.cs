@@ -311,7 +311,7 @@ public partial class BulkCandidateViewModel : ObservableObject
         FullName = summary.FullName;
         // Ekranda C# enum adı deyil, azərbaycanca ad — tək mənbə `RoleDisplayName`.
         RoleName = RoleDisplayName.For(summary.Role);
-        PositionAz = summary.Position ?? RoleDisplayName.For(summary.Role);
+        PositionAz = RoleDisplayName.ForEmployee(summary.Position, summary.Role);
     }
 
     public Guid Id { get; }

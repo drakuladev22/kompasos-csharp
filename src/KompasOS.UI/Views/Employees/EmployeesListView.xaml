@@ -22,40 +22,42 @@
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="employees" />
 
-        <Grid Grid.Row="1" Margin="{StaticResource Padding.Md}">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="180" />
-                <ColumnDefinition Width="180" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+        <!--
+          DAR PƏNCƏRƏ DÜZƏLİŞİ (2026-09-21): bu zolaq sabit sütunlu `Grid` idi —
+          `*` + 180 + 180 + Auto + Auto. 700px enində ölçüldü: sabit sütunlar öz
+          enini saxlayır, `*` isə qalana sıxılır və AXTARIŞ XANASI TAMAMİLƏ YOX OLURDU
+          (sıfır en). İstifadəçi onu «itmiş» görürdü, halbuki element yerində idi.
 
-            <TextBox Grid.Column="0"
-                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+          `WrapPanel` sıxmır — yer çatmayanda elementi AŞAĞI SƏTRƏ keçirir. Axtarış
+          xanasına `MinWidth` verilir ki, geniş pəncərədə də oxunaqlı qalsın;
+          `MaxWidth` isə çox geniş ekranda bir ekran eni uzanmasının qarşısını alır.
+        -->
+        <WrapPanel Grid.Row="1" Margin="{StaticResource Padding.Md}" ItemHeight="Auto">
+            <TextBox Style="{StaticResource MaterialDesignOutlinedTextBox}"
                      materialDesign:HintAssist.Hint="Ad üzrə axtar…"
                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                     Margin="0,0,12,0" />
+                     MinWidth="240" MaxWidth="420"
+                     Margin="0,0,12,8" />
 
-            <ComboBox Grid.Column="1"
+            <ComboBox Width="180"
                       Style="{StaticResource MaterialDesignOutlinedComboBox}"
                       materialDesign:HintAssist.Hint="Vəzifə"
                       ItemsSource="{Binding PositionFilters}"
                       SelectedItem="{Binding SelectedPositionFilter}"
-                      Margin="0,0,12,0" />
+                      Margin="0,0,12,8" />
 
-            <ComboBox Grid.Column="2"
+            <ComboBox Width="180"
                       Style="{StaticResource MaterialDesignOutlinedComboBox}"
                       materialDesign:HintAssist.Hint="Mağaza"
                       ItemsSource="{Binding StoreFilters}"
                       SelectedItem="{Binding SelectedStoreFilter}"
-                      Margin="0,0,12,0" />
+                      Margin="0,0,12,8" />
 
-            <Button Grid.Column="3"
+            <Button
                     Style="{StaticResource MaterialDesignOutlinedButton}"
                     Command="{Binding RefreshCommand}"
                     IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
-                    Margin="0,0,8,0"
+                    Margin="0,0,8,8"
                     ToolTip="Siyahını yenilə">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -64,7 +66,7 @@
             </Button>
 
             <!-- «Görmək = səlahiyyət»: icazəsi olmayan bu düyməni SÖNÜK yox, HEÇ görmür. -->
-            <Button Grid.Column="4"
+            <Button
                     Style="{StaticResource Button.Primary}"
                     Command="{Binding CreateEmployeeCommand}"
                     Visibility="{Binding CanCreateEmployees, Converter={StaticResource BoolToVisibility}}"
@@ -74,7 +76,7 @@
                     <TextBlock Text="Yeni işçi" FontWeight="SemiBold" />
                 </StackPanel>
             </Button>
-        </Grid>
+        </WrapPanel>
 
         <Grid Grid.Row="2" Margin="{StaticResource Padding.Md}">
             <DataGrid ItemsSource="{Binding Employees}"

@@ -5,7 +5,7 @@
         xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
         WindowStartupLocation="CenterOwner"
         SizeToContent="WidthAndHeight"
-        WindowStyle="SingleBorderWindow"
+        WindowStyle="None"
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
