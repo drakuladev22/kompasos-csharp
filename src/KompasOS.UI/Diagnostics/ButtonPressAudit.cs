@@ -86,23 +86,59 @@ public sealed class ButtonPressAudit
     /// əməliyyatdır (silmə, deaktivasiya, kill-switch), ya da gəzintinin özünü dayandırır
     /// (çıxış, kiosk, pəncərə bağlama).
     /// </summary>
+    /// <remarks>
+    /// <b>TAM SÖZ üzrə üzləşdirilir, alt-sətir kimi YOX.</b> Əvvəl sadə
+    /// <c>label.Contains(w)</c> idi və bu, auditin ən zərərli kor nöqtəsini yaratmışdı:
+    /// «sil» hərfləri <b>«Fasiləyə çıx»</b> və <b>«Fasilədən qayıt»</b> sözlərinin içində
+    /// keçir (Fa-<u>sil</u>-əyə), yəni proqramın ƏN ÇOX İŞLƏNƏN gündəlik əməliyyatı heç
+    /// vaxt basılmırdı. Eyni səbəbdən «Bağlantını Test Et» «Bağla» sayılırdı.
+    /// </remarks>
     private static readonly string[] DangerWords =
     {
-        "sil", "Sil", "SİL", "deaktiv", "Deaktiv", "blokla", "Blokla",
-        "çıxış", "Çıxış", "Kiosk", "kiosk", "Bağla", "bağla",
-        "miqrasiya", "Miqrasiya", "Baza", "DSN", "keçid", "Keçid",
-        "kill", "Kill", "restore", "Bərpa", "bərpa", "quraşdır", "Quraşdır",
-        "arxivləşdir", "Arxivləşdir", "ləğv", "Ləğv", "sıfırla", "Sıfırla",
+        "sil", "çıxış", "kiosk", "bağla", "bağlayın", "baza", "dsn",
+        "kill", "restore", "bərpa", "ləğv", "sıfırla",
     };
 
-    private static bool IsDangerous(string label) =>
-        DangerWords.Any(w => label.Contains(w, StringComparison.Ordinal));
+    /// <remarks>
+    /// Bu köklərdə ÖN-UYĞUNLUQ doğrudur, çünki sonluq yalnız qrammatikadır:
+    /// «Keçid» → «Keçidi», «Deaktiv» → «Deaktivləşdir». Yuxarıdakı tam-söz siyahısına
+    /// qoysaydıq həmin variantlar yan keçərdi.
+    /// </remarks>
+    private static readonly string[] DangerStems =
+    {
+        "deaktiv", "blokla", "miqrasiya", "arxivləşdir", "quraşdır", "keçid",
+    };
+
+    /// <summary>Etiketi sözlərə bölən ayırıcılar — boşluq, durğu və sətir sonu.</summary>
+    private static readonly char[] LabelSeparators =
+        { ' ', '-', '/', ',', '.', '(', ')', '«', '»', '\n', '\r', '\t' };
+
+    /// <summary>
+    /// Etiket təhlükəli əməliyyatı bildirirmi.
+    ///
+    /// <para>
+    /// Etiket SÖZLƏRƏ bölünür; söz ya tam üzləşir, ya da təhlükəli KÖKLƏ başlayır.
+    /// «Fasiləyə» nə «sil»-ə bərabərdir, nə də onunla başlayır — yəni artıq kəsilmir.
+    /// </para>
+    /// </summary>
+    private static bool IsDangerous(string label)
+    {
+        foreach (var raw in label.Split(LabelSeparators, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var word = raw.ToLowerInvariant();
+            if (DangerWords.Contains(word, StringComparer.Ordinal)) return true;
+            if (DangerStems.Any(stem => word.StartsWith(stem, StringComparison.Ordinal))) return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// Ekrandakı hər kliklənən düyməni basır. UI axınında çağırılmalıdır.
     /// </summary>
     public async Task PressAllAsync(DependencyObject root, string route, CancellationToken ct = default)
     {
+        var selectedLists = SelectFirstRows(root);
+
         var buttons = Descendants(root)
             .OfType<ButtonBase>()
             .Where(b => b.IsVisible && b.IsEnabled)
@@ -127,6 +163,13 @@ public sealed class ButtonPressAudit
                 _presses.Add(new Press(route, label, "sönük — CanExecute false", "-", "-"));
                 continue;
             }
+
+            // SEÇİMİ HƏR BASIŞDAN ƏVVƏL TƏKRARLA. Ekran açılanda siyahılar HƏLƏ BOŞDUR —
+            // data asinxron gəlir. Yalnız başlanğıcda seçsəydik (ilk variant belə idi),
+            // «Yenilə» siyahını dolduranadək seçiləcək sətir olmazdı və növbəti düymə
+            // yenə «Əvvəlcə işçi seçin» qapısına dəyərdi. Ölçüldü: `face-enrollment`
+            // ekranında məhz bu baş verdi.
+            selectedLists += SelectFirstRows(root);
 
             var before = await SnapshotAsync(ct).ConfigureAwait(true);
             var statusBefore = ReadStatuses(button.DataContext);
@@ -178,6 +221,10 @@ public sealed class ButtonPressAudit
             _presses.Add(new Press(route, label, outcome,
                 Diff(before, after, reads: true), Diff(before, after, reads: false)));
         }
+
+        if (selectedLists > 0)
+            _presses.Add(new Press(route, $"(audit {selectedLists} siyahıda birinci sətri seçdi)",
+                "hazırlıq — düymə basılmadı", "-", "-"));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -203,6 +250,58 @@ public sealed class ButtonPressAudit
     /// </para>
     /// </summary>
     private NpgsqlConnection? _statConnection;
+
+    /// <summary>
+    /// HƏR SİYAHIDA BİRİNCİ SƏTİR SEÇİLİR — basışdan ƏVVƏL.
+    ///
+    /// <para>
+    /// <b>Niyə əlavə olundu.</b> Audit indiyədək BOŞ seçimlə basırdı və ekranlar haqlı
+    /// olaraq «Əvvəlcə sorğu seçin», «Heç bir işçi seçilməyib», «Təsdiq üçün cihaz seçin»
+    /// qaytarırdı. Yəni həmin düymələrin ƏSL kodu heç vaxt icra olunmurdu: hesabatda
+    /// «işlədi» yazılırdı, halbuki yalnız validasiya qapısı işləmişdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Bu, nəzəri boşluq deyil.</b> Sahibin bildirdiyi «üz qeydiyyatı — kadr alınmadı»
+    /// qüsuru MƏHZ burada gizlənmişdi: səhv yalnız işçi SEÇİLƏNDƏN sonra üzə çıxırdı
+    /// (2026-09-22). Seçim olmadan audit onu heç vaxt tapa bilməzdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə yalnız BİRİNCİ sətir:</b> hər sətri gəzmək qaçış müddətini sətir sayına
+    /// vurardı. Bir sətir «boş seçim» qapısını keçmək üçün kifayətdir — məqsəd datanı
+    /// yoxlamaq deyil, KOD YOLUNU açmaqdır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Yazma riski yoxdur:</b> seçim UI vəziyyətidir, sorğu göndərmir. Təhlükəli
+    /// düymələr onsuz da basılmır (<see cref="IsDangerous"/>), yəni seçilmiş sətir
+    /// «Sil» ilə birləşə bilməz.
+    /// </para>
+    /// </summary>
+    private static int SelectFirstRows(DependencyObject root)
+    {
+        var selected = 0;
+
+        foreach (var selector in Descendants(root).OfType<Selector>())
+        {
+            if (!selector.IsVisible || !selector.IsEnabled) continue;
+            if (selector.SelectedIndex >= 0) continue;          // istifadəçi/ekran onsuz da seçib
+            if (selector.Items.Count == 0) continue;            // boş siyahı — seçiləcək sətir yoxdur
+
+            try
+            {
+                selector.SelectedIndex = 0;
+                selected++;
+            }
+            catch (Exception)
+            {
+                // Bəzi siyahılar seçimi bloklayır (yalnız-oxu şablon). Audit dayanmır.
+            }
+        }
+
+        return selected;
+    }
 
     private async Task<Dictionary<string, TableStat>> SnapshotAsync(CancellationToken ct)
     {
