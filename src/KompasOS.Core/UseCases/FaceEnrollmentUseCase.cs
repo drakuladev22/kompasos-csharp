@@ -74,7 +74,9 @@ public sealed class FaceEnrollmentUseCase
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
 
         // Mağaza sərhədi — kameranı hər hansı mağazanın işçisinə yönəltmək olmaz.
-        actorStoreScope.Assert(subjectStoreId, "face.enroll");
+        var storeGate = await CheckStoreBoundaryAsync(scope, actorStoreScope, actorId, subjectStoreId, ct)
+            .ConfigureAwait(false);
+        if (storeGate is not null) return storeGate;
 
         // Bənd 1a — səlahiyyət.
         if (!await _permissions
@@ -214,6 +216,52 @@ public sealed class FaceEnrollmentUseCase
     /// digərindən geri qalardı və fərq məhz təhlükəsizlik qapısında olardı.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// MAĞAZA SƏRHƏDİ — filialsız işçi AYRICA haldır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (2026-09-22).</b> «Üz qeydiyyatı» ekranında CEO seçiləndə
+    /// «Kadr alınmadı» yazılırdı. Kadrla heç bir əlaqəsi yox idi:
+    /// <see cref="StoreScope.Assert(Guid, string)"/> QƏSDƏN <see cref="ArgumentException"/>
+    /// atır ki, çağıran <c>store_id</c>-ni doldurmağı unutmasın. CEO, HR və Admin isə heç
+    /// bir filiala bağlı DEYİL — orada <see cref="Guid.Empty"/> «unudulub» yox, DOĞRU
+    /// dəyərdir. Nəticədə şəbəkə səviyyəli hər işçinin üz qeydiyyatı mümkünsüz idi və
+    /// istifadəçi tamamilə yanlış səbəb oxuyurdu.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Qapı ZƏİFLƏMİR.</b> Filialsız işçi şəbəkə səviyyəlidir, deməli onu yalnız BÜTÜN
+    /// filiallara icazəsi olan aktor qeydiyyata sala bilər. Mağazaya bağlı rol (Mağaza
+    /// Meneceri, Kamera Nəzarətçisi) burada bloklanır — əvvəl də bloklanırdı, sadəcə
+    /// səbəbi yanlış mesajla örtülürdü. İndi rədd AUDİTƏ də düşür.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə ortaq metod:</b> eyni yoxlama həm <see cref="EnrollAsync"/>-də (tək addımlı
+    /// yol), həm <see cref="CheckGatesAsync"/>-də (iki fazalı yol) lazımdır. İki nüsxə
+    /// olsaydı biri gec-tez digərindən geri qalardı.
+    /// </para>
+    /// </summary>
+    private async Task<FaceEnrollmentResult?> CheckStoreBoundaryAsync(
+        TenantScope scope, StoreScope actorStoreScope, Guid actorId, Guid subjectStoreId,
+        CancellationToken ct)
+    {
+        if (subjectStoreId != Guid.Empty)
+        {
+            actorStoreScope.Assert(subjectStoreId, "face.enroll");
+            return null;
+        }
+
+        if (actorStoreScope.Category == StoreScopeCategory.AllStores) return null;
+
+        await _audit.WriteAsync("face.enroll.denied_network_level_subject", actorId, scope, ct)
+            .ConfigureAwait(false);
+
+        return new FaceEnrollmentResult(FaceEnrollmentOutcome.PermissionDenied,
+            "Bu işçi heç bir filiala bağlı deyil (şəbəkə səviyyəli vəzifə). Belə işçinin üz "
+            + "qeydiyyatını yalnız bütün filiallara icazəsi olan rol apara bilər.");
+    }
+
     private async Task<FaceEnrollmentResult?> CheckGatesAsync(
         TenantScope scope, StoreScope actorStoreScope,
         Guid actorId, Guid subjectId, Guid subjectStoreId,
@@ -222,7 +270,9 @@ public sealed class FaceEnrollmentUseCase
         if (scope is null) throw new ArgumentNullException(nameof(scope));
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
 
-        actorStoreScope.Assert(subjectStoreId, "face.enroll");
+        var storeGate = await CheckStoreBoundaryAsync(scope, actorStoreScope, actorId, subjectStoreId, ct)
+            .ConfigureAwait(false);
+        if (storeGate is not null) return storeGate;
 
         if (!await _permissions
                 .HasPermissionAsync(scope, actorId, PermissionCatalog.DbKey(Permission.CanManageEmployees), ct)

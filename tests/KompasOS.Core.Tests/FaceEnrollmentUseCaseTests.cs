@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
@@ -49,6 +49,70 @@ public class FaceEnrollmentUseCaseTests
     {
         var scope = TenantScope.ForTests(Tenant);
         return (scope, StoreScope.AllStores(scope));
+    }
+
+    // ─────────── filialsız (şəbəkə səviyyəli) işçi ───────────
+    //
+    // NƏ SINMIŞDI (sahib bildirdi, 2026-09-22). «Üz qeydiyyatı» ekranında CEO seçiləndə
+    // «Kadr alınmadı» yazılırdı. Kadrla əlaqəsi yox idi: `StoreScope.Assert` QƏSDƏN
+    // `ArgumentException` atır ki, çağıran `store_id`-ni doldurmağı unutmasın — CEO, HR və
+    // Admin isə heç bir filiala bağlı deyil, yəni `Guid.Empty` orada DOĞRU dəyərdir.
+    // Nəticə: şəbəkə səviyyəli heç kim qeydiyyatdan keçə bilmirdi və səbəb görünmürdü.
+
+    [Fact]
+    public async Task A_company_wide_actor_can_enroll_an_employee_who_has_no_store()
+    {
+        var (uc, writer, _) = Build();
+        var (scope, stores) = Scopes();
+
+        var r = await uc.EnrollAsync(scope, stores, Admin, Subject, Guid.Empty);
+
+        Assert.Equal(FaceEnrollmentOutcome.Ok, r.Outcome);
+        Assert.True(writer.Saved.ContainsKey(Subject));
+    }
+
+    /// <summary>UI-ın işlətdiyi İKİ FAZALI yol da eyni davranmalıdır.</summary>
+    [Fact]
+    public async Task The_two_phase_path_also_accepts_an_employee_who_has_no_store()
+    {
+        var (uc, _, _) = Build();
+        var (scope, stores) = Scopes();
+
+        var preview = await uc.CaptureForReviewAsync(scope, stores, Admin, Subject, Guid.Empty);
+
+        Assert.True(preview.CanConfirm);
+        Assert.Equal(FaceEnrollmentOutcome.Ok, preview.Result.Outcome);
+    }
+
+    /// <summary>
+    /// QAPI ZƏİFLƏMİR: mağazaya bağlı rol şəbəkə səviyyəli işçini qeydiyyata sala bilməz.
+    /// Rədd İSTİSNA ilə deyil, OXUNAQLI nəticə ilə qayıdır — istifadəçi səbəbi görməlidir.
+    /// </summary>
+    [Fact]
+    public async Task A_store_bound_actor_still_cannot_enroll_an_employee_who_has_no_store()
+    {
+        var (uc, writer, _) = Build();
+        var scope = TenantScope.ForTests(Tenant);
+        var oneStore = StoreScope.SingleStore(scope, Store);
+
+        var r = await uc.EnrollAsync(scope, oneStore, Admin, Subject, Guid.Empty);
+
+        Assert.Equal(FaceEnrollmentOutcome.PermissionDenied, r.Outcome);
+        Assert.Contains("filiala bağlı deyil", r.Message);
+        Assert.False(writer.Saved.ContainsKey(Subject));
+    }
+
+    /// <summary>Adi hal toxunulmayıb: yad mağazanın işçisi hələ də bloklanır.</summary>
+    [Fact]
+    public async Task A_store_bound_actor_still_cannot_reach_another_store()
+    {
+        var (uc, _, _) = Build();
+        var scope = TenantScope.ForTests(Tenant);
+        var oneStore = StoreScope.SingleStore(scope, Store);
+        var otherStore = Guid.Parse("eeeeeeee-0000-0000-0000-000000000010");
+
+        await Assert.ThrowsAsync<StoreScopeViolationException>(
+            () => uc.EnrollAsync(scope, oneStore, Admin, Subject, otherStore));
     }
 
     // ─────────────── uğurlu yol ───────────────

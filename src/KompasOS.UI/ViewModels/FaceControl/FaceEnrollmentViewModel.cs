@@ -334,7 +334,12 @@ public partial class FaceEnrollmentViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.LogError(ex, "FACE_CAPTURE_FAILED employee={Emp}", row.Employee.EmployeeId);
-            StatusMessage = UserFacingError.Describe(ex, "Kadr alınmadı");
+            // BAŞLIQ NEYTRALDIR. Əvvəl «Kadr alınmadı» yazılırdı — yəni HƏR nasazlıq
+            // kameraya yazılırdı. Sahib məhz belə bir hal bildirdi: səbəb işçinin filiala
+            // bağlı olmaması idi, ekran isə kameranı günahlandırırdı və adam olmayan
+            // problemi axtarırdı. Kamera nasazlığının ÖZ yolu var
+            // (`FaceEnrollmentOutcome.CaptureFailed` → yuxarıdakı `CanConfirm` budağı).
+            StatusMessage = UserFacingError.Describe(ex, "Üz qeydiyyatı alınmadı");
         }
         finally
         {
