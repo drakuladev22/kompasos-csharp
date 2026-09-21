@@ -39,8 +39,26 @@ public sealed class DeviceRegistrationUseCase
         _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
     }
 
+    /// <summary>
+    /// Cihazı <c>PENDING_APPROVAL</c> statusunda reyestrə yazır.
+    ///
+    /// <para>
+    /// <b>İDEMPOTENTDİR:</b> eyni aparat izi ilə sətir varsa yenisi YARADILMIR və
+    /// <see cref="DeviceRegistrationOutcome.AlreadyRegistered"/> qaytarılır. Bu metod
+    /// proqramın hər açılışında çağırılır (<c>DeviceSelfRegistrationWorker</c>), yəni
+    /// təkrar yazı reyestri eyni maşının nüsxələri ilə doldurardı.
+    /// </para>
+    /// <para>
+    /// Yoxlama lisenziya həddindən ƏVVƏLdir: artıq qeydiyyatlı maşın yenidən açılanda
+    /// «lisenziya həddi doldu» cavabı almamalıdır — o, yeni cihaz DEYİL.
+    /// </para>
+    /// </summary>
     public async Task<DeviceRegistrationResult> RegisterAsync(string deviceUuid, string deviceName, CancellationToken ct = default)
     {
+        var existing = await _devices.FindIdByFingerprintAsync(deviceUuid, ct).ConfigureAwait(false);
+        if (existing is Guid known)
+            return new DeviceRegistrationResult(DeviceRegistrationOutcome.AlreadyRegistered, known);
+
         var maxRaw = await _root.GetAsync(TenantScope.Root, "max_devices_per_tenant", ct).ConfigureAwait(false);
         var max = int.TryParse(maxRaw, out var m) ? m : 10;
         var current = await _devices.CountActiveAsync(ct).ConfigureAwait(false);
@@ -200,6 +218,19 @@ public interface IDeviceStore
 {
     Task<int> CountActiveAsync(CancellationToken cancellationToken = default);
     Task<Guid> CreatePendingAsync(string deviceUuid, string deviceName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Bu aparat izi (<c>hardware_fingerprint</c>) ilə artıq qeydiyyatdan keçmiş cihazın
+    /// id-si; yoxdursa <c>null</c>.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır:</b> <see cref="CreatePendingAsync"/> HƏR çağırışda YENİ sətir
+    /// yazır. Qeydiyyat proqramın açılışından çağırıldığı üçün idempotentlik olmasa hər
+    /// başlatma reyestrə bir «gözləyən» cihaz əlavə edərdi və siyahı bir gündə onlarla
+    /// eyni maşınla dolardı.
+    /// </para>
+    /// </summary>
+    Task<Guid?> FindIdByFingerprintAsync(string fingerprint, CancellationToken cancellationToken = default);
     Task<bool> ApproveAsync(Guid deviceId, Guid storeId, CancellationToken cancellationToken = default);
 
     // ── #43 — idarəetmə səthi ────────────────────────────────────────────────

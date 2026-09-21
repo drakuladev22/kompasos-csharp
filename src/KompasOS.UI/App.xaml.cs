@@ -1039,6 +1039,11 @@ public partial class App : Application
                 // çoxlu mağaza, ixrac qeydləri, sabit sütun müqaviləsi). İkinci düymə eyni
                 // ekranda iki «rəsmi» fayl yaradardı — bax sinifin başlığı.
                 services.AddSingleton<KompasOS.Core.UseCases.DeviceRegistrationUseCase>();
+                // #43 — bu maşını cihaz reyestrinə PENDING kimi yazır. Əvvəl
+                // `RegisterAsync`-in bütün `src/` ağacında SIFIR çağırışı vardı, yəni
+                // `registered_devices` heç vaxt dolmurdu və «Cihaz İdarəetməsi» ekranı
+                // həmişə boş görünürdü. Təsdiq AVTOMATİK DEYİL — admin ekrandan verir.
+                services.AddHostedService<KompasOS.Infrastructure.Persistence.DeviceSelfRegistrationWorker>();
                 services.AddSingleton<KompasOS.Core.UseCases.FraudDetectionUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.CanaryRolloutUseCase>();
 

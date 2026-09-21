@@ -103,6 +103,34 @@ public sealed class SupabaseDeviceStore : TenantScopedRepositoryBase, IDeviceSto
     /// yeni kod ilə təkrar cəhd edilir. <c>hardware_fingerprint</c> = port-un ötürdüyü
     /// <c>deviceUuid</c> (config-dəki cihaz kimliyi).
     /// </summary>
+    /// <summary>
+    /// Aparat izi üzrə mövcud cihaz. Qeydiyyatın idempotentliyi buna dayanır — bax
+    /// <see cref="IDeviceStore.FindIdByFingerprintAsync"/>.
+    /// </summary>
+    public async Task<Guid?> FindIdByFingerprintAsync(
+        string fingerprint, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(fingerprint)) return null;
+
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) return null;
+
+        var tenantId = await GetConfiguredTenantAsync(cancellationToken).ConfigureAwait(false);
+        if (tenantId is null) return null;
+
+        var scope = TenantScope.Create(tenantId.Value);
+        await using var session = await src.OpenScopedAsync(scope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id FROM kompasos.registered_devices
+               WHERE tenant_id = @t AND hardware_fingerprint = @fp
+               LIMIT 1", session.Connection);
+        cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantId.Value;
+        cmd.Parameters.Add("@fp", NpgsqlDbType.Text).Value = fingerprint;
+
+        var value = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return value is null or DBNull ? null : (Guid)value;
+    }
+
     public async Task<Guid> CreatePendingAsync(
         string deviceUuid, string deviceName, CancellationToken cancellationToken = default)
     {

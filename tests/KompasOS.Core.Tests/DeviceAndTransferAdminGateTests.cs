@@ -175,6 +175,8 @@ public sealed class DeviceAndTransferAdminGateTests
     /// <summary>Yeni səthi implementasiya EDƏN anbar — yazılanları yadda saxlayır.</summary>
     private sealed class RecordingDeviceStore : IDeviceStore
     {
+        public Task<Guid?> FindIdByFingerprintAsync(string fp, CancellationToken ct = default) => Task.FromResult<Guid?>(null);
+
         public List<(string Reason, Guid Id)> Blocked { get; } = new();
 
         public Task<int> CountActiveAsync(CancellationToken ct = default) => Task.FromResult(0);
@@ -199,6 +201,8 @@ public sealed class DeviceAndTransferAdminGateTests
     /// <summary>Yalnız KÖHNƏ üç metodu bilən anbar — defolt fail-loud yolunu sübut edir.</summary>
     private sealed class MinimalDeviceStore : IDeviceStore
     {
+        public Task<Guid?> FindIdByFingerprintAsync(string fp, CancellationToken ct = default) => Task.FromResult<Guid?>(null);
+
         public Task<int> CountActiveAsync(CancellationToken ct = default) => Task.FromResult(0);
         public Task<Guid> CreatePendingAsync(string uuid, string name, CancellationToken ct = default)
             => Task.FromResult(Guid.NewGuid());

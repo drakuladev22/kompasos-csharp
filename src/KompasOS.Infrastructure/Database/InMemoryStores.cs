@@ -155,6 +155,11 @@ public sealed class InMemoryAttendanceQueryStore : IAttendanceQueryStore
 /// </summary>
 public sealed class InMemoryDeviceStore : IDeviceStore
 {
+    /// <summary>Aparat izi üzrə axtarış — qeydiyyatın idempotentliyi üçün.</summary>
+    public Task<Guid?> FindIdByFingerprintAsync(
+        string fingerprint, System.Threading.CancellationToken cancellationToken = default)
+        => Task.FromResult<Guid?>(null);
+
     private readonly ConcurrentDictionary<Guid, DeviceRecord> _byId = new();
 
     public Task<int> CountActiveAsync(CancellationToken cancellationToken = default)

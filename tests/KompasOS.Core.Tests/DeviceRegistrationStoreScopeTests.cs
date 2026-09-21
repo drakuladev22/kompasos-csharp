@@ -72,6 +72,7 @@ public class DeviceRegistrationStoreScopeTests
     private sealed class FakeDevices : IDeviceStore
     {
         public Task<int> CountActiveAsync(CancellationToken ct = default) => Task.FromResult(0);
+        public Task<Guid?> FindIdByFingerprintAsync(string fp, CancellationToken ct = default) => Task.FromResult<Guid?>(null);
         public Task<Guid> CreatePendingAsync(string uuid, string name, CancellationToken ct = default) => Task.FromResult(Guid.NewGuid());
         public Task<bool> ApproveAsync(Guid deviceId, Guid storeId, CancellationToken ct = default) => Task.FromResult(true);
     }
