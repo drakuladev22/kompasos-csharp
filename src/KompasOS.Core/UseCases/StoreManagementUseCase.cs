@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -119,9 +119,11 @@ public sealed class StoreManagementUseCase
         await _staffing.SetAsync(tenantScope, storeId, requiredStaffCount, actorId, ct).ConfigureAwait(false);
 
         await _audit.WriteAsync(
-            $"store.required_staff:{previous?.ToString(CultureInfo.InvariantCulture) ?? "-"}"
+            $"store.required_staff:{storeId}:"
+            + $"{previous?.ToString(CultureInfo.InvariantCulture) ?? "-"}"
             + $"->{requiredStaffCount.ToString(CultureInfo.InvariantCulture)}",
-            storeId, tenantScope, ct).ConfigureAwait(false);
+            // Aktor İŞÇİDİR — bax `CreateAsync`-dəki izah.
+            actorId, tenantScope, ct).ConfigureAwait(false);
     }
 
     /// <summary>Bax sinif başlığındakı əsaslandırmaya.</summary>
@@ -198,7 +200,21 @@ public sealed class StoreManagementUseCase
             IsActive: true);
 
         await _stores.InsertAsync(tenantScope, store, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("store.create", store.Id, tenantScope, ct).ConfigureAwait(false);
+        // ═══ AKTOR İŞÇİDİR, MAĞAZA DEYİL (2026-09-21) ═══
+        //
+        // NƏ SINMIŞDI: buraya aktor kimi MAĞAZANIN id-si ötürülürdü.
+        // `audit_logs.actor_id` sütununda `employees(id)` üzərinə xarici açar var —
+        // mağaza id-si orada tapılmır və hər çağırış `23503` ilə dayanırdı. Audit
+        // yazısı istisna UDMUR (qəsdən, CLAUDE.md §5), ona görə pozuntu BÜTÜN
+        // əməliyyatı geri qaytarırdı.
+        //
+        // NƏTİCƏ ÖLÇÜLDÜ (QA rollararası ötürmə testi): CEO yeni filial AÇA BİLMİRDİ;
+        // eyni səbəblə filialın redaktəsi və deaktivasiyası da işləmirdi — yəni
+        // «Filial Reyestri» ekranının hər üç yazma yolu ölü idi.
+        //
+        // Mağazanın id-si mətn hissəsinə yazılır: audit sətri HƏM kimin etdiyini,
+        // HƏM nəyə etdiyini göstərməlidir.
+        await _audit.WriteAsync($"store.create:{store.Id}", actorId, tenantScope, ct).ConfigureAwait(false);
         return store;
     }
 
@@ -239,7 +255,8 @@ public sealed class StoreManagementUseCase
         };
 
         await _stores.UpdateAsync(tenantScope, updated, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("store.update", storeId, tenantScope, ct).ConfigureAwait(false);
+        // Aktor İŞÇİDİR — bax `CreateAsync`-dəki izah.
+        await _audit.WriteAsync($"store.update:{storeId}", actorId, tenantScope, ct).ConfigureAwait(false);
         return updated;
     }
 
@@ -274,7 +291,9 @@ public sealed class StoreManagementUseCase
                     : $"«{current.Name}» artıq deaktivdir.");
 
         await _stores.SetActiveAsync(tenantScope, storeId, isActive, ct).ConfigureAwait(false);
-        await _audit.WriteAsync(isActive ? "store.reactivate" : "store.deactivate", storeId, tenantScope, ct)
+        // Aktor İŞÇİDİR — bax `CreateAsync`-dəki izah.
+        await _audit.WriteAsync(
+            (isActive ? "store.reactivate:" : "store.deactivate:") + storeId, actorId, tenantScope, ct)
             .ConfigureAwait(false);
     }
 

@@ -69,6 +69,9 @@ public partial class App : Application
     /// </summary>
     private Diagnostics.ButtonPressAudit? _buttonAudit;
 
+    /// <summary>Audit rejimində açılan modal pəncərələri bağlayan fon nəzarətçisi.</summary>
+    private Diagnostics.ModalWatchdog? _modalWatchdog;
+
     /// <summary>
     /// ÖLÜ DÜYMƏ AUDİTİNİN toplayıcısı — çəkilən hər ekrandan tapıntılar bura yığılır.
     /// Yalnız çəkiliş rejimində doldurulur; bax <see cref="InteractionAudit"/>.
@@ -3764,7 +3767,14 @@ public partial class App : Application
         }
 
         if (Views.Shared.KompasDialog.AutoDismissForAudit && _captureTenantId is Guid auditTenant)
+        {
             _buttonAudit = new Diagnostics.ButtonPressAudit(_host!.Services, auditTenant);
+
+            // Modal pəncərə nəzarətçisi — native fayl seçicisi UI axınını dondurur və
+            // onu yalnız AYRI axın bağlaya bilər (bax `ModalWatchdog` başlığı).
+            var handle = new System.Windows.Interop.WindowInteropHelper(main).Handle;
+            _modalWatchdog = new Diagnostics.ModalWatchdog(handle);
+        }
 
         // Qalan HƏR marşrut — eyni tək mənbədən. `license-blocked` PreAuth-dur, ona görə
         // yuxarıdakı dövrədə artıq çəkilib və burada təkrarlanmır.
@@ -3858,7 +3868,10 @@ public partial class App : Application
                 System.IO.File.WriteAllText(
                     System.IO.Path.Combine(outDir, "button-presses.txt"),
                     _buttonAudit.BuildReport(), System.Text.Encoding.UTF8);
-                _logger?.LogInformation("BUTTON_PRESS_REPORT yazıldı: {Count} basış.", _buttonAudit.Count);
+                _logger?.LogInformation(
+                    "BUTTON_PRESS_REPORT yazıldı: {Count} basış, {Dialogs} modal pəncərə bağlandı.",
+                    _buttonAudit.Count, _modalWatchdog?.ClosedCount ?? 0);
+                _modalWatchdog?.Dispose();
             }
             catch (Exception ex)
             {

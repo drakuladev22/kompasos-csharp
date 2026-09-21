@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -129,7 +129,11 @@ public class StoreManagementUseCaseTests
         Assert.Null(store.Address);          // boş ünvan NULL yazılır (sütun nullable)
         Assert.Equal(TenantId, store.TenantId);
         Assert.True(store.IsActive);
-        Assert.Contains("store.create", f.Audit.Actions);
+        // Audit sətri artıq mağazanın id-sini də daşıyır («store.create:<guid>»).
+        // Səbəb: aktor sahəsi İŞÇİ üçündür (`audit_logs.actor_id` → `employees(id)`),
+        // ona görə obyektin id-si mətn hissəsinə keçdi — əks halda audit «bir mağaza
+        // yaradıldı» deyib HANSI olduğunu deməzdi.
+        Assert.Contains(f.Audit.Actions, a => a.StartsWith("store.create", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -282,7 +286,7 @@ public class StoreManagementUseCaseTests
         Assert.Equal("Nizami küç. 12", updated.Name);
         Assert.Equal("Kompas Express", updated.Brand);
         Assert.Equal("Bakı, Nizami 12", updated.Address);
-        Assert.Contains("store.update", f.Audit.Actions);
+        Assert.Contains(f.Audit.Actions, a => a.StartsWith("store.update", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -310,7 +314,7 @@ public class StoreManagementUseCaseTests
         var row = Assert.Single(f.Stores.Rows);
         Assert.False(row.IsActive);
         Assert.Equal("BAKI-01", row.Code);
-        Assert.Contains("store.deactivate", f.Audit.Actions);
+        Assert.Contains(f.Audit.Actions, a => a.StartsWith("store.deactivate", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -334,7 +338,7 @@ public class StoreManagementUseCaseTests
         await f.UseCase.ReactivateAsync(Scope, ActorId, store.Id);
 
         Assert.True(f.Stores.Rows.Single().IsActive);
-        Assert.Contains("store.reactivate", f.Audit.Actions);
+        Assert.Contains(f.Audit.Actions, a => a.StartsWith("store.reactivate", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -350,7 +354,7 @@ public class StoreManagementUseCaseTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => f.UseCase.DeactivateAsync(Scope, ActorId, store.Id));
-        Assert.Equal(1, f.Audit.Actions.Count(a => a == "store.deactivate"));
+        Assert.Equal(1, f.Audit.Actions.Count(a => a.StartsWith("store.deactivate", StringComparison.Ordinal)));
     }
 
     // ───────────────────────── siyahı ─────────────────────────

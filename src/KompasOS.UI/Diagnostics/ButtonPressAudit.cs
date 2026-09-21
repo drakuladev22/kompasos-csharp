@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -125,8 +125,11 @@ public sealed class ButtonPressAudit
 
                 // Async əmr DƏRHAL qayıdır — gözləməsək bazaya baxmaq vaxtından əvvəl
                 // olar və HƏR yazan düymə «heç nə etmədi» görünərdi.
+                // 6 saniyə: ÖLÇÜLDÜ — 15 saniyə ilə bir rol ~70 dəqiqə çəkirdi və yeddi
+                // rol bir günə sığmırdı. Real sorğu bu bazada 1 saniyədən azdır; həddi
+                // aşan çağırış onsuz da «cavab vermədi» kimi yazılır.
                 if (command is IAsyncRelayCommand async && async.ExecutionTask is { } task)
-                    await task.WaitAsync(TimeSpan.FromSeconds(15), ct).ConfigureAwait(true);
+                    await task.WaitAsync(TimeSpan.FromSeconds(6), ct).ConfigureAwait(true);
 
                 outcome = KompasDialog.LastAuditedMessage is { } dialog
                     ? "dialoq: " + Short(dialog)
@@ -156,6 +159,17 @@ public sealed class ButtonPressAudit
           FROM pg_stat_user_tables
          WHERE schemaname = 'kompasos'";
 
+    /// <summary>
+    /// Statistika bağlantısı BİR DƏFƏ açılır və audit boyu saxlanılır.
+    ///
+    /// <para>
+    /// Hər anlıq şəkil üçün yeni bağlantı açmaq yüzlərlə əlavə gediş-gəliş demək idi
+    /// (hər basışda İKİ şəkil). Uzaq pooler-də bu, auditin özünü ölçdüyündən yavaş
+    /// edirdi.
+    /// </para>
+    /// </summary>
+    private NpgsqlConnection? _statConnection;
+
     private async Task<Dictionary<string, TableStat>> SnapshotAsync(CancellationToken ct)
     {
         var result = new Dictionary<string, TableStat>(StringComparer.Ordinal);
@@ -164,11 +178,15 @@ public sealed class ButtonPressAudit
 
         try
         {
-            var source = await KompasOS.Infrastructure.Database.NpgsqlDataSourceProvider
-                .For(config).GetAsync(ct).ConfigureAwait(false);
-            if (source is null) return result;
+            if (_statConnection is null)
+            {
+                var source = await KompasOS.Infrastructure.Database.NpgsqlDataSourceProvider
+                    .For(config).GetAsync(ct).ConfigureAwait(false);
+                if (source is null) return result;
+                _statConnection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+            }
 
-            await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+            var connection = _statConnection;
             await using var command = new NpgsqlCommand(StatSql, connection);
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
 
