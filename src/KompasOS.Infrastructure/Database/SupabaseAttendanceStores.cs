@@ -134,8 +134,17 @@ public sealed class SupabaseAttendanceStore : TenantScopedRepositoryBase, IAtten
                               AND sa.shift_date  = ctx.local_date - 1
                               AND wm.end_time   <= wm.start_time
                               AND @at >= ((sa.shift_date + wm.start_time) AT TIME ZONE ctx.timezone)
+                              -- DIQQET: interval TEK apostrofla yazilir.
+                              -- Burada qosa apostrof vardi. C# verbatim setrinde qosa
+                              -- apostrof iki AYRICA apostrofdur, PL/pgSQL-deki kimi
+                              -- qacirilmis tek apostrof DEYIL - Postgres onu bos setir +
+                              -- metn kimi oxuyur ve 42601 sintaksis xetasi verir.
+                              -- Netice: SEHER CHECK-IN HEC VAXT ISLEMIRDI, yeni
+                              -- attendance_records setri yaradilmirdi ve ondan asili her
+                              -- sey (tabel, gecikme cerimesi, qayidis tesdiqi) girissiz
+                              -- qalirdi. Izah SqlVerbatimQuotingTests-dedir.
                               AND @at <  ((sa.shift_date + wm.start_time
-                                           + interval ''1 day''
+                                           + interval '1 day'
                                            + (wm.end_time - wm.start_time)) AT TIME ZONE ctx.timezone)
                             LIMIT 1
                        ), ctx.local_date) AS work_date
