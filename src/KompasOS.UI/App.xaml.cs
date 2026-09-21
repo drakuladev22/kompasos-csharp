@@ -109,13 +109,51 @@ public partial class App : Application
 
         // Fatal safety net — Serilog qurulmamışdan ƏVVƏL qoşulur, çünki XAML/DI init crash-ları
         // Serilog-a çatmır. XamlParseException varsa fayl/sətir də yazır (əsl root cause fayl).
+        // ─────────── FATAL İSTİSNA HƏM DƏ ƏSAS JURNALA YAZILIR ───────────
+        //
+        // NƏ SINMIŞDI (ölçülüb, 2026-09-21). Tutulmamış istisna YALNIZ bu ayrı fayla
+        // düşürdü və üstəlik UTC möhürü ilə, əsas jurnal isə yerli vaxtla yazır. Nəticədə
+        // `kompasos-<gün>.log`-un SON sətri nəzarətçinin «UI_THREAD_FROZEN» sətri olurdu
+        // (proses ölərkən pong gəlmir) — yəni jurnal çökməni DONMA kimi göstərirdi və
+        // əsl səbəb başqa faylda, başqa saat qurşağında qalırdı. Dörd çökmə məhz belə
+        // səhv oxundu.
+        //
+        // İndi əsas jurnal özü-özünə yetərlidir: son sətir əsl səbəbi adlandırır.
+        // Fayl isə QALIR — Serilog qurulmamışdan ƏVVƏLki (XAML/DI) çökmələr üçün yeganə
+        // torbadır və o hallarda əsas jurnal hələ mövcud deyil.
         var crashLog = Path.Combine(logDir, "startup-crash.log");
-        void WriteCrash(string prefix, Exception ex)
+        void WriteCrash(string prefix, Exception ex, bool fatal)
         {
+            // 1) ƏSAS JURNAL — Serilog qurulubsa. Statik `Log` qurulmayıb isə səssiz
+            //    no-op-dur, yəni bu çağırış erkən çökmələrdə də təhlükəsizdir.
+            try
+            {
+                if (fatal)
+                {
+                    Log.Fatal(ex, "FATAL_UNHANDLED source={Source} — proses dayanır: {Message}",
+                        prefix, ex.Message);
+                    // Proses bir neçə saniyəyə ölür; sətrin diskə ÇATMASI üçün flush
+                    // məcburidir. Yalnız fatal yolda: `UnobservedTaskException` prosesi
+                    // öldürmür və orada flush qalan sessiyanın loglarını kəsərdi.
+                    Log.CloseAndFlush();
+                }
+                else
+                {
+                    Log.Error(ex, "UNOBSERVED_TASK_EXCEPTION source={Source}: {Message}",
+                        prefix, ex.Message);
+                }
+            }
+            catch (Exception logEx)
+            {
+                System.Diagnostics.Trace.WriteLine($"[KompasOS.CrashWriter/serilog] {logEx}");
+            }
+
+            // 2) AYRI FAYL — Serilog-dan ƏVVƏLki çökmələr üçün. Möhür artıq əsas jurnalla
+            //    EYNİ formatdadır (yerli vaxt + ofset) ki, iki fayl əl ilə tutuşdurula bilsin.
             try
             {
                 var sb = new System.Text.StringBuilder();
-                sb.AppendLine($"[{DateTime.UtcNow:o}] {prefix} → {ex.GetType().FullName}: {ex.Message}");
+                sb.AppendLine($"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz}] {prefix} → {ex.GetType().FullName}: {ex.Message}");
                 for (var cur = ex; cur is not null; cur = cur.InnerException)
                 {
                     if (cur is System.Windows.Markup.XamlParseException xpe)
@@ -134,18 +172,32 @@ public partial class App : Application
                 System.Diagnostics.Trace.WriteLine($"[KompasOS.CrashWriter] {logEx}");
             }
         }
+        // Nəzarətçi fatal yolda BİRİNCİ susdurulur — yazı əməliyyatlarından da əvvəl.
+        // Ardıcıllıq vacibdir: `Log.CloseAndFlush()` bir neçə yüz millisaniyə çəkə bilər
+        // və həmin müddətdə nəzarətçinin taymeri hələ işləsəydi, susdurmaq istədiyimiz
+        // yalançı «donma» sətri məhz ora düşərdi.
+        void StandDownWatchdog(string source)
+        {
+            try { _uiWatchdog?.NoteFatalFault(source); }
+            catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"[KompasOS.StandDown] {ex}"); }
+        }
+
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
-            if (args.ExceptionObject is Exception ex) WriteCrash("AppDomain.UnhandledException", ex);
+            StandDownWatchdog("AppDomain.UnhandledException");
+            if (args.ExceptionObject is Exception ex)
+                WriteCrash("AppDomain.UnhandledException", ex, fatal: true);
         };
         DispatcherUnhandledException += (_, args) =>
         {
-            WriteCrash("Dispatcher.UnhandledException", args.Exception);
+            StandDownWatchdog("Dispatcher.UnhandledException");
+            WriteCrash("Dispatcher.UnhandledException", args.Exception, fatal: true);
             args.Handled = false;
         };
         System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, args) =>
         {
-            WriteCrash("Task.UnobservedException", args.Exception);
+            // Bu, prosesi ÖLDÜRMÜR — nəzarətçi susdurulmur və flush edilmir.
+            WriteCrash("Task.UnobservedException", args.Exception, fatal: false);
         };
 
         // Diaqnostik: hər açılışda argument-ləri qeyd et.
@@ -1856,7 +1908,10 @@ public partial class App : Application
         // ölçmək istədiyimiz hadisə anında alət işləmirdi.
         _uiWatchdog = new KompasOS.UI.Services.MainThreadWatchdog(
             postToUiThread: work => Dispatcher.InvokeAsync(work, System.Windows.Threading.DispatcherPriority.Background),
-            log: _host!.Services.GetRequiredService<ILogger<KompasOS.UI.Services.MainThreadWatchdog>>());
+            log: _host!.Services.GetRequiredService<ILogger<KompasOS.UI.Services.MainThreadWatchdog>>(),
+            // Nizamlı bağlanmada dispatcher növbəni dayandırır — pong gəlməməsi orada
+            // NORMALDIR və «donma» kimi yazılmamalıdır (bax parametr izahı).
+            uiThreadAlive: () => !Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished);
         _uiWatchdog.FreezeStateChanged += (_, args) =>
         {
             // Hadisə fon axınından gəlir — UI toxunuşu marshal olunur. Donma DAVAM edərkən

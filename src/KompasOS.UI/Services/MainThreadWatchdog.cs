@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using Microsoft.Extensions.Logging;
 
@@ -65,6 +65,7 @@ public sealed class MainThreadWatchdog : IDisposable
 
     private readonly Action<Action> _postToUiThread;
     private readonly Func<long> _monotonicMs;
+    private readonly Func<bool> _uiThreadAlive;
     private readonly ILogger<MainThreadWatchdog> _log;
 
     private Timer? _timer;
@@ -72,6 +73,7 @@ public sealed class MainThreadWatchdog : IDisposable
     private int _disposed;
     private long _lastPongMs;
     private int _frozen;             // 0 = sağlam, 1 = donmuş (təkrar hadisə yayılmasın)
+    private int _standDown;          // 0 = ölçür, 1 = susub (proses dayanır)
 
     /// <param name="postToUiThread">
     /// UI növbəsinə iş qoyan delegat. Produksiyada
@@ -83,14 +85,35 @@ public sealed class MainThreadWatchdog : IDisposable
     /// Monoton sayğac. Sistem saatını işlətsəydik, saatın dəyişməsi (NTP düzəlişi) yalançı
     /// donma və ya yalançı sağlamlıq verərdi.
     /// </param>
+    /// <param name="uiThreadAlive">
+    /// «UI növbəsi hələ işləyirmi?» — <c>false</c> qaytaranda nəzarətçi SUSUR.
+    ///
+    /// <para>
+    /// <b>Niyə lazım oldu (ölçülmüş hadisə, 2026-09-21).</b> Jurnalda səkkiz
+    /// <c>UI_THREAD_FROZEN</c> vardı; dördü həqiqi donma idi (yükləmə pərdəsinin layout
+    /// dövrəsi — düzəldilib), qalan DÖRDÜ isə donma DEYİLDİ: proses tutulmamış istisna ilə
+    /// ölmüşdü, dispatcher artıq növbəni işləmirdi və nəzarətçi 5–10 saniyə sonra «UI axını
+    /// cavab vermir» yazırdı. Həmin sətir jurnalın SON sətri olduğu üçün səbəb kimi
+    /// görünürdü — əsl səbəb isə tamam BAŞQA faylda (<c>startup-crash.log</c>) idi.
+    /// Diaqnostikanın yanlış istiqamətə göndərməsi, ümumiyyətlə diaqnostika olmamasından
+    /// pisdir.
+    /// </para>
+    ///
+    /// <para>
+    /// Defolt həmişə <c>true</c>-dur: testlər və konsol qoşquları üçün dispatcher anlayışı
+    /// yoxdur.
+    /// </para>
+    /// </param>
     public MainThreadWatchdog(
         Action<Action> postToUiThread,
         ILogger<MainThreadWatchdog> log,
-        Func<long>? monotonicMs = null)
+        Func<long>? monotonicMs = null,
+        Func<bool>? uiThreadAlive = null)
     {
         _postToUiThread = postToUiThread ?? throw new ArgumentNullException(nameof(postToUiThread));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _monotonicMs = monotonicMs ?? (() => Environment.TickCount64);
+        _uiThreadAlive = uiThreadAlive ?? (() => true);
     }
 
     /// <summary>Donma aşkarlandı və ya bitdi.</summary>
@@ -98,6 +121,43 @@ public sealed class MainThreadWatchdog : IDisposable
 
     /// <summary>Hazırda UI donmuş sayılırmı.</summary>
     public bool IsFrozen => Volatile.Read(ref _frozen) == 1;
+
+    /// <summary>Nəzarətçi susdurulubmu (proses dayanır).</summary>
+    public bool HasStoodDown => Volatile.Read(ref _standDown) == 1;
+
+    /// <summary>
+    /// FATAL İSTİSNA QEYDƏ ALINDI — nəzarətçi artıq «donma» elan etmir.
+    ///
+    /// <para>
+    /// Tutulmamış istisnadan sonra proses bir neçə saniyə ərzində ölür və bu müddətdə
+    /// dispatcher növbəni işləmir. Nəzarətçi bunu donmadan AYIRD EDƏ BİLMİR — ona görə
+    /// fakt ona AÇIQ deyilir. Əks halda jurnalın son sətri «UI axını cavab vermir» olur
+    /// və oxuyanı əsl səbəbdən (fatal istisnadan) uzaqlaşdırır.
+    /// </para>
+    ///
+    /// <para>
+    /// İdempotentdir və istisna atmır: fatal yolda çağırılır, orada heç nə sınmamalıdır.
+    /// </para>
+    /// </summary>
+    public void NoteFatalFault(string source)
+    {
+        if (Interlocked.Exchange(ref _standDown, 1) == 1) return;
+
+        try
+        {
+            _timer?.Dispose();
+            _timer = null;
+            _log.LogInformation(
+                "UI_WATCHDOG_STAND_DOWN source={Source} — proses fatal istisna ilə dayanır. "
+                + "Bundan sonra pong gəlməməsi «donma» kimi YAZILMIR; əsl səbəb üçün "
+                + "eyni jurnaldakı FATAL_UNHANDLED sətrinə baxın.",
+                source);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"[MainThreadWatchdog.NoteFatalFault] {ex}");
+        }
+    }
 
     public void Start()
     {
@@ -115,9 +175,20 @@ public sealed class MainThreadWatchdog : IDisposable
     /// </summary>
     internal void Probe()
     {
+        if (Volatile.Read(ref _standDown) == 1) return;
         if (Interlocked.Exchange(ref _probeGate, 1) == 1) return;
         try
         {
+            // İKİNCİ QAT: `NoteFatalFault` çağırışı UNUDULA bilər (wiring), bu isə
+            // strukturdur. Nizamlı bağlanmada dispatcher onsuz da növbəni dayandırır —
+            // həmin anda ölçmə mənasızdır və yalançı «donma» verərdi.
+            if (!_uiThreadAlive())
+            {
+                Interlocked.Exchange(ref _probeGate, 0);
+                NoteFatalFault("dispatcher-shutdown");
+                return;
+            }
+
             var now = _monotonicMs();
             var silentMs = now - Volatile.Read(ref _lastPongMs);
 
@@ -128,9 +199,15 @@ public sealed class MainThreadWatchdog : IDisposable
                 if (Interlocked.Exchange(ref _frozen, 1) == 0)
                 {
                     var duration = TimeSpan.FromMilliseconds(silentMs);
+                    // Mesaj YALNIZ ölçülən faktı deyir. Əvvəl «UI axını cavab vermir»
+                    // yazırdı — yəni SƏBƏB iddia edirdi, halbuki nəzarətçi yalnız «pong
+                    // gəlmədi»yi bilir. Proses ölürkən eyni sətir yazılırdı və oxuyanı
+                    // saatlarla yanlış istiqamətə apardı.
                     _log.LogCritical(
-                        "UI_THREAD_FROZEN — UI axını {Seconds:F1} saniyədir cavab vermir. "
-                        + "Ölçmə AYRI axındandır (bax MainThreadWatchdog).",
+                        "UI_THREAD_FROZEN — UI növbəsi {Seconds:F1} saniyədir cavab vermir. "
+                        + "Ölçmə AYRI axındandır (bax MainThreadWatchdog). Səbəb ya uzun "
+                        + "sürən UI işi, ya da prosesin dayanmasıdır — ikincidirsə eyni "
+                        + "jurnalda FATAL_UNHANDLED sətri olmalıdır.",
                         duration.TotalSeconds);
                     FreezeStateChanged?.Invoke(this, new UiFreezeEventArgs(duration, recovered: false));
                 }

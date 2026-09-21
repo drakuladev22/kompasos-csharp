@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using KompasOS.UI.Services;
@@ -55,10 +55,15 @@ public class MainThreadWatchdogTests
         public MainThreadWatchdog Watchdog { get; }
         public List<UiFreezeEventArgs> Events { get; } = new();
 
+        /// <summary>UI növbəsi hələ işləyirmi — nizamlı bağlanmanı modelləşdirir.</summary>
+        public bool DispatcherAlive = true;
+
         public Fixture()
         {
             Watchdog = new MainThreadWatchdog(
-                Ui.Post, NullLogger<MainThreadWatchdog>.Instance, () => Volatile.Read(ref NowMs));
+                Ui.Post, NullLogger<MainThreadWatchdog>.Instance,
+                () => Volatile.Read(ref NowMs),
+                () => Volatile.Read(ref DispatcherAlive));
             Watchdog.FreezeStateChanged += (_, e) => Events.Add(e);
             Watchdog.Start();
         }
@@ -186,4 +191,105 @@ public class MainThreadWatchdogTests
         f.Dispose();
         f.Dispose();        // ikinci çağırış sınmamalıdır
     }
+
+    // ═══════════ ÇÖKMƏ ≠ DONMA (ölçülmüş hadisə, 2026-09-21) ═══════════
+    //
+    // Jurnalda səkkiz `UI_THREAD_FROZEN` vardı. Dördü həqiqi donma idi (yükləmə pərdəsinin
+    // layout dövrəsi). Qalan dördü isə çökmə idi: proses tutulmamış istisna ilə ölürdü,
+    // dispatcher növbəni işləmirdi, nəzarətçi 5–10 saniyə sonra «UI axını cavab vermir»
+    // yazırdı. Həmin sətir jurnalın SON sətri olduğu üçün səbəb kimi oxunurdu — əsl səbəb
+    // isə başqa faylda idi. Aşağıdakı testlər bu davranışı bir daha mümkünsüz edir.
+
+    /// <summary>
+    /// Fatal istisna qeyd olunandan SONRA donma elan edilmir.
+    /// </summary>
+    [Fact]
+    public void A_fatal_fault_silences_the_freeze_report()
+    {
+        using var f = new Fixture();
+
+        f.Watchdog.NoteFatalFault("Dispatcher.UnhandledException");
+
+        // Proses ölür: UI növbəsi artıq işləmir və vaxt keçir.
+        f.Ui.IsFrozen = true;
+        f.Advance(TimeSpan.FromSeconds(30));
+        f.Watchdog.Probe();
+
+        Assert.True(f.Watchdog.HasStoodDown);
+        Assert.False(f.Watchdog.IsFrozen);
+        Assert.Empty(f.Events);
+    }
+
+    /// <summary>
+    /// <b>İKİNCİ QAT.</b> <see cref="MainThreadWatchdog.NoteFatalFault"/> çağırışı wiring-dir
+    /// və unudula bilər; dispatcher sağlığı isə strukturdur. Nizamlı bağlanmada növbənin
+    /// dayanması NORMALDIR və «donma» kimi yazılmamalıdır.
+    /// </summary>
+    [Fact]
+    public void A_shutting_down_dispatcher_is_not_reported_as_a_freeze()
+    {
+        using var f = new Fixture();
+
+        f.DispatcherAlive = false;
+        f.Ui.IsFrozen = true;
+        f.Advance(TimeSpan.FromSeconds(30));
+        f.Watchdog.Probe();
+
+        Assert.True(f.Watchdog.HasStoodDown);
+        Assert.Empty(f.Events);
+    }
+
+    /// <summary>
+    /// Susma GERİ QAYITMIR: proses ölərkən növbəyə yığılmış pong-lar gec-gec icra olunsa
+    /// belə, nəzarətçi yenidən ölçməyə başlamamalıdır — həmin anda ölçdüyü şey artıq
+    /// mənalı deyil.
+    /// </summary>
+    [Fact]
+    public void Standing_down_is_permanent_for_the_rest_of_the_process()
+    {
+        using var f = new Fixture();
+
+        f.Watchdog.NoteFatalFault("AppDomain.UnhandledException");
+        f.DispatcherAlive = true;      // «bərpa» təqlidi
+        f.Ui.IsFrozen = true;
+        f.Advance(TimeSpan.FromSeconds(60));
+        f.Watchdog.Probe();
+
+        Assert.True(f.Watchdog.HasStoodDown);
+        Assert.Empty(f.Events);
+    }
+
+    /// <summary>Təkrar çağırış təhlükəsizdir — fatal yolda heç nə sınmamalıdır.</summary>
+    [Fact]
+    public void NoteFatalFault_is_idempotent()
+    {
+        using var f = new Fixture();
+
+        f.Watchdog.NoteFatalFault("bir");
+        f.Watchdog.NoteFatalFault("iki");
+        f.Watchdog.NoteFatalFault("üç");
+
+        Assert.True(f.Watchdog.HasStoodDown);
+    }
+
+    /// <summary>
+    /// SAĞLAM haldan heç nə oğurlanmır: fatal qeyd YOXDURSA və dispatcher işləyirsə,
+    /// həqiqi donma ƏVVƏLKİ KİMİ aşkarlanır. Bu test olmasa «susdurma» düzəlişi
+    /// nəzarətçini tamamilə kar edə bilərdi və heç kim bunu görməzdi.
+    /// </summary>
+    [Fact]
+    public void A_real_freeze_is_still_detected_after_the_fix()
+    {
+        using var f = new Fixture();
+
+        f.Ui.IsFrozen = true;
+        f.Advance(MainThreadWatchdog.FreezeThreshold + TimeSpan.FromSeconds(1));
+        f.Watchdog.Probe();
+
+        Assert.True(f.Watchdog.IsFrozen);
+        Assert.False(f.Watchdog.HasStoodDown);
+        Assert.Single(f.Events);
+        Assert.False(f.Events[0].Recovered);
+    }
 }
+

@@ -86,7 +86,7 @@
                      olsa belə) həmin maşına çıxışı olan hər kəsə hesabı açardı. Ad isə
                      sirr deyil — onsuz da ekranda görünür. -->
                 <CheckBox Grid.Row="3"
-                          Content="İstifadəçi adımı yadda saxla"
+                          Content="Yadda saxla"
                           IsChecked="{Binding RememberUsername}"
                           TabIndex="3"
                           Foreground="{DynamicResource Text.Secondary}"
