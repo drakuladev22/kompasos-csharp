@@ -112,7 +112,7 @@
                                              Icon="{Binding IconKind}">
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Value}"
-                                               FontSize="32" FontWeight="SemiBold"
+                                               FontSize="{DynamicResource Font.Size.Metric}" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Text.Primary}" />
                                     <!-- TrendBadge hardcoded "→ 0.0%" placeholder-i silindi;
                                          real vaxt-seriyalı metrikalər UseCase-dən gələndə geri qoyulacaq. -->

@@ -44,7 +44,7 @@
                                          Foreground="White" Margin="0,0,10,0" />
                 <TextBlock DockPanel.Dock="Left"
                            Text="MƏRKƏZİ LİSENZİYA PANELİ"
-                           FontWeight="Bold" FontSize="16" Foreground="White"
+                           FontWeight="Bold" FontSize="{DynamicResource Font.Size.Md}" Foreground="White"
                            VerticalAlignment="Center" />
                 <TextBlock DockPanel.Dock="Right"
                            Text="{Binding ConnectionStatus}"

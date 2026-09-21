@@ -84,7 +84,7 @@
                                 </Grid.RowDefinitions>
                                 <StackPanel Grid.Row="0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Value}"
-                                               FontSize="24" FontWeight="Bold"
+                                               FontSize="{DynamicResource Font.Size.PageTitle}" FontWeight="Bold"
                                                Foreground="{DynamicResource Accent.Primary}" />
                                     <TextBlock Text="{Binding Widget.DescriptionAz}"
                                                Style="{StaticResource Text.Caption}"

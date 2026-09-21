@@ -38,7 +38,7 @@
                 <materialDesign:PackIcon Kind="AlertOctagon" Width="24" Height="24" VerticalAlignment="Center"
                                          Foreground="White" Margin="0,0,10,0" />
                 <TextBlock Text="BU ƏMR GERIQAYITMASIZDIR. TENANT DEAKTİVLƏŞDİRİLƏCƏK."
-                           FontWeight="Bold" FontSize="15" Foreground="White" VerticalAlignment="Center" />
+                           FontWeight="Bold" FontSize="{DynamicResource Font.Size.Md}" Foreground="White" VerticalAlignment="Center" />
             </StackPanel>
         </Border>
 
@@ -112,7 +112,7 @@
                 <CheckBox Content="Bu URL müştəriyə çatdırılıb və müştəri məlumatlarını götürə bilər."
                           IsChecked="{Binding DataExportDelivered}"
                           Foreground="{DynamicResource Text.Primary}"
-                          FontSize="14" />
+                          FontSize="{DynamicResource Font.Size.Sm}" />
             </StackPanel>
 
             <!-- Addım 3: Effective_at -->

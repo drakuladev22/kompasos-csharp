@@ -11,14 +11,14 @@
     <Grid>
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
             <TextBlock Text="{Binding StoreName}"
-                       FontSize="18" HorizontalAlignment="Center"
+                       FontSize="{DynamicResource Font.Size.Lg}" HorizontalAlignment="Center"
                        Foreground="{DynamicResource Text.Secondary}" />
             <TextBlock Text="{Binding TerminalName}"
-                       FontSize="14" HorizontalAlignment="Center"
+                       FontSize="{DynamicResource Font.Size.Sm}" HorizontalAlignment="Center"
                        Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,32" />
 
             <TextBlock Text="PIN ilə daxil olun"
-                       FontSize="24" FontWeight="SemiBold"
+                       FontSize="{DynamicResource Font.Size.PageTitle}" FontWeight="SemiBold"
                        HorizontalAlignment="Center"
                        Foreground="{DynamicResource Text.Primary}" Margin="0,0,0,20" />
 
@@ -29,7 +29,7 @@
                     Margin="0,0,0,20">
                 <TextBlock Text="{Binding PinDotsDisplay}"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                           FontSize="28" FontFamily="{StaticResource Font.Mono}"
+                           FontSize="{DynamicResource Font.Size.KioskTitle}" FontFamily="{StaticResource Font.Mono}"
                            Foreground="{DynamicResource Text.Primary}" />
             </Border>
 
@@ -77,7 +77,7 @@
 
             <TextBlock Text="{Binding StatusMessage}"
                        Foreground="{DynamicResource Text.Secondary}"
-                       FontSize="13" HorizontalAlignment="Center"
+                       FontSize="{DynamicResource Font.Size.Sm}" HorizontalAlignment="Center"
                        TextAlignment="Center" Margin="0,20,0,0"
                        TextWrapping="Wrap" />
         </StackPanel>

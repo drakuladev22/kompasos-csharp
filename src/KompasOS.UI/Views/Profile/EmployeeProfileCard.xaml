@@ -72,7 +72,7 @@
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding FullName, TargetNullValue='İşçi seçilməyib'}"
-                                       FontSize="24" FontWeight="SemiBold"
+                                       FontSize="{DynamicResource Font.Size.PageTitle}" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Text.Primary}"
                                        VerticalAlignment="Center" />
                             <Border Padding="8,3"
@@ -100,7 +100,7 @@
                                    Foreground="{DynamicResource Text.Secondary}"
                                    HorizontalAlignment="Right" />
                         <TextBlock Text="{Binding StatusText, TargetNullValue='—'}"
-                                   FontSize="20" FontWeight="SemiBold"
+                                   FontSize="{DynamicResource Font.Size.StateTitle}" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Text.Primary}"
                                    HorizontalAlignment="Right"
                                    Margin="0,2,0,0" />

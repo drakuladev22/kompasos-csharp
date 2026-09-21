@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Application.Licensing;
@@ -60,7 +60,27 @@ public interface ILicenseGate
     event EventHandler? Changed;
 
     /// <summary>Vəziyyəti yenidən oxuyur.</summary>
-    Task RefreshAsync(CancellationToken ct = default);
+    /// <summary>
+    /// Lisenziya vəziyyətini yeniləyir.
+    /// </summary>
+    /// <param name="force">
+    /// <c>true</c> — KEŞİ KEÇ, birbaşa bazadan oxu.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> «Lisenziya bitib» örtüyündəki «Yenilə» düyməsi keşli yolu
+    /// çağırırdı. <c>LicenseStatusUseCase</c> nəticəni <b>15 dəqiqə</b> saxlayır, yəni
+    /// ödəniş edilib lisenziya bərpa olunsa belə düymə həmin müddət ərzində HEÇ NƏ
+    /// dəyişmirdi — istifadəçi basır, ekran olduğu kimi qalır. Use-case-də bunun üçün
+    /// <c>ForceRefreshAsync</c> vardı və şərhində «İndi Yoxla düyməsi» yazılmışdı, lakin
+    /// onu çağıran yox idi.
+    /// </para>
+    ///
+    /// <para>
+    /// Ürək döyüntüsü (<c>LicenseHeartbeatWorker</c>) isə keşi İŞLƏDİR: o, fonda dövri
+    /// işləyir və hər dəfə bazaya getmək lüzumsuz yükdür.
+    /// </para>
+    /// </param>
+    Task RefreshAsync(CancellationToken ct = default, bool force = false);
 }
 
 /// <inheritdoc />
@@ -89,7 +109,7 @@ public sealed class LicenseGate : ILicenseGate
 
     public event EventHandler? Changed;
 
-    public async Task RefreshAsync(CancellationToken ct = default)
+    public async Task RefreshAsync(CancellationToken ct = default, bool force = false)
     {
         LicenseStatus? status = null;
         string text;
@@ -105,7 +125,9 @@ public sealed class LicenseGate : ILicenseGate
             }
             else
             {
-                status = await _useCase.GetStatusAsync(t, ct).ConfigureAwait(false);
+                status = force
+                    ? await _useCase.ForceRefreshAsync(t, ct).ConfigureAwait(false)
+                    : await _useCase.GetStatusAsync(t, ct).ConfigureAwait(false);
                 text = Describe(status);
             }
         }
@@ -128,9 +150,33 @@ public sealed class LicenseGate : ILicenseGate
         bool changed;
         lock (_lock)
         {
-            changed = !Equals(_current?.State, status?.State) || _statusText != text;
-            _current = status;
-            _statusText = text;
+            // ═════ NƏTİCƏSİZ YOXLAMA BLOKU AÇMIR ═════
+            //
+            // NƏ SINMIŞDI. `status` yalnız uğurlu oxunuşda dolur; şəbəkə/baza nasazlığında
+            // və ya lisenziya sətri tapılmayanda `null` qalırdı və bu `null` OLDUĞU KİMİ
+            // `_current`-ə yazılırdı. `IsBlocked` isə `_current is { IsUsable: false }`
+            // deyir — yəni `null` «bloklu DEYİL» sayılır.
+            //
+            // Nəticə istifadəçinin gördüyü qüsurdur: «Lisenziya bitib» ekranında «Yenilə»
+            // basılır, yoxlama nəticə vermir, blok AÇILIR və proqramın içi — yan menyu,
+            // başlıq, bölmə adları — bir anlığa görünür. Sonrakı ürək döyüntüsü onu
+            // yenidən bağlayır. Yəni ekran «keçdim» illüziyası verirdi.
+            //
+            // «Müəyyən edə bilmədim» ≠ «hər şey qaydasındadır». Nəticəsiz yoxlamada
+            // ƏVVƏLKİ vəziyyət SAXLANILIR: bloklu idisə bloklu qalır. Bu, fail-closed-dir
+            // və lisenziya qapısının yeganə doğru davranışıdır — əks halda bloku açmağın
+            // ən asan yolu şəbəkəni kəsmək olardı.
+            if (status is null && _current is not null)
+            {
+                changed = _statusText != text;
+                _statusText = text;
+            }
+            else
+            {
+                changed = !Equals(_current?.State, status?.State) || _statusText != text;
+                _current = status;
+                _statusText = text;
+            }
         }
 
         if (changed)

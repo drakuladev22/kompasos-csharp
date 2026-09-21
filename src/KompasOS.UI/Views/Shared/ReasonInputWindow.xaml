@@ -41,7 +41,7 @@
                   eyni yanlış başlıqla açılırdı. İndi mətn `TitleText`-ə yazılır.
                 -->
                 <TextBlock x:Name="TitleText"
-                           FontSize="20" FontWeight="SemiBold"
+                           FontSize="{DynamicResource Font.Size.StateTitle}" FontWeight="SemiBold"
                            Foreground="{DynamicResource Text.Primary}"
                            TextWrapping="Wrap"
                            Margin="0,0,0,8" />

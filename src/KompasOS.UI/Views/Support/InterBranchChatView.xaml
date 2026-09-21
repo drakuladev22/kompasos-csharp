@@ -48,10 +48,10 @@
                     </StackPanel>
                     <TextBlock Text="{Binding Subject}"
                                TextTrimming="CharacterEllipsis"
-                               FontSize="12"
+                               FontSize="{DynamicResource Font.Size.Caption}"
                                Foreground="{DynamicResource Text.Secondary}" />
                     <TextBlock Text="{Binding LastMessageDisplay}"
-                               FontSize="11"
+                               FontSize="{DynamicResource Font.Size.Xs}"
                                Foreground="{DynamicResource Text.Muted}" />
                 </StackPanel>
 
@@ -61,7 +61,7 @@
                         Background="{DynamicResource Accent.Primary}"
                         Visibility="{Binding HasUnread, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Text="{Binding UnreadCount}"
-                               FontSize="11" FontWeight="Bold"
+                               FontSize="{DynamicResource Font.Size.Xs}" FontWeight="Bold"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                Foreground="{DynamicResource Text.OnAccent}" />
                 </Border>
@@ -114,13 +114,13 @@
                     </Border.Style>
                     <StackPanel>
                         <TextBlock Text="{Binding HeaderDisplay}"
-                                   FontSize="11" FontWeight="SemiBold"
+                                   FontSize="{DynamicResource Font.Size.Xs}" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Text.Secondary}" />
                         <TextBlock Text="{Binding Body}"
                                    TextWrapping="Wrap" Margin="0,3,0,0"
                                    Foreground="{DynamicResource Text.Primary}" />
                         <TextBlock Text="{Binding TimeDisplay}"
-                                   FontSize="10" HorizontalAlignment="Right" Margin="0,3,0,0"
+                                   FontSize="{DynamicResource Font.Size.Xs}" HorizontalAlignment="Right" Margin="0,3,0,0"
                                    Foreground="{DynamicResource Text.Muted}" />
                     </StackPanel>
                 </Border>
@@ -140,7 +140,7 @@
             <TextBlock Text="Filiallar Arası Söhbət" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
             <TextBlock Text="Mağazalar bir-biri ilə birbaşa yazışır. Bütün yazışma saxlanılır."
-                       FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+                       FontSize="{DynamicResource Font.Size.Caption}" Foreground="{DynamicResource Text.Secondary}" />
         </StackPanel>
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top"
@@ -276,7 +276,7 @@
         </Grid>
 
         <TextBlock Grid.Row="3" HorizontalAlignment="Left" VerticalAlignment="Top"
-                   Margin="0,-18,0,0" FontSize="11"
+                   Margin="0,-18,0,0" FontSize="{DynamicResource Font.Size.Xs}"
                    Text="{Binding StatusMessage}"
                    Foreground="{DynamicResource Text.Secondary}" />
     </Grid>

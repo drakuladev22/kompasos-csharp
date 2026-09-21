@@ -162,7 +162,7 @@
                                 Background="{DynamicResource State.Success}"
                                 Visibility="{Binding ManifestLoadedFromZip, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="modul.manifest.json oxundu"
-                                       Foreground="{DynamicResource Text.OnSolid}" FontSize="11" FontWeight="SemiBold" />
+                                       Foreground="{DynamicResource Text.OnSolid}" FontSize="{DynamicResource Font.Size.Xs}" FontWeight="SemiBold" />
                         </Border>
                     </StackPanel>
                     <TextBox materialDesign:HintAssist.Hint="Modul adı"
@@ -205,7 +205,7 @@
                             HorizontalAlignment="Left"
                             Visibility="{Binding SignatureFromZip, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="modul.signature.hex zip-dən avtomatik alındı"
-                                   Foreground="{DynamicResource Text.OnSolid}" FontSize="11" FontWeight="SemiBold" />
+                                   Foreground="{DynamicResource Text.OnSolid}" FontSize="{DynamicResource Font.Size.Xs}" FontWeight="SemiBold" />
                     </Border>
 
                     <TextBox materialDesign:HintAssist.Hint="İmza (hex)"

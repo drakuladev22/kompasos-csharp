@@ -150,7 +150,7 @@ public sealed class LicenseBlockedHidesShellTests
         public void Block() { IsBlocked = true; Changed?.Invoke(this, EventArgs.Empty); }
         public void Release() { IsBlocked = false; Changed?.Invoke(this, EventArgs.Empty); }
 
-        public Task RefreshAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task RefreshAsync(CancellationToken ct = default, bool force = false) => Task.CompletedTask;
     }
 
     private sealed class StubView : UserControl { }

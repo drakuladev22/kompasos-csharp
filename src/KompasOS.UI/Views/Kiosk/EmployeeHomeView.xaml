@@ -25,9 +25,9 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0">
                     <TextBlock Text="{Binding EmployeeName}"
-                               FontSize="24" FontWeight="SemiBold"
+                               FontSize="{DynamicResource Font.Size.PageTitle}" FontWeight="SemiBold"
                                Foreground="{DynamicResource Text.Primary}" />
-                    <TextBlock FontSize="14" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0">
+                    <TextBlock FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0">
                         <Run Text="{Binding PositionName, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding StoreName, Mode=OneWay}" />
                     </TextBlock>
                 </StackPanel>
@@ -37,10 +37,10 @@
                          `_kiosk_photo_notice` ilə eyni mətn). -->
                     <Button Content="Şəkli dəyiş"
                             Style="{StaticResource MaterialDesignOutlinedButton}"
-                            Padding="12,4" FontSize="12" Margin="0,0,16,0"
+                            Padding="12,4" FontSize="{DynamicResource Font.Size.Caption}" Margin="0,0,16,0"
                             Command="{Binding ChangePhotoCommand}" />
                     <TextBlock Text="{Binding DateLabel}"
-                               FontSize="16"
+                               FontSize="{DynamicResource Font.Size.Md}"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource Text.Secondary}" />
                 </StackPanel>
@@ -67,10 +67,10 @@
                 <materialDesign:Card Grid.Row="0" Grid.Column="0" Padding="20" Margin="0,0,10,10"
                                      Background="{DynamicResource Bg.Surface}">
                     <StackPanel>
-                        <TextBlock Text="Xallar" FontSize="14" Foreground="{DynamicResource Text.Secondary}" />
-                        <TextBlock Text="{Binding PointsTotal}" FontSize="36" FontWeight="Bold"
+                        <TextBlock Text="Xallar" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBlock Text="{Binding PointsTotal}" FontSize="{DynamicResource Font.Size.Metric}" FontWeight="Bold"
                                    Foreground="{DynamicResource Text.Primary}" Margin="0,4,0,0" />
-                        <TextBlock Foreground="{DynamicResource Text.Secondary}" FontSize="13" Margin="0,4,0,0"
+                        <TextBlock Foreground="{DynamicResource Text.Secondary}" FontSize="{DynamicResource Font.Size.Sm}" Margin="0,4,0,0"
                                    Visibility="{Binding PointsStatus, Converter={StaticResource StringNotEmptyToVisibility}, ConverterParameter=Invert}">
                             <Run Text="Bu ay: +" /><Run Text="{Binding MonthlyDelta, Mode=OneWay}" />
                             <Run Text=" · Növbəti mükafat: " /><Run Text="{Binding ToNextReward, Mode=OneWay}" />
@@ -79,7 +79,7 @@
                              ekranıdır və modal pəncərə kiosk çərçivəsindən çıxa bilər. -->
                         <Button Content="Xal detalı"
                                 Style="{StaticResource MaterialDesignOutlinedButton}"
-                                HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,2" FontSize="12"
+                                HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,2" FontSize="{DynamicResource Font.Size.Caption}"
                                 IsEnabled="{Binding IsActionBusy, Converter={StaticResource BoolInverse}}"
                                 Command="{Binding TogglePointsDetailCommand}" />
                         <ItemsControl ItemsSource="{Binding PointsDetail}" Margin="0,8,0,0"
@@ -93,16 +93,16 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{Binding DateLabel}" FontSize="12"
+                                        <TextBlock Grid.Column="0" Text="{Binding DateLabel}" FontSize="{DynamicResource Font.Size.Caption}"
                                                    Foreground="{DynamicResource Text.Secondary}" />
-                                        <TextBlock Grid.Column="1" Text="{Binding DeltaLabel}" FontSize="12"
+                                        <TextBlock Grid.Column="1" Text="{Binding DeltaLabel}" FontSize="{DynamicResource Font.Size.Caption}"
                                                    FontFamily="{DynamicResource Font.Mono}" FontWeight="SemiBold"
                                                    Margin="10,0,0,0"
                                                    Foreground="{DynamicResource Text.Primary}" />
-                                        <TextBlock Grid.Column="2" Text="{Binding Reason}" FontSize="12"
+                                        <TextBlock Grid.Column="2" Text="{Binding Reason}" FontSize="{DynamicResource Font.Size.Caption}"
                                                    Margin="10,0,0,0" TextTrimming="CharacterEllipsis"
                                                    Foreground="{DynamicResource Text.Secondary}" />
-                                        <TextBlock Grid.Column="3" Text="{Binding StatusLabel}" FontSize="11"
+                                        <TextBlock Grid.Column="3" Text="{Binding StatusLabel}" FontSize="{DynamicResource Font.Size.Xs}"
                                                    Margin="10,0,0,0"
                                                    Foreground="{DynamicResource Text.Secondary}" />
                                     </Grid>
@@ -111,7 +111,7 @@
                         </ItemsControl>
                         <!-- Kart statusu: mənbə yoxdursa / yüklənmədisə səbəb burada görünür.
                              Boş sətirdə Collapsed olur, yəni normal halda layout dəyişmir. -->
-                        <TextBlock Text="{Binding PointsStatus}" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding PointsStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0"
                                    Visibility="{Binding PointsStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
                     </StackPanel>
@@ -122,20 +122,20 @@
                 <materialDesign:Card Grid.Row="0" Grid.Column="1" Padding="20" Margin="10,0,0,10"
                                      Background="{DynamicResource Bg.Surface}">
                     <StackPanel>
-                        <TextBlock Text="Cərimələr" FontSize="14" Foreground="{DynamicResource Text.Secondary}" />
-                        <TextBlock Text="{Binding FinesTotalText}" FontSize="30" FontWeight="Bold"
+                        <TextBlock Text="Cərimələr" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBlock Text="{Binding FinesTotalText}" FontSize="{DynamicResource Font.Size.Metric}" FontWeight="Bold"
                                    Foreground="{DynamicResource Text.Primary}" Margin="0,4,0,0" />
-                        <TextBlock Text="{Binding LatestFineNote}" FontSize="13"
+                        <TextBlock Text="{Binding LatestFineNote}" FontSize="{DynamicResource Font.Size.Sm}"
                                    Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0"
                                    Visibility="{Binding LatestFineNote, Converter={StaticResource StringNotEmptyToVisibility}}" />
                         <!-- Etiraz sayğacı YALNIZ açıq pəncərəsi olan cərimə varsa görünür.
                              Əks halda «0 gün qalıb» işçiyə mövcud olmayan bir müddətin
                              bitdiyini deyərdi (bax EmployeeHomeViewModel.HasAppealCountdown). -->
-                        <TextBlock FontSize="12" Foreground="#DFFF4F" Margin="0,4,0,0"
+                        <TextBlock FontSize="{DynamicResource Font.Size.Caption}" Foreground="#DFFF4F" Margin="0,4,0,0"
                                    Visibility="{Binding HasAppealCountdown, Converter={StaticResource BoolToVisibility}}">
                             <Run Text="Etiraz üçün " /><Run Text="{Binding AppealDaysLeft, Mode=OneWay}" /><Run Text=" gün qalıb" />
                         </TextBlock>
-                        <TextBlock Text="{Binding FinesStatus}" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding FinesStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0"
                                    Visibility="{Binding FinesStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
                     </StackPanel>
@@ -145,7 +145,7 @@
                 <materialDesign:Card Grid.Row="1" Grid.Column="0" Padding="20" Margin="0,0,10,10"
                                      Background="{DynamicResource Bg.Surface}">
                     <StackPanel>
-                        <TextBlock Text="Tapşırıqlar" FontSize="14" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,8" />
+                        <TextBlock Text="Tapşırıqlar" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,8" />
                         <ItemsControl ItemsSource="{Binding Tasks}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -157,20 +157,20 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="{Binding Title}"
                                                    Foreground="{DynamicResource Text.Primary}" />
-                                        <TextBlock Grid.Column="1" Text="{Binding DueLabel}" FontSize="12"
+                                        <TextBlock Grid.Column="1" Text="{Binding DueLabel}" FontSize="{DynamicResource Font.Size.Caption}"
                                                    Foreground="{DynamicResource Text.Secondary}" Margin="12,0,0,0" />
                                         <!-- K-17: tapşırıq GÖRÜNÜRDÜ, amma işçi onunla heç nə edə
                                              bilmirdi. Sübut düyməsi konkret sətri use case-ə ötürür. -->
                                         <Button Grid.Column="2" Content="Sübut göndər"
                                                 Style="{StaticResource MaterialDesignOutlinedButton}"
-                                                Margin="12,0,0,0" Padding="10,2" FontSize="12"
+                                                Margin="12,0,0,0" Padding="10,2" FontSize="{DynamicResource Font.Size.Caption}"
                                                 Command="{Binding DataContext.SubmitTaskEvidenceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}" />
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="{Binding TasksStatus}" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding TasksStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}"
                                    Visibility="{Binding TasksStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
                     </StackPanel>
@@ -180,19 +180,19 @@
                 <materialDesign:Card Grid.Row="1" Grid.Column="1" Padding="20" Margin="10,0,0,10"
                                      Background="{DynamicResource Bg.Surface}">
                     <StackPanel>
-                        <TextBlock Text="İllik məzuniyyət" FontSize="14" Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBlock Text="İllik məzuniyyət" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" />
                         <!-- Balans bilinmirsə «0 gün» GÖSTƏRİLMİR — bu, işçiyə məzuniyyətinin
                              bitdiyini deyərdi. Rəqəm blokları status mətni olanda gizlənir. -->
-                        <TextBlock FontSize="30" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" Margin="0,4,0,0"
+                        <TextBlock FontSize="{DynamicResource Font.Size.Metric}" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" Margin="0,4,0,0"
                                    Visibility="{Binding AnnualLeaveStatus, Converter={StaticResource StringNotEmptyToVisibility}, ConverterParameter=Invert}">
                             <Run Text="{Binding AnnualLeaveDaysAvailable, Mode=OneWay}" /><Run Text=" gün" />
                         </TextBlock>
-                        <TextBlock FontSize="13" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0"
+                        <TextBlock FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0"
                                    Visibility="{Binding AnnualLeaveStatus, Converter={StaticResource StringNotEmptyToVisibility}, ConverterParameter=Invert}">
                             <Run Text="İstifadə: " /><Run Text="{Binding AnnualLeaveDaysUsed, Mode=OneWay}" />
                             <Run Text=" / Ümumi: " /><Run Text="{Binding AnnualLeaveDaysTotal, Mode=OneWay}" />
                         </TextBlock>
-                        <TextBlock Text="{Binding AnnualLeaveStatus}" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding AnnualLeaveStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0"
                                    Visibility="{Binding AnnualLeaveStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
                         <!-- K-17: balans göstərilirdi, lakin sorğu vermək mümkün deyildi. -->
@@ -208,20 +208,20 @@
                 <materialDesign:Card Grid.Row="2" Grid.Column="0" Padding="20" Margin="0,0,10,10"
                                      Background="{DynamicResource Bg.Surface}">
                     <StackPanel>
-                        <TextBlock Text="Açıq növbələr" FontSize="14" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,8" />
+                        <TextBlock Text="Açıq növbələr" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,8" />
                         <ItemsControl ItemsSource="{Binding OpenShifts}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Margin="0,4">
                                         <TextBlock Text="{Binding DateLabel}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
-                                        <TextBlock Text="{Binding WorkModeLabel}" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+                                        <TextBlock Text="{Binding WorkModeLabel}" FontSize="{DynamicResource Font.Size.Caption}" Foreground="{DynamicResource Text.Secondary}" />
                                         <!-- K-17: açıq növbə siyahısı YALNIZ göstərilirdi. -->
                                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                            <Button Content="Götür" Padding="12,2" FontSize="12"
+                                            <Button Content="Götür" Padding="12,2" FontSize="{DynamicResource Font.Size.Caption}"
                                                     Style="{StaticResource Button.Primary}"
                                                     Command="{Binding DataContext.ClaimOpenShiftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding}" />
-                                            <Button Content="Burax" Padding="12,2" FontSize="12" Margin="8,0,0,0"
+                                            <Button Content="Burax" Padding="12,2" FontSize="{DynamicResource Font.Size.Caption}" Margin="8,0,0,0"
                                                     Style="{StaticResource MaterialDesignOutlinedButton}"
                                                     Command="{Binding DataContext.ReleaseOpenShiftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding}" />
@@ -230,7 +230,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="{Binding OpenShiftsStatus}" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding OpenShiftsStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}"
                                    Visibility="{Binding OpenShiftsStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
                     </StackPanel>
@@ -240,17 +240,17 @@
                 <materialDesign:Card Grid.Row="2" Grid.Column="1" Padding="20" Margin="10,0,0,10"
                                      Background="{DynamicResource Bg.Surface}">
                     <StackPanel>
-                        <TextBlock Text="Növbə təhvili qeydləri" FontSize="14" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,8" />
+                        <TextBlock Text="Növbə təhvili qeydləri" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,8" />
                         <ItemsControl ItemsSource="{Binding HandoffNotes}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Margin="0,4">
-                                        <TextBlock Text="{Binding TimeLabel}" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+                                        <TextBlock Text="{Binding TimeLabel}" FontSize="{DynamicResource Font.Size.Caption}" Foreground="{DynamicResource Text.Secondary}" />
                                         <TextBlock Text="{Binding Text}" Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" />
                                         <!-- K-17 qalığı: qeydlər YALNIZ göstərilirdi — qəbul etmək mümkün deyildi.
                                              Düymə SƏTİR başınadır (CommandParameter="{Binding}"): toplu qəbul YOXDUR,
                                              çünki təhvil-qəbul hər qeyd üçün ayrıca faktdır. -->
-                                        <Button Content="Qəbul edirəm" Padding="12,2" FontSize="12"
+                                        <Button Content="Qəbul edirəm" Padding="12,2" FontSize="{DynamicResource Font.Size.Caption}"
                                                 HorizontalAlignment="Left" Margin="0,4,0,0"
                                                 Style="{StaticResource MaterialDesignOutlinedButton}"
                                                 IsEnabled="{Binding DataContext.IsActionBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolInverse}}"
@@ -260,7 +260,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="{Binding HandoffStatus}" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding HandoffStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}"
                                    Visibility="{Binding HandoffStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
                         <!-- Qeyd YAZMAQ oxumaqdan asılı deyil: siyahı boş olsa da işçi növbəsini
@@ -283,14 +283,14 @@
                 <materialDesign:Card Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Padding="20" Margin="0,0,0,10"
                                      Background="{DynamicResource Bg.Surface}">
                     <StackPanel>
-                        <TextBlock Text="Filial köçürmə sorğusu" FontSize="14" Foreground="{DynamicResource Text.Secondary}" />
-                        <TextBlock Text="{Binding TransferRequestStatus}" FontSize="18" FontWeight="SemiBold"
+                        <TextBlock Text="Filial köçürmə sorğusu" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" />
+                        <TextBlock Text="{Binding TransferRequestStatus}" FontSize="{DynamicResource Font.Size.Lg}" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Text.Primary}" Margin="0,4,0,0"
                                    Visibility="{Binding TransferRequestStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
-                        <TextBlock Text="Açıq köçürmə sorğunuz yoxdur." FontSize="13"
+                        <TextBlock Text="Açıq köçürmə sorğunuz yoxdur." FontSize="{DynamicResource Font.Size.Sm}"
                                    Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0"
                                    Visibility="{Binding TransferRequestStatus, Converter={StaticResource StringNotEmptyToVisibility}, ConverterParameter=Invert}" />
-                        <TextBlock Text="{Binding TransferStatus}" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding TransferStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0"
                                    Visibility="{Binding TransferStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
                         <!-- Yeni sorğu YALNIZ açıq sorğusu OLMAYANDA görünür. -->
@@ -314,7 +314,7 @@
                 <materialDesign:Card Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2" Padding="20" Margin="0,0,0,10"
                                      Background="{DynamicResource Bg.Surface}">
                     <StackPanel>
-                        <TextBlock Text="Elanlar" FontSize="14" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,8" />
+                        <TextBlock Text="Elanlar" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,8" />
                         <ItemsControl ItemsSource="{Binding Announcements}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -326,16 +326,16 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Grid.Column="0" Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
-                                                <TextBlock Grid.Column="1" Text="{Binding DateLabel}" FontSize="11" Foreground="{DynamicResource Text.Secondary}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding DateLabel}" FontSize="{DynamicResource Font.Size.Xs}" Foreground="{DynamicResource Text.Secondary}" />
                                             </Grid>
                                             <TextBlock Text="{Binding Message}" Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                            <TextBlock Text="{Binding ScopeText}" FontSize="11" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0" />
+                                            <TextBlock Text="{Binding ScopeText}" FontSize="{DynamicResource Font.Size.Xs}" Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0" />
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="{Binding AnnouncementsStatus}" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding AnnouncementsStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}"
                                    Visibility="{Binding AnnouncementsStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
 
@@ -343,7 +343,7 @@
                              Ayrıca icazə YOXDUR: bunu bütün işçilər görür.
                              YALNIZ ad və gün-ay; yaş/doğum ili GÖSTƏRİLMİR. -->
                         <Separator Margin="0,14,0,10" Background="{DynamicResource Border.Divider}" />
-                        <TextBlock Text="Yaxınlaşan günlər" FontSize="14"
+                        <TextBlock Text="Yaxınlaşan günlər" FontSize="{DynamicResource Font.Size.Sm}"
                                    Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,8" />
                         <ItemsControl ItemsSource="{Binding UpcomingDays}">
                             <ItemsControl.ItemTemplate>
@@ -362,10 +362,10 @@
                                                        VerticalAlignment="Center" TextWrapping="Wrap"
                                                        Foreground="{DynamicResource Text.Primary}" />
                                             <StackPanel Grid.Column="2" HorizontalAlignment="Right">
-                                                <TextBlock Text="{Binding DateLabel}" FontSize="12"
+                                                <TextBlock Text="{Binding DateLabel}" FontSize="{DynamicResource Font.Size.Caption}"
                                                            HorizontalAlignment="Right"
                                                            Foreground="{DynamicResource Text.Primary}" />
-                                                <TextBlock Text="{Binding WhenLabel}" FontSize="11"
+                                                <TextBlock Text="{Binding WhenLabel}" FontSize="{DynamicResource Font.Size.Xs}"
                                                            HorizontalAlignment="Right"
                                                            Foreground="{DynamicResource Text.Secondary}" />
                                             </StackPanel>
@@ -374,7 +374,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="{Binding UpcomingDaysStatus}" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding UpcomingDaysStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}"
                                    Visibility="{Binding UpcomingDaysStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
                     </StackPanel>

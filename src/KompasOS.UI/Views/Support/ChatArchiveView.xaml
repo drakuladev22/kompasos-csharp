@@ -11,7 +11,7 @@
                 <StackPanel Orientation="Horizontal">
                     <Border Padding="6,1" Margin="0,0,6,0" CornerRadius="3"
                             Background="{DynamicResource Bg.Elevated}">
-                        <TextBlock Text="{Binding ChannelAz}" FontSize="10"
+                        <TextBlock Text="{Binding ChannelAz}" FontSize="{DynamicResource Font.Size.Xs}"
                                    Foreground="{DynamicResource Text.Secondary}" />
                     </Border>
                     <TextBlock Text="{Binding Subject}" FontWeight="SemiBold"
@@ -19,21 +19,21 @@
                                Foreground="{DynamicResource Text.Primary}" />
                 </StackPanel>
 
-                <TextBlock Text="{Binding PartiesText}" FontSize="12"
+                <TextBlock Text="{Binding PartiesText}" FontSize="{DynamicResource Font.Size.Caption}"
                            Foreground="{DynamicResource Text.Secondary}" />
 
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding CreatedText}" FontSize="11"
+                    <TextBlock Text="{Binding CreatedText}" FontSize="{DynamicResource Font.Size.Xs}"
                                Foreground="{DynamicResource Text.Muted}" />
-                    <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource Text.Muted}" />
-                    <TextBlock Text="{Binding StatusAz}" FontSize="11"
+                    <TextBlock Text=" · " FontSize="{DynamicResource Font.Size.Xs}" Foreground="{DynamicResource Text.Muted}" />
+                    <TextBlock Text="{Binding StatusAz}" FontSize="{DynamicResource Font.Size.Xs}"
                                Foreground="{DynamicResource Text.Muted}" />
 
                     <!-- Silinmiş mesajlar arxivdə QALIR — nişan onların sayını göstərir. -->
                     <Border Padding="5,1" Margin="6,0,0,0" CornerRadius="3"
                             Background="{DynamicResource Status.Diqqət}"
                             Visibility="{Binding HasDeleted, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock FontSize="10" Foreground="{DynamicResource Text.OnAccent}">
+                        <TextBlock FontSize="{DynamicResource Font.Size.Xs}" Foreground="{DynamicResource Text.OnAccent}">
                             <Run Text="silinmiş: " /><Run Text="{Binding DeletedMessageCount, Mode=OneWay}" />
                         </TextBlock>
                     </Border>
@@ -42,7 +42,7 @@
                             Background="{DynamicResource Bg.Elevated}"
                             ToolTip="Saxlanma müddətindən köhnədir. Mesajlar SİLİNMƏYİB — burada tam oxunur."
                             Visibility="{Binding IsBeyondRetention, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="müddəti keçib" FontSize="10"
+                        <TextBlock Text="müddəti keçib" FontSize="{DynamicResource Font.Size.Xs}"
                                    Foreground="{DynamicResource Text.Muted}" />
                     </Border>
                 </StackPanel>
@@ -65,21 +65,21 @@
                 </Border.Style>
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{Binding SenderName}" FontSize="11" FontWeight="SemiBold"
+                        <TextBlock Text="{Binding SenderName}" FontSize="{DynamicResource Font.Size.Xs}" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Text.Secondary}" />
-                        <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource Text.Muted}" />
-                        <TextBlock Text="{Binding SenderStoreName}" FontSize="11"
+                        <TextBlock Text=" · " FontSize="{DynamicResource Font.Size.Xs}" Foreground="{DynamicResource Text.Muted}" />
+                        <TextBlock Text="{Binding SenderStoreName}" FontSize="{DynamicResource Font.Size.Xs}"
                                    Foreground="{DynamicResource Text.Muted}" />
-                        <TextBlock Text="  (silinib)" FontSize="11"
+                        <TextBlock Text="  (silinib)" FontSize="{DynamicResource Font.Size.Xs}"
                                    Foreground="{DynamicResource Status.Problem}"
                                    Visibility="{Binding IsDeleted, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock Text="  ⟵ Telegram" FontSize="11"
+                        <TextBlock Text="  ⟵ Telegram" FontSize="{DynamicResource Font.Size.Xs}"
                                    Foreground="{DynamicResource Text.Muted}"
                                    Visibility="{Binding FromTelegram, Converter={StaticResource BoolToVisibility}}" />
                     </StackPanel>
                     <TextBlock Text="{Binding Body}" TextWrapping="Wrap" Margin="0,3,0,0"
                                Foreground="{DynamicResource Text.Primary}" />
-                    <TextBlock FontSize="10" HorizontalAlignment="Right" Margin="0,3,0,0"
+                    <TextBlock FontSize="{DynamicResource Font.Size.Xs}" HorizontalAlignment="Right" Margin="0,3,0,0"
                                Foreground="{DynamicResource Text.Muted}"
                                Text="{Binding CreatedAt, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" />
                 </StackPanel>
@@ -99,7 +99,7 @@
             <TextBlock Text="Söhbət Arxivi" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
             <TextBlock Text="Bütün keçmiş yazışmalar — texniki, daxili və filiallar arası. Silinmiş mesajlar da göstərilir."
-                       FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+                       FontSize="{DynamicResource Font.Size.Caption}" Foreground="{DynamicResource Text.Secondary}" />
         </StackPanel>
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top"
@@ -188,7 +188,7 @@
         <Border Grid.Row="3" Margin="0,12,0,0" Padding="10,6"
                 CornerRadius="{DynamicResource Radius.Cell}"
                 Background="{DynamicResource Bg.Surface}">
-            <TextBlock Text="{Binding StatusMessage}" FontSize="12"
+            <TextBlock Text="{Binding StatusMessage}" FontSize="{DynamicResource Font.Size.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
     </Grid>

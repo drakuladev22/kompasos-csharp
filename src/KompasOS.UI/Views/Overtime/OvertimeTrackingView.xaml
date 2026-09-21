@@ -112,7 +112,7 @@
                                Style="{StaticResource Text.Caption}" />
                     <TextBlock Text="{Binding TotalOvertime}"
                                Foreground="{DynamicResource Text.Primary}"
-                               FontSize="28" FontWeight="Bold" Margin="0,4,0,0" />
+                               FontSize="{DynamicResource Font.Size.KioskTitle}" FontWeight="Bold" Margin="0,4,0,0" />
                 </StackPanel>
             </materialDesign:Card>
             <materialDesign:Card Grid.Column="1"
@@ -126,7 +126,7 @@
                                Style="{StaticResource Text.Caption}" />
                     <TextBlock Text="{Binding EmployeesWithOvertime}"
                                Foreground="{DynamicResource Text.Primary}"
-                               FontSize="28" FontWeight="Bold" Margin="0,4,0,0" />
+                               FontSize="{DynamicResource Font.Size.KioskTitle}" FontWeight="Bold" Margin="0,4,0,0" />
                 </StackPanel>
             </materialDesign:Card>
             <materialDesign:Card Grid.Column="2"

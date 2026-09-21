@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -61,7 +61,9 @@ public partial class LicenseBlockedViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            await _gate.RefreshAsync();
+            // KEŞ KEÇİLİR: bu, istifadəçinin ÖZ tələbidir. Keşli yol 15 dəqiqə köhnə
+            // nəticə qaytarır — ödəniş edilsə belə düymə heç nə dəyişmirdi.
+            await _gate.RefreshAsync(force: true);
             // Buraxılış qərarını BURADA vermirik: `App` `ILicenseGate.Changed`-ə abunədir və
             // `IsBlocked` false olan kimi istifadəçini geri qaytarır. İki yerdə qərar versək
             // ekran «keçdi» sanıb, naviqasiya isə bloklanmış qala bilərdi.

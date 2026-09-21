@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Shared.BentoDemoView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Shared.BentoDemoView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:bento="clr-namespace:KompasOS.UI.Controls.BentoGrid"
@@ -7,7 +7,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource Padding.Lg}">
         <StackPanel>
             <TextBlock Text="Bento Grid — demo"
-                       FontSize="20" FontWeight="SemiBold"
+                       FontSize="{DynamicResource Font.Size.StateTitle}" FontWeight="SemiBold"
                        Foreground="{DynamicResource Text.Primary}"
                        Margin="0,0,0,16" />
 

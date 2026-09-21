@@ -133,7 +133,7 @@
                                     lg:LiquidGlass.ForcedSolid="{Binding IsForcedSolid, RelativeSource={RelativeSource TemplatedParent}}" />
                             <StackPanel Margin="{TemplateBinding Padding}" MinWidth="360">
                                 <TextBlock Text="{Binding Title, RelativeSource={RelativeSource TemplatedParent}}"
-                                           FontSize="20" FontWeight="SemiBold"
+                                           FontSize="{DynamicResource Font.Size.StateTitle}" FontWeight="SemiBold"
                                            Foreground="{DynamicResource Text.Primary}"
                                            Margin="0,0,0,16"
                                            Visibility="{Binding TitleVisibility, RelativeSource={RelativeSource TemplatedParent}}" />

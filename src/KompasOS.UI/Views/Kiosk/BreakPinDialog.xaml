@@ -37,12 +37,12 @@
             <StackPanel>
                 <TextBlock x:Name="TitleText"
                            Text="Fasiləyə çıxış"
-                           FontSize="22" FontWeight="SemiBold"
+                           FontSize="{DynamicResource Font.Size.PageTitle}" FontWeight="SemiBold"
                            Foreground="{DynamicResource Text.Primary}"
                            HorizontalAlignment="Center" Margin="0,0,0,4" />
                 <TextBlock x:Name="SubtitleText"
                            Text="Təsdiqləmək üçün PIN daxil edin"
-                           FontSize="13"
+                           FontSize="{DynamicResource Font.Size.Sm}"
                            Foreground="{DynamicResource Text.Secondary}"
                            HorizontalAlignment="Center" Margin="0,0,0,20" />
 
@@ -54,7 +54,7 @@
                         Margin="0,0,0,16">
                     <TextBlock x:Name="PinDots"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                               FontSize="24" FontFamily="{StaticResource Font.Mono}"
+                               FontSize="{DynamicResource Font.Size.PageTitle}" FontFamily="{StaticResource Font.Mono}"
                                Foreground="{DynamicResource Text.Primary}"
                                Text="" />
                 </Border>
@@ -84,7 +84,7 @@
                 </UniformGrid>
 
                 <TextBlock x:Name="ErrorText"
-                           Foreground="#EF4444" FontSize="12"
+                           Foreground="#EF4444" FontSize="{DynamicResource Font.Size.Caption}"
                            HorizontalAlignment="Center" Margin="0,16,0,0"
                            Text="" TextAlignment="Center" />
 

@@ -35,7 +35,7 @@
                                          Foreground="{DynamicResource State.Danger}" VerticalAlignment="Center" Margin="0,0,12,0" />
                 <StackPanel>
                     <TextBlock Text="TƏHLÜKƏLİ ƏMƏLİYYAT ZONASI" Foreground="{DynamicResource State.Danger}"
-                               FontWeight="Bold" FontSize="14" />
+                               FontWeight="Bold" FontSize="{DynamicResource Font.Size.Sm}" />
                     <TextBlock Text="Bu ekran mərkəzi crash bazasını göstərir və whitelist-lənmiş komandalar icra edir. Hər icra Root ID ilə audit-lənir və geri qaytarılmır."
                                Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap" />
                 </StackPanel>

@@ -65,13 +65,13 @@
 
                 <StackPanel Grid.Row="0" Grid.Column="1">
                     <TextBlock x:Name="TitleText"
-                               FontSize="19" FontWeight="SemiBold"
+                               FontSize="{DynamicResource Font.Size.Lg}" FontWeight="SemiBold"
                                Foreground="{DynamicResource Text.Primary}"
                                TextWrapping="Wrap" />
                     <!-- Mətn `Text.Primary`-dir, `Text.Secondary` DEYİL: bu, kömək mətni yox,
                          hadisənin ÖZÜdür. İkincili rənglə kontrast şüşə fonda itirdi. -->
                     <TextBlock x:Name="MessageText"
-                               FontSize="14"
+                               FontSize="{DynamicResource Font.Size.Sm}"
                                Foreground="{DynamicResource Text.Primary}"
                                Opacity="0.85"
                                TextWrapping="Wrap"

@@ -42,7 +42,7 @@
                 <!-- ───────── başlıq ───────── -->
                 <StackPanel Grid.Row="0" Margin="0,0,0,16">
                     <TextBlock Text="Yeni işçi"
-                               FontSize="20" FontWeight="SemiBold"
+                               FontSize="{DynamicResource Font.Size.StateTitle}" FontWeight="SemiBold"
                                Foreground="{DynamicResource Text.Primary}" />
                     <TextBlock Text="Vəzifə və mağaza siyahıdan seçilir. Səlahiyyət, iyerarxiya və audit qərarları server tərəfindədir — burada yalnız sahələr toplanır."
                                TextWrapping="Wrap"
