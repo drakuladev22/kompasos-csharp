@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Kiosk.EmployeeHomeView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Kiosk.EmployeeHomeView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -385,9 +385,12 @@
         <!-- =============== FOOTER (fasilə + çıxış) =============== -->
         <Border Grid.Row="2" Background="{DynamicResource Bg.Header}" Padding="24,16">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Command="{Binding StartBreakCommand}"
+                <!-- Şəxsi kabinetdə GİZLİDİR: eyni düymə ekranın yuxarı zolağındadır.
+                             Kiosk terminalında isə bu altlıq yeganə idarə zolağıdır. -->
+                        <Button Command="{Binding StartBreakCommand}"
                         Style="{StaticResource MaterialDesignOutlinedButton}"
-                        Height="48" MinWidth="180" Margin="0,0,12,0">
+                        Height="48" MinWidth="180" Margin="0,0,12,0"
+                        Visibility="{Binding ShowBreakInFooter, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="CoffeeOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <TextBlock Text="Fasiləyə çıx" FontWeight="SemiBold" />

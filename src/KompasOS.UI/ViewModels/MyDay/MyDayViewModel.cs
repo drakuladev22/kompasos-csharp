@@ -100,6 +100,10 @@ public partial class MyDayViewModel : ObservableObject
         //
         // `Actions`/`Context` konstruktorda deyil, `LoadAsync`-də qurulur: kontekst
         // aktorun scope-undan asılıdır və login-dən SONRA məlum olur.
+        // Kart altlığındakı «Fasiləyə çıx» BURADA gizlədilir: eyni düymə ekranın yuxarı
+        // zolağındadır və ikisi yanaşı görünürdü.
+        Home.ShowBreakInFooter = false;
+
         Home.BreakRequested += (_, _) => _ = StartBreakAsync();
         Home.LogoutRequested += (_, _) => _ = LogoutAsync();
     }
@@ -125,7 +129,8 @@ public partial class MyDayViewModel : ObservableObject
             Home.PositionName = RoleDisplayName.For(_actor.ActorRole);
             Home.DateLabel = DateTime.Now.ToString("dd MMM yyyy · HH:mm");
 
-            var ctx = new KioskHomeContext(scope, _actor.ActorId, SingleStore());
+            await ResolveOwnStoreAsync(scope).ConfigureAwait(true);
+            var ctx = new KioskHomeContext(scope, _actor.ActorId, OwnStoreId);
 
             Home.Context = ctx;
             Home.Actions = _sp.GetService<IEmployeeSelfServiceActions>();
@@ -138,9 +143,9 @@ public partial class MyDayViewModel : ObservableObject
 
             // Mağazasız rol (CEO/HR) burada şəxsi əməliyyat apara bilməz — səbəb
             // ƏVVƏLCƏDƏN deyilir, düyməni basandan sonra yox.
-            StatusMessage = SingleStore() is null
-                ? "Bu bölmə bir filiala bağlı işçi üçündür. Hesabınız tək filiala bağlı "
-                  + "olmadığı üçün fasilə, köçürmə və növbə əməliyyatları burada aparılmır."
+            StatusMessage = OwnStoreId is null
+                ? "Hesabınız heç bir filiala bağlı deyil — fasilə, köçürmə və növbə "
+                  + "əməliyyatları filial tələb edir. HR-dan filial təyin etməsini xahiş edin."
                 : null;
         }
         catch (Exception ex)
@@ -223,7 +228,7 @@ public partial class MyDayViewModel : ObservableObject
             return;
         }
 
-        var storeId = SingleStore();
+        var storeId = OwnStoreId;
         if (storeId is not Guid store)
         {
             // Mağaza MƏCBURİDİR: icazə sorğusu mağaza sərhədinə bağlıdır və cərimə hansı
@@ -242,6 +247,19 @@ public partial class MyDayViewModel : ObservableObject
             IsBusy = true;
 
             if (!await VerifyOwnPinAsync(pin).ConfigureAwait(true)) return;
+
+            // ÜZ QAPISI — PIN-dən SONRA, əməliyyatdan ƏVVƏL.
+            //
+            // PIN «nə bildiyini», üz «kim olduğunu» yoxlayır. Təkcə PIN kifayət etmir:
+            // paylaşılan mağaza kompüterində dörd rəqəmi yanındakı adam da görür, yəni
+            // başqasının adına fasilə açmaq mümkün olardı — həmin adamın cəriməsi isə
+            // VERİFİKASİYA olunmuş vaxta görə hesablanır.
+            //
+            // Nöqtə fərqlidir: çıxış ADDIM 1 (`Step1`), qayıdış ADDIM 2 (`Step2`) —
+            // SPEC-dəki üç-pilləli icazə yoxlaması ilə eyni adlar.
+            var faceRefusal = await VerifyFaceAsync(
+                scope, isStart ? FaceGatePoint.Step1 : FaceGatePoint.Step2).ConfigureAwait(true);
+            if (faceRefusal is not null) { StatusMessage = faceRefusal; return; }
 
             await _attendance.LogAsync(new AttendanceEvent(
                 scope.TenantId, _actor.ActorId, store,
@@ -294,6 +312,55 @@ public partial class MyDayViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>
+    /// Fasilə addımında üz təsdiqi. Rədd səbəbini qaytarır; keçid halında <c>null</c>.
+    ///
+    /// <para>
+    /// <b>Qeydiyyatı OLMAYAN işçi buraxılır</b> (<c>NotApplicable</c>): üz qeydiyyatı hələ
+    /// hamıda tamamlanmayıb və olmayan şeyi tələb etmək adamı öz fasiləsindən məhrum
+    /// edərdi. Qapı yalnız qeydiyyatı OLANLARA tətbiq olunur — eyni qayda girişdədir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Servis DI-da yoxdursa qapı işləmir</b> (test qoşqusu). Xəta halında isə
+    /// FAIL-CLOSED: kameranı söndürüb fasilə açmaq mümkün olmamalıdır.
+    /// </para>
+    /// </summary>
+    private async Task<string?> VerifyFaceAsync(TenantScope scope, FaceGatePoint point)
+    {
+        var face = _sp.GetService<KompasOS.Infrastructure.FaceControl.FaceVerificationService>();
+        if (face is null) return null;
+
+        try
+        {
+            var result = await face.VerifyAsync(scope, _actor.ActorId, point).ConfigureAwait(true);
+
+            _log.LogInformation("MYDAY_FACE_GATE point={Point} outcome={Outcome} score={Score:F3}",
+                point, result.Outcome, result.Score);
+
+            return result.Outcome switch
+            {
+                FaceGateOutcome.Allowed or FaceGateOutcome.AllowedLowConfidence => null,
+                FaceGateOutcome.NotApplicable => null,
+
+                FaceGateOutcome.Retry =>
+                    "Üz tanınmadı — kameraya düz baxın və yenidən cəhd edin.",
+                FaceGateOutcome.Locked =>
+                    "Üz yoxlaması müvəqqəti kilidlənib. Rəhbərinizə müraciət edin.",
+                FaceGateOutcome.ManualApprovalRequired or FaceGateOutcome.DualControlRequired =>
+                    "Üz yoxlaması əl ilə təsdiq tələb edir — rəhbərinizə müraciət edin.",
+
+                _ => "Üz təsdiqi keçmədi — əməliyyat aparılmadı. "
+                     + (string.IsNullOrWhiteSpace(result.Reason) ? string.Empty : result.Reason),
+            };
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "MYDAY_FACE_GATE_FAILED point={Point} emp={Emp}", point, _actor.ActorId);
+            return UserFacingError.Describe(ex, "Üz yoxlaması aparıla bilmədi — əməliyyat dayandırıldı");
+        }
+    }
+
     private async Task<string> OpenLeaveAsync(Guid tenantId, Guid storeId)
     {
         var leaves = _sp.GetService<LeaveVerificationUseCase>();
@@ -343,13 +410,64 @@ public partial class MyDayViewModel : ObservableObject
     /// PIN verib fiziki çıxmışdı, burada isə hələ heç nə baş verməyib.
     /// </summary>
     /// <summary>
-    /// Aktorun TƏK filialı. Çox filiallıdırsa (HR, CEO) <c>null</c> — hansı mağazaya
-    /// yazılacağı məlum deyil və uydurmaq cəriməni sahibsiz qoyardı.
+    /// Bu ekranın işlədiyi filial — <b>İŞÇİNİN ÖZ filialı</b>.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı.</b> Filial yalnız <c>StoreScope</c>-dan oxunurdu: «əhatəmdə TƏK
+    /// mağaza varsa odur, yoxsa <c>null</c>». Bu, kiosk terminalının məntiqidir — orada
+    /// MAŞIN bir mağazaya bağlıdır. Şəxsi kabinet isə İŞÇİNİN öz səhifəsidir və onun
+    /// filialı öz kadr qeydindədir.
+    /// </para>
+    ///
+    /// <para>
+    /// Nəticə ölçüldü (canlı baza): HR admininin <c>employees.store_id</c> sütununda
+    /// filialı VAR, lakin rolu çox-filiallı olduğu üçün <c>StoreScope</c> «AllStores»
+    /// idi və <c>SingleStore()</c> <c>null</c> qaytarırdı. Yəni məzuniyyət sorğusu,
+    /// filial köçürməsi və təhvil qeydi ONUN ÜÇÜN DƏ işləmirdi — halbuki filialı bəlli idi.
+    /// </para>
+    ///
+    /// <para>
+    /// Sıra: əvvəl <c>StoreScope</c> (mağazaya bağlı rol üçün ən dəqiq və sorğusuz),
+    /// sonra kadr qeydi. İkisi də boşdursa <c>null</c> — CEO kimi filialı OLMAYAN hesab
+    /// üçün doğru cavab budur və ekran səbəbi açıq yazır.
+    /// </para>
     /// </summary>
+    private Guid? OwnStoreId => _resolvedStoreId ?? SingleStore();
+
+    /// <summary>Kadr qeydindən oxunmuş filial — <see cref="LoadAsync"/> doldurur.</summary>
+    private Guid? _resolvedStoreId;
+
+    /// <summary>Aktorun əhatəsində TƏK mağaza varsa odur (mağazaya bağlı rollar).</summary>
     private Guid? SingleStore()
     {
         var ids = _actor.CurrentStoreScope.StoreIds;
         return ids.Count == 1 ? ids.Single() : null;
+    }
+
+    /// <summary>
+    /// İşçinin öz kadr qeydindən filialını oxuyur.
+    ///
+    /// <para>
+    /// Xəta UDULUR: filial yalnız əməliyyat düymələri üçün lazımdır, kartların özü
+    /// (cərimə, xal, elan) onsuz da yüklənir. Oxu sınsa ekran işləməyə davam etməlidir.
+    /// </para>
+    /// </summary>
+    private async Task ResolveOwnStoreAsync(TenantScope scope)
+    {
+        if (SingleStore() is not null) { _resolvedStoreId = null; return; }
+
+        try
+        {
+            var repo = _sp.GetService<IEmployeeRepository>();
+            if (repo is null) return;
+
+            var me = await repo.GetByIdAsync(scope.TenantId, _actor.ActorId).ConfigureAwait(true);
+            _resolvedStoreId = me?.StoreId;
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "MYDAY_OWN_STORE_RESOLVE_FAILED emp={Emp}", _actor.ActorId);
+        }
     }
 
     private async Task<(Guid? TypeId, int Minutes, string Label)?> PickLeaveTypeAsync(Guid tenantId)

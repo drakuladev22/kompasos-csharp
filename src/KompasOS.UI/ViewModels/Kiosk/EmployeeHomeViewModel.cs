@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -125,6 +125,18 @@ public partial class EmployeeHomeViewModel : ObservableObject
     [ObservableProperty] private string _upcomingDaysStatus = "";
 
     /// <summary>Fasiləyə çıxış — BreakStart event, lock overlay.</summary>
+    /// <summary>
+    /// Kart altlığındakı «Fasiləyə çıx» düyməsi görünsünmü.
+    ///
+    /// <para>
+    /// <b>Kiosk terminalında <c>true</c>:</b> orada bu altlıq yeganə idarə zolağıdır.
+    /// <b>Şəxsi kabinetdə <c>false</c>:</b> ekranın öz yuxarı zolağında eyni düymə var və
+    /// ikisi yanaşı görünürdü — bir səhifədə eyni əməliyyatın iki düyməsi istifadəçini
+    /// «bunlar fərqlidirmi?» sualı ilə qarşılayır.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _showBreakInFooter = true;
+
     public event EventHandler? BreakRequested;
     /// <summary>Çıxış — SessionEnd event, PinPad-a qayıt.</summary>
     public event EventHandler? LogoutRequested;
