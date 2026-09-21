@@ -114,14 +114,65 @@ public sealed class Position
             throw new UnauthorizedAccessException(
                 $"Flag verilə bilməz ({decision.ReasonCode}): {decision.Message}");
 
-        // Anti-fraud və store-tier custom rol qorumaları (SPEC §3 SEC-001):
-        // custom rol öz "camera-type"/"store-tier" işarəsi ilə də sistem rolun
-        // hərfi qadağasına düşməlidir.
-        //
-        // K-05: `CanGrant` yalnız SİSTEM rolunu görür; custom vəzifənin öz
-        // `IsCameraType`/`IsStoreTier` işarəsi ona çatmır. Python-dakı T6 dərsi məhz budur:
-        // prioritet-3 custom rol `HR_ADMIN` kimi görünüb anti-fraud qapısını yan keçirdi.
-        // Ona görə hər üç qayda BURADA da, custom işarələr nəzərə alınmaqla təkrarlanır.
+        AssertRoleMayHold(permission);
+        _grantedFlags.Add(permission);
+    }
+
+    /// <summary>
+    /// SAXLANMIŞ flag-i bərpa edir (anbar yolu) — <b>aktor yoxdur</b>.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> <c>SupabasePositionRepository.LoadFlagsAsync</c> bazadan oxuduğu
+    /// hər flag üçün <see cref="Grant"/> çağırırdı və aktor kimi sintetik Root verirdi.
+    /// <see cref="Grant"/> isə Strict Hierarchy Guard-ı tətbiq edir: aktor hədəfdən
+    /// <b>ciddi yuxarı</b> olmalıdır. ROOT vəzifəsi yüklənəndə aktor da Root, hədəf də Root
+    /// olur — bərabər pillə <c>false</c> qaytarır, yəni HƏR flag rədd edilirdi və
+    /// <b>Root vəzifəsi yaddaşa SIFIR icazə ilə düşürdü</b>. Jurnalda bu, onlarla
+    /// «Flag bərpası bloklandı: … → ROOT» sətri kimi görünürdü; proqram çökmürdü, sadəcə
+    /// sahibkar öz sisteminə icazəsiz qalırdı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə ayrıca metod:</b> yükləmə VERMƏK deyil. Aktor qapıları («kim kimə verə
+    /// bilər»: hardlock, iyerarxiya, öz-özünə eskalasiya) yalnız YENİ qərar anında
+    /// mənalıdır. Saxlanmış sətir isə artıq baş vermiş faktdır — onu aktor qapısından
+    /// keçirmək «keçmişi indiki səlahiyyətlə yenidən təsdiqlətmək» deməkdir və məhz
+    /// yuxarıdakı qüsuru doğurur.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Nə QORUNUR:</b> rolun ÖZÜNƏ xas invariantlar (<see cref="AssertRoleMayHold"/>) —
+    /// anti-fraud store-tier qadağası, kamera-only, kamera istisnası, cüt nəzarət. Bunlar
+    /// aktordan asılı deyil və DB dreyfinə qarşı yeganə qalxandır: bazaya kamera roluna
+    /// «cərimə kəs» flag-i düşsəydi, bərpa onu SÜKUTLA qəbul etməməlidir.
+    /// </para>
+    /// </summary>
+    /// <exception cref="UnauthorizedAccessException">
+    /// Rol həmin flag-i PRİNSİPCƏ daşıya bilmirsə — anbar bunu xəbərdarlıq kimi loglayır.
+    /// </exception>
+    public void RestoreGrantedFlag(Permission permission)
+    {
+        AssertRoleMayHold(permission);
+        _grantedFlags.Add(permission);
+    }
+
+    /// <summary>
+    /// Rolun ÖZÜNƏ xas (aktordan asılı OLMAYAN) icazə invariantları — SPEC §3 SEC-001.
+    ///
+    /// <para>
+    /// K-05: <see cref="PermissionGuard.CanGrant"/> yalnız SİSTEM rolunu görür; custom
+    /// vəzifənin öz <see cref="IsCameraType"/>/<see cref="IsStoreTier"/> işarəsi ona
+    /// çatmır. Python-dakı T6 dərsi məhz budur: prioritet-3 custom rol <c>HR_ADMIN</c> kimi
+    /// görünüb anti-fraud qapısını yan keçirdi. Ona görə qaydalar BURADA, custom işarələr
+    /// nəzərə alınmaqla təkrarlanır.
+    /// </para>
+    /// <para>
+    /// Həm <see cref="Grant"/>, həm <see cref="RestoreGrantedFlag"/> bu yoxlamadan keçir —
+    /// iki yerdə iki nüsxə saxlasaydıq, biri dəyişəndə digəri sükutla köhnələrdi.
+    /// </para>
+    /// </summary>
+    private void AssertRoleMayHold(Permission permission)
+    {
         var descriptor = PermissionCatalog.ByPermission[permission];
         var storeCapable = IsStoreTier || EffectiveSystemRole.IsStoreTier();
         var cameraCapable = IsCameraType || EffectiveSystemRole.IsCameraType();
@@ -151,8 +202,6 @@ public sealed class Position
                 "Kamera-tipli rol cüt nəzarət təsdiqini daşıya bilməz — operator öz " +
                 "override-ını özü təsdiqləyərdi (SEC-001).");
         }
-
-        _grantedFlags.Add(permission);
     }
 
     /// <summary>

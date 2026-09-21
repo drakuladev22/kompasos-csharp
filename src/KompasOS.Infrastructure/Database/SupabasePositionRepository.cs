@@ -392,16 +392,21 @@ public sealed class SupabasePositionRepository : TenantScopedRepositoryBase, IPo
                 keys.Add(r.GetString(0));
         }
 
-        // NİYƏ synthetic Root aktor: bərpa DOMEN səviyyəsində «Grant» icra edir —
-        // guard-lar (hardlock, hierarchy, camera-only) qorunmalıdır, çünki DB-də hər hansı
-        // bir dreyf/inconsistency ola bilər və Position invariant-ları həmişə keçməlidir.
-        // Root aktor qapıları keçir; audit yazılmır (repository qatı).
-        var rootActor = Position.CreateSystemRole(SystemRole.Root);
-        // Fərqli sintetik Guid-lər — Self-Escalation Guard actorId == subjectId olsa
-        // «öz-özünə flag verə bilməz» ilə tıxanır (bax PermissionGuard). Bərpa yolunda
-        // bu qeyri-realdır, ona görə iki müxtəlif sabit sintetik id istifadə olunur.
-        var rootId = new Guid("00000000-0000-0000-0000-00000000FF01");
-        var subjectId = new Guid("00000000-0000-0000-0000-00000000FF02");
+        // BƏRPA «GRANT» DEYİL.
+        //
+        // Nə sınmışdı: burada hər flag üçün `position.Grant(sintetikRootAktor, …)`
+        // çağırılırdı. `Grant` Strict Hierarchy Guard-ı tətbiq edir — aktor hədəfdən
+        // CİDDİ yuxarı olmalıdır. ROOT vəzifəsi yüklənəndə aktor da Root, hədəf də Root
+        // olurdu; bərabər pillə `false` verir, yəni HƏR flag rədd edilirdi və Root
+        // vəzifəsi yaddaşa SIFIR icazə ilə düşürdü. Jurnalda onlarla «Flag bərpası
+        // bloklandı: … → ROOT» sətri qalırdı, proqram isə çökmürdü — sahibkar sadəcə öz
+        // sistemində icazəsiz idi. Sintetik id-lər Self-Escalation Guard-ı keçirdi, lakin
+        // iyerarxiya qapısını heç nə keçirə bilməzdi, çünki Root-dan yuxarı pillə yoxdur.
+        //
+        // İndi `RestoreGrantedFlag` işlədilir: aktor qapıları («kim kimə verə bilər»)
+        // tətbiq olunmur, çünki saxlanmış sətir artıq baş vermiş faktdır; rolun ÖZÜNƏ xas
+        // invariantlar (anti-fraud, kamera-only, cüt nəzarət) isə QALIR — DB dreyfinə
+        // qarşı qalxan məhz onlardır.
         foreach (var key in keys)
         {
             if (!PermissionCatalog.ByDbKey.TryGetValue(key, out var permission))
@@ -411,11 +416,14 @@ public sealed class SupabasePositionRepository : TenantScopedRepositoryBase, IPo
             }
             try
             {
-                position.Grant(rootActor, rootId, subjectId, permission);
+                position.RestoreGrantedFlag(permission);
             }
             catch (UnauthorizedAccessException ex)
             {
-                // Rol/permission uyğunsuzluğu — DDL kod arasında dreyf. Susmaqdansa xəbərdarlıq.
+                // Rol/permission uyğunsuzluğu — DB ilə kod arasında dreyf: bazada rolun
+                // PRİNSİPCƏ daşıya bilməyəcəyi flag var (məs. kamera roluna «cərimə kəs»).
+                // Susmaqdansa xəbərdarlıq. Bu qol artıq YALNIZ həqiqi dreyfdə işləyir —
+                // əvvəl iyerarxiya qapısı ucbatından NORMAL yükləmədə də atəşlənirdi.
                 _log.LogWarning(ex, "Flag bərpası bloklandı: {Key} → {Position}", key, position.Code);
             }
         }
