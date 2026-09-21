@@ -192,6 +192,15 @@ public partial class BulkOperationsViewModel : ObservableObject
         {
             StatusMessage = ex.Message;
         }
+        catch (NotSupportedException ex)
+        {
+            // Portun ÖZ mətni konkret və hərəkətə çağırandır («maaş cədvəli yoxdur,
+            // miqrasiya tələb olunur; köçürmə və rol dəyişikliyi işləyir»). Əvvəl bu qol
+            // yox idi və mesaj ümumi `catch`-ə düşüb «jurnala baxın»a çevrilirdi — yəni
+            // ekran əlindəki dəqiq izahı UDURDU və istifadəçini log oxumağa göndərirdi.
+            _log.LogWarning(ex, "BULK_EXECUTE_UNSUPPORTED");
+            StatusMessage = ex.Message;
+        }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "BULK_EXECUTE_FAILED");

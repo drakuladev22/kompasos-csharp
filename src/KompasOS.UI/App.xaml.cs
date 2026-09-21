@@ -803,13 +803,16 @@ public partial class App : Application
                 // SWAP: backup kataloqu/əməliyyatları — real nüsxə metadatası DB-də saxlanılır.
                 services.AddSingleton<KompasOS.Core.Interfaces.IBackupCatalog, KompasOS.Infrastructure.Database.SupabaseBackupCatalog>();
                 services.AddSingleton<KompasOS.Core.Interfaces.IBackupOperations, KompasOS.Infrastructure.Database.SupabaseBackupOperations>();
-                // Toplu maaş dəyişikliyi portu — canlı sxemdə maaş/kompensasiya CƏDVƏLİ YOXDUR
-                // (schema-snapshot.json ilə yoxlandı; Python tərəfdə də belə axın olmayıb).
-                // Adapter çağırılanda AÇIQ NotSupportedException atır — beləcə `Transfer` və
-                // `RoleChange` toplu əməliyyatları işləyir, `SalaryChange` isə səbəbi ilə rədd olur.
-                // Cədvəl miqrasiya ilə gələndə bu sətir real Supabase adapteri ilə əvəz edilməlidir.
+                // Toplu maaş dəyişikliyi portu — REAL Postgres adapteri
+                // (`kompasos.employee_compensation`, `015-employee-compensation.sql`).
+                //
+                // Əvvəl burada `UnavailableEmployeeCompensationStore` fail-loud stub-ı
+                // qeydiyyatdan keçirdi, çünki canlı sxemdə maaş cədvəli YOX idi. Nəticədə
+                // «Toplu Əməliyyatlar → İcra et» həmişə «Əməliyyat alınmadı» verirdi.
+                // Miqrasiya gəldi, stub isə öz rolunu saxlayır: cədvəl hələ tətbiq
+                // olunmayıbsa adapter 42P01-i tutub EYNİ aydın mətnlə rədd edir.
                 services.AddSingleton<KompasOS.Core.Application.Employees.IEmployeeCompensationStore,
-                    KompasOS.Infrastructure.Database.UnavailableEmployeeCompensationStore>();
+                    KompasOS.Infrastructure.Database.SupabaseEmployeeCompensationStore>();
                 services.AddSingleton<KompasOS.Core.Application.Employees.BulkOperationsUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.UserManagementUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.EmployeeProfileUseCase>();

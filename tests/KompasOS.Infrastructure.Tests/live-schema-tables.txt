@@ -35,6 +35,7 @@ kompasos.db_migration_events
 kompasos.drive_connections
 kompasos.drive_folder_cache
 kompasos.employee_behavior_baseline
+kompasos.employee_compensation
 kompasos.employee_documents
 kompasos.employee_offboarding_checklist_items
 kompasos.employee_offboarding_checklists

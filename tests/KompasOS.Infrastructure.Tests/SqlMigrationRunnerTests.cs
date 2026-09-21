@@ -141,6 +141,8 @@ public class SqlMigrationRunnerTests
                 // olmalıdır: 009 filial söhbəti qrantını verir, 014 isə onun səhv vəzifə
                 // kodu ucbatından düşməyən hissəsini tamamlayır.
                 "014-permission-matrix-reconcile.sql",
+                // İşçi maaşı cədvəli — `employees`-ə FK verir, ona görə baza sxemindən SONRA.
+                "015-employee-compensation.sql",
             },
             names);
 
