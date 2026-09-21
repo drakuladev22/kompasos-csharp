@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~25s, hazırda **3455 test yaşıl, 0 skip**
-(1933 Core + 990 Infrastructure + 532 UI).
+Ölçüldü: build ~14s (təmiz), test ~50s, hazırda **3851 test yaşıl, 0 skip**
+(2048 Core + 1059 Infrastructure + 744 UI).
 
 **Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
 bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
@@ -444,6 +444,23 @@ trigger, 104 siyasət, 7 görünüş) + sistem seed-ini + rol/qrant matrisini ya
     (`DestDir: "{app}\migrations"`), həm dev build (`KompasOS.UI.csproj` → `Content`).
 - **Qapı:** `BaseSchemaMigrationContractTests` — kodun istinad etdiyi hər cədvəl,
   7 sistem rolu, 64 icazə flag-i və hər funksiyanın `search_path` bəndi yoxlanılır
+
+### Pooler: SESSİYA rejimi, `pool_size = 15` (ölçüldü 2026-09-21)
+
+Bağlantı Supabase pooler-i üzərindəndir və o, **sessiya rejimindədir**. Eyni anda
+15-dən çox bağlantı `XX000 (EMAXCONNSESSION)` ilə rədd olunur.
+
+Praktik nəticələr:
+
+- **Paralel diaqnostika məhdudlaşır.** QA gəzintisində dörd `KompasOS.UI.exe`
+  nüsxəsi eyni anda işləyəndə limit doldu; üç nüsxə keçir. Alət yazarkən dəstə
+  boyunu 3 saxlayın.
+- **Ekran daxilində paralel sorğu SEÇİLMİR.** Trend ekranını sürətləndirərkən
+  6 ayı eyni anda soruşmaq variantı rədd edildi və tək `GROUP BY` sorğusu
+  seçildi (`MetricValuesByMonthAsync`) — bir ekran 6 bağlantı tutsaydı
+  çox-mağazalı şəbəkədə bağlantı tükənərdi.
+- Çox mağazalı istismar üçün pooler **tranzaksiya rejiminə** keçirilməlidir;
+  bu, operator addımıdır.
 
 ### Deployment
 
