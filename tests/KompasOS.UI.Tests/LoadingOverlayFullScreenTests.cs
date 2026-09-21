@@ -64,6 +64,104 @@ public class LoadingOverlayFullScreenTests
         Assert.Null(m);
     }
 
+    // ─────────────── DONMA DÜZƏLİŞİ (2026-09-21) ───────────────
+
+    /// <summary>
+    /// SABİT NÖQTƏ — bu testin mövcudluq səbəbi donmanın ÖZÜDÜR.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> kənar MÜTLƏQ hesablanırdı, yəni ölçmədən əvvəl <c>Margin</c>
+    /// sıfırlanıb sinxron <c>UpdateLayout()</c> çağırılırdı. Nəticədə <c>SizeChanged</c> →
+    /// sıfırla → layout → mənfi kənar → layout → <c>SizeChanged</c> dövrəsi yaranırdı və
+    /// hər keçid bütün ata zəncirini <c>InvalidateAutomationAncestors</c> ilə gəzirdi.
+    /// UI axını 6 saniyəyə qədər CPU-da qalırdı; pərdə 32 ekranda işlədildiyi üçün donma
+    /// HƏR bölmədə təkrarlanırdı.
+    /// </para>
+    /// <para>
+    /// İndi hesablama CARİ kənara nisbətəndir: pərdə artıq düz yerdədirsə nəticə
+    /// <c>null</c>-dur, yəni <c>Margin</c>-ə heç nə yazılmır və dövrə dayanır.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Tətbiq_edilmiş_kənar_ikinci_keçiddə_TƏKRAR_yazılmır()
+    {
+        // 1-ci keçid: kənar yoxdur, hər tərəfdən 40px girinti var.
+        var first = LoadingOverlay.ComputeStretchMargin(
+            offset: new Point(40, 40),
+            rootSize: new Size(900, 600),
+            ownSize: new Size(820, 520),
+            current: default);
+
+        Assert.Equal(new Thickness(-40, -40, -40, -40), first!.Value);
+
+        // 2-ci keçid: birinci nəticə tətbiq olunub — pərdə artıq kökü tam örtür.
+        // Nəticə `null` OLMALIDIR, əks halda yeni layout keçidi doğular və dövrə bağlanmaz.
+        var second = LoadingOverlay.ComputeStretchMargin(
+            offset: new Point(0, 0),
+            rootSize: new Size(900, 600),
+            ownSize: new Size(900, 600),
+            current: first.Value);
+
+        Assert.Null(second);
+    }
+
+    /// <summary>
+    /// Kənar ARTIQ tətbiq olunmuş halda pəncərə böyüyürsə düzəliş cari kənara ƏLAVƏ olunur,
+    /// sıfırdan hesablanmır. Mütləq hesablama burada kənarı itirib pərdəni sıçradardı.
+    /// </summary>
+    [Fact]
+    public void Mövcud_kənarın_üstünə_düzəliş_əlavə_olunur()
+    {
+        // Kök 900→1000 böyüyüb: sağda 100px boşluq açılıb, qalan tərəflər yerindədir.
+        var m = LoadingOverlay.ComputeStretchMargin(
+            offset: new Point(0, 0),
+            rootSize: new Size(1000, 600),
+            ownSize: new Size(900, 600),
+            current: new Thickness(-40, -40, -40, -40));
+
+        Assert.NotNull(m);
+        Assert.Equal(new Thickness(-40, -40, -140, -40), m!.Value);
+    }
+
+    /// <summary>
+    /// Sub-piksel qalıq (DPI miqyaslanması) yeni yazı DOĞURMUR — yarım pikseldən kiçik
+    /// fərq sabit nöqtə sayılır. Dəqiq bərabərlik tələb etsəydik, dövrə heç vaxt
+    /// dayanmazdı və donma başqa formada qayıdardı.
+    /// </summary>
+    [Fact]
+    public void Yarım_pikseldən_kiçik_fərq_yeni_layout_keçidi_doğurmur()
+        => Assert.Null(LoadingOverlay.ComputeStretchMargin(
+            offset: new Point(0.3, 0.2),
+            rootSize: new Size(900, 600),
+            ownSize: new Size(899.4, 599.5),
+            current: new Thickness(-40, -40, -40, -40)));
+
+    /// <summary>
+    /// <b>QAPI:</b> <c>StretchToWindow</c> layout hadisəsinin İÇİNDƏN sinxron
+    /// <c>UpdateLayout()</c> çağırmır. Məhz həmin çağırış UI axınını dondururdu; kimsə onu
+    /// «ölçmə təmiz olsun deyə» geri qaytarsa, bu test sınır.
+    /// </summary>
+    [Fact]
+    public void Layout_hadisəsinin_içindən_UpdateLayout_çağırılmır()
+    {
+        // Şərhlər çıxarılır: faylın öz izahatı qüsuru danışır və orada `UpdateLayout()`
+        // adı keçir. Xam mətnə baxan test sənədi cəzalandırardı.
+        var code = WithoutComments(File.ReadAllText(
+            Path.Combine(RepoRoot(), "src", "KompasOS.UI", "Views", "Shared", "LoadingOverlay.xaml.cs"),
+            Encoding.UTF8));
+
+        Assert.DoesNotContain("UpdateLayout()", code, StringComparison.Ordinal);
+    }
+
+    private static string WithoutComments(string source)
+    {
+        var withoutBlocks = System.Text.RegularExpressions.Regex.Replace(
+            source, @"/\*.*?\*/", string.Empty,
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        return System.Text.RegularExpressions.Regex.Replace(
+            withoutBlocks, @"//[^\r\n]*", string.Empty);
+    }
+
     /// <summary>
     /// Pərdə kökdən BÖYÜKdürsə toxunmuruq: müsbət kənar onu sürüşdürər və vəziyyəti
     /// PİSLƏŞDİRƏRDİ (indiki hal heç olmasa mərkəzdədir).

@@ -70,24 +70,44 @@ public partial class LoadingOverlay : UserControl
     /// FAKTİKİ yeri ölçülür, yəni aradakı bütün padding/margin qatları — indi və gələcəkdə —
     /// avtomatik nəzərə alınır. Sabit 40px yazmaq həmin qatlar dəyişən kimi sınardı.
     /// </para>
+    ///
+    /// <para>
+    /// <b>DONMA DÜZƏLİŞİ — burada NƏ VAR İDİ VƏ NİYƏ SİLİNDİ.</b> Metod əvvəlcə
+    /// <c>Margin</c>-i sıfırlayıb <b><c>UpdateLayout()</c></b> çağırırdı ki, ölçmə «təmiz»
+    /// vəziyyətdə aparılsın. Bu, layout-un özünü qidalandıran dövrəsini yaradırdı:
+    /// </para>
+    /// <list type="number">
+    /// <item><c>SizeChanged</c> → <c>StretchToWindow()</c></item>
+    /// <item><c>Margin = 0</c> + <c>UpdateLayout()</c> → sinxron tam layout keçidi</item>
+    /// <item>mənfi kənar təyin olunur → layout yenidən etibarsızlaşır</item>
+    /// <item>yeni arrange → <c>SizeChanged</c> YENİDƏN atəşlənir → 1-ci bəndə qayıdır</item>
+    /// </list>
+    /// <para>
+    /// Kənar 0 ↔ mənfi arasında ossilyasiya edirdi və hər keçiddə WPF bütün ata zəncirini
+    /// <c>InvalidateAutomationAncestors</c> ilə gəzirdi. Dərin vizual ağacda (Grid → Border →
+    /// Control → Grid + HaulixShell) bu, UI axınını 6 saniyəyə qədər CPU-da saxlayırdı —
+    /// Windows «Not Responding» göstərirdi. Pərdə 32 ekranda işlədildiyi üçün donma HƏR
+    /// bölmədə təkrarlanırdı. İki ayrı stack tutulub, ikisi də eyni kadrı göstərdi:
+    /// <c>StretchToWindow → UpdateLayout → Arrange → InvalidateAutomationAncestorsCoreHelper</c>.
+    /// </para>
+    /// <para>
+    /// <b>İndi necədir:</b> sıfırlama da, <c>UpdateLayout()</c> da YOXDUR — kənar CARİ
+    /// kənara NİSBƏTƏN hesablanır (bax <see cref="ComputeStretchMargin"/>). Pərdə artıq
+    /// düz yerdədirsə funksiya <c>null</c> qaytarır və təyinat ÜMUMİYYƏTLƏ baş vermir,
+    /// yəni dövrə sabit nöqtədə dayanır: ən çoxu iki layout keçidi.
+    /// </para>
     /// </summary>
     private void StretchToWindow()
     {
-        // Sıfırla: köhnə mənfi kənar yeni ölçmənin nəticəsini pozardı.
-        if (Margin.Left != 0 || Margin.Top != 0 || Margin.Right != 0 || Margin.Bottom != 0)
-        {
-            Margin = new Thickness(0);
-            UpdateLayout();
-        }
-
         var window = Window.GetWindow(this);
         if (window?.Content is not UIElement root || !IsLoaded) return;
 
         try
         {
+            // Ölçmə CARİ kənar tətbiq olunmuş halda aparılır — hesablama da onu nəzərə alır.
             var offset = TransformToAncestor(root).Transform(new Point(0, 0));
             var stretch = ComputeStretchMargin(
-                offset, root.RenderSize, new Size(ActualWidth, ActualHeight));
+                offset, root.RenderSize, new Size(ActualWidth, ActualHeight), Margin);
 
             if (stretch is Thickness m) Margin = m;
         }
@@ -111,30 +131,63 @@ public partial class LoadingOverlay : UserControl
     /// wiring (görünəndə çağır, gizlənəndə sıfırla) bir neçə sətirdir və gözlə oxunur.
     /// </para>
     /// </summary>
-    /// <param name="offset">Pərdənin kök elementə görə sol-üst nöqtəsi.</param>
+    /// <param name="offset">
+    /// Pərdənin kök elementə görə sol-üst nöqtəsi — <b><paramref name="current"/> ARTIQ
+    /// tətbiq olunmuş halda</b> ölçülür.
+    /// </param>
     /// <param name="rootSize">Kök elementin ölçüsü (pəncərənin məzmun sahəsi).</param>
-    /// <param name="ownSize">Pərdənin cari ölçüsü.</param>
-    internal static Thickness? ComputeStretchMargin(Point offset, Size rootSize, Size ownSize)
+    /// <param name="ownSize">Pərdənin cari ölçüsü (yenə cari kənarla).</param>
+    /// <param name="current">
+    /// Pərdəyə HAZIRDA tətbiq olunmuş kənar. Nəticə ona NİSBƏTƏN hesablanır.
+    ///
+    /// <para>
+    /// <b>Niyə nisbi, mütləq deyil:</b> mütləq hesablama ölçmədən əvvəl kənarın
+    /// sıfırlanmasını və sinxron <c>UpdateLayout()</c> çağırışını tələb edirdi — məhz o,
+    /// 0 ↔ mənfi ossilyasiyası ilə UI axınını dondururdu (bax <see cref="StretchToWindow"/>).
+    /// Nisbi hesablama SABİT NÖQTƏYƏ oturur: pərdə düz yerdədirsə bütün boşluqlar 0 olur,
+    /// metod <c>null</c> qaytarır və <c>Margin</c>-ə heç nə yazılmır — yəni yeni layout
+    /// keçidi doğmur.
+    /// </para>
+    /// </param>
+    internal static Thickness? ComputeStretchMargin(
+        Point offset, Size rootSize, Size ownSize, Thickness current = default)
     {
-        var left = offset.X;
-        var top = offset.Y;
-        var right = rootSize.Width - left - ownSize.Width;
-        var bottom = rootSize.Height - top - ownSize.Height;
-
-        // Mənfi dəyər gözlənilməzdir (pərdə kökdən BÖYÜKdür və ya kökdən kənardadır) —
-        // belə halda TOXUNMURUQ: müsbətə yuvarlaqlaşdırmaq pərdəni sürüşdürər və
-        // vəziyyəti PİSLƏŞDİRƏRDİ.
-        if (left < 0 || top < 0 || right < 0 || bottom < 0) return null;
-
         // Ölçülməmiş element (0×0) və ya sıfır ölçülü kök — hesablama mənasızdır.
+        // ƏN BAŞDA yoxlanılır: 0×0 kökdə bütün boşluqlar 0 çıxar və aşağıdakı «artıq
+        // örtür» qolu yanlış olaraq «hər şey qaydasındadır» deyərdi.
         if (rootSize.Width <= 0 || rootSize.Height <= 0) return null;
 
-        // Artıq tam örtürsə mənfi kənara ehtiyac yoxdur; sıfır Thickness qaytarmaq
-        // lazımsız layout dövrü yaradardı.
-        if (left == 0 && top == 0 && right == 0 && bottom == 0) return null;
+        // Dörd tərəfdə qalan boşluq — pərdənin kənarı ilə kökün kənarı arasındakı məsafə.
+        var gapLeft = offset.X;
+        var gapTop = offset.Y;
+        var gapRight = rootSize.Width - offset.X - ownSize.Width;
+        var gapBottom = rootSize.Height - offset.Y - ownSize.Height;
 
-        return new Thickness(-left, -top, -right, -bottom);
+        // Mənfi boşluq gözlənilməzdir (pərdə kökdən BÖYÜKdür və ya kökdən kənardadır) —
+        // belə halda TOXUNMURUQ: sıxmaq pərdəni sürüşdürər və vəziyyəti PİSLƏŞDİRƏRDİ.
+        if (gapLeft < -Tolerance || gapTop < -Tolerance
+            || gapRight < -Tolerance || gapBottom < -Tolerance) return null;
+
+        // SABİT NÖQTƏ: fərq yarım pikseldən azdırsa dəyişmirik. Bu yoxlama olmasa
+        // `TransformToAncestor`-un sub-piksel nəticəsi hər layout keçidində mikroskopik
+        // düzəliş yazar və dövrə heç vaxt dayanmazdı — düzəltdiyimiz donmanın eynisi.
+        if (Math.Abs(gapLeft) < Tolerance && Math.Abs(gapTop) < Tolerance
+            && Math.Abs(gapRight) < Tolerance && Math.Abs(gapBottom) < Tolerance) return null;
+
+        // Hər tərəfdə qalan boşluğu CARİ kənardan çıxırıq — nəticə həmin boşluğu bağlayır.
+        return new Thickness(
+            current.Left - gapLeft,
+            current.Top - gapTop,
+            current.Right - gapRight,
+            current.Bottom - gapBottom);
     }
+
+    /// <summary>
+    /// Yarım piksel — layout sabit nöqtəsinin tolerantlığı. WPF ölçüləri <c>double</c>-dur
+    /// və DPI miqyaslanmasında sub-piksel qalıq normaldır; dəqiq bərabərlik tələb etmək
+    /// dövrənin heç vaxt dayanmamasına aparardı.
+    /// </summary>
+    private const double Tolerance = 0.5;
 
     private static void OnMessageChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
