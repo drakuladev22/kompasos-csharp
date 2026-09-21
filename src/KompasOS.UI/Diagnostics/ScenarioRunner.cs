@@ -142,6 +142,17 @@ public sealed class ScenarioRunner
                 ok ? "icazə ilə rədd edildi (düzgün)" : "İCAZƏ YOXDUR: " + Short(ex.Message), sw.Elapsed));
             return ok;
         }
+        catch (Exception ex) when (IsNotConfigured(ex))
+        {
+            sw.Stop();
+            // QURAŞDIRILMAMIŞ ≠ SINIQ. Bu iki hal eyni sətirdə görünsəydi hesabat
+            // yanıldardı: son qaçışda 21 «tapıntı»nın HAMISI eyni boşluq idi —
+            // vendor bazasının DSN-i verilməyib (7 rol × 3 metod). Oxuyan «21 şey
+            // sınıb» başa düşürdü, halbuki bir operator addımı çatmırdı.
+            _report.Add(new StepResult(step.Role, step.Area, step.Name, step.Expectation,
+                StepOutcome.Skipped, "QURAŞDIRILMAYIB: " + Short(ex.Message), sw.Elapsed));
+            return true;
+        }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
             sw.Stop();
@@ -198,6 +209,33 @@ public sealed class ScenarioRunner
             // şirkət-səviyyəli oxunu apara bilməz. Bunu «xəta» saysaydıq hesabat düzgün
             // işləyən izolyasiya qapısını tapıntı kimi göstərərdi.
             || name.Contains("StoreScopeViolation", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// İSTİSNA «QURAŞDIRILMAYIB» DEYİRMİ (sınıq deyil).
+    ///
+    /// <para>
+    /// Ölçülmüş hal: vendor bazasının DSN-i verilmədikdə `MasterLicensePanel` və
+    /// `VendorTelemetry` yolları hər rolda eyni mesajla dayanır. Bu, məhsulun
+    /// <b>doğru</b> davranışıdır — səbəbi açıq deyir, sükutla boş nəticə qaytarmır —
+    /// lakin «tapıntı» sütununda görünsəydi bir konfiqurasiya boşluğu 21 qüsur kimi
+    /// oxunardı.
+    /// </para>
+    ///
+    /// <para>
+    /// Tanıma MESAJ üzrədir, çünki bu yollar adi <c>InvalidOperationException</c> atır
+    /// və tipə görə biznes-qaydası rəddindən ayrılmır. Siyahı DARDIR: yalnız
+    /// quraşdırma artefaktının adı çəkilən mesajlar. Genişləndirilsə həqiqi qüsur
+    /// gizlənə bilər, ona görə hər yeni sətir ölçülmüş nümunə ilə əsaslandırılmalıdır.
+    /// </para>
+    /// </summary>
+    private static bool IsNotConfigured(Exception ex)
+    {
+        if (ex is not (InvalidOperationException or ArgumentException)) return false;
+
+        var message = ex.Message;
+        return message.Contains("VENDOR_DB_DSN", StringComparison.Ordinal)
+            || message.Contains("vendor.dsn", StringComparison.Ordinal);
     }
 
     /// <summary>Əvvəlki addım alınmadığı üçün icra edilməyən addım — susdurulmur, yazılır.</summary>

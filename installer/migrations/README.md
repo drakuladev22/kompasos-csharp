@@ -122,6 +122,25 @@ Tətbiqin özündən də: `KompasOS.UI.exe --dump-schema` → `%PROGRAMDATA%\Kom
 | `006-whats-new-targeting.sql` | `whats_new_entries.target_roles` sütunu + `whats_new_dismissals` cədvəli — «Nə Yeni?» jurnalının hədəflənməsi və fərdi rədd sətirləri | ⏳ **gözləyir** |
 | `007-smtp-delivery.sql` | `smtp_config` — ödəniş xatırlatmasının MÜŞTƏRİYƏ e-poçtla çatdırılması (parol AES-256-GCM ilə şifrəli). **003 ilə birlikdə lazımdır:** çatdırılma buradadır, idempotentlik jurnalı (`payment_reminders_log`) isə 003-də | ⏳ **gözləyir** |
 
+### 2026-09-21 QA turunun faylları (020–023)
+
+Bu dördü canlı bazada aparılan «hər düyməni bas, hər rolu gəz» auditində tapılan
+qüsurlardan doğub. **020 və 021 tətbiq olunub; 022 və 023 gözləyir.**
+
+| Fayl | Nə düzəldir | Tətbiq olunmasa |
+|---|---|---|
+| `020-fix-position-text-encoding.sql` | Korlanmış rol adları | — (təsiri 023-ə qədər udulurdu, bax aşağı) |
+| `021-root-sees-every-screen.sql` | Root-a 4 anti-fraud flag-i | Sistem sahibi 3 ekranı görmür |
+| `022-app-role-grants.sql` | `kompasos_app` roluna çatışmayan 10 hüquq + gələcək cədvəllər üçün `DEFAULT PRIVILEGES` | Heç nə pisləşmir; yalnız `postgres`-dən `kompasos_app`-a keçid mümkün olmur (RLS inert qalır) |
+| `023-position-update-is-not-silently-discarded.sql` | `positions` triggerinin BEFORE UPDATE-də `RETURN OLD` etməsi | **Vəzifə redaktəsi sükutla atılır** — ekran «yadda saxlanıldı» yazır, baza dəyişmir. 020-nin işi də məhz buna görə görünmürdü |
+
+> **020 niyə təkbaşına bəs etmədi.** Fayl reyestrdə «tətbiq olunub» kimi qeydlidir və
+> SQL-i təmiz UTF-8-dir, lakin `positions` triggeri hər `UPDATE`-i udurdu. Tətbiq olunmuş
+> faylı redaktə etmək olmaz (checksum reyestri onu rədd edər və tarix yalan olardı), ona
+> görə mətn düzəlişi **023-də təkrarlanır**.
+
+---
+
 > **004 niyə ən vacibidir.** Bu cədvəl olmadan kiosk hadisələri (giriş / fasilə / çıxış)
 > bazaya **ümumiyyətlə düşmür** — `PostgresAttendanceEventLogger` `to_regclass` probu ilə
 > hədəfi tapmayıb hadisəni lokal offline buferdə saxlayır, drenaj isə hər turda eyni
