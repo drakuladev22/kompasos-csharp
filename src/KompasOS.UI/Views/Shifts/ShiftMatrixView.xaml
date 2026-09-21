@@ -56,15 +56,15 @@
                           DisplayMemberPath="Name"
                           Visibility="{Binding CanEdit, Converter={StaticResource BoolToVisibility}}" />
 
-                <Button Content="İŞ GÜNÜ" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
+                <Button Content="İş günü" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
                         Command="{Binding AssignWorkCommand}"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                         Visibility="{Binding CanEdit, Converter={StaticResource BoolToVisibility}}" />
-                <Button Content="İSTİRAHƏT" Style="{StaticResource MaterialDesignOutlinedButton}" Margin="0,0,8,0"
+                <Button Content="İstirahət" Style="{StaticResource MaterialDesignOutlinedButton}" Margin="0,0,8,0"
                         Command="{Binding AssignOffCommand}"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                         Visibility="{Binding CanEdit, Converter={StaticResource BoolToVisibility}}" />
-                <Button Content="PLANI SİL" Style="{StaticResource Button.Ghost}" Margin="0,0,8,0"
+                <Button Content="Planı sil" Style="{StaticResource Button.Ghost}" Margin="0,0,8,0"
                         Command="{Binding ClearDayCommand}"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                         Visibility="{Binding CanEdit, Converter={StaticResource BoolToVisibility}}" />
@@ -80,18 +80,18 @@
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="ContentSaveOutline"
                                                  VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBlock Text="YADDA SAXLA" />
+                        <TextBlock Text="Yadda saxla" />
                         <TextBlock Text="{Binding PendingCount, StringFormat=' ({0})'}"
                                    FontWeight="Bold"
                                    Visibility="{Binding PendingCount, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}" />
                     </StackPanel>
                 </Button>
-                <Button Content="DƏYİŞİKLİKLƏRİ AT" Style="{StaticResource Button.Ghost}" Margin="0,0,8,0"
+                <Button Content="Dəyişiklikləri at" Style="{StaticResource Button.Ghost}" Margin="0,0,8,0"
                         Command="{Binding DiscardChangesCommand}"
                         Visibility="{Binding PendingCount, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}"
                         ToolTip="Yazılmamış işarələri təmizlə" />
 
-                <Button Content="YENİLƏ" Style="{StaticResource Button.Ghost}"
+                <Button Content="Yenilə" Style="{StaticResource Button.Ghost}"
                         Command="{Binding RefreshCommand}" />
             </WrapPanel>
         </materialDesign:Card>

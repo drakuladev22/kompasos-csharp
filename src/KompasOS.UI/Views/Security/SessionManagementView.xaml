@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Security.SessionManagementView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Security.SessionManagementView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -29,7 +29,7 @@
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding RevokeReason, UpdateSourceTrigger=PropertyChanged}" />
 
-                <Button Content="SESSİYANI DAYANDIR" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
+                <Button Content="Sessiyanı dayandır" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
                         Command="{Binding RevokeCommand}"
                         ToolTip="Sətir silinmir — kim, nə vaxt və niyə dayandırdığı yazılır" />
 

@@ -365,7 +365,7 @@
                     -->
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="ContentSave" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBlock Text="DƏYİŞİKLİKLƏRİ YADDA SAXLA" FontWeight="SemiBold" />
+                        <TextBlock Text="Dəyişiklikləri yadda saxla" FontWeight="SemiBold" />
                     </StackPanel>
                 </Button>
                 <!-- #32/#74/#73 — ƏMƏLİYYATLAR. Əvvəl miqrasiyalar yalnız komanda sətri
@@ -378,7 +378,7 @@
                         ToolTip="Paketlə gələn SQL miqrasiyalarını sıra ilə tətbiq edir (təkrar çağırış təhlükəsizdir)">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="DatabaseArrowUpOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBlock Text="MİQRASİYALARI TƏTBİQ ET" />
+                        <TextBlock Text="Miqrasiyaları tətbiq et" />
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource Button.Ghost}"
@@ -387,7 +387,7 @@
                         ToolTip="%PROGRAMDATA%\KompasOS\logs">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="FileDocumentOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBlock Text="JURNAL" />
+                        <TextBlock Text="Jurnal" />
                     </StackPanel>
                 </Button>
                 <TextBlock Text="{Binding OperationsMessage}"

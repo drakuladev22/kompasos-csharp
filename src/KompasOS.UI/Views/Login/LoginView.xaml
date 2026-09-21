@@ -101,7 +101,7 @@
 
                 <!-- Submit + progress -->
                 <Grid Grid.Row="4" Margin="0,0,0,12">
-                    <Button Content="DAXİL OL"
+                    <Button Content="Daxil ol"
                             Style="{StaticResource Button.Primary}"
                             Height="48"
                             FontWeight="SemiBold"

@@ -161,7 +161,7 @@
                              Icon="Login">
                 <Button Style="{StaticResource Button.Kiosk.Primary}"
                         Margin="0,4,0,2"
-                        Content="BAŞLAT"
+                        Content="Başlat"
                         IsEnabled="{Binding CanStartShift}"
                         ToolTip="Gəlişinizi davamiyyət jurnalına yazır"
                         Command="{Binding StartShiftCommand}" />
@@ -172,7 +172,7 @@
                              Icon="ExitRun">
                 <Button Style="{StaticResource Button.Kiosk.Secondary}"
                         Margin="0,4,0,2"
-                        Content="İCAZƏ"
+                        Content="İcazə"
                         IsEnabled="{Binding CanRequestLeave}"
                         ToolTip="İcazə sorğusu açır — gecikmə güzəştdən artıq olarsa cərimə hesablanır"
                         Command="{Binding RequestLeaveCommand}" />
@@ -183,7 +183,7 @@
                              Icon="ArrowLeftBoldBoxOutline">
                 <Button Style="{StaticResource Button.Kiosk.Secondary}"
                         Margin="0,4,0,2"
-                        Content="QAYITDIM"
+                        Content="Qayıtdım"
                         IsEnabled="{Binding CanClaimReturn}"
                         ToolTip="Qayıdış siqnalı — təsdiqi Kamera Operatoru verir"
                         Command="{Binding ClaimReturnCommand}" />
@@ -194,7 +194,7 @@
                              Icon="Logout">
                 <Button Style="{StaticResource Button.Kiosk.Ghost}"
                         Margin="0,4,0,2"
-                        Content="BİTİR"
+                        Content="Bitir"
                         IsEnabled="{Binding CanEndShift}"
                         Command="{Binding EndShiftCommand}" />
             </bento:BentoCard>
@@ -303,7 +303,7 @@
                              Title="Yenilə"
                              Icon="Refresh">
                 <Button Style="{StaticResource Button.Kiosk.Ghost}"
-                        Content="YENİLƏ"
+                        Content="Yenilə"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                         ToolTip="Vəziyyəti serverdən yenidən oxu (kamera operatoru təsdiqləyibsə burada görünəcək)"
                         Command="{Binding RefreshCommand}" />

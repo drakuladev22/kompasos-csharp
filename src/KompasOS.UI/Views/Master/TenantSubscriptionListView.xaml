@@ -149,7 +149,7 @@
                                Style="{StaticResource Text.SectionLabel}"
                                Foreground="{DynamicResource Text.Secondary}"
                                Margin="0,0,0,8" />
-                    <Button Content="AKTIVLƏŞDIR"
+                    <Button Content="Aktivləşdir"
                             Style="{StaticResource Button.Primary}"
                             Command="{Binding ActivateCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
@@ -158,19 +158,19 @@
                     <!-- #9/#34/#46: bu düymələr artıq TARİXİ dəyişir. Əvvəl «GRACE UZAT»
                          yalnız statusu çevirirdi, müddət isə toxunulmadan qalırdı —
                          yəni ödəyən müştərinin lisenziyası uzanmırdı. -->
-                    <Button Content="ÖDƏNİŞ QƏBUL — 30 GÜN UZAT"
+                    <Button Content="Ödəniş qəbul — 30 gün uzat"
                             Style="{StaticResource Button.Primary}"
                             Command="{Binding RenewCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                             Margin="0,0,0,8"
                             Height="{StaticResource TouchTarget.Min}" />
-                    <Button Content="GRACE UZAT (7 GÜN)"
+                    <Button Content="Grace uzat (7 gün)"
                             Style="{StaticResource MaterialDesignOutlinedButton}"
                             Command="{Binding ExtendGraceCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                             Margin="0,0,0,8"
                             Height="{StaticResource TouchTarget.Min}" />
-                    <Button Content="DEAKTIVLƏŞDIR / BLOKLA"
+                    <Button Content="Deaktivləşdir / blokla"
                             Foreground="White"
                             Background="#B71C1C"
                             BorderBrush="#B71C1C"
@@ -205,7 +205,7 @@
                              Style="{StaticResource MaterialDesignOutlinedTextBox}"
                              FontFamily="{StaticResource Font.Mono}"
                              Margin="0,0,0,8" />
-                    <Button Content="ABUNƏ YARAT"
+                    <Button Content="Abunə yarat"
                             Style="{StaticResource MaterialDesignOutlinedButton}"
                             Command="{Binding CreateSubscriptionCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
@@ -227,13 +227,13 @@
                              FontFamily="{StaticResource Font.Mono}"
                              IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                              Margin="0,0,0,8" />
-                    <Button Content="ÜNVANI QEYD ET"
+                    <Button Content="Ünvanı qeyd et"
                             Style="{StaticResource MaterialDesignOutlinedButton}"
                             Command="{Binding RegisterEndpointCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
                             Margin="0,0,0,8"
                             Height="{StaticResource TouchTarget.Min}" />
-                    <Button Content="ÇATDIRILMA TARİXÇƏSİ"
+                    <Button Content="Çatdırılma tarixçəsi"
                             Style="{StaticResource Button.Ghost}"
                             Command="{Binding ShowDeliveriesCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"

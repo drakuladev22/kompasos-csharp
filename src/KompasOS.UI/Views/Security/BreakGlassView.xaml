@@ -30,7 +30,7 @@
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding DurationMinutes, UpdateSourceTrigger=PropertyChanged}" />
 
-                <Button Content="TƏSDİQLƏ" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                <Button Content="Təsdiqlə" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                         Command="{Binding ApproveCommand}"
                         ToolTip="Fövqəladə girişi açır — vaxt təsdiq anından başlayır" />
 
@@ -41,14 +41,14 @@
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding DecisionReason, UpdateSourceTrigger=PropertyChanged}" />
 
-                <Button Content="RƏDD ET" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Rədd et" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding RejectCommand}" />
 
-                <Button Content="LƏĞV ET" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Ləğv et" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding RevokeCommand}"
                         ToolTip="Aktiv səlahiyyəti vaxtından əvvəl dayandırır" />
 
-                <Button Content="BAĞLANMIŞLARI GÖSTƏR" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Bağlanmışları göstər" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding ToggleClosedCommand}" />
 
                 <Button Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"

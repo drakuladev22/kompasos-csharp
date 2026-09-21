@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Exceptions.ExceptionInboxView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Exceptions.ExceptionInboxView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -52,11 +52,11 @@
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding ReviewNote, UpdateSourceTrigger=PropertyChanged}" />
 
-                <Button Content="BAXILDI" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
+                <Button Content="Baxıldı" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
                         Command="{Binding MarkReviewedCommand}"
                         ToolTip="Real haldır — araşdırıldı" />
 
-                <Button Content="YANLIŞ HƏYƏCAN" Style="{StaticResource Button.Ghost}" Margin="0,0,8,0"
+                <Button Content="Yanlış həyəcan" Style="{StaticResource Button.Ghost}" Margin="0,0,8,0"
                         Command="{Binding DismissCommand}" />
 
                 <Button Style="{StaticResource Button.Ghost}"

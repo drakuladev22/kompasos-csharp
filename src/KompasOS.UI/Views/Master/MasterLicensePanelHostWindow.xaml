@@ -114,7 +114,7 @@
                                     Padding="24,0">
                                 <StackPanel Orientation="Horizontal">
                                     <materialDesign:PackIcon Kind="AlertOctagram" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <TextBlock Text="KİLL-SWITCH ƏMR PƏNCƏRƏSİNİ AÇ" FontWeight="Bold" />
+                                    <TextBlock Text="Kill-switch əmr pəncərəsini aç" FontWeight="Bold" />
                                 </StackPanel>
                             </Button>
                         </StackPanel>

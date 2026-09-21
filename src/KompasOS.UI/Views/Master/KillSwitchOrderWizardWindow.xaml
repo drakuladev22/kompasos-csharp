@@ -187,7 +187,7 @@
                         Padding="20,0">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="AlertOctagram" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBlock Text="KİLL-SWITCH ƏMR VER" FontWeight="Bold" />
+                        <TextBlock Text="Kill-switch əmr ver" FontWeight="Bold" />
                     </StackPanel>
                     <Button.Visibility>
                         <!-- `EqualsIntConverter` adlı resurs HEÇ VAXT təyin olunmamışdı —

@@ -37,7 +37,7 @@
                           SelectedItem="{Binding SelectedEmployee}"
                           DisplayMemberPath="FullName" />
 
-                <Button Content="CHECKLIST BAŞLAT" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                <Button Content="Checklist başlat" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                         Command="{Binding CreateCommand}" />
 
                 <!--
@@ -52,7 +52,7 @@
                            Foreground="{DynamicResource State.Danger}"
                            Visibility="{Binding CandidateLoadError, Converter={StaticResource StringNotEmptyToVisibility}}" />
 
-                <Button Content="BƏNDLƏRİ AÇ" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Bəndləri aç" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding LoadItemsCommand}" />
 
                 <!-- «KEÇDİ» üçün istəyə bağlı, «KEÇMƏDİ» üçün MƏCBURİ (bax `MinFailureReasonLength`). -->
@@ -61,17 +61,17 @@
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding ItemNote, UpdateSourceTrigger=PropertyChanged}" />
 
-                <Button Content="KEÇDİ" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Keçdi" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding MarkPassedCommand}" />
 
-                <Button Content="KEÇMƏDİ" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Keçmədi" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding MarkFailedCommand}" />
 
-                <Button Content="TAMAMLA" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Tamamla" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding CompleteCommand}"
                         ToolTip="Bloklayıcı bəndlər həll olunmayıbsa rədd edilir" />
 
-                <Button Content="TAMAMLANMIŞLARI GÖSTƏR" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Tamamlanmışları göstər" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding ToggleCompletedCommand}" />
 
                 <Button Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"

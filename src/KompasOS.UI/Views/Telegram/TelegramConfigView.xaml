@@ -100,7 +100,7 @@
                         Padding="20,0">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="ContentSave" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBlock Text="YADDA SAXLA" FontWeight="SemiBold" />
+                        <TextBlock Text="Yadda saxla" FontWeight="SemiBold" />
                     </StackPanel>
                 </Button>
                 <haulix:StatusBadge Kind="Aktiv"

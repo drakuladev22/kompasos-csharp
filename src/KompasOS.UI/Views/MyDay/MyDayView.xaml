@@ -34,7 +34,7 @@
                     ToolTip="Nahar və ya çay fasiləsi — PIN ilə təsdiqlənir">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="CoffeeOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBlock Text="FASİLƏYƏ ÇIX" />
+                    <TextBlock Text="Fasiləyə çıx" />
                 </StackPanel>
             </Button>
 
@@ -44,7 +44,7 @@
                     ToolTip="Qayıdışınız kamera operatorunun təsdiq növbəsinə düşür">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="ArrowLeftBoldOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBlock Text="FASİLƏDƏN QAYIT" />
+                    <TextBlock Text="Fasilədən qayıt" />
                 </StackPanel>
             </Button>
 
@@ -52,7 +52,7 @@
                     Command="{Binding LoadCommand}">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBlock Text="YENİLƏ" />
+                    <TextBlock Text="Yenilə" />
                 </StackPanel>
             </Button>
         </WrapPanel>

@@ -167,7 +167,7 @@
                             IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}">
                         <StackPanel Orientation="Horizontal">
                             <materialDesign:PackIcon Kind="Play" VerticalAlignment="Center" Margin="0,0,6,0" />
-                            <TextBlock Text="İCRA ET" FontWeight="Bold" />
+                            <TextBlock Text="İcra et" FontWeight="Bold" />
                         </StackPanel>
                     </Button>
                 </Grid>

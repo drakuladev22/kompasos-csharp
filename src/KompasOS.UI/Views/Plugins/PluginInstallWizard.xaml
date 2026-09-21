@@ -352,7 +352,7 @@
                         Visibility="{Binding IsStep2, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="Download" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBlock Text="QURAŞDIR" FontWeight="Bold" />
+                        <TextBlock Text="Quraşdır" FontWeight="Bold" />
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource Button.Primary}"

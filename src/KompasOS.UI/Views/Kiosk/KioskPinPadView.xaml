@@ -71,7 +71,7 @@
                     ToolTip="Minimum rəqəm sayına çatmayana qədər deaktivdir">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="Check" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBlock Text="TƏSDİQ" FontWeight="SemiBold" />
+                    <TextBlock Text="Təsdiq" FontWeight="SemiBold" />
                 </StackPanel>
             </Button>
 

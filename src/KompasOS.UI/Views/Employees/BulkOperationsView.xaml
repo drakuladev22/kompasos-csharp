@@ -60,13 +60,13 @@
                           SelectedItem="{Binding TargetRole}"
                           Visibility="{Binding IsRoleChange, Converter={StaticResource BoolToVisibility}}" />
 
-                <Button Content="HAMISINI SEÇ" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Hamısını seç" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding SelectAllCommand}" />
 
-                <Button Content="SEÇİMİ TƏMİZLƏ" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Seçimi təmizlə" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding ClearSelectionCommand}" />
 
-                <Button Content="İCRA ET" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                <Button Content="İcra et" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                         Command="{Binding ExecuteCommand}"
                         ToolTip="Hər sətir ayrıca yoxlanılır — qismən uğur mümkündür" />
 

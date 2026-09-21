@@ -84,7 +84,7 @@
                             Padding="20,0">
                         <StackPanel Orientation="Horizontal">
                             <materialDesign:PackIcon Kind="Broadcast" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBlock Text="ƏMR VER" FontWeight="SemiBold" />
+                            <TextBlock Text="Əmr ver" FontWeight="SemiBold" />
                         </StackPanel>
                     </Button>
                 </Grid>

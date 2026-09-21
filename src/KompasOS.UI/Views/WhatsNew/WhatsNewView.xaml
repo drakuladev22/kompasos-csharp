@@ -37,10 +37,10 @@
                              Style="{StaticResource MaterialDesignOutlinedTextBox}"
                              Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" />
 
-                    <Button Content="NƏŞR ET" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                    <Button Content="Nəşr et" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                             Command="{Binding PublishCommand}" />
 
-                    <Button Content="ARXİVLƏŞDİR" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                    <Button Content="Arxivləşdir" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                             Command="{Binding DeactivateCommand}"
                             ToolTip="Seçilmiş qeydi gizlədir — sətir silinmir" />
 

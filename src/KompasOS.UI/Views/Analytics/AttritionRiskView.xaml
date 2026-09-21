@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Analytics.AttritionRiskView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Analytics.AttritionRiskView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -40,7 +40,7 @@
                              UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                              Background="{DynamicResource Bg.Card}" Margin="0,0,0,12">
             <WrapPanel>
-                <Button Content="YENİDƏN HESABLA" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
+                <Button Content="Yenidən hesabla" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
                         Command="{Binding RecalculateCommand}"
                         ToolTip="Bütün işçilər üçün risk balını yenidən hesablayır və yeni yüksək risklər üçün bildiriş göndərir" />
 

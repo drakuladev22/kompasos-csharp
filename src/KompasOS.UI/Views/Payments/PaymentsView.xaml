@@ -1,4 +1,4 @@
-<UserControl x:Class="KompasOS.UI.Views.Payments.PaymentsView"
+﻿<UserControl x:Class="KompasOS.UI.Views.Payments.PaymentsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -31,7 +31,7 @@
                          Foreground="{DynamicResource Text.Primary}" FontWeight="SemiBold" />
                 </TextBlock>
 
-                <Button Content="XATIRLATMALARI İNDİ GÖNDƏR" Style="{StaticResource Button.Primary}"
+                <Button Content="Xatırlatmaları indi göndər" Style="{StaticResource Button.Primary}"
                         Margin="0,0,8,8"
                         Command="{Binding RunRemindersCommand}"
                         ToolTip="Eyni mərhələ iki dəfə göndərilmir — jurnal bloklayır" />
@@ -138,7 +138,7 @@
                                   Foreground="{DynamicResource Text.Primary}"
                                   Margin="0,0,0,12" />
 
-                        <Button Content="AYARI YADDA SAXLA" Style="{StaticResource Button.Primary}"
+                        <Button Content="Ayarı yadda saxla" Style="{StaticResource Button.Primary}"
                                 Command="{Binding SaveSmtpCommand}" Margin="0,0,0,16" />
 
                         <TextBox materialDesign:HintAssist.Hint="Test üçün alıcı ünvan"
@@ -146,7 +146,7 @@
                                  Text="{Binding TestAddress, UpdateSourceTrigger=PropertyChanged}"
                                  Margin="0,0,0,10" />
 
-                        <Button Content="TEST MƏKTUBU GÖNDƏR" Style="{StaticResource Button.Ghost}"
+                        <Button Content="Test məktubu göndər" Style="{StaticResource Button.Ghost}"
                                 Command="{Binding SendTestCommand}" Margin="0,0,0,12" />
 
                         <TextBlock Text="{Binding SmtpStatusMessage}"

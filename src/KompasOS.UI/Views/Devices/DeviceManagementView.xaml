@@ -57,7 +57,7 @@
                           SelectedItem="{Binding SelectedStore}"
                           DisplayMemberPath="Name" />
 
-                <Button Content="TƏSDİQLƏ" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                <Button Content="Təsdiqlə" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                         Command="{Binding ApproveCommand}"
                         ToolTip="Seçilmiş «Gözləyir» cihazını seçilmiş filiala bağlayır" />
 
@@ -66,13 +66,13 @@
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding BlockReason, UpdateSourceTrigger=PropertyChanged}" />
 
-                <Button Content="BLOKLA" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Blokla" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding BlockCommand}" />
 
-                <Button Content="BƏRPA ET" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Bərpa et" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding ReactivateCommand}" />
 
-                <Button Content="APARAT İZİNİ QƏBUL ET" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                <Button Content="Aparat izini qəbul et" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding AcceptFingerprintCommand}"
                         ToolTip="Cihazın aparatı dəyişib — yeni izi əsas iz kimi qəbul edir" />
 
