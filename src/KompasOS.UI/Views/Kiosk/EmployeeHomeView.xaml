@@ -396,9 +396,13 @@
                         <TextBlock Text="Fasiləyə çıx" FontWeight="SemiBold" />
                     </StackPanel>
                 </Button>
+                <!-- Şəxsi kabinetdə GİZLİDİR: sistemdən çıxış yan menyunun altındadır.
+                     Kiosk terminalında isə yan menyu yoxdur və bu, PIN ekranına
+                     qayıtmağın yeganə yoludur. -->
                 <Button Command="{Binding LogoutCommand}"
                         Style="{StaticResource Button.Primary}"
-                        Height="48" MinWidth="180">
+                        Height="48" MinWidth="180"
+                        Visibility="{Binding ShowLogoutInFooter, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="LogoutVariant" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <TextBlock Text="Çıxış" FontWeight="SemiBold" />

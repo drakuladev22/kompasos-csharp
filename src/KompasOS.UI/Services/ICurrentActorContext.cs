@@ -18,6 +18,32 @@ public interface ICurrentActorContext
     StoreScope CurrentStoreScope { get; }
 
     /// <summary>
+    /// Daxil olmuş işçinin GÖRÜNƏN adı — başlıqdakı avatar blokunun birinci sətri.
+    ///
+    /// <para>
+    /// <b>Niyə burada saxlanılır.</b> Ad login cavabında (<c>PasswordLoginResult.FullName</c>)
+    /// ARTIQ gəlir. Shell isə onu ayrıca <c>employees</c> sorğusu ilə oxuyurdu və başlıq
+    /// həmin sorğu qayıdana qədər boş qalırdı. Ölçüldü (2026-09-22, canlı baza): tək sorğu
+    /// <b>297 ms</b>, login anındakı yüklə paralel 12 sorğuda ən gec <b>2.5 s</b>, ilk
+    /// bağlantı isə <b>3 s</b>. İstifadəçi bunu «adım görünmür, bölmə dəyişəndə düzəlir»
+    /// kimi görürdü — əslində düzəldən bölmə dəyişməsi yox, KEÇƏN VAXT idi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə <c>SetAuthenticatedActor</c>-a parametr kimi əlavə edilmədi:</b> həmin imza
+    /// onlarla test qoşqusunda implementasiya olunub; parametr əlavə etmək onların hamısını
+    /// sındırardı və qazanc yalnız bir sətir mətndir. Defolt implementasiya isə heç nə
+    /// saxlamır — qoşqular olduğu kimi qalır, həqiqi kontekst isə saxlayır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Şəkil buraya qoyulmur:</b> o, <c>employees</c> sətrindədir və login cavabında yoxdur.
+    /// Şəkil gec gəlsə avatar hərflərlə qalır — ad isə DƏRHAL görünür.
+    /// </para>
+    /// </summary>
+    string ActorDisplayName { get => string.Empty; set { } }
+
+    /// <summary>
     /// Login uğurlu olanadək <c>false</c>. UI navigasiya guard-ı və menu building
     /// yalnız buna görə qərar verir — dev bootstrap rolu (Root placeholder) menu açmasın.
     /// </summary>
@@ -303,6 +329,13 @@ public sealed class CurrentActorContext : ICurrentActorContext
         AuthChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>
+    /// Bax <see cref="ICurrentActorContext.ActorDisplayName"/>. Kilid ALTINDA deyil:
+    /// tək sətir istinadının yazılışı onsuz da atomikdir və başlıq üçün «bir an köhnə»
+    /// dəyər zərərsizdir — icazə və ya scope deyil, yalnız görünən mətndir.
+    /// </summary>
+    public string ActorDisplayName { get; set; } = string.Empty;
+
     public void SetAuthenticatedActor(Guid actorId, SystemRole role, TenantScope scope, StoreScope storeScope)
     {
         if (actorId == Guid.Empty) throw new ArgumentException("Actor ID boş ola bilməz.", nameof(actorId));
@@ -352,6 +385,10 @@ public sealed class CurrentActorContext : ICurrentActorContext
 
             // Şirkət seçimi də həssas sessiya vəziyyətidir — çıxışda təmizlənir.
             _actingTenantId = null;
+
+            // Ad da təmizlənir: qalsaydı, növbəti istifadəçi giriş edənə qədər
+            // başlıqda ƏVVƏLKİNİN adı görünərdi.
+            ActorDisplayName = string.Empty;
         }
 
         // MÜTLƏQ təmizlənir: qalsaydı, növbəti istifadəçi (və ya login ekranındakı

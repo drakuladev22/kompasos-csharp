@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -322,6 +323,12 @@ public partial class ShellViewModel : ObservableObject
             ActorPhoto = null;
             return;
         }
+
+        // ADI DƏRHAL GÖSTƏR. Login cavabı onu artıq gətirib və kontekstdə saxlayıb, yəni
+        // burada gözləmək üçün heç bir səbəb yoxdur. Aşağıdakı sorğu yalnız ŞƏKLİ (və
+        // lazım gəlsə adın dəqiqləşdirilməsini) gətirir.
+        if (!string.IsNullOrWhiteSpace(_actor.ActorDisplayName))
+            ActorDisplayName = _actor.ActorDisplayName;
 
         if (_employees is null) return;
 
@@ -779,13 +786,41 @@ public partial class ShellViewModel : ObservableObject
     /// proqramın içində saxlamaq üçün səbəb deyil.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// Serverdə ləğvin gözlənmə həddi.
+    ///
+    /// <para>
+    /// <b>Niyə hədd var:</b> <c>EndAsync</c> şəbəkə çağırışıdır və onun öz taymautu
+    /// YOXDUR. Hədsiz gözləsək, pooler doluduqda və ya bağlantı asıldıqda <c>finally</c>
+    /// heç vaxt işləməzdi — istifadəçi «Çıxış»ı basar, ekran isə olduğu kimi qalardı.
+    /// Bu, sahibin bildirdiyi simptomun məhz özüdür.
+    /// </para>
+    ///
+    /// <para>
+    /// 5 saniyə: uğurlu ləğv bu bazada saniyənin altındadır. Hədd aşılsa sətir server
+    /// tərəfdə öz müddəti ilə onsuz da sönür — yerli çıxışı ona görə gecikdirmirik.
+    /// </para>
+    /// </summary>
+    private static readonly TimeSpan SignOutRevokeTimeout = TimeSpan.FromSeconds(5);
+
     [RelayCommand]
     private async Task SignOutAsync()
     {
         try
         {
             if (_sessions is not null)
-                await _sessions.EndAsync(SessionEndReason.UserSignOut).ConfigureAwait(true);
+            {
+                using var cts = new CancellationTokenSource(SignOutRevokeTimeout);
+                await _sessions.EndAsync(SessionEndReason.UserSignOut, cts.Token).ConfigureAwait(true);
+            }
+        }
+        catch (Exception)
+        {
+            // ÇIXIŞ ÇÖKMƏMƏLİDİR. Hədd aşıla (`OperationCanceledException`) və ya ləğv
+            // çağırışı öz istisnasını ata bilər. Əvvəl heç biri tutulmurdu: `finally`
+            // işləyirdi, lakin istisna əmrdən KƏNARA çıxırdı — yəni istifadəçi çıxış
+            // edir və eyni anda xəta dialoqu alırdı. Səbəb onsuz da
+            // `SessionLifecycleService`-də jurnala yazılır (`SESSION_REVOKE_FAILED`).
         }
         finally
         {

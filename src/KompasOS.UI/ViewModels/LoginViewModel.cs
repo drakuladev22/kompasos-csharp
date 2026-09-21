@@ -409,6 +409,13 @@ public partial class LoginViewModel : ObservableObject
         // (Bu sıra səhvi məhz `LoginOverrideLoadingTests` tərəfindən tutuldu.)
         _actor.SetOverrides(overrides.Granted, overrides.Denied);
         _actor.SetEffectivePermissions(effective);
+
+        // AD DA ƏVVƏLCƏDƏN — eyni sıra səbəbi ilə. `SetAuthenticatedActor` `AuthChanged`
+        // atəşləyir və başlıq MƏHZ O AN qurulur; adı sonra yazsaydıq başlıq boş qalar,
+        // yalnız növbəti yenilənmədə dolardı. Ad login cavabındadır, yəni əlavə sorğu
+        // YOXDUR — bax `ICurrentActorContext.ActorDisplayName` (ölçülmüş gecikmə: 0.3–2.5 s).
+        _actor.ActorDisplayName = r.FullName ?? string.Empty;
+
         _actor.SetAuthenticatedActor(empId, r.Role, tenantScope, storeScope);
 
         if (!overrides.IsEmpty)

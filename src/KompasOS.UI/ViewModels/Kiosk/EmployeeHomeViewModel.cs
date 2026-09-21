@@ -137,6 +137,21 @@ public partial class EmployeeHomeViewModel : ObservableObject
     /// </summary>
     [ObservableProperty] private bool _showBreakInFooter = true;
 
+    /// <summary>
+    /// Kart altlığındakı «Çıxış» düyməsi görünsünmü.
+    ///
+    /// <para>
+    /// <b>Kiosk terminalında <c>true</c>:</b> orada yan menyu YOXDUR, yəni bu düymə
+    /// PIN ekranına qayıtmağın yeganə yoludur.
+    /// <b>Şəxsi kabinetdə <c>false</c>:</b> sistemdən çıxış yan menyunun altındadır və
+    /// orada işləyir. İki ayrı çıxış düyməsi iki ayrı koddan keçirdi — biri
+    /// <see cref="LogoutRequested"/> hadisəsinə, digəri <c>ShellViewModel</c>-in öz
+    /// koduna. Sahibin qərarı (2026-09-22): kabinetdəki düymə silinsin, çıxış
+    /// naviqasiyada qalsın.
+    /// </para>
+    /// </summary>
+    [ObservableProperty] private bool _showLogoutInFooter = true;
+
     public event EventHandler? BreakRequested;
     /// <summary>Çıxış — SessionEnd event, PinPad-a qayıt.</summary>
     public event EventHandler? LogoutRequested;

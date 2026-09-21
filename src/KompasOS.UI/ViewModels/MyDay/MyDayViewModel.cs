@@ -91,7 +91,9 @@ public partial class MyDayViewModel : ObservableObject
         // `BreakRequested`, `LogoutRequested`, `Actions`+`Context`, `ReloadRequested`.
         // Bu ekran yalnız BİRİNCİSİNİ qurmuşdu. Nəticədə:
         //
-        //   • «Çıxış» düyməsi hadisə atırdı, ONU TUTAN YOX İDİ → tam sükut;
+        //   • «Çıxış» düyməsi hadisə atırdı, ONU TUTAN YOX İDİ → tam sükut. (Abunəlik
+        //     sonradan quruldu, lakin o da işləmirdi — bax aşağıdakı
+        //     `ShowLogoutInFooter` şərhi. 2026-09-22-də düymənin ÖZÜ götürüldü);
         //   • «Köçürmə istə», xal, məzuniyyət sorğusu, açıq növbə — bütün kart əmrləri
         //     `RunActionAsync`-in birinci qapısına çırpılırdı: «Bu terminal əməliyyatlar
         //     üçün konfiqurasiya olunmayıb». Halbuki konfiqurasiya deyil, BAĞLANTI
@@ -104,8 +106,13 @@ public partial class MyDayViewModel : ObservableObject
         // zolağındadır və ikisi yanaşı görünürdü.
         Home.ShowBreakInFooter = false;
 
+        // «Çıxış» da BURADA gizlədilir (sahibin qərarı, 2026-09-22): sistemdən çıxış
+        // yan menyunun altındadır və orada işləyir. Bu ekrandakı nüsxə AYRI koddan
+        // keçirdi və heç nə etmirdi — səbəbi `LogoutRequested` abunəliyinin altında
+        // yazılıb. İki çıxış yolunu saxlayıb birini düzəltmək əvəzinə biri silinir.
+        Home.ShowLogoutInFooter = false;
+
         Home.BreakRequested += (_, _) => _ = StartBreakAsync();
-        Home.LogoutRequested += (_, _) => _ = LogoutAsync();
     }
 
     [RelayCommand]
@@ -171,50 +178,19 @@ public partial class MyDayViewModel : ObservableObject
     [RelayCommand]
     public async Task EndBreakAsync() => await RunBreakStepAsync(isStart: false).ConfigureAwait(true);
 
-    /// <summary>
-    /// «Çıxış» — sessiyanı bağlayır.
-    ///
-    /// <para>
-    /// <b>Nə sınmışdı:</b> kart <see cref="EmployeeHomeViewModel.LogoutRequested"/>
-    /// hadisəsini atırdı, bu ekranda isə ona ABUNƏ OLAN YOX İDİ (kiosk qabığında vardı).
-    /// Düymə basılırdı, heç nə olmurdu — nə mesaj, nə jurnal sətri.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>Niyə yalnız <c>EndAsync</c>, özü <c>SignOut</c> etmir:</b> proqramda çıxışın
-    /// TƏK yolu var — <c>ISessionLifecycle.SessionEnded</c> hadisəsi (bax <c>App.xaml.cs</c>),
-    /// o da aktoru təmizləyir, giriş ekranına keçir və istifadəçiyə səbəbi göstərir.
-    /// Burada ikinci nüsxə yazsaydıq, hərəkətsizlik çıxışı ilə əl ilə çıxış iki fərqli
-    /// yoldan gedərdi və biri gec-tez digərindən geri qalardı.
-    /// </para>
-    /// </summary>
-    [RelayCommand]
-    public async Task LogoutAsync()
-    {
-        var sessions = _sp.GetService<ISessionLifecycle>();
-        if (sessions is null)
-        {
-            // Sessiya servisi yoxdursa (test qoşqusu) çıxış YENƏ baş verməlidir:
-            // paylaşılan kompüterdə hesabı açıq qoymaq ən pis nəticədir.
-            _actor.SignOut();
-            _sp.GetService<INavigationService>()?.NavigateTo("login");
-            return;
-        }
-
-        try
-        {
-            IsBusy = true;
-            await sessions.EndAsync(SessionEndReason.UserSignOut).ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            // Sessiya nizamlı bağlanmasa belə istifadəçi çıxarılır.
-            _log.LogWarning(ex, "MYDAY_LOGOUT_FAILED emp={Emp}", _actor.ActorId);
-            _actor.SignOut();
-            _sp.GetService<INavigationService>()?.NavigateTo("login");
-        }
-        finally { IsBusy = false; }
-    }
+    // ÇIXIŞ BU EKRANDA YOXDUR — sahibin qərarı (2026-09-22).
+    //
+    // Burada `LogoutAsync` vardı: `ISessionLifecycle.EndAsync`-i çağırıb qalanını
+    // `SessionEnded` hadisəsinə etibar edirdi. Hadisə isə YALNIZ taymaut və uzaqdan
+    // ləğv yollarında atılır (`EndAndNotifyAsync`), `UserSignOut`-da YOX — yəni düymə
+    // serverdəki sessiyanı ləğv edir, istifadəçini isə ekranda saxlayırdı. Jurnalda
+    // `SESSION_REVOKED reason=UserSignOut` görünür, ardınca `SESSION_ENDED` yoxdur.
+    //
+    // Düymə silindi (`Home.ShowLogoutInFooter = false`) və bu kod ONUNLA BİRLİKDƏ
+    // götürüldü: çatılmayan çıxış yolunu saxlamaq növbəti oxuyanı «çıxış iki yerdədir»
+    // deyə yanıldardı. Sistemdən çıxışın yeganə yolu yan menyudakı düymədir
+    // (`ShellViewModel.SignOutAsync`) — o, `EndAsync`-dən SONRA aktoru özü təmizləyir
+    // və login ekranına keçir, yəni hadisədən asılı deyil.
 
     private async Task RunBreakStepAsync(bool isStart)
     {

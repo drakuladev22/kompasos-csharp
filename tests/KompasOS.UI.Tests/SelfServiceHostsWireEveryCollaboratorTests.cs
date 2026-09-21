@@ -38,13 +38,29 @@ public class SelfServiceHostsWireEveryCollaboratorTests
     /// Kart modelini işlədən hər ekran bunların HAMISINI qurmalıdır.
     /// Hər sətir bir «sükutla ölü düymə» sinfidir.
     /// </summary>
-    private static readonly (string Fragment, string Why)[] Required =
+    /// <remarks>
+    /// <b><c>UnlessHidden</c> — yeganə qanuni imtina yolu.</b> Bağlantını sadəcə YAZMAMAQ
+    /// qadağandır; lakin həmin əmri doğuran DÜYMƏ o ekranda ümumiyyətlə göstərilmirsə,
+    /// bağlantı da lazım deyil. Onda host bunu AÇIQ bildirməlidir (<c>Show… = false</c>) —
+    /// yəni «unudulub» ilə «qəsdən yoxdur» mətndə fərqlənir.
+    /// <c>null</c> = imtina yolu YOXDUR.
+    /// </remarks>
+    private static readonly (string Fragment, string Why, string? UnlessHidden)[] Required =
     {
-        (".Actions =",          "kart əmrləri («Köçürmə istə», «Məzuniyyət istə») işləməz"),
-        (".Context =",          "əmrlər tenant/mağaza kimliyini tapmaz"),
-        (".ReloadRequested =",  "əməliyyatdan sonra kartlar köhnə qalar"),
-        ("BreakRequested +=",   "«Fasiləyə çıx» düyməsi heç nə etməz"),
-        ("LogoutRequested +=",  "«Çıxış» düyməsi heç nə etməz — tam sükut"),
+        (".Actions =",          "kart əmrləri («Köçürmə istə», «Məzuniyyət istə») işləməz", null),
+        (".Context =",          "əmrlər tenant/mağaza kimliyini tapmaz", null),
+        (".ReloadRequested =",  "əməliyyatdan sonra kartlar köhnə qalar", null),
+
+        // «Fasiləyə çıx»-ın imtina yolu YOXDUR: Şəxsi kabinet altlıqdakı nüsxəni gizlədir
+        // (`ShowBreakInFooter = false`), lakin ekranın ÖZ yuxarı zolağında eyni əmr qalır —
+        // yəni bağlantı orada da zəruridir.
+        ("BreakRequested +=",   "«Fasiləyə çıx» düyməsi heç nə etməz", null),
+
+        // «Çıxış» Şəxsi kabinetdə TAMAMİLƏ götürülüb (2026-09-22, sahibin qərarı): sistemdən
+        // çıxış yan menyudadır. Kioskda isə yan menyu yoxdur, ona görə orada həm düymə,
+        // həm bağlantı qalır — qapı məhz bu fərqi qoruyur.
+        ("LogoutRequested +=",  "«Çıxış» düyməsi heç nə etməz — tam sükut",
+                                "ShowLogoutInFooter = false"),
     };
 
     /// <summary>
@@ -79,10 +95,17 @@ public class SelfServiceHostsWireEveryCollaboratorTests
 
         foreach (var (path, text) in hosts)
         {
-            foreach (var (fragment, why) in Required)
+            foreach (var (fragment, why, unlessHidden) in Required)
             {
                 if (text.Contains(fragment, StringComparison.Ordinal)) continue;
-                problems.Add($"{Path.GetFileName(path)} → «{fragment}» yoxdur: {why}.");
+
+                if (unlessHidden is not null && text.Contains(unlessHidden, StringComparison.Ordinal))
+                    continue;   // düymə göstərilmir — bağlantı da lazım deyil
+
+                var escape = unlessHidden is null
+                    ? string.Empty
+                    : $" (və ya düyməni açıq şəkildə gizlədin: «{unlessHidden}»)";
+                problems.Add($"{Path.GetFileName(path)} → «{fragment}» yoxdur: {why}{escape}.");
             }
         }
 
