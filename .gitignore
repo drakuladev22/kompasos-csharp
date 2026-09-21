@@ -141,3 +141,8 @@ extensibility.settings.VisualStudio.json
 # İZLƏNİLİR (ignore edilmir) — yoxsa təlimat repoda qalmazdı.
 src/KompasOS.UI/Assets/models/*.onnx
 **/Assets/models/*.onnx
+
+# Quraşdırıcı/yükləmə arxivləri — repoya DÜŞMÜR.
+# 2026-09-21: `git add -A` `prompt/` altındakı 315 MB-lıq .exe-ni commit-ə saldı və
+# push GitHub-un 100 MB həddinə ilişdi. Bunlar mənbə deyil, yerli yükləmələrdir.
+prompt/*.exe
