@@ -175,6 +175,13 @@ public partial class ShiftMatrixViewModel : ObservableObject
         foreach (var m in modes)
             WorkModes.Add(new WorkModeOption(m.Id, m.Name));
         SelectedWorkMode ??= WorkModes.FirstOrDefault();
+
+        // Boş kataloq DƏRHAL deyilir, düymə basılana qədər gözlənilmir. Əks halda
+        // istifadəçi matrisi görür, xanaya klikləyir, «İŞ GÜNÜ» basır və yalnız
+        // onda səbəbi öyrənir — halbuki ekran açılan anda bilinirdi.
+        if (WorkModes.Count == 0)
+            _log.LogWarning(
+                "WORK_MODES_EMPTY tenant={Tenant} — iş günü təyinatı mümkün deyil.", tenantId);
     }
 
     /// <summary>
@@ -248,9 +255,16 @@ public partial class ShiftMatrixViewModel : ObservableObject
         // redaktə görünməyən xanaya düşərdi.
         SelectedCell = null;
 
+        // Boş iş rejimi kataloqu ekranın YARISINI işlək olmayan edir (istirahət təyin
+        // olunur, iş günü OLUNMUR). Onu sətir sayının arxasında gizlətmirik — istifadəçi
+        // «matris işləmir» nəticəsinə gəlməzdən əvvəl səbəbi görməlidir.
+        var modeWarning = WorkModes.Count == 0
+            ? " · ⚠ İş rejimi kataloqu boşdur — iş günü təyin edilə bilməz."
+            : string.Empty;
+
         StatusMessage = Rows.Count == 0
-            ? "Bu mağazada aktiv işçi yoxdur."
-            : $"{Rows.Count} işçi · {start:dd.MM} – {end:dd.MM}";
+            ? "Bu mağazada aktiv işçi yoxdur." + modeWarning
+            : $"{Rows.Count} işçi · {start:dd.MM} – {end:dd.MM}{modeWarning}";
     }
 
     // ─────────────── naviqasiya ───────────────
@@ -298,6 +312,14 @@ public partial class ShiftMatrixViewModel : ObservableObject
     [RelayCommand]
     private Task AssignWorkAsync() => MutateAsync(async (cell, scope) =>
     {
+        // İki fərqli hal, iki fərqli cavab. Əvvəl ikisi də «Əvvəlcə iş rejimi seçin»
+        // alırdı — kataloq BOŞ olanda bu mesaj mənasız idi, çünki seçiləcək heç nə yox
+        // idi və istifadəçi haraya getməli olduğunu bilmirdi. Canlı bazada ölçüldü:
+        // `work_modes` = 0 sətir, yəni iş günü təyinatı ÜMUMİYYƏTLƏ mümkün deyildi.
+        if (WorkModes.Count == 0)
+            throw new InvalidOperationException(
+                "İş rejimi kataloqu boşdur — «Kataloq İdarəetməsi» ekranından ən azı bir "
+                + "iş rejimi (məs. «Səhər növbəsi 08:00–16:00») yaradın.");
         if (SelectedWorkMode is null)
             throw new InvalidOperationException("Əvvəlcə iş rejimi seçin.");
 

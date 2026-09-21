@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -11,6 +11,7 @@ using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
 using KompasOS.UI.Services;
+using KompasOS.UI.Views.Shared;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.UI.ViewModels.Employees;
@@ -143,7 +144,8 @@ public partial class TransferApprovalViewModel : ObservableObject
                 r,
                 names.TryGetValue(r.EmployeeId, out var n) ? n : "—",
                 StoreName(r.FromStoreId),
-                StoreName(r.ToStoreId)));
+                StoreName(r.ToStoreId),
+                _actor.ActorId));
         }
     }
 
@@ -164,6 +166,181 @@ public partial class TransferApprovalViewModel : ObservableObject
             _log.LogDebug(ex, "TRANSFER_NAME_RESOLVE_FAILED");
         }
         return map;
+    }
+
+    // ─────────────── sorğu yaratma ───────────────
+
+    /// <summary>
+    /// MENECER YOLU ilə köçürmə sorğusu yaradır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı — ekran «məntiqsiz» görünürdü:</b> bu növbənin İÇİNƎ heç nə qoya
+    /// bilən yox idi. <see cref="EmployeeTransferUseCase.SubmitAsync"/> (menecer yolu)
+    /// bütün <c>src/</c> ağacında SIFIR dəfə çağırılırdı — yeganə mənbə kiosk-dakı
+    /// <c>SubmitOwnAsync</c> idi, yəni sorğu YALNIZ işçinin özündən gələ bilərdi.
+    /// Real həyatda köçürməni menecer başladır; nəticədə ekran həmişə «Təsdiq gözləyən
+    /// köçürmə sorğusu yoxdur» yazırdı və təsdiq axını qapalı dövrə deyildi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə «Toplu Əməliyyatlar»dakı filial dəyişikliyi bunu əvəz etmir:</b> o, işçini
+    /// BİRBAŞA köçürür, təsdiq mərhələsi olmadan. İkisi fərqli qərarlardır — biri icra,
+    /// digəri təklifdir — və hər ikisi lazımdır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Mənbə filial işçidən oxunur, soruşulmur:</b> onu istifadəçiyə yazdırsaydıq,
+    /// səhv mənbə ilə yaradılan sorğu <c>StoreScope</c> yoxlamasını yan keçməyə cəhd
+    /// kimi görünərdi. İşçinin filialı təyin edilməyibsə sorğu AÇILMIR və səbəb deyilir.
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    public async Task CreateRequestAsync()
+    {
+        var scope = _actor.CurrentScope;
+        if (scope.IsRoot)
+        {
+            StatusMessage = "Köçürmə sorğusu bir şirkətin sənədidir — Root sessiyasında yaradıla bilmir.";
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            if (Stores.Count == 0) await LoadStoresAsync(scope).ConfigureAwait(true);
+
+            var staff = (await _employees.ListActiveAsync(scope).ConfigureAwait(true))
+                .OrderBy(e => e.FullName, StringComparer.CurrentCulture)
+                .ToList();
+            if (staff.Count == 0)
+            {
+                StatusMessage = "Aktiv işçi yoxdur — köçürmə sorğusu yaradıla bilməz.";
+                return;
+            }
+
+            // Açar sətirdir: `ChoiceInputWindow` ləğv halında `default(TKey)` qaytarır və
+            // `default(Guid)` boş GUID-dir — «ləğv etdim» ilə real seçim qarışardı.
+            var employeeKey = ChoiceInputWindow.Prompt(
+                "Kimi köçürürük?",
+                "İşçini seçin. Mənbə filial işçinin cari filialıdır.",
+                staff.Select(e => (
+                    Key: e.Id.ToString("N"),
+                    Label: $"{e.FullName} — {(e.StoreId is Guid sid ? StoreName(sid) : "filial təyin edilməyib")}"))
+                    .ToList());
+            if (employeeKey is null) return;
+
+            var employee = staff.FirstOrDefault(e => e.Id.ToString("N") == employeeKey);
+            if (employee is null) return;
+
+            if (employee.StoreId is not Guid fromStoreId)
+            {
+                StatusMessage = $"«{employee.FullName}» heç bir filiala bağlı deyil — "
+                    + "əvvəlcə işçi kartından filial təyin edin.";
+                return;
+            }
+
+            var targets = Stores
+                .Where(s => s.Id is Guid id && id != fromStoreId)
+                .Select(s => (Key: s.Id!.Value.ToString("N"), Label: s.Name))
+                .ToList();
+            if (targets.Count == 0)
+            {
+                StatusMessage = "Səlahiyyətiniz daxilində başqa filial yoxdur — "
+                    + "köçürmə hər iki filial üzərində icazə tələb edir.";
+                return;
+            }
+
+            var toKey = ChoiceInputWindow.Prompt(
+                "Hansı filiala?",
+                $"«{employee.FullName}» hazırda «{StoreName(fromStoreId)}» filialındadır. Hədəf filialı seçin.",
+                targets);
+            if (toKey is null) return;
+            if (!Guid.TryParseExact(toKey, "N", out var toStoreId)) return;
+
+            var reason = ReasonInputWindow.Prompt(
+                "Köçürmə səbəbi",
+                $"«{employee.FullName}»: {StoreName(fromStoreId)} → {StoreName(toStoreId)}. "
+                + $"Səbəb (ən azı {EmployeeTransferRequest.MinReasonLength} simvol) — təsdiqçi qərarını buna görə verir.",
+                EmployeeTransferRequest.MinReasonLength,
+                hint: "Səbəb");
+            if (reason is null) return;
+
+            // Qüvvəyə minmə tarixi OPSİONALDIR: «Müddətsiz» qutucuğu burada «tarixsiz»
+            // deməkdir, yəni təsdiq anında dərhal qüvvəyə minir. Gələcək tarix seçilsə
+            // təsdiq həmin günə qədər `NotYetEffective` qaytarır — bu, sorğunu İTİRMİR.
+            var effective = DateInputWindow.Prompt(
+                "Qüvvəyə minmə tarixi",
+                "Köçürmə hansı gündən etibarlı olsun? Tarix veriləməsə təsdiq anında qüvvəyə minir.",
+                fieldLabel: "Qüvvəyə minmə tarixi",
+                initial: null);
+            if (effective is null) return;
+
+            var result = await _transfers.SubmitAsync(
+                _actor.CurrentStoreScope, scope.TenantId, _actor.ActorId, employee.Id,
+                fromStoreId, toStoreId, reason.Trim(), effective.Date).ConfigureAwait(true);
+
+            StatusMessage = result.Outcome == TransferOutcome.Ok
+                ? $"Sorğu yaradıldı: {employee.FullName}, {StoreName(fromStoreId)} → {StoreName(toStoreId)}."
+                : DescribeAz(result.Outcome);
+
+            await ReloadAsync().ConfigureAwait(true);
+        }
+        catch (StoreScopeViolationException)
+        {
+            StatusMessage = "Köçürmənin hər iki filialı üzərində səlahiyyətiniz olmalıdır.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            StatusMessage = "Bu əməliyyat üçün `can_approve_transfer_request` icazəsi tələb olunur.";
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "TRANSFER_SUBMIT_FAILED");
+            StatusMessage = UserFacingError.Describe(ex, "Sorğu yaradılmadı");
+        }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Sorğunu GERİ ÇƎKİR (rədd DEYİL).
+    ///
+    /// <para>
+    /// Fərq vacibdir: rədd təsdiqçinin qərarıdır və səbəb tələb edir; geri çəkmə isə
+    /// sorğunu YARADAN şəxsin öz təklifindən imtinasıdır. Domen qaydası bunu qoruyur —
+    /// <c>WithdrawAsync</c> yalnız <c>RequestedBy</c> ilə aktor eyni olanda işləyir.
+    /// Ona görə düymə də yalnız o sətirlərdə aktivdir: əks halda istifadəçi basıb
+    /// izahsız «İcazəniz yoxdur» alardı.
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    public async Task WithdrawAsync()
+    {
+        if (SelectedRequest is not { } row)
+        {
+            StatusMessage = "Əvvəlcə sorğu seçin.";
+            return;
+        }
+
+        if (!row.IsOwnedByActor)
+        {
+            StatusMessage = "Yalnız sorğunu yaradan şəxs onu geri çəkə bilər — "
+                + "başqasının sorğusu üçün «RƎDD ET» işlədin.";
+            return;
+        }
+
+        var reason = ReasonInputWindow.Prompt(
+            "Sorğunu geri çək",
+            $"«{row.EmployeeName}» köçürmə sorğusu geri çəkilir. Səbəb (istəyə bağlı).",
+            minLength: 1,
+            hint: "Səbəb");
+        if (reason is null) return;
+
+        await DecideAsync(
+            () => _transfers.WithdrawAsync(
+                _actor.CurrentStoreScope, _actor.CurrentScope.TenantId, row.Id, _actor.ActorId,
+                reason.Trim()),
+            okAz: $"{row.EmployeeName} köçürmə sorğusu geri çəkildi.",
+            logKey: "TRANSFER_WITHDRAW_FAILED").ConfigureAwait(true);
     }
 
     // ─────────────── qərarlar ───────────────
@@ -265,9 +442,12 @@ public partial class TransferApprovalViewModel : ObservableObject
 public sealed class TransferRowViewModel
 {
     public TransferRowViewModel(
-        EmployeeTransferRequest request, string employeeName, string fromStoreName, string toStoreName)
+        EmployeeTransferRequest request, string employeeName, string fromStoreName, string toStoreName,
+        Guid actorId)
     {
         Id = request.Id;
+        // «Geri çək» yalnız sorğunu YARADAN şəxs üçün mənalıdır (bax `WithdrawAsync`).
+        IsOwnedByActor = request.RequestedBy == actorId;
         EmployeeName = employeeName;
         FromStoreName = fromStoreName;
         ToStoreName = toStoreName;
@@ -277,6 +457,8 @@ public sealed class TransferRowViewModel
     }
 
     public Guid Id { get; }
+    /// <summary>Sorğunu bu aktor yaradıb — «Geri çək» düyməsinin şərti.</summary>
+    public bool IsOwnedByActor { get; }
     public string EmployeeName { get; }
     public string FromStoreName { get; }
     public string ToStoreName { get; }

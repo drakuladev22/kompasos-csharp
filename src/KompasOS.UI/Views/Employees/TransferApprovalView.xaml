@@ -31,6 +31,19 @@
                           SelectedItem="{Binding SelectedStore}"
                           DisplayMemberPath="Name" />
 
+                <!-- «Yeni sorğu» buradadır, çünki bu ekran əvvəl yalnız GƏLƏN qutu idi:
+                     sorğunu yalnız işçi kiosk-dan aça bilirdi, menecer isə heç cür.
+                     Nəticədə növbə həmişə boş qalır və ekran məntiqsiz görünürdü. -->
+                <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
+                        Command="{Binding CreateRequestCommand}"
+                        ToolTip="İşçi üçün yeni filial köçürmə sorğusu aç">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="PlusCircleOutline"
+                                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="YENİ SORĞU" />
+                    </StackPanel>
+                </Button>
+
                 <Button Content="TƏSDİQLƏ" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                         Command="{Binding ApproveCommand}"
                         ToolTip="Hər iki filial üzərində səlahiyyət tələb olunur" />
@@ -42,6 +55,14 @@
 
                 <Button Content="RƏDD ET" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding RejectCommand}" />
+
+                <!-- Geri çəkmə RƏDD deyil: sorğunu yaradanın öz təklifindən imtinasıdır.
+                     Domen yalnız sorğuçuya icazə verir, ona görə düymə də seçilmiş sətir
+                     bu aktora aid olmayanda bağlıdır. -->
+                <Button Content="GERİ ÇƏK" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                        Command="{Binding WithdrawCommand}"
+                        IsEnabled="{Binding SelectedRequest.IsOwnedByActor, FallbackValue=False}"
+                        ToolTip="Yalnız sizin yaratdığınız sorğu geri çəkilə bilər" />
 
                 <Button Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"
                         Command="{Binding LoadCommand}" ToolTip="Yenilə">

@@ -143,6 +143,10 @@ public class SqlMigrationRunnerTests
                 "014-permission-matrix-reconcile.sql",
                 // İşçi maaşı cədvəli — `employees`-ə FK verir, ona görə baza sxemindən SONRA.
                 "015-employee-compensation.sql",
+                // İş rejimləri + tenant defoltları. `seed_tenant_defaults`-i çağırdığı üçün
+                // baza sxemindən SONRA olmalıdır; 013-dən asılı deyil (o, `system_limits`
+                // yazır, bu isə `work_modes`/`leave_types`/`positions`).
+                "016-seed-operational-catalogs.sql",
             },
             names);
 
