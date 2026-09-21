@@ -147,18 +147,26 @@ public partial class BackupAccessViewModel : ObservableObject
     {
         if (row is null) return;
 
-        var typed = ConfirmRestoreWindow.Prompt(row, RestoreConfirmationPhrase);
-        if (typed is null) return;
-        if (!string.Equals(typed, RestoreConfirmationPhrase, StringComparison.Ordinal))
-        {
-            KompasDialog.Show(
-                $"Təsdiq ifadəsi HƏRFİ-HƏRF «{RestoreConfirmationPhrase}» olmalıdır. Bərpa ləğv edildi.",
-                "Təsdiq uyğun gəlmir", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
         try
         {
+            // TƏSDİQ MODALI TRY-IN İÇİNDƏDİR.
+            //
+            // Əvvəl `Prompt` try-dan ƏVVƏL çağırılırdı. Orada atılan istisna
+            // `AsyncRelayCommand`-in davamında dispatcher-ə çıxır və HEÇ KİM tutmur —
+            // proqram çökür. Məhz belə baş verdi: `ConfirmRestoreWindow` owner-i özünə
+            // təyin edib `ArgumentException` atmışdı və proses ölmüşdü.
+            // Modal istifadəçi qarşısındadır, yəni onun uğursuzluğu da EKRANDA
+            // görünməlidir, prosesi öldürməməlidir.
+            var typed = ConfirmRestoreWindow.Prompt(row, RestoreConfirmationPhrase);
+            if (typed is null) return;
+            if (!string.Equals(typed, RestoreConfirmationPhrase, StringComparison.Ordinal))
+            {
+                KompasDialog.Show(
+                    $"Təsdiq ifadəsi HƏRFİ-HƏRF «{RestoreConfirmationPhrase}» olmalıdır. Bərpa ləğv edildi.",
+                    "Təsdiq uyğun gəlmir", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             IsBusy = true;
             var actor = SynthActor();
             await _backups.RestoreAsync(ScopeTenantId, actor, row.Point.Record, TargetDsn, typed);

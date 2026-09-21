@@ -26,8 +26,19 @@ internal static class ConfirmRestoreWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
             ShowInTaskbar = false,
-            Owner = Application.Current?.MainWindow,
         };
+
+        // ÇÖKMƏ DÜZƏLİŞİ (2026-09-21): burada `Owner = Application.Current?.MainWindow`
+        // yazılırdı və «Bərpa et» düyməsində proqram ÇÖKÜRDÜ:
+        //   System.ArgumentException: Cannot set Owner property to itself
+        // Həmin anda `Application.MainWindow` elə yaradılmaqda olan pəncərənin ÖZÜ idi.
+        // İstisna `AsyncRelayCommand`-in davamında dispatcher-ə çıxırdı, `Restore`-un
+        // try/catch-i isə `Prompt`-u ƏHATƏ ETMİR (o, try-dan əvvəl çağırılır) — nəticədə
+        // tutulmamış qalıb prosesi öldürürdü.
+        //
+        // `WindowOwnerHelper` məhz bunun üçün mövcuddur (self/görünürlük yoxlaması +
+        // owner tapılmayanda ekran mərkəzinə düşmə). Bu fayl onu yan keçmişdi.
+        KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(win);
         win.SetResourceReference(Control.BackgroundProperty, "Bg.Content");
         win.SetResourceReference(Control.ForegroundProperty, "Text.Primary");
 
