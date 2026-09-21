@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -211,7 +211,22 @@ public sealed class ExceptionEngineUseCase
         {
             // Hədd oxuna bilmirsə İCRA DAYANIR. «Oxunmadı, deməli hədsiz» qərarı məhz
             // qorunmaq istədiyimiz halı (inbox-un dolması) yaradardı.
-            await _audit.WriteAsync("exception.run.limits_unavailable", Guid.Empty, scope, ct).ConfigureAwait(false);
+            //
+            // ═══ AKTOR `null`-dur, `Guid.Empty` DEYİL (2026-09-21) ═══
+            //
+            // NƏ SINMIŞDI: buraya `Guid.Empty` ötürülürdü. `audit_logs.actor_id` sütununda
+            // `employees(id)` üzərinə xarici açar var və belə işçi YOXDUR — hər çağırış
+            // `23503 foreign key violation` ilə dayanırdı.
+            //
+            // Nəticə ən pisi idi: audit yazısı İSTİSNA UDMUR (qəsdən), ona görə FK xətası
+            // aşağıdakı `throw`-dan ƏVVƏL yuxarı qalxırdı və ƏSL səbəbi — həddin niyə
+            // oxunmadığını — TAMAMİLƏ gizlədirdi. Jurnalda hər 15 dəqiqədən bir
+            // `EXCEPTION_DETECTION_TENANT_FAILED` + FK izi görünürdü, əsl nasazlıq isə
+            // heç yerdə yazılmırdı.
+            //
+            // Sütun onsuz da NULL qəbul edir və «sistem əməliyyatı, insan aktoru yoxdur»
+            // məhz NULL ilə ifadə olunur (bax `SupabaseAuditLog` başlığı).
+            await _audit.WriteAsync("exception.run.limits_unavailable", null, scope, ct).ConfigureAwait(false);
             throw;
         }
 
