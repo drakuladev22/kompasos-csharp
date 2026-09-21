@@ -123,13 +123,10 @@ public partial class MyDayViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            // Ad `ICurrentActorContext`-də YOXDUR (o, yalnız kimlik + scope saxlayır) —
-            // vəzifə adı ilə kifayətlənirik, kartlar onsuz da işçiyə aiddir.
-            Home.EmployeeName = RoleDisplayName.For(_actor.ActorRole);
-            Home.PositionName = RoleDisplayName.For(_actor.ActorRole);
             Home.DateLabel = DateTime.Now.ToString("dd MMM yyyy · HH:mm");
 
             await ResolveOwnStoreAsync(scope).ConfigureAwait(true);
+            await ApplyIdentityAsync(scope).ConfigureAwait(true);
             var ctx = new KioskHomeContext(scope, _actor.ActorId, OwnStoreId);
 
             Home.Context = ctx;
@@ -454,19 +451,73 @@ public partial class MyDayViewModel : ObservableObject
     /// </summary>
     private async Task ResolveOwnStoreAsync(TenantScope scope)
     {
-        if (SingleStore() is not null) { _resolvedStoreId = null; return; }
-
         try
         {
             var repo = _sp.GetService<IEmployeeRepository>();
             if (repo is null) return;
 
-            var me = await repo.GetByIdAsync(scope.TenantId, _actor.ActorId).ConfigureAwait(true);
-            _resolvedStoreId = me?.StoreId;
+            // Kadr qeydi HƏR halda oxunur — filial əhatədən gəlsə belə, ad və vəzifə
+            // yalnız buradadır (bax `ApplyIdentityAsync`). Əvvəl əhatədə tək mağaza
+            // olanda oxu tamamilə atlanırdı.
+            _me = await repo.GetByIdAsync(scope.TenantId, _actor.ActorId).ConfigureAwait(true);
+            _resolvedStoreId = SingleStore() is not null ? null : _me?.StoreId;
         }
         catch (Exception ex)
         {
             _log.LogDebug(ex, "MYDAY_OWN_STORE_RESOLVE_FAILED emp={Emp}", _actor.ActorId);
+        }
+    }
+
+    /// <summary>Bu yüklənişdə oxunmuş öz kadr qeydi (ad, vəzifə, filial).</summary>
+    private KompasOS.Core.Domain.Employees.Employee? _me;
+
+    /// <summary>
+    /// «Şəxsi kabinet» başlığı: AD, vəzifə, filial.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (QA rol gəzintisində görüldü, 2026-09-21).</b> Başlıq
+    /// <c>RoleDisplayName.For(role)</c> ilə doldurulurdu — HƏM ad sətrinə, HƏM vəzifə
+    /// sətrinə. Nəticədə işçi öz kabinetində adını yox, rolunu İKİ DƏFƏ görürdü:
+    /// «Satıcı» / «Satıcı · —». Yanındakı header isə adı düzgün göstərirdi, yəni ekran
+    /// özü ilə ziddiyyətdə idi.
+    /// </para>
+    ///
+    /// <para>
+    /// Səbəb köhnəlmiş şərh idi: «ad <c>ICurrentActorContext</c>-də yoxdur». Doğrudur —
+    /// lakin ad öz kadr qeydindədir və o qeyd BU metoddan əvvəl onsuz da oxunur
+    /// (<see cref="ResolveOwnStoreAsync"/>). Əlavə sorğu yoxdur.
+    /// </para>
+    ///
+    /// <para>
+    /// Oxu sınsa rol adına düşülür — boş başlıq «yüklənmədi» kimi oxunardı.
+    /// </para>
+    /// </summary>
+    private async Task ApplyIdentityAsync(TenantScope scope)
+    {
+        var fallback = RoleDisplayName.For(_actor.ActorRole);
+
+        Home.EmployeeName = string.IsNullOrWhiteSpace(_me?.FullName) ? fallback : _me!.FullName;
+        Home.PositionName = string.IsNullOrWhiteSpace(_me?.Position?.NameAz) ? fallback : _me!.Position.NameAz;
+
+        var storeId = _me?.StoreId ?? SingleStore();
+        if (storeId is not Guid id) { Home.StoreName = "—"; return; }
+
+        try
+        {
+            // Filial ADI, xam GUID yox — `EmployeeProfileViewModel` ilə eyni mənbə və
+            // eyni səbəb: «0C479900» istifadəçi üçün mənasızdır.
+            var stores = _sp.GetService<IBenchmarkMetricProvider>();
+            if (stores is null) { Home.StoreName = "—"; return; }
+
+            var all = await stores.ActiveStoresAsync(scope).ConfigureAwait(true);
+            Home.StoreName = all.TryGetValue(id, out var name) && !string.IsNullOrWhiteSpace(name)
+                ? name
+                : id.ToString("N")[..8].ToUpperInvariant();
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "MYDAY_STORE_NAME_FAILED store={Store}", id);
+            Home.StoreName = "—";
         }
     }
 

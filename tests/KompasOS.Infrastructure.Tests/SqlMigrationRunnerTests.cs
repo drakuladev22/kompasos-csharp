@@ -157,6 +157,7 @@ public class SqlMigrationRunnerTests
                 // Nahar/çay fasiləsini şəxsi icazədən ayırır (`leave_types.break_kind`).
                 // 016-dan SONRA: yenilədiyi sətirləri məhz 016 yaradır.
                 "019-break-kind-separation.sql",
+                "020-fix-position-text-encoding.sql",
             },
             names);
 
