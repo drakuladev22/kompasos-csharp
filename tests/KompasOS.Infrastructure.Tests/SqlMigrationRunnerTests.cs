@@ -132,6 +132,11 @@ public class SqlMigrationRunnerTests
                 // Fasilələr arası soyuma — `system_limits`-ə sətir yazır və yeni tenant
                 // seed trigger-ini yenidən yaradır, ona görə baza sxemindən SONRA.
                 "012-break-cooldown.sql",
+                // Root kataloqunun tam seed-i. 012-dən SONRA olmalıdır: ikisi də soyuma
+                // açarlarına toxunur və `ON CONFLICT DO NOTHING` ilk yazanı saxlayır —
+                // sıra tərsinə olsaydı nəticə eyni olardı, lakin faylların oxunuşu
+                // «kim nəyi əlavə etdi» sualını çaşdırardı.
+                "013-seed-root-catalog.sql",
             },
             names);
 

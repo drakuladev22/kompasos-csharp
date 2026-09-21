@@ -1,0 +1,199 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using KompasOS.Core.Domain.RootControl;
+using Xunit;
+
+namespace KompasOS.Infrastructure.Tests;
+
+/// <summary>
+/// `013-seed-root-catalog.sql` KODDAKI KATALOQLA EYNİ QALIR.
+///
+/// <para>
+/// <b>Nə üçün bu test var:</b> seed faylı <see cref="RootControlCatalog"/>-dan
+/// generasiya olunub, lakin bazaya tətbiq olunan artefakt FAYLDIR. Kodda yeni parametr
+/// əlavə edən şəxs faylı yeniləməsə, sürüşmə HEÇ BİR yerdə görünməzdi: proqram işləyər
+/// (dəyər <c>DefaultLimits</c>-dən gələr), Root paneli parametri göstərər, bazada isə
+/// sətir olmazdı — yəni operator dəyəri dəyişəndə... dəyişərdi, amma yeni tenant
+/// onu heç vaxt almazdı. Bu, aylar sonra yaradılan tenant-da üzə çıxan qüsur növüdür.
+/// </para>
+///
+/// <para>
+/// <b>Niyə mətn skanı, real baza deyil:</b> sual «fayl kataloqla eynidirmi», «baza nə
+/// vəziyyətdədir» deyil. Naxış <c>SqlMigrationRunnerTests.Real_miqrasiya_qovlugu…</c>
+/// və <c>EveryRouteViewIsConstructibleTests</c> ilə eynidir — bağlantısız işləyir.
+/// </para>
+/// </summary>
+public sealed class RootCatalogSeedMigrationTests
+{
+    /// <summary>
+    /// Bir <c>VALUES</c> sətri:
+    /// <c>('KEY', 'value', 'TYPE', 'min'|NULL, 'max'|NULL, 'izah')</c>.
+    /// Sətirdaxili apostrof SQL qaydası ilə ikiqatdır (<c>''</c>), ona görə
+    /// <c>(?:[^']|'')*</c> naxışı işlədilir.
+    /// </summary>
+    private static readonly Regex RowPattern = new(
+        @"^\s{8}\('(?<key>[^']*)', '(?<value>(?:[^']|'')*)', '(?<type>[^']*)', "
+        + @"(?<min>NULL|'(?:[^']|'')*'), (?<max>NULL|'(?:[^']|'')*'), "
+        + @"'(?:[^']|'')*'\),?$",
+        RegexOptions.Compiled | RegexOptions.Multiline);
+
+    [Fact]
+    public void The_seed_migration_covers_exactly_the_root_catalog()
+    {
+        var seeded = ParseSeed();
+        var catalog = RootControlCatalog.All.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+
+        var missing = catalog.Except(seeded.Keys).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var extra = seeded.Keys.Except(catalog).OrderBy(k => k, StringComparer.Ordinal).ToList();
+
+        Assert.True(
+            missing.Count == 0 && extra.Count == 0,
+            "013-seed-root-catalog.sql RootControlCatalog ilə uyğun deyil — faylı yenidən "
+            + "generasiya edin (bax faylın başlığı)."
+            + Environment.NewLine + "Faylda ÇATIŞMIR: " + Join(missing)
+            + Environment.NewLine + "Faylda ARTIQDIR: " + Join(extra));
+    }
+
+    /// <summary>
+    /// Yalnız açar deyil, DƏYƏR də eyni olmalıdır: defolt, tip və min/max. Açarı köçürüb
+    /// dəyəri köhnə saxlamaq ən sakit sürüşmə formasıdır — baza bir rəqəm, kod başqasını
+    /// bilərdi və heç bir yerdə xəta çıxmazdı.
+    /// </summary>
+    [Fact]
+    public void Every_seeded_row_carries_the_same_default_and_bounds_as_the_catalog()
+    {
+        var seeded = ParseSeed();
+        var problems = new List<string>();
+
+        foreach (var p in RootControlCatalog.All)
+        {
+            if (!seeded.TryGetValue(p.Key, out var row)) continue;   // yuxarıdakı test tutur
+
+            if (row.Value != p.DefaultRaw)
+                problems.Add($"{p.Key}: defolt kod={p.DefaultRaw} fayl={row.Value}");
+            if (row.Min != p.MinValue)
+                problems.Add($"{p.Key}: min kod={p.MinValue ?? "NULL"} fayl={row.Min ?? "NULL"}");
+            if (row.Max != p.MaxValue)
+                problems.Add($"{p.Key}: max kod={p.MaxValue ?? "NULL"} fayl={row.Max ?? "NULL"}");
+
+            var expectedType = ExpectedValueType(p.Type);
+            if (row.Type != expectedType)
+                problems.Add($"{p.Key}: tip kod={expectedType} fayl={row.Type}");
+        }
+
+        Assert.True(problems.Count == 0,
+            "Seed faylı ilə kataloq arasında dəyər fərqi:"
+            + Environment.NewLine + string.Join(Environment.NewLine, problems));
+    }
+
+    /// <summary>
+    /// <c>system_limits_value_type_check</c> yalnız dörd dəyər qəbul edir. Beşincisini
+    /// yazsaydıq, miqrasiya canlı bazada CHECK pozuntusu ilə dayanardı — və bu, yalnız
+    /// tətbiq anında görünərdi.
+    /// </summary>
+    [Fact]
+    public void No_row_uses_a_value_type_the_table_check_would_reject()
+    {
+        var allowed = new[] { "INTEGER", "DECIMAL", "BOOLEAN", "TEXT" };
+        var offenders = ParseSeed()
+            .Where(kv => !allowed.Contains(kv.Value.Type, StringComparer.Ordinal))
+            .Select(kv => $"{kv.Key} => {kv.Value.Type}")
+            .ToList();
+
+        Assert.True(offenders.Count == 0,
+            "system_limits.value_type yalnız INTEGER/DECIMAL/BOOLEAN/TEXT qəbul edir:"
+            + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    /// <summary>
+    /// Skanın özü sınıb boş nəticə verməməlidir — sıfır sətir tapılsaydı birinci test
+    /// «hamısı çatışmır» deyib doğru səbəbi gizlədərdi.
+    /// </summary>
+    [Fact]
+    public void The_scan_actually_finds_rows()
+        => Assert.True(ParseSeed().Count > 100, $"Yalnız {ParseSeed().Count} sətir tapıldı — regex sınıb ola bilər.");
+
+    /// <summary>
+    /// Mövcud sətir ÜZƏRİNƏ YAZILMIR: operatorun Root paneldən seçdiyi dəyər faylın
+    /// təkrar icrasında itməməlidir. Bu bənd silinsə, hər yenidən tətbiq sahibkarın
+    /// bütün seçimlərini sükutla defolta qaytarardı.
+    /// </summary>
+    [Fact]
+    public void The_seed_never_overwrites_an_existing_value()
+        => Assert.Contains("ON CONFLICT (tenant_id, limit_key) DO NOTHING", SeedText(), StringComparison.Ordinal);
+
+    /// <summary>
+    /// Hər funksiyada <c>SET search_path</c> bəndi olmalıdır — Supabase pooler-də defolt
+    /// <c>search_path</c> <c>"$user", public</c>-dir və sxemsiz müraciət
+    /// <c>42P01</c> verərdi. Eyni qayda <c>BaseSchemaMigrationContractTests</c>-dədir.
+    /// </summary>
+    [Fact]
+    public void Every_function_pins_its_search_path()
+    {
+        var text = SeedText();
+        var functions = Regex.Matches(text, @"CREATE OR REPLACE FUNCTION\s+(?<name>[\w\.]+)\s*\(");
+
+        Assert.NotEmpty(functions);
+        foreach (Match f in functions)
+        {
+            var tail = text[f.Index..];
+            var body = tail[..Math.Min(tail.Length, 400)];
+            Assert.True(
+                body.Contains("SET search_path", StringComparison.Ordinal),
+                $"«{f.Groups["name"].Value}» funksiyasında `SET search_path` yoxdur.");
+        }
+    }
+
+    // ─────────────────────────── köməkçilər ───────────────────────────
+
+    private static string ExpectedValueType(RootParamType type) => type switch
+    {
+        RootParamType.Int => "INTEGER",
+        RootParamType.Decimal => "DECIMAL",
+        RootParamType.Bool => "BOOLEAN",
+        _ => "TEXT",
+    };
+
+    private static string Join(IEnumerable<string> keys)
+    {
+        var list = keys.ToList();
+        return list.Count == 0 ? "(yoxdur)" : string.Join(", ", list);
+    }
+
+    private static Dictionary<string, (string Value, string Type, string? Min, string? Max)> ParseSeed()
+    {
+        var rows = new Dictionary<string, (string, string, string?, string?)>(StringComparer.Ordinal);
+        foreach (Match m in RowPattern.Matches(SeedText()))
+        {
+            rows[Unquote(m.Groups["key"].Value)!] = (
+                Unquote(m.Groups["value"].Value)!,
+                m.Groups["type"].Value,
+                UnquoteNullable(m.Groups["min"].Value),
+                UnquoteNullable(m.Groups["max"].Value));
+        }
+        return rows;
+    }
+
+    private static string? Unquote(string raw) => raw.Replace("''", "'");
+
+    private static string? UnquoteNullable(string raw)
+        => raw == "NULL" ? null : Unquote(raw.Trim('\''));
+
+    private static string SeedText()
+        => File.ReadAllText(
+            Path.Combine(RepoRoot(), "installer", "migrations", "013-seed-root-catalog.sql"),
+            Encoding.UTF8);
+
+    private static string RepoRoot()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !Directory.Exists(Path.Combine(dir, "installer", "migrations")))
+            dir = Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+        return dir!;
+    }
+}
