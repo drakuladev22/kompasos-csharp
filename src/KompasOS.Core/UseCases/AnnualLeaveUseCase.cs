@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain;
@@ -67,6 +67,39 @@ public sealed class AnnualLeaveUseCase
         _entitlements = entitlements ?? throw new ArgumentNullException(nameof(entitlements));
     }
 
+
+    /// <summary>
+    /// MAĞAZA SƏRHƏDİ — filialsız (şəbəkə səviyyəli) işçi AYRICA haldır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı.</b> <see cref="StoreScope.Assert(Guid, string)"/> QƏSDƏN
+    /// <see cref="ArgumentException"/> atır ki, çağıran <c>store_id</c>-ni doldurmağı
+    /// unutmasın. CEO, HR və Admin isə heç bir filiala bağlı DEYİL — orada
+    /// <see cref="Guid.Empty"/> «unudulub» yox, DOĞRU dəyərdir. Nəticədə həmin rollar
+    /// öz məzuniyyətini istəyə bilmirdi. Sahibin qərarı (2026-09-22):
+    /// <b>«məzuniyyəti HR təsdiqləməlidir»</b> — yəni sorğu verilə bilməlidir, qərar isə
+    /// onsuz da HR-dadır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Qapı zəifləmir:</b> filialsız işçinin sorğusuna yalnız bütün filiallara icazəsi
+    /// olan aktor toxuna bilər. Mağazaya bağlı rol (Mağaza Meneceri, Kamera Nəzarətçisi)
+    /// burada <see cref="StoreScopeViolationException"/> alır — fail-closed davranış
+    /// dəyişmir. Eyni naxış <c>FaceEnrollmentUseCase.CheckStoreBoundaryAsync</c>-dədir.
+    /// </para>
+    /// </summary>
+    private static void AssertLeaveStoreBoundary(
+        StoreScope actorStoreScope, Guid employeeStoreId, string operation)
+    {
+        if (employeeStoreId != Guid.Empty)
+        {
+            actorStoreScope.Assert(employeeStoreId, operation);
+            return;
+        }
+
+        actorStoreScope.AssertAllStores(operation);
+    }
+
     // ─────────────────────────── SORĞU YARADILIŞI ─────────────────────────── //
 
     public async Task<AnnualLeaveResult> SubmitAsync(
@@ -80,7 +113,7 @@ public sealed class AnnualLeaveUseCase
         // yarada bilər (self-service kioska da öz mağazasına bağlıdır); başqa mağazanın
         // işçisi üçün sorğu qadağandır. Fail-closed: assertion throw edir və heç bir
         // overlap sorğusu, aqreqat və ya balans əməliyyatı görməzdən əvvəl.
-        actorStoreScope.Assert(employeeStoreId, "annual.submit");
+        AssertLeaveStoreBoundary(actorStoreScope, employeeStoreId, "annual.submit");
 
         return await SubmitInternalAsync(tenantId, employeeId, startDate, endDate, ct).ConfigureAwait(false);
     }
@@ -149,7 +182,7 @@ public sealed class AnnualLeaveUseCase
         CancellationToken ct = default)
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
-        actorStoreScope.Assert(employeeStoreId, "annual.approve");
+        AssertLeaveStoreBoundary(actorStoreScope, employeeStoreId, "annual.approve");
         return await ApproveInternalAsync(tenantId, requestId, approverId, null, ct).ConfigureAwait(false);
     }
 
@@ -173,7 +206,7 @@ public sealed class AnnualLeaveUseCase
         // Balans şərti UPDATE-dan ƏVVƏL scope check — HR_Admin AllStores keçir, Store Manager
         // yalnız öz mağazasının işçisini təsdiq edə bilər. Fail-closed: balans azalması ya
         // aqreqat mutasiyası baş vermir.
-        actorStoreScope.Assert(employeeStoreId, "annual.approve");
+        AssertLeaveStoreBoundary(actorStoreScope, employeeStoreId, "annual.approve");
 
         return await ApproveInternalAsync(tenantId, requestId, approverId, deductedDays, ct).ConfigureAwait(false);
     }
@@ -335,7 +368,7 @@ public sealed class AnnualLeaveUseCase
         CancellationToken ct = default)
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
-        actorStoreScope.Assert(employeeStoreId, "annual.sick");
+        AssertLeaveStoreBoundary(actorStoreScope, employeeStoreId, "annual.sick");
         return await ApproveAsSickLeaveInternalAsync(tenantId, requestId, approverId, documentReference, ct).ConfigureAwait(false);
     }
 
@@ -387,7 +420,7 @@ public sealed class AnnualLeaveUseCase
         CancellationToken ct = default)
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
-        actorStoreScope.Assert(employeeStoreId, "annual.reject");
+        AssertLeaveStoreBoundary(actorStoreScope, employeeStoreId, "annual.reject");
         return await RejectInternalAsync(tenantId, requestId, approverId, reason, ct).ConfigureAwait(false);
     }
 
@@ -436,7 +469,7 @@ public sealed class AnnualLeaveUseCase
         CancellationToken ct = default)
     {
         if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
-        actorStoreScope.Assert(employeeStoreId, "annual.cancel");
+        AssertLeaveStoreBoundary(actorStoreScope, employeeStoreId, "annual.cancel");
         return await CancelApprovedInternalAsync(tenantId, requestId, cancelledBy, reason, today, ct).ConfigureAwait(false);
     }
 

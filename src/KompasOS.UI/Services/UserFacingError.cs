@@ -66,9 +66,41 @@ public static class UserFacingError
         return string.IsNullOrWhiteSpace(prefixAz) ? body : $"{prefixAz} — {body}";
     }
 
+    /// <summary>
+    /// Bağlantı hovuzu dolub — İSTİFADƏÇİ ÜÇÜN mənalı ayrıca hal.
+    ///
+    /// <para>
+    /// <b>Niyə xüsusi mətn.</b> Ümumi «texniki xəta» burada yanlış yönləndirir: bu, nasazlıq
+    /// deyil, KEÇİCİ tıxacdır və düzgün reaksiya sadəcə bir az sonra təkrar cəhddir.
+    /// Pooler <b>sessiya rejimindədir</b> (<c>pool_size = 15</c>) və çox mağazalı işdə bu
+    /// hal müntəzəm görünəcək — QA qaçışında da ölçüldü.
+    /// </para>
+    /// </summary>
+    public const string ConnectionLimitAz =
+        "Bağlantı limiti doldu — bir neçə saniyədən sonra yenidən cəhd edin. "
+        + "Təkrarlanarsa administrator baza bağlantı rejimini artırmalıdır.";
+
+    /// <summary>Pooler-in tükənmə imzası (Supabase/PgBouncer sessiya rejimi).</summary>
+    private static bool IsConnectionLimit(Exception ex)
+    {
+        for (var current = ex; current is not null; current = current.InnerException)
+        {
+            var text = current.Message;
+            if (string.IsNullOrEmpty(text)) continue;
+            if (text.Contains("EMAXCONNSESSION", StringComparison.Ordinal)
+                || text.Contains("max clients reached", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("too many clients", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static string Body(Exception? ex)
     {
         if (ex is null) return TechnicalFallbackAz;
+        if (IsConnectionLimit(ex)) return ConnectionLimitAz;
         if (IsTechnical(ex)) return TechnicalFallbackAz;
 
         var message = ex.Message?.Trim();

@@ -625,12 +625,28 @@ public sealed class EmployeeHomeDataLoader
 
     /// <summary>Xətanın istifadəçiyə göstərilən qısa səbəbi. Stack trace UI-a ÇIXMIR —
     /// tam detal <see cref="ILogger"/>-a yazılır.</summary>
+    /// <summary>
+    /// Kart başlığındakı səbəb mətni.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (QA qaçışında ölçüldü, 2026-09-22).</b> Son iki budaq <c>ex.Message</c>-i
+    /// OLDUĞU KİMİ göstərirdi və şəxsi kabinetdə istifadəçi bunu oxuyurdu:
+    /// «Elanlar yüklənmədi: XX000: (EMAXCONNSESSION) max clients reached in session mode —
+    /// pool_size: 15». Bu, ingiliscə baza daxili mətnidir; nə oxunur, nə də nə etmək
+    /// lazım olduğunu deyir. Həmin naxış bu faylda DOQQUZ kartda işlənirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <see cref="UserFacingError"/> siyasəti onsuz da mövcud idi: texniki istisna →
+    /// azərbaycanca ümumi mətn, bağlantı limiti → nə etməli, öz mesajlarımız isə olduğu
+    /// kimi. Burada təkrar yazmaq əvəzinə həmin siyasət çağırılır.
+    /// </para>
+    /// </summary>
     private static string Explain(Exception ex) => ex switch
     {
         NotSupportedException => "bu quraşdırmada dəstəklənmir.",
-        InvalidOperationException => ex.Message,
         TimeoutException => "server cavab vermədi.",
-        _ => ex.Message,
+        _ => UserFacingError.Describe(ex),
     };
 
     /// <summary>

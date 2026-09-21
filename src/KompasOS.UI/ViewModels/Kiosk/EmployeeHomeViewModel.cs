@@ -214,7 +214,7 @@ public partial class EmployeeHomeViewModel : ObservableObject
 
         return await actions.RequestAnnualLeaveAsync(
             ctx.Scope, storeId, ctx.EmployeeId, range.Value.Start, range.Value.End);
-    });
+    }, requiresStore: false);
 
     [RelayCommand]
     private Task ClaimOpenShift(OpenShift? shift) => RunActionAsync(async (actions, ctx, storeId) =>
@@ -377,9 +377,21 @@ public partial class EmployeeHomeViewModel : ObservableObject
     /// ləğv edib: status dəyişmir.
     /// </para>
     /// </summary>
+    /// <param name="requiresStore">
+    /// <c>false</c> — əməliyyat filialsız işçi üçün də mənalıdır və <c>storeId</c> olaraq
+    /// <see cref="Guid.Empty"/> ötürülür.
+    ///
+    /// <para>
+    /// <b>Niyə bayraq, niyə qapının özünü götürmək yox:</b> fasilə, açıq növbə və köçürmə
+    /// HƏQİQƏTƏN filial tələb edir — qapı onlar üçün qalmalıdır. Məzuniyyət isə etmir:
+    /// CEO, HR və Admin heç bir filiala bağlı deyil, lakin onların da məzuniyyəti var və
+    /// təsdiq HR-dadır (sahibin qərarı, 2026-09-22).
+    /// </para>
+    /// </param>
     private async Task RunActionAsync(
         Func<KompasOS.UI.Services.Kiosk.IEmployeeSelfServiceActions,
-             KompasOS.UI.Services.Kiosk.KioskHomeContext, Guid, Task<string?>> action)
+             KompasOS.UI.Services.Kiosk.KioskHomeContext, Guid, Task<string?>> action,
+        bool requiresStore = true)
     {
         if (IsActionBusy) return;
 
@@ -388,9 +400,15 @@ public partial class EmployeeHomeViewModel : ObservableObject
             ActionStatus = "Bu terminal əməliyyatlar üçün konfiqurasiya olunmayıb.";
             return;
         }
-        if (Context.StoreId is not Guid storeId)
+        var storeId = Context.StoreId ?? Guid.Empty;
+        if (requiresStore && storeId == Guid.Empty)
         {
-            ActionStatus = "Terminal mağazaya bağlanmayıb — əməliyyat aparıla bilmir.";
+            // MƏTN HƏR İKİ SAHİBƏ UYĞUNDUR. Əvvəl «Terminal mağazaya bağlanmayıb» yazılırdı
+            // — kiosk terminalında doğru, «Mənim günüm»də isə YANLIŞ ünvan idi: orada
+            // terminal yoxdur, sadəcə İSTİFADƏÇİNİN hesabı filiala bağlı deyil (CEO, HR,
+            // Admin belədir). İstifadəçi olmayan avadanlıq problemini axtarırdı.
+            ActionStatus = "Filial təyin edilməyib — bu əməliyyat filial tələb edir. "
+                + "Hesabınız hər hansı filiala bağlı deyilsə HR-la əlaqə saxlayın.";
             return;
         }
 

@@ -46,7 +46,15 @@ public class EmployeeSelfServiceTests
         Assert.Contains("konfiqurasiya olunmayıb", vm.ActionStatus, StringComparison.Ordinal);
     }
 
-    /// <summary>Terminal mağazaya bağlanmayıbsa əməliyyat aparıla bilməz.</summary>
+    /// <summary>
+    /// Filial olmadan FİLİAL TƏLƏB EDƏN əməliyyat aparıla bilməz (açıq növbə, fasilə, köçürmə).
+    ///
+    /// <para>
+    /// Mətn 2026-09-22-də dəyişdi: əvvəl «Terminal mağazaya bağlanmayıb» yazılırdı və bu,
+    /// «Mənim günüm»də YANLIŞ ünvan idi — orada terminal yoxdur, istifadəçinin hesabı
+    /// filiala bağlı deyil (CEO, HR, Admin belədir).
+    /// </para>
+    /// </summary>
     [Fact]
     public async Task Without_a_store_the_operation_is_refused()
     {
@@ -61,7 +69,34 @@ public class EmployeeSelfServiceTests
 
         await vm.ClaimOpenShiftCommand.ExecuteAsync(new OpenShift(Guid.NewGuid(), "01.01", "—"));
 
-        Assert.Contains("mağazaya bağlanmayıb", vm.ActionStatus, StringComparison.Ordinal);
+        Assert.Contains("Filial təyin edilməyib", vm.ActionStatus, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// MƏZUNİYYƏT İSTİSNADIR — filialsız işçi də istəyə bilər.
+    ///
+    /// <para>
+    /// CEO, HR və Admin heç bir filiala bağlı deyil, lakin onların da məzuniyyəti var.
+    /// Sahibin qərarı (2026-09-22): <b>«məzuniyyəti HR təsdiqləməlidir»</b> — yəni sorğu
+    /// verilə bilməlidir, qərar onsuz da HR-dadır. Əvvəl bu yol ümumi filial qapısına
+    /// dəyirdi və həmin rollar məzuniyyət sorğusu verə bilmirdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Annual_leave_is_allowed_without_a_store()
+    {
+        var actions = new RecordingActions();
+#pragma warning disable CS0618
+        var vm = new EmployeeHomeViewModel
+        {
+            Context = new KioskHomeContext(TenantScope.ForTests(TenantId), EmployeeId, StoreId: null),
+            Actions = actions,
+        };
+#pragma warning restore CS0618
+
+        await vm.RequestAnnualLeaveCommand.ExecuteAsync(null);
+
+        Assert.DoesNotContain("Filial təyin edilməyib", vm.ActionStatus ?? string.Empty, StringComparison.Ordinal);
     }
 
     // ─────────────── ləğv etmə ───────────────

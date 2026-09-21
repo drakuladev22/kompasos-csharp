@@ -147,13 +147,37 @@ public sealed class EmployeeSelfServiceActions : IEmployeeSelfServiceActions
     private static StoreScope ScopeFor(TenantScope tenant, Guid storeId) =>
         StoreScope.SingleStore(tenant, storeId);
 
+    /// <summary>
+    /// Filiala bağlı OLMAYAN işçi üçün scope.
+    ///
+    /// <para>
+    /// CEO, HR və Admin heç bir filiala bağlı deyil, yəni <see cref="ScopeFor"/> onlara
+    /// tətbiq oluna bilmir (<see cref="StoreScope.SingleStore"/> boş ID qəbul etmir).
+    /// Onların əhatəsi təbiətən şəbəkə səviyyəlidir — <see cref="StoreScope.AllStores"/>.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Bu, səlahiyyət genişlənməsi DEYİL:</b> scope yalnız MAĞAZA sərhədini təsvir edir;
+    /// əməliyyatın özü use-case-də ayrıca icazə yoxlamasından keçir. Satıcının filialı var,
+    /// yəni o, heç vaxt bu yola düşmür.
+    /// </para>
+    /// </summary>
+    private static StoreScope ScopeForStoreless(TenantScope tenant) =>
+        StoreScope.AllStores(tenant);
+
     /// <summary>İllik məzuniyyət sorğusu — işçi öz adına.</summary>
     public async Task<string> RequestAnnualLeaveAsync(
         TenantScope tenant, Guid storeId, Guid employeeId,
         DateOnly start, DateOnly end, CancellationToken ct = default)
     {
+        // FİLİALSIZ İŞÇİ DƏ MƏZUNİYYƏT İSTƏYİR. CEO, HR və Admin heç bir filiala bağlı
+        // deyil; əvvəl bu yol `Guid.Empty` ilə `StoreScope.SingleStore`-a düşüb sınırdı,
+        // yəni həmin rollar öz məzuniyyətini ümumiyyətlə istəyə bilmirdi. Sahibin qərarı
+        // (2026-09-22): sorğu verilə bilməlidir — təsdiq onsuz da HR-dadır.
+        var scope = storeId == Guid.Empty ? ScopeForStoreless(tenant) : ScopeFor(tenant, storeId);
+
         var result = await _annualLeave
-            .SubmitAsync(ScopeFor(tenant, storeId), storeId, tenant.TenantId, employeeId, start, end, ct)
+            .SubmitAsync(scope, storeId, tenant.TenantId, employeeId, start, end, ct)
             .ConfigureAwait(false);
 
         _log.LogInformation("SELF_SERVICE_ANNUAL_LEAVE emp={Emp} {Start}→{End} outcome={Outcome}",

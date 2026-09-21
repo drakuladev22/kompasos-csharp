@@ -1,4 +1,4 @@
-#pragma warning disable CS0618
+﻿#pragma warning disable CS0618
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -8,6 +8,7 @@ using KompasOS.Core.Application.AnnualLeave;
 using KompasOS.Core.Domain;
 using KompasOS.Core.Domain.AnnualLeave;
 using KompasOS.Core.Domain.Attendance;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Interfaces;
 using IServerClock = KompasOS.Core.UseCases.IServerClock;
 using IAuditLog = KompasOS.Core.UseCases.IAuditLog;
@@ -197,6 +198,46 @@ public class AnnualLeaveUseCaseTests
     }
 
     // ─────────────────────────── köməkçilər ─────────────────────────── //
+
+    // ─────────── filialsız (şəbəkə səviyyəli) işçinin məzuniyyəti ───────────
+    //
+    // NƏ SINMIŞDI. `SubmitAsync` işçinin filialını `StoreScope.Assert`-ə verirdi, o isə
+    // `Guid.Empty`-də QƏSDƏN `ArgumentException` atır («store_id doldurulmalıdır»).
+    // CEO, HR və Admin heç bir filiala bağlı DEYİL — yəni bu rollar öz məzuniyyətini
+    // ümumiyyətlə istəyə bilmirdi. Sahibin qərarı (2026-09-22): «məzuniyyəti HR
+    // təsdiqləməlidir» — sorğu verilə bilməlidir, qərar onsuz da HR-dadır.
+
+    [Fact]
+    public async Task An_employee_without_a_store_can_request_leave()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var tenant = TenantScope.ForTests(Tenant);
+
+        var r = await uc.SubmitAsync(
+            StoreScope.AllStores(tenant), Guid.Empty, Tenant, Emp, Start, End);
+
+        Assert.NotEqual(AnnualLeaveOutcome.NotFound, r.Outcome);
+        Assert.Single(repo.All);
+    }
+
+    /// <summary>
+    /// QAPI ZƏİFLƏMİR: mağazaya bağlı rol şəbəkə səviyyəli işçinin sorğusuna toxuna bilməz.
+    /// Fail-closed davranış dəyişmir — yalnız istisnanın SƏBƏBİ düzəlir.
+    /// </summary>
+    [Fact]
+    public async Task A_store_bound_actor_cannot_submit_for_an_employee_without_a_store()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var tenant = TenantScope.ForTests(Tenant);
+        var oneStore = StoreScope.SingleStore(tenant, Guid.Parse("dddddddd-0000-0000-0000-000000000001"));
+
+        await Assert.ThrowsAsync<StoreScopeViolationException>(
+            () => uc.SubmitAsync(oneStore, Guid.Empty, Tenant, Emp, Start, End));
+
+        Assert.Empty(repo.All);
+    }
 
     private static AnnualLeaveUseCase MakeUc(Repo repo,
         TimeTrustLevel trust = TimeTrustLevel.ServerVerified)
