@@ -171,7 +171,10 @@ if ($Sign) {
 # 5. Setup.exe
 # ─────────────────────────────────────────────────────────────────────────────
 Write-Step '5/6  Setup.exe kompilyasiya olunur'
-$isccArgs = @($IssPath, "/DAppVersionOverride=$AppVersion")
+# `/DPublishDir` — paketin MƏNBƏYİ. Bu olmadan `.iss` csproj-un defolt publish
+# qovluğuna baxırdı, skript isə `-o dist\KompasOS` ilə başqa yerə publish edirdi:
+# Setup.exe köhnə binarı bükür, heç bir xəta vermirdi (bax .iss-dəki şərh).
+$isccArgs = @($IssPath, "/DAppVersionOverride=$AppVersion", "/DPublishDir=$AppDir")
 if ($Sign) {
     # İmza aləti ISCC-yə komanda sətrindən verilir ki, sertifikat/parol .iss faylında
     # SAXLANMASIN (CLAUDE.md: sirlər heç vaxt mənbədə olmur).
@@ -186,6 +189,14 @@ if ($LASTEXITCODE -ne 0) { throw "ISCC uğursuz (exit $LASTEXITCODE)" }
 $setup = Get-ChildItem -LiteralPath $DistDir -Filter 'KompasOS-Setup-*.exe' |
          Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $setup) { throw 'ISCC bitdi, amma Setup.exe tapılmadı.' }
+
+# QAPI: paket publish-dən SONRA yaranmalıdır. Sürüşmə bir dəfə baş verib —
+# Setup.exe uğurla qurulurdu, içindəki proqram isə saatlar əvvəlki build idi və
+# HEÇ BİR xəta çıxmırdı. Vaxt müqayisəsi ucuzdur və məhz həmin sükutlu halı tutur.
+if ($setup.LastWriteTime -lt (Get-Item $exePath).LastWriteTime) {
+    throw ("Setup.exe ($($setup.LastWriteTime)) publish edilmiş .exe-dən " +
+           "($((Get-Item $exePath).LastWriteTime)) KÖHNƏDİR — paketə köhnə binar düşüb.")
+}
 Write-Ok ("$($setup.Name) — {0} MB" -f [math]::Round($setup.Length / 1MB, 1))
 
 # ─────────────────────────────────────────────────────────────────────────────

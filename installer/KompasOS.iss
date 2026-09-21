@@ -141,8 +141,25 @@ Name: "desktopicon"; Description: "Masaüstündə qısayol yarat"; GroupDescript
 ; içindəki proqram isə əvvəlki build olur. `ignoreversion` qüsuru ilə birlikdə bu,
 ; düzəlişin müştəriyə çatmamasının İKİNCİ yolu idi.
 ;
-; İndi tək mənbə var: `dotnet publish` nə yazırsa, paketə o düşür.
-Source: "..\src\KompasOS.UI\bin\Release\net8.0-windows\win-x64\publish\*"; DestDir: "{app}"; \
+;
+; ═══ 2026-09-21 — PAKETLƏMƏ SÜRÜŞMƏSİ (ölçüldü, təxmin deyil) ═══════════════
+; Yuxarıdakı şərh «tək mənbə var» deyirdi, LAKİN bu sətir csproj-un DEFOLT
+; publish qovluğuna baxırdı, `build-setup.ps1` isə `-o dist\KompasOS` ilə
+; BAŞQA qovluğa publish edir. Yəni iki «tək mənbə» fərqli yerə işarə edirdi.
+;
+; Nəticə ölçüldü:
+;     bin\...\publish\KompasOS.UI.exe   08:58:57   238B6EF9…   ← KÖHNƏ
+;     dist\KompasOS\KompasOS.UI.exe      13:24:08   3AC5B9DC…   ← təzə build
+; Setup.exe birincini bükürdü. Yəni bütün günün düzəlişləri qurulan paketdə
+; YOX idi və istifadəçi haqlı olaraq «heç nə dəyişməyib» deyirdi. Xəta da
+; çıxmırdı: ISCC mövcud faylı tapıb uğurla paketləyirdi.
+;
+; İndi qovluq ÇAĞIRANDAN gəlir (`/DPublishDir=...`). Fallback yalnız .iss-i
+; əl ilə IDE-dən kompilyasiya edən hal üçündür.
+#ifndef PublishDir
+  #define PublishDir "..\src\KompasOS.UI\bin\Release\net8.0-windows\win-x64\publish"
+#endif
+Source: "{#PublishDir}\*"; DestDir: "{app}"; \
     Excludes: "*.pdb,*.lib,*.exp,*.ilk"; \
     Flags: recursesubdirs createallsubdirs ignoreversion
 
