@@ -151,6 +151,9 @@ public class SqlMigrationRunnerTests
                 // dəyər yeni faylla gəlir — 013-ü redaktə etsək qoşucu onu təkrar icra
                 // etmir və dəyişiklik heç bir bazaya çatmaz.
                 "017-idle-timeout-15-minutes.sql",
+                // Girisde uz qapisi acari. Eyni sebeb: 013 ve 017 ceksumludur, yeni
+                // acar yalniz yeni fayl ile bazaya cata bilir.
+                "018-face-gate-on-login.sql",
             },
             names);
 

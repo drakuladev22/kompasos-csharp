@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System.Collections.Frozen;
 using System.Collections.Generic;
 
@@ -68,6 +68,7 @@ public static class SystemLimitUsage
         // #15/#28 — üz-tanıma hədləri: `FaceControlPolicy.LoadAsync` hamısını oxuyur.
         // Əvvəl doqquz FACE_* açarı DefaultLimits-də vardı, oxuyan isə YOX idi.
         SystemLimitKey.FaceMatchTolerance,
+        SystemLimitKey.FaceGateOnLoginEnabled,
         SystemLimitKey.FaceMismatchLockoutThreshold,
         SystemLimitKey.FaceDailyFailLimit,
         SystemLimitKey.FaceEnrollmentFrameCount,

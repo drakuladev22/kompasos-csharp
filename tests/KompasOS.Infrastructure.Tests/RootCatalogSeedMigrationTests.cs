@@ -41,11 +41,69 @@ public sealed class RootCatalogSeedMigrationTests
         + @"'(?:[^']|'')*'\),?$",
         RegexOptions.Compiled | RegexOptions.Multiline);
 
+    /// <summary>
+    /// Kataloqa 013-den SONRA elave olunmus, ona gore ayrica fayl ile seed edilen acarlar.
+    ///
+    /// <para>
+    /// <c>013</c> tetbiq olunub ve <c>schema_migrations</c>-da CEKSUMU var — fayli
+    /// redakte etsek qosucu onu tekrar icra ETMIR, yeni setir hec bir bazaya catmaz.
+    /// Deyer yenilenmeleri ucun <see cref="DefaultChangedByALaterMigration"/> var;
+    /// bu siyahi ise TAM YENI acarlar ucundur.
+    /// </para>
+    ///
+    /// <para>
+    /// Her setir onu getiren miqrasiya adi ile yazilir. Siyahiya acar elave etmek
+    /// TEK BASINA kifayet deyil — hemin miqrasiya faylini da yazmaq lazimdir, cunki
+    /// <see cref="Every_new_key_is_actually_seeded_by_its_migration"/> faylin icinde
+    /// acari axtarir.
+    /// </para>
+    /// </summary>
+    private static readonly Dictionary<string, string> SeededByALaterMigration =
+        new(StringComparer.Ordinal)
+        {
+            // Girisde uz qapisi — Root panelinden acilib-sondurulur (2026-09-21).
+            ["FACE_GATE_ON_LOGIN_ENABLED"] = "018-face-gate-on-login.sql",
+        };
+
+    /// <summary>
+    /// Sonraki miqrasiya ile gelen her acar HEQIQETEN hemin fayldadir.
+    ///
+    /// <para>
+    /// Bu test olmasaydi <see cref="SeededByALaterMigration"/> siyahisi «istisna»
+    /// deyil, DELIK olardi: acari siyahiya yazib miqrasiyani unutmaq yuxaridaki
+    /// testi susdurar, bazada ise setir yaranmazdi — yeni tenant onu hec vaxt almazdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Every_new_key_is_actually_seeded_by_its_migration()
+    {
+        var problems = new List<string>();
+
+        foreach (var (key, file) in SeededByALaterMigration)
+        {
+            var path = Path.Combine(RepoRoot(), "installer", "migrations", file);
+            if (!File.Exists(path)) { problems.Add($"{key}: «{file}» fayli yoxdur"); continue; }
+
+            var text = File.ReadAllText(path, Encoding.UTF8);
+            if (!text.Contains($"'{key}'", StringComparison.Ordinal))
+                problems.Add($"{key}: «{file}» faylinda hemin acar yazilmir");
+            if (!text.Contains("ON CONFLICT (tenant_id, limit_key) DO NOTHING", StringComparison.Ordinal))
+                problems.Add($"{key}: «{file}» mevcud deyerin uzerine yaza biler");
+        }
+
+        Assert.True(problems.Count == 0,
+            "Sonraki miqrasiya ile gelen acarlar:"
+            + Environment.NewLine + string.Join(Environment.NewLine, problems));
+    }
+
     [Fact]
     public void The_seed_migration_covers_exactly_the_root_catalog()
     {
         var seeded = ParseSeed();
-        var catalog = RootControlCatalog.All.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        var catalog = RootControlCatalog.All
+            .Select(p => p.Key)
+            .Where(k => !SeededByALaterMigration.ContainsKey(k))
+            .ToHashSet(StringComparer.Ordinal);
 
         var missing = catalog.Except(seeded.Keys).OrderBy(k => k, StringComparer.Ordinal).ToList();
         var extra = seeded.Keys.Except(catalog).OrderBy(k => k, StringComparer.Ordinal).ToList();

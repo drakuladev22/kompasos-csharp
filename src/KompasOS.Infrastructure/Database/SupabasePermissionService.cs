@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -219,6 +219,75 @@ public sealed class SupabasePermissionService : TenantScopedRepositoryBase, IPer
             tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         var r = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         return r is bool b && b;
+    }
+
+    // ───────────────── Bir istifadəçinin BÜTÜN effektiv icazələri ───────────────── //
+    //
+    // `v_effective_permissions` hər istifadəçi üçün 66 flag-in HAMISINI qaytarır
+    // (`CROSS JOIN permission_flags`), `is_granted` isə vəzifə matrisi + fərdi override
+    // birləşməsidir. Ona görə İKİ sətir sayı lazımdır:
+    //   • ümumi sətir sayı  → istifadəçi görünüşdə TAPILDIMI (vəzifəsi varmı, aktivdirmi),
+    //   • verilmiş flag-lər → onun faktiki icazələri.
+    // Bunları ayırmaq vacibdir: «heç bir icazəsi yoxdur» ilə «belə istifadəçi yoxdur»
+    // eyni şey deyil, birincisi legitim konfiqurasiya, ikincisi məlumat qüsurudur.
+    internal const string ListEffectiveSql =
+        @"SELECT p.flag_code, p.is_granted
+            FROM kompasos.v_effective_permissions p
+           WHERE p.user_id = @u
+             AND (@tenantId::uuid IS NULL OR p.tenant_id = @tenantId)";
+
+    public async Task<IReadOnlySet<Permission>?> ListEffectiveAsync(
+        TenantScope tenantScope, Guid userId, CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null)
+        {
+            // Fail-closed: boş dəst qaytarsaydıq çağıran «bu adamın icazəsi yoxdur»
+            // nəticəsini çıxarardı və istifadəçi səbəbi görünməyən boş proqrama düşərdi.
+            throw new InvalidOperationException(
+                "Postgres bağlantısı yoxdur — effektiv icazə dəsti oxuna bilmir.");
+        }
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(ListEffectiveSql, session.Connection);
+        cmd.Parameters.Add("@u", NpgsqlDbType.Uuid).Value = userId;
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+
+        var granted = new HashSet<Permission>();
+        var rows = 0;
+        var unknown = 0;
+
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows++;
+            if (!r.GetBoolean(1)) continue;
+
+            var code = r.GetString(0);
+            // Kataloqda olmayan açar (bazaya əl ilə əlavə edilmiş flag) SÜKUTLA ATILIR:
+            // kod onu onsuz da heç yerdə soruşmur. Sayı loglanır ki, sürüşmə görünsün.
+            if (!PermissionCatalog.TryFromDbKey(code, out var permission)) { unknown++; continue; }
+            granted.Add(permission);
+        }
+
+        if (rows == 0)
+        {
+            // Görünüş `JOIN positions` + `WHERE e.is_active` edir. Sıfır sətir demək:
+            // istifadəçi deaktivdir, yaxud vəzifəsi yoxdur. Hər iki halda «icazəsi yoxdur»
+            // deyib buraxmaq səhv olardı — bu, məlumat qüsurudur və görünməlidir.
+            throw new InvalidOperationException(
+                $"İstifadəçi effektiv icazə görünüşündə tapılmadı (id={userId}) — "
+                + "vəzifəsi təyin olunmayıb və ya hesab deaktivdir.");
+        }
+
+        _log.LogInformation(
+            "PERMISSION_EFFECTIVE_LOADED user={User} rows={Rows} granted={Granted} unknown={Unknown}",
+            userId, rows, granted.Count, unknown);
+
+        return granted;
     }
 
     // ─────────────────────────── CanGrant ─────────────────────────── //

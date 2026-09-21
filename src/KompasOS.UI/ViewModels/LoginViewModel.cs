@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,6 +29,7 @@ public partial class LoginViewModel : ObservableObject
     private readonly IPermissionService _permissions;
     private readonly RememberedUserStore? _remembered;
     private readonly KompasOS.Infrastructure.FaceControl.FaceVerificationService? _face;
+    private readonly KompasOS.Core.Domain.Policies.ISystemLimits? _limits;
 
     [ObservableProperty] private string _username = string.Empty;
     [ObservableProperty] private string _password = string.Empty;
@@ -65,7 +67,8 @@ public partial class LoginViewModel : ObservableObject
         SnackbarMessageQueue? snackbar = null,
         ISessionLifecycle? sessions = null,
         RememberedUserStore? remembered = null,
-        KompasOS.Infrastructure.FaceControl.FaceVerificationService? face = null)
+        KompasOS.Infrastructure.FaceControl.FaceVerificationService? face = null,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
     {
         _auth = auth;
         _nav = nav;
@@ -79,6 +82,7 @@ public partial class LoginViewModel : ObservableObject
         // `ProductionRepositoryRegistrationTests` qeydiyyatı kilidləyir.
         _remembered = remembered;
         _face = face;
+        _limits = limits;
     }
 
     /// <summary>UI görünəndə çağırılır — mövcud state-i təmizlə.</summary>
@@ -119,6 +123,22 @@ public partial class LoginViewModel : ObservableObject
             switch (r.Outcome)
             {
                 case PasswordLoginOutcome.Success:
+                    // ⚠ SIRA: ÜZ QAPISI `ApplyAuthenticatedActorAsync`-DƏN ƏVVƏLDİR.
+                    //
+                    // Həmin metod `SetAuthenticatedActor` çağırır, o isə `AuthChanged`
+                    // atəşləyir və shell (header + yan menyu) DƏRHAL açılır. Qapını
+                    // sonra işlətsəydik, üz yoxlanarkən istifadəçi artıq proqramın
+                    // içini görərdi və rədd halında ekran geri yığılardı — «login
+                    // bitmədən içəri göründü» qüsuru məhz budur.
+                    var faceRefusal = await VerifyFaceBeforeEntryAsync(r).ConfigureAwait(true);
+                    if (faceRefusal is not null)
+                    {
+                        StatusMessage = faceRefusal;
+                        IsInvalid = true;
+                        Password = string.Empty;
+                        break;
+                    }
+
                     var actor = await ApplyAuthenticatedActorAsync(r).ConfigureAwait(true);
                     if (actor is null)
                     {
@@ -129,19 +149,6 @@ public partial class LoginViewModel : ObservableObject
                         Password = string.Empty;
                         break;
                     }
-                    // ÜZ QAPISI — parol doğrudur, indi «bu, həqiqətən həmin adamdırmı?».
-                    // Aktor artıq qurulub (scope lazımdır), ona görə rədd halında SESSİYA
-                    // GERİ ALINIR: yarımçıq açıq sessiya buraxmaq ən pis nəticədir.
-                    var faceRefusal = await VerifyFaceAsync(actor).ConfigureAwait(true);
-                    if (faceRefusal is not null)
-                    {
-                        _actor.SignOut();
-                        StatusMessage = faceRefusal;
-                        IsInvalid = true;
-                        Password = string.Empty;
-                        break;
-                    }
-
                     _log.LogInformation("Login uğurlu: {User} rol={Role}", r.Username, r.Role);
                     StatusMessage = "Uğurlu — səhifəyə keçid…";
                     Password = string.Empty;
@@ -366,12 +373,42 @@ public partial class LoginViewModel : ObservableObject
             return null;
         }
 
+        // ─────── HANSI İSTİFADƏÇİ HANSI BÖLMƏLƏRİ GÖRÜR — BAZADAN SORUŞULUR ───────
+        //
+        // Əvvəl bazis KODDAKI rol matrisi idi (`PermissionCatalog.DefaultsByRole`), yəni
+        // operatorun `position_permissions`-da etdiyi dəyişiklik proqrama HEÇ VAXT çatmırdı:
+        // vəzifəyə icazə əlavə etsə də, götürsə də ekranlar köhnə matrisə görə açılırdı.
+        // İndi hər login-də həmin istifadəçi üçün `v_effective_permissions` oxunur — bu
+        // görünüş vəzifə matrisini və fərdi override-ları onsuz da birləşdirir.
+        //
+        // FAIL-CLOSED, override oxusu ilə eyni səbəbdən: cavab alınmasa login rədd edilir.
+        // Boş dəst isə rədd səbəbi DEYİL — «bu vəzifəyə heç nə verilməyib» legitim cavabdır
+        // (rola bağlı ekranlar yenə açılır, çünki route qapısı rolu AYRICA qəbul edir).
+        IReadOnlySet<Permission>? effective;
+        try
+        {
+            effective = await _permissions
+                .ListEffectiveAsync(tenantScope, empId).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex,
+                "LOGIN_REJECTED_PERMISSIONS_UNAVAILABLE employee={Emp} — effektiv icazələr oxunmadı.", empId);
+            return null;
+        }
+
+        if (effective is not null)
+            _log.LogInformation(
+                "LOGIN_EFFECTIVE employee={Emp} role={Role} granted={Granted}",
+                empId, r.Role, effective.Count);
+
         // ⚠ SIRA VACİBDİR: override-lar `SetAuthenticatedActor`-dan ƏVVƏL qurulur.
         // Həmin metod `AuthChanged` hadisəsini atəşləyir, `ShellViewModel` isə dərhal
         // menyunu YENİDƏN QURUR. Əvvəl override-lar sonra təyin olunurdu və menyu artıq
         // yalnız rol-defoltundan qurulmuş olurdu — yəni geri alınmış bölmə yenə görünürdü.
         // (Bu sıra səhvi məhz `LoginOverrideLoadingTests` tərəfindən tutuldu.)
         _actor.SetOverrides(overrides.Granted, overrides.Denied);
+        _actor.SetEffectivePermissions(effective);
         _actor.SetAuthenticatedActor(empId, r.Role, tenantScope, storeScope);
 
         if (!overrides.IsEmpty)
@@ -457,19 +494,26 @@ public partial class LoginViewModel : ObservableObject
     /// demək deyil, sistem nasazlığıdır.
     /// </para>
     /// </summary>
-    private async Task<string?> VerifyFaceAsync(AuthenticatedActor actor)
+    private async Task<string?> VerifyFaceBeforeEntryAsync(PasswordLoginResult r)
     {
         if (_face is null) return null;
+        if (r.EmployeeId is not Guid employeeId) return null;
+
+        // Scope `r`-dən qurulur, aktordan YOX: aktor hələ təyin olunmayıb (bax sıra
+        // şərhi). `TenantId` gəlməyibsə cari scope qalır — köhnə davranış.
+        var scope = r.TenantId is Guid tid ? TenantScope.Create(tid) : _actor.CurrentScope;
 
         try
         {
+            if (!await IsLoginFaceGateEnabledAsync(scope).ConfigureAwait(true)) return null;
+
             var result = await _face
-                .VerifyAsync(actor.Scope, actor.EmployeeId, FaceGatePoint.Login)
+                .VerifyAsync(scope, employeeId, FaceGatePoint.Login)
                 .ConfigureAwait(true);
 
             _log.LogInformation(
                 "LOGIN_FACE_GATE emp={Emp} outcome={Outcome} score={Score:F3}",
-                actor.EmployeeId, result.Outcome, result.Score);
+                employeeId, result.Outcome, result.Score);
 
             return result.Outcome switch
             {
@@ -491,8 +535,41 @@ public partial class LoginViewModel : ObservableObject
         {
             // FAIL-CLOSED: üz qapısı işləmirsə giriş verilmir. Sükutla buraxmaq qapını
             // mənasız edərdi — kamera söndürüb içəri girmək kifayət olardı.
-            _log.LogError(ex, "LOGIN_FACE_GATE_FAILED emp={Emp}", actor.EmployeeId);
+            _log.LogError(ex, "LOGIN_FACE_GATE_FAILED emp={Emp}", employeeId);
             return UserFacingError.Describe(ex, "Üz yoxlaması aparıla bilmədi — giriş verilmədi");
+        }
+    }
+
+    /// <summary>
+    /// Girişdə üz qapısı açıqdırmı — Root parametri <c>FACE_GATE_ON_LOGIN_ENABLED</c>.
+    ///
+    /// <para>
+    /// <b>Niyə Root parametri, struktur zəmanət deyil:</b> üz qeydiyyatı bütün işçilər
+    /// üçün tamamlanmamış ola bilər və qapını vaxtından əvvəl məcburi etmək adamları öz
+    /// proqramlarından kənarda qoyardı. Həqiqi qoruma onsuz da qeydiyyatı OLAN işçiyə
+    /// tətbiq olunur (CLAUDE.md §5 — struktur zəmanət olmayan hər şey soft-coded-dir).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Oxuna bilməsə qapı AÇIQ sayılır</b> (fail-closed): limit portu susduğu üçün
+    /// təhlükəsizlik yoxlamasını atlamaq, qapını söndürməyin ən asan yolunu yaradardı.
+    /// Port ümumiyyətlə inject olunmayıbsa (test qoşqusu) — qapı işləmir.
+    /// </para>
+    /// </summary>
+    private async Task<bool> IsLoginFaceGateEnabledAsync(TenantScope scope)
+    {
+        if (_limits is null) return true;
+        try
+        {
+            return await _limits.GetBoolAsync(
+                scope, KompasOS.Core.Domain.Policies.SystemLimitKey.FaceGateOnLoginEnabled)
+                .ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex,
+                "FACE_GATE_FLAG_UNAVAILABLE — açar oxunmadı, qapı AÇIQ sayılır (fail-closed).");
+            return true;
         }
     }
 

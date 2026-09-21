@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -52,6 +52,40 @@ public interface IPermissionService
     Task<PermissionOverrideSet> ListOverridesAsync(
         TenantScope tenantScope, Guid userId, CancellationToken cancellationToken = default)
         => Task.FromResult(PermissionOverrideSet.Empty);
+
+    /// <summary>
+    /// BİR istifadəçinin EFFEKTİV icazə dəsti — «bu adam hansı bölmələri görür?»
+    /// sualının BAZADAN gələn cavabı.
+    ///
+    /// <para>
+    /// <b>Niyə lazım oldu.</b> UI-ın icazə qərarı iki mənbədən yığılırdı: rol-defoltu
+    /// KODDAN (<see cref="PermissionCatalog.DefaultsByRole"/>) və fərdi override BAZADAN.
+    /// Yəni əsl matris — <c>position_permissions</c> — heç vaxt oxunmurdu. Operator
+    /// vəzifəyə icazə əlavə edəndə (və ya götürəndə) proqram bunu GÖRMÜRDÜ; dəyişiklik
+    /// yalnız növbəti buraxılışla, kod yenilənəndə gəlirdi. Bu metod həmin boşluğu
+    /// bağlayır: <c>kompasos.v_effective_permissions</c> onsuz da vəzifə matrisini və
+    /// override-ları birləşdirir, biz sadəcə onu OXUYURUQ.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Qaytarılan dəyər:</b> verilmiş (<c>is_granted</c>) flag-lər. Boş dəst LEGİTİM
+    /// cavabdır — «bu vəzifəyə heç nə verilməyib». <c>null</c> isə BAŞQA şey deməkdir:
+    /// «bu adapter sualı cavablandıra bilmir» (yalnız-yaddaş test qoşquları). Çağıran
+    /// <c>null</c> halında köhnə davranışa — rol-defoltuna — qayıtmalıdır, çünki test
+    /// qoşqusunu produksiya qaydası ilə cəzalandırmaq bütün naviqasiya testlərini
+    /// mənasız yerə sındırardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Xəta UDULMUR.</b> Produksiya adapteri bağlantı yoxdursa və ya istifadəçi
+    /// görünüşdə TAPILMASA istisna atır — çağıran login-i rədd edir. Boş dəst qaytarmaq
+    /// «heç bir icazəsi yoxdur» ilə «cavab ala bilmədim»-i eyniləşdirərdi və istifadəçi
+    /// səbəbi görünməyən boş proqrama düşərdi.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlySet<Permission>?> ListEffectiveAsync(
+        TenantScope tenantScope, Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlySet<Permission>?>(null);
 
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     Task<bool> CanGrantAsync(Guid actorId, Guid targetId, string permissionKey, CancellationToken cancellationToken = default);

@@ -54,6 +54,39 @@ public interface ICurrentActorContext
                       System.Collections.Generic.IReadOnlySet<Permission> denied);
 
     /// <summary>
+    /// Login-də BAZADAN oxunmuş effektiv icazə dəstini təyin edir — «bu istifadəçi hansı
+    /// bölmələri görür?» sualının həqiqi cavabı.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır.</b> Bundan əvvəl bazis <see cref="PermissionCatalog.DefaultsByRole"/>
+    /// idi — KODDAKI sabit matris. Operator <c>position_permissions</c>-da vəzifəyə icazə
+    /// əlavə etsə (və ya götürsə) proqram bunu görmürdü: dəyişiklik yalnız yeni buraxılışla
+    /// gəlirdi. İndi bazis bazadan gəlir, kod matrisi isə yalnız FALLBACK-dir.
+    /// </para>
+    ///
+    /// <para>
+    /// <c>null</c> — «baza cavab vermədi» DEYİL (o hal login-i rədd edir), «bu qoşqu
+    /// sualı cavablandırmır» deməkdir: yalnız-yaddaş test adapterləri. Həmin halda
+    /// davranış əvvəlki kimi qalır — rol-defoltu + fərdi override.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Boş dəst legitimdir</b> və rol-defoltuna QAYITMIR: vəzifəyə heç nə verilməyibsə
+    /// doğru cavab «heç nə»dir. Rol-defoltuna düşsəydik, operatorun bütün icazələri
+    /// götürməsi heç bir nəticə verməzdi.
+    /// </para>
+    /// </summary>
+    /// <remarks>
+    /// <b>DEFOLT HEÇ NƏ ETMİR — qəsdən</b>, eyni <see cref="ActingScope"/> naxışı ilə.
+    /// Bu üzvü yazmayan hər kontekst test qoşqusudur və onların <see cref="HasPermission"/>
+    /// implementasiyası onsuz da öz sabit cavabını qaytarır — dəsti saxlamaq orada heç nəyə
+    /// təsir etməzdi. Yeganə produksiya konteksti (<see cref="CurrentActorContext"/>) onu
+    /// üzərindən yazır və bu fakt <c>EffectivePermissionsFromDatabaseTests</c> ilə kilidlənib
+    /// ki, sükutla yox olmasın.
+    /// </remarks>
+    void SetEffectivePermissions(System.Collections.Generic.IReadOnlySet<Permission>? effective) { }
+
+    /// <summary>
     /// Ekranların sorğu göndərdiyi tenant — «HANSI ŞİRKƏTİN sənədi ilə işləyirəm».
     ///
     /// <para>
@@ -154,6 +187,7 @@ public sealed class CurrentActorContext : ICurrentActorContext
         new System.Collections.Generic.HashSet<Permission>();
     private System.Collections.Generic.IReadOnlySet<Permission> _denied =
         new System.Collections.Generic.HashSet<Permission>();
+    private System.Collections.Generic.IReadOnlySet<Permission>? _effective;
 
     // Y-21 — BÜTÜN sessiya sahələri sadə sahələrdir və HƏM oxunuşda, HƏM yazılışda `_lock`
     // altındadır. Əvvəl yazılışlar kilidli, oxunuşlar isə kilidsiz/volatile-siz avtomatik
@@ -312,6 +346,10 @@ public sealed class CurrentActorContext : ICurrentActorContext
             _granted = new System.Collections.Generic.HashSet<Permission>();
             _denied = new System.Collections.Generic.HashSet<Permission>();
 
+            // MÜTLƏQ null-a qaytarılır: qalsaydı, növbəti istifadəçi əvvəlkinin
+            // icazələri ilə proqrama girərdi — sessiyalar arası sızma.
+            _effective = null;
+
             // Şirkət seçimi də həssas sessiya vəziyyətidir — çıxışda təmizlənir.
             _actingTenantId = null;
         }
@@ -329,8 +367,15 @@ public sealed class CurrentActorContext : ICurrentActorContext
         lock (_lock)
         {
             if (_denied.Contains(permission)) return false;
+
+            // BAZADAN gələn dəst varsa qərar ONUNDUR. Görünüş vəzifə matrisini və fərdi
+            // override-ları onsuz da birləşdirib, ona görə burada əlavə birləşdirmə yoxdur.
+            // Yuxarıdakı DENY yoxlaması saxlanılır — eyni qaydanın ikinci qatı ucuzdur və
+            // görünüş nədənsə köhnə sətir qaytarsa belə geri alınmış icazə keçməyəcək.
+            if (_effective is not null) return _effective.Contains(permission);
+
             if (_granted.Contains(permission)) return true;
-            // Rol-defolt fallback
+            // Rol-defolt fallback — yalnız baza cavabı OLMAYAN qoşqularda (testlər).
             return PermissionCatalog.DefaultsByRole.TryGetValue(_actorRole, out var defaults)
                 && defaults.Contains(permission);
         }
@@ -344,5 +389,10 @@ public sealed class CurrentActorContext : ICurrentActorContext
             _granted = granted ?? new System.Collections.Generic.HashSet<Permission>();
             _denied = denied ?? new System.Collections.Generic.HashSet<Permission>();
         }
+    }
+
+    public void SetEffectivePermissions(System.Collections.Generic.IReadOnlySet<Permission>? effective)
+    {
+        lock (_lock) _effective = effective;
     }
 }

@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Infrastructure.Database;
 using Xunit;
@@ -31,6 +31,7 @@ public class PermissionServiceSchemaTests
     private static readonly string[] AllStatements =
     {
         SupabasePermissionService.HasPermissionSql,
+        SupabasePermissionService.ListEffectiveSql,
         SupabasePermissionService.GrantSql,
         SupabasePermissionService.RevokeSql,
         SupabasePermissionService.BuildReadRolesSql("UPPER(p.code)"),
@@ -66,6 +67,68 @@ public class PermissionServiceSchemaTests
     public void HasPermissionSql_Keeps_Root_Scope_Escape_Hatch()
     {
         Assert.Contains("@tenantId::uuid IS NULL", SupabasePermissionService.HasPermissionSql);
+    }
+
+    // ──────────────── Bir istifadəçinin BÜTÜN effektiv icazələri ──────────────── //
+
+    /// <summary>
+    /// «Hansı istifadəçi hansı bölmələri görür» sorğusu EYNİ görünüşdən və EYNİ sütun
+    /// adları ilə oxuyur. Ayrı sorğu olduğu üçün sütun sürüşməsi burada müstəqil baş verə
+    /// bilər — <c>HasPermissionSql</c> testi onu tutmazdı.
+    /// </summary>
+    [Fact]
+    public void ListEffectiveSql_Uses_Live_View_Columns()
+    {
+        var sql = SupabasePermissionService.ListEffectiveSql;
+
+        Assert.Contains("kompasos.v_effective_permissions", sql);
+        Assert.Contains("p.flag_code", sql);
+        Assert.Contains("p.is_granted", sql);
+        Assert.Contains("p.user_id = @u", sql);
+        Assert.DoesNotContain("p.flag_key", sql);
+    }
+
+    /// <summary>
+    /// <c>is_granted</c> SQL-də SÜZÜLMÜR — C# tərəf sətir sayına baxır.
+    ///
+    /// <para>
+    /// Səbəb: sıfır sətir «bu istifadəçi görünüşdə yoxdur» (deaktiv, yaxud vəzifəsiz)
+    /// deməkdir və bu, məlumat qüsurudur — login rədd edilir. <c>WHERE is_granted</c>
+    /// yazsaydıq həmin hal «icazəsi yoxdur» ilə qarışardı və istifadəçi səbəbi görünməyən
+    /// boş proqrama düşərdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ListEffectiveSql_Returns_Every_Flag_Not_Only_The_Granted_Ones()
+    {
+        var sql = SupabasePermissionService.ListEffectiveSql;
+
+        Assert.DoesNotContain("is_granted = TRUE", sql);
+    }
+
+    /// <summary>Tenant süzgəci və Root cross-tenant yolu burada da var.</summary>
+    [Fact]
+    public void ListEffectiveSql_Keeps_The_Tenant_Filter()
+    {
+        var sql = SupabasePermissionService.ListEffectiveSql;
+
+        Assert.Contains("p.tenant_id = @tenantId", sql);
+        Assert.Contains("@tenantId::uuid IS NULL", sql);
+    }
+
+    /// <summary>
+    /// Produksiya adapteri interfeysin BOŞ defoltuna güvənmir. Defolt <c>null</c>
+    /// qaytarır — yəni «bu adapter cavab vermir» — və o, sükutla produksiyaya sızsaydı
+    /// bölmə görünürlüyü yenə köhnə kod matrisindən qurulardı.
+    /// </summary>
+    [Fact]
+    public void The_production_adapter_really_implements_ListEffectiveAsync()
+    {
+        var method = typeof(SupabasePermissionService).GetMethod(
+            nameof(KompasOS.Core.Interfaces.IPermissionService.ListEffectiveAsync));
+
+        Assert.NotNull(method);
+        Assert.Equal(typeof(SupabasePermissionService), method!.DeclaringType);
     }
 
     // ─────────────────────────── Grant / Revoke ─────────────────────────── //

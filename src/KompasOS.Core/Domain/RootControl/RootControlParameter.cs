@@ -363,6 +363,21 @@ public static class RootControlCatalog
         // #15/#28 — bu yeddi həddi `FaceControlPolicy.LoadAsync` oxuyur. Əvvəl onlar
         // yalnız `DefaultLimits`-də vardı və heç kim oxumurdu: operator həssaslığı
         // dəyişirdi, üz qapısı isə köhnə sabitlə işləyirdi.
+        // 2026-09-21 — girişdə üz qapısının açarı.
+        //
+        // NİYƏ ROOT PARAMETRİ: üz qeydiyyatı bütün işçilər üçün tamamlanmamış ola bilər
+        // və qapını vaxtından əvvəl məcburi etmək adamları öz proqramlarından kənarda
+        // qoyardı. Struktur zəmanət DEYİL — həqiqi qapı qeydiyyatı OLAN işçi üçün
+        // onsuz da işləyir; bu açar yalnız «hamıya tətbiq et / hələ tətbiq etmə»
+        // seçimidir (CLAUDE.md §5: struktur zəmanət olmayan hər şey soft-coded-dir).
+        //
+        // Defolt AÇIQDIR: üzü qeydiyyatdan keçməmiş işçi onsuz da `NotApplicable` ilə
+        // buraxılır, yəni açıq defolt heç kimi kilidləmir.
+        new("FACE_GATE_ON_LOGIN_ENABLED", "Üz — girişdə təsdiq tələb olunsun",
+            RootParamCategory.FaceRecognition, RootParamType.Bool, "1",
+            HelpAz: "Açıq olduqda parol doğrulandıqdan sonra üz təsdiqi istənilir. "
+                  + "Üzü qeydiyyatdan keçməmiş işçi buraxılır — qapı yalnız qeydiyyatı "
+                  + "olanlara tətbiq olunur."),
         new("FACE_MATCH_TOLERANCE", "Üz — uyğunluq həddi",
             RootParamCategory.FaceRecognition, RootParamType.Decimal, "0.60", "0.30", "0.99",
             HelpAz: "Aşağı dəyər daha çox üzü qəbul edir (yanlış müsbət riski), yüksək dəyər daha sərtdir (işçi tanınmaya bilər)."),
