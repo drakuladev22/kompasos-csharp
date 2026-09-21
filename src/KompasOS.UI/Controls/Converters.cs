@@ -311,3 +311,22 @@ public sealed class ZeroToEmptyConverter : IValueConverter
             : 0;
     }
 }
+
+/// <summary>
+/// <c>null</c> → görünür, dolu → gizli. «Məzmun yoxdur» yazısını göstərmək üçündür.
+///
+/// <para>
+/// <b>Niyə mövcud <c>StringNotEmptyToVisibility</c> kifayət etmir:</b> o, yalnız mətnlə
+/// işləyir. Burada mənbə <c>BitmapSource</c>-dur (kamera kadrı) və şəkil olmayanda
+/// istifadəçiyə səbəb yazılmalıdır — boş çərçivə «kamera işləmir» ilə «hələ kadr
+/// alınmayıb» arasındakı fərqi göstərmir.
+/// </para>
+/// </summary>
+public sealed class NullToVisibilityConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => value is null ? Visibility.Visible : Visibility.Collapsed;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException("Yalnız göstəriş üçündür.");
+}

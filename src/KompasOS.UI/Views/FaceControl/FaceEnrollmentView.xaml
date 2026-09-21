@@ -86,15 +86,95 @@
                 <TextBlock Text="Qeydiyyat" Style="{StaticResource Text.SectionTitle}"
                            Foreground="{DynamicResource Text.Primary}" Margin="0,0,0,8" />
                 <TextBlock Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
-                           Text="Seçilmiş işçi kameraya baxmalıdır. Beş kadr toplanır, canlılıq yoxlanılır və orta vektor şifrələnmiş şəkildə saxlanılır." />
+                           Text="Seçilmiş işçi kameraya baxmalıdır. Beş kadr toplanır, canlılıq yoxlanılır və orta vektor hesablanır. Vektor YALNIZ siz kadrı təsdiqlədikdən sonra saxlanılır." />
                 <CheckBox Margin="0,12,0,0"
                           IsChecked="{Binding AllowReEnrollment}"
                           Content="Yenidən qeydiyyat (mövcud etalon vektorun üstündən yaz)" />
+
+                <!--
+                  ══════════ KAMERA GÖRÜNTÜSÜ ══════════
+
+                  Əvvəl ekranda kamera ÜMUMİYYƏTLƏ görünmürdü: operator düyməni basır,
+                  arxa planda beş kadr götürülür və vektor dərhal yazılırdı. Kameranı
+                  hədəfləmək mümkün deyildi — işçinin kadra düşüb-düşmədiyi bilinmirdi.
+
+                  Solda CANLI görüntü (hədəfləmək üçün), sağda TUTULAN kadr (təsdiq üçün).
+                  İkisi yanaşıdır ki, operator eyni anda müqayisə edə bilsin.
+                -->
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Kamera" Style="{StaticResource Text.SectionLabel}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <Border Height="240" Margin="0,4,0,0"
+                                Background="{DynamicResource Bg.Surface}"
+                                BorderBrush="{DynamicResource Border.Card}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource Radius.Cell}">
+                            <Grid>
+                                <TextBlock Text="Kamera görüntüsü yoxdur"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           Visibility="{Binding LivePreview, Converter={StaticResource NullToVisibility}}" />
+                                <Image Source="{Binding LivePreview}" Stretch="Uniform" Margin="4" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Tutulan kadr" Style="{StaticResource Text.SectionLabel}"
+                                   Foreground="{DynamicResource Text.Secondary}" />
+                        <Border Height="240" Margin="0,4,0,0"
+                                Background="{DynamicResource Bg.Surface}"
+                                BorderBrush="{DynamicResource Border.Card}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource Radius.Cell}">
+                            <Grid>
+                                <TextBlock Text="Hələ kadr alınmayıb"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           Visibility="{Binding CapturedFrame, Converter={StaticResource NullToVisibility}}" />
+                                <Image Source="{Binding CapturedFrame}" Stretch="Uniform" Margin="4" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Təsdiq mətni: kimin üzü, hansı canlılıq balı. -->
+                <Border Margin="0,12,0,0"
+                        Padding="12,10"
+                        Background="{DynamicResource Bg.Surface}"
+                        CornerRadius="{StaticResource Radius.Sm}"
+                        Visibility="{Binding IsAwaitingConfirmation, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{Binding ConfirmationPrompt}"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource Text.Primary}" />
+                </Border>
+
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
-                            Command="{Binding EnrollCommand}"
+                    <!-- FAZA 1 — yalnız kadr alır, HEÇ NƏ yazmır. -->
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Command="{Binding CaptureCommand}"
                             IsEnabled="{Binding CanStartEnrollment}"
-                            Content="Qeydiyyatı başlat" />
+                            Margin="0,0,8,0"
+                            Content="Kadr al" />
+
+                    <!-- FAZA 2 — yalnız təsdiqdən sonra görünür. -->
+                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Command="{Binding DiscardCommand}"
+                            Margin="0,0,8,0"
+                            Visibility="{Binding IsAwaitingConfirmation, Converter={StaticResource BoolToVisibility}}"
+                            Content="Ləğv et" />
+                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                            Command="{Binding ConfirmCommand}"
+                            IsEnabled="{Binding CanStartEnrollment}"
+                            Visibility="{Binding IsAwaitingConfirmation, Converter={StaticResource BoolToVisibility}}"
+                            Content="Təsdiqlə və yadda saxla" />
                 </StackPanel>
             </StackPanel>
         </materialDesign:Card>

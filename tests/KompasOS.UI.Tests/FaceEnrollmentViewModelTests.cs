@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -111,17 +111,100 @@ public class FaceEnrollmentViewModelTests
 
     // ─────────────── qeydiyyat ───────────────
 
+    /// <summary>
+    /// TAM AXIN: kadr al → təsdiqlə → vektor yazılır.
+    /// </summary>
     [Fact]
-    public async Task Enrolling_the_selected_employee_persists_the_vector()
+    public async Task Confirming_the_captured_frame_persists_the_vector()
     {
         var (vm, writer, _) = Build();
         await vm.LoadAsync();
         vm.Selected = vm.Unenrolled[0];
 
-        await vm.EnrollCommand.ExecuteAsync(null);
+        await vm.CaptureCommand.ExecuteAsync(null);
+        await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.True(writer.Saved.ContainsKey(Worker));
         Assert.Contains("tamamlandı", vm.StatusMessage!, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// <b>ƏN VACİB ZƏMANƏT.</b> Kadr alındı — HƏLƏ HEÇ NƏ YAZILMAYIB.
+    ///
+    /// <para>
+    /// Əvvəl bu iki addım BİR idi: operator düyməni basır, vektor dərhal bazaya düşürdü
+    /// və kimin üzünün yazıldığı heç vaxt görünmürdü. Etalon vektor geri qaytarıla bilmir,
+    /// ona görə yoxlama YAZIDAN ƏVVƏL olmalıdır.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Capturing_alone_writes_nothing()
+    {
+        var (vm, writer, capture) = Build();
+        await vm.LoadAsync();
+        vm.Selected = vm.Unenrolled[0];
+
+        await vm.CaptureCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, capture.Calls);          // kamera işlədi
+        Assert.Empty(writer.Saved);              // baza TOXUNULMADI
+        Assert.True(vm.IsAwaitingConfirmation);
+        Assert.NotNull(vm.ConfirmationPrompt);
+    }
+
+    /// <summary>«Ləğv et» — kadr atılır, baza toxunulmur.</summary>
+    [Fact]
+    public async Task Discarding_the_capture_writes_nothing()
+    {
+        var (vm, writer, _) = Build();
+        await vm.LoadAsync();
+        vm.Selected = vm.Unenrolled[0];
+
+        await vm.CaptureCommand.ExecuteAsync(null);
+        vm.DiscardCommand.Execute(null);
+
+        Assert.False(vm.IsAwaitingConfirmation);
+        Assert.Null(vm.CapturedFrame);
+        Assert.Empty(writer.Saved);
+    }
+
+    /// <summary>
+    /// Təsdiqsiz yazı YOLU YOXDUR: kadr alınmadan «Təsdiqlə» heç nə etmir.
+    /// </summary>
+    [Fact]
+    public async Task Confirming_without_a_capture_writes_nothing()
+    {
+        var (vm, writer, _) = Build();
+        await vm.LoadAsync();
+        vm.Selected = vm.Unenrolled[0];
+
+        await vm.ConfirmCommand.ExecuteAsync(null);
+
+        Assert.Empty(writer.Saved);
+        Assert.Contains("Kadr al", vm.StatusMessage!, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// İŞÇİ DƏYİŞDİ — gözləyən kadr ATILIR.
+    ///
+    /// <para>
+    /// Bu olmasaydı operator A üçün kadr alıb, siyahıda B-ni seçib «Təsdiqlə» basa
+    /// bilərdi: B-nin sətrinə A-nın üzü yazılardı və heç nə bunu göstərməzdi.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Changing_the_selected_employee_discards_the_pending_capture()
+    {
+        var (vm, writer, _) = Build();
+        await vm.LoadAsync();
+        vm.Selected = vm.Unenrolled[0];
+        await vm.CaptureCommand.ExecuteAsync(null);
+
+        vm.Selected = null;                       // seçim dəyişdi
+        await vm.ConfirmCommand.ExecuteAsync(null);
+
+        Assert.False(vm.IsAwaitingConfirmation);
+        Assert.Empty(writer.Saved);
     }
 
     /// <summary>Seçim olmadan kamera işə DÜŞMÜR.</summary>
@@ -131,7 +214,7 @@ public class FaceEnrollmentViewModelTests
         var (vm, writer, capture) = Build();
         await vm.LoadAsync();
 
-        await vm.EnrollCommand.ExecuteAsync(null);
+        await vm.CaptureCommand.ExecuteAsync(null);
 
         Assert.Equal(0, capture.Calls);
         Assert.Empty(writer.Saved);
@@ -149,7 +232,7 @@ public class FaceEnrollmentViewModelTests
         await vm.LoadAsync();
         vm.Selected = vm.Unenrolled[0];
 
-        await vm.EnrollCommand.ExecuteAsync(null);
+        await vm.CaptureCommand.ExecuteAsync(null);
 
         Assert.False(vm.CanEnroll);
         Assert.Equal(0, capture.Calls);
@@ -168,7 +251,8 @@ public class FaceEnrollmentViewModelTests
         await vm.LoadAsync();
         vm.Selected = vm.Unenrolled[0];
 
-        await vm.EnrollCommand.ExecuteAsync(null);
+        await vm.CaptureCommand.ExecuteAsync(null);
+        await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.NotNull(vm.StatusMessage);
         Assert.Contains("Test İşçi", vm.StatusMessage!, StringComparison.Ordinal);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
@@ -41,7 +41,14 @@ public sealed class OnnxFaceCaptureService : IFaceCaptureService
         var result = await _enrollment.EnrollAsync(employeeId, ct).ConfigureAwait(false);
 
         if (result.Outcome == EnrollmentOutcome.Success && result.MeanEmbedding is not null)
-            return new FaceCaptureResult(result.MeanEmbedding, LivenessScore: result.LivenessScore);
+        {
+            // Kadr XAM ötürülür (BGRA8) — kodlaşdırma təqdimat qatının işidir.
+            var snapshot = result.Representative is { } frame
+                ? new FaceSnapshot(frame.Width, frame.Height, frame.Bgra)
+                : null;
+            return new FaceCaptureResult(
+                result.MeanEmbedding, LivenessScore: result.LivenessScore, Snapshot: snapshot);
+        }
 
         var (code, message) = result.Outcome switch
         {

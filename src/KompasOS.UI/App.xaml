@@ -65,6 +65,7 @@
             <conv:RouteEqualsToForegroundConverter x:Key="RouteEqualsToForeground" />
             <conv:ZeroToVisibilityConverter x:Key="ZeroToVisibility" />
             <conv:ZeroToEmptyConverter x:Key="ZeroToEmpty" />
+            <conv:NullToVisibilityConverter x:Key="NullToVisibility" />
             <conv:NameToInitialsConverter x:Key="NameToInitials" />
             <conv:SupportEnumToAzConverter x:Key="SupportEnumToAz" />
         </ResourceDictionary>

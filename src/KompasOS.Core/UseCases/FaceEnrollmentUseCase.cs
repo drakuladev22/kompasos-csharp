@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -127,6 +127,138 @@ public sealed class FaceEnrollmentUseCase
         return new FaceEnrollmentResult(FaceEnrollmentOutcome.Ok, null, now);
     }
 
+    // ═══════════════ İKİ FAZALI QEYDİYYAT (2026-09-21) ═══════════════
+    //
+    // NƏ SINMIŞDI. `EnrollAsync` kadr toplamağı və YAZMAĞI bir addımda edirdi: operator
+    // düyməni basır, kamera səssizcə beş kadr götürür, vektor dərhal bazaya düşürdü.
+    // Operator kimin üzünün yazıldığını HEÇ VAXT görmürdü — nə önbaxış, nə tutulmuş kadr.
+    // Səhv işçi seçilsəydi (siyahıda qonşu sətir) və ya kadra başqası düşsəydi, bu, yalnız
+    // aylar sonra həmin adam giriş edə bilməyəndə üzə çıxardı. Etalon vektor geri
+    // qaytarıla bilmir, ona görə yoxlama YAZIDAN ƏVVƏL olmalıdır.
+    //
+    // `EnrollAsync` SİLİNMİR: kiosk/avtomatlaşdırılmış axınlar onu işlədir və orada
+    // ekran qarşısında operator yoxdur.
+
+    /// <summary>
+    /// <b>FAZA 1</b> — bütün qapılardan keçir və kadr toplayır, LAKİN HEÇ NƏ YAZMIR.
+    /// Nəticədə vektor və operatorun görəcəyi kadr olur.
+    /// </summary>
+    public async Task<FaceEnrollmentPreview> CaptureForReviewAsync(
+        TenantScope scope, StoreScope actorStoreScope,
+        Guid actorId, Guid subjectId, Guid subjectStoreId,
+        bool allowReEnrollment = false,
+        CancellationToken ct = default)
+    {
+        var gate = await CheckGatesAsync(
+            scope, actorStoreScope, actorId, subjectId, subjectStoreId, allowReEnrollment, ct)
+            .ConfigureAwait(false);
+        if (gate is not null) return new FaceEnrollmentPreview(gate, null, null, 0);
+
+        var capture = await _capture.CaptureEnrollmentAsync(subjectId, ct).ConfigureAwait(false);
+        if (capture.Embedding is null)
+        {
+            await _audit.WriteAsync($"face.enroll.capture_failed:{capture.FailureCode}", subjectId, scope, ct)
+                .ConfigureAwait(false);
+            return new FaceEnrollmentPreview(
+                new FaceEnrollmentResult(FaceEnrollmentOutcome.CaptureFailed, capture.FailureMessage),
+                null, null, capture.LivenessScore);
+        }
+
+        // Toplama AUDİTƏ düşür — yazılmasa belə. «Kimin üzü çəkildi» sualı yazı baş
+        // verməsə də cavablanmalıdır: kamera bir insana yönəldilib.
+        await _audit.WriteAsync("face.enroll.captured_for_review", subjectId, scope, ct).ConfigureAwait(false);
+
+        return new FaceEnrollmentPreview(
+            new FaceEnrollmentResult(FaceEnrollmentOutcome.Ok, null),
+            capture.Embedding, capture.Snapshot, capture.LivenessScore);
+    }
+
+    /// <summary>
+    /// <b>FAZA 2</b> — operator təsdiqlədi, vektor yazılır.
+    ///
+    /// <para>
+    /// <b>Qapılar YENİDƏN yoxlanılır.</b> Faza 1 ilə arada dəqiqələr keçə bilər: icazə geri
+    /// alına, işçi başqa mağazaya keçə, saat etibarını itirə bilər. Birinci yoxlamaya
+    /// güvənmək «icazəni yoxladıq, sonra istifadə etdik» boşluğu olardı.
+    /// </para>
+    /// </summary>
+    public async Task<FaceEnrollmentResult> ConfirmEnrollmentAsync(
+        TenantScope scope, StoreScope actorStoreScope,
+        Guid actorId, Guid subjectId, Guid subjectStoreId,
+        float[] embedding, bool allowReEnrollment = false,
+        CancellationToken ct = default)
+    {
+        if (embedding is null || embedding.Length == 0)
+            throw new ArgumentException("Boş vektor yazıla bilməz.", nameof(embedding));
+
+        var gate = await CheckGatesAsync(
+            scope, actorStoreScope, actorId, subjectId, subjectStoreId, allowReEnrollment, ct)
+            .ConfigureAwait(false);
+        if (gate is not null) return gate;
+
+        var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
+
+        await _writer.SaveAsync(scope, subjectId, embedding, now, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(
+            $"face.enroll.saved:{(allowReEnrollment ? "re" : "new")}", subjectId, scope, ct).ConfigureAwait(false);
+
+        return new FaceEnrollmentResult(FaceEnrollmentOutcome.Ok, null, now);
+    }
+
+    /// <summary>
+    /// Hər iki fazanın ORTAQ qapıları. Rədd varsa səbəb qaytarılır; hər şey qaydasındadırsa
+    /// <c>null</c>.
+    ///
+    /// <para>
+    /// Ayrıca metoddur ki, iki faza eyni qaydaları oxusun — kopyalasaydıq biri gec-tez
+    /// digərindən geri qalardı və fərq məhz təhlükəsizlik qapısında olardı.
+    /// </para>
+    /// </summary>
+    private async Task<FaceEnrollmentResult?> CheckGatesAsync(
+        TenantScope scope, StoreScope actorStoreScope,
+        Guid actorId, Guid subjectId, Guid subjectStoreId,
+        bool allowReEnrollment, CancellationToken ct)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        actorStoreScope.Assert(subjectStoreId, "face.enroll");
+
+        if (!await _permissions
+                .HasPermissionAsync(scope, actorId, PermissionCatalog.DbKey(Permission.CanManageEmployees), ct)
+                .ConfigureAwait(false))
+        {
+            await _audit.WriteAsync("face.enroll.denied_permission", actorId, scope, ct).ConfigureAwait(false);
+            return new FaceEnrollmentResult(FaceEnrollmentOutcome.PermissionDenied,
+                "Üz qeydiyyatı üçün «işçiləri idarə et» səlahiyyəti tələb olunur.");
+        }
+
+        if (actorId == subjectId)
+        {
+            await _audit.WriteAsync("face.enroll.denied_self", actorId, scope, ct).ConfigureAwait(false);
+            return new FaceEnrollmentResult(FaceEnrollmentOutcome.SelfEnrollmentForbidden,
+                "Öz üzünüzü qeydiyyata sala bilməzsiniz — proses ikinci şəxsin iştirakını tələb edir.");
+        }
+
+        var (_, trust) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+        {
+            await _audit.WriteAsync("face.enroll.untrusted_clock", actorId, scope, ct).ConfigureAwait(false);
+            return new FaceEnrollmentResult(FaceEnrollmentOutcome.UntrustedClock,
+                "Server saatı doğrulanmayıb — qeydiyyat yazılmadı.");
+        }
+
+        if (!allowReEnrollment)
+        {
+            var existing = await _writer.GetEnrolledAtAsync(scope, subjectId, ct).ConfigureAwait(false);
+            if (existing is not null)
+                return new FaceEnrollmentResult(FaceEnrollmentOutcome.AlreadyEnrolled,
+                    "Bu işçinin üz qeydiyyatı artıq mövcuddur. Dəyişmək üçün «Yenidən qeydiyyat» seçin.");
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Möhlət mənzərəsi — ekranın oxuduğu TƏK mənbə.
     /// <para>
@@ -181,3 +313,21 @@ public enum FaceEnrollmentOutcome
 
 public sealed record FaceEnrollmentResult(
     FaceEnrollmentOutcome Outcome, string? Message, DateTimeOffset? EnrolledAt = null);
+
+/// <summary>
+/// Faza 1-in nəticəsi — operator təsdiqindən ƏVVƏLKİ vəziyyət.
+/// </summary>
+/// <param name="Result">Qapı nəticəsi; <c>Ok</c> deyilsə qalan sahələr boşdur.</param>
+/// <param name="Embedding">Yazılmağa HAZIR vektor — təsdiqə qədər saxlanılır.</param>
+/// <param name="Snapshot">Operatorun görəcəyi kadr; adapter verməyibsə <c>null</c>.</param>
+/// <param name="LivenessScore">Canlılıq balı — ekranda göstərilir.</param>
+public sealed record FaceEnrollmentPreview(
+    FaceEnrollmentResult Result,
+    float[]? Embedding,
+    FaceSnapshot? Snapshot,
+    double LivenessScore)
+{
+    /// <summary>Təsdiq addımına keçmək olarmı.</summary>
+    public bool CanConfirm =>
+        Result.Outcome == FaceEnrollmentOutcome.Ok && Embedding is { Length: > 0 };
+}

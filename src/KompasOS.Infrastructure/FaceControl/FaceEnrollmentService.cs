@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -82,12 +82,20 @@ public sealed class FaceEnrollmentService
             return new EnrollmentResult(EnrollmentOutcome.LivenessFailed, null, liveness);
         }
 
-        // 5-kadr embedding ortalaması
+        // 5-kadr embedding ortalaması.
+        //
+        // TƏMSİLÇİ KADR da saxlanılır: operator YAZIDAN ƏVVƏL kimin üzünün götürüldüyünü
+        // görməlidir (bax `FaceCaptureResult.Snapshot`). Seçilən — vektor çıxarıla bilən
+        // BİRİNCİ kadrdır: üz məhz orada aşkarlanıb, yəni göstərilən şəkil hesablamanın
+        // əsaslandığı şəkildir. Üzü olmayan kadrı göstərsəydik, təsdiq mərasimə çevrilərdi.
         var embeddings = new List<float[]>();
+        CameraFrame? representative = null;
         foreach (var f in frames)
         {
             var e = _encoder.Encode(f);
-            if (e is not null) embeddings.Add(e);
+            if (e is null) continue;
+            embeddings.Add(e);
+            representative ??= f;
         }
         if (embeddings.Count == 0)
             return new EnrollmentResult(EnrollmentOutcome.NoFaceDetected, null, liveness);
@@ -101,7 +109,7 @@ public sealed class FaceEnrollmentService
         }
 
         _log.LogInformation("Enrollment uğurlu: user={User}, kadr sayı={N}, liveness={L:F2}", employeeId, embeddings.Count, liveness);
-        return new EnrollmentResult(EnrollmentOutcome.Success, mean, liveness);
+        return new EnrollmentResult(EnrollmentOutcome.Success, mean, liveness, representative);
     }
 }
 
@@ -115,4 +123,9 @@ public enum EnrollmentOutcome
     QualityTooLow = 5
 }
 
-public sealed record EnrollmentResult(EnrollmentOutcome Outcome, float[]? MeanEmbedding, double LivenessScore);
+/// <param name="Representative">
+/// Vektorun çıxarıldığı təmsilçi kadr — operator təsdiqi üçün. Uğursuz nəticədə <c>null</c>.
+/// </param>
+public sealed record EnrollmentResult(
+    EnrollmentOutcome Outcome, float[]? MeanEmbedding, double LivenessScore,
+    CameraFrame? Representative = null);

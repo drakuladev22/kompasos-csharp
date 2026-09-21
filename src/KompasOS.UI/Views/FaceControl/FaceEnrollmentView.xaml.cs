@@ -1,4 +1,4 @@
-using System.Windows.Controls;
+﻿using System.Windows.Controls;
 using KompasOS.UI.Services;
 using KompasOS.UI.ViewModels.FaceControl;
 
@@ -18,5 +18,13 @@ public partial class FaceEnrollmentView : UserControl
         InitializeComponent();
         DataContext = vm;
         this.LoadWhenAttached(() => vm.LoadAsync());
+
+        // Canlı önbaxış EKRANLA BİRLİKDƏ yaşayır.
+        //
+        // `Unloaded`-da dayandırmaq MƏCBURİDİR: dövrə hər 150 ms-də kamerada kadr
+        // istəyir və ekran bağlandıqdan sonra da işləsəydi, kamera əbədi tutulu qalar,
+        // digər ekranların (üz qapısı, kiosk yoxlaması) kadr istəyi taymauta düşərdi.
+        Loaded += (_, _) => vm.StartPreview();
+        Unloaded += (_, _) => vm.StopPreview();
     }
 }
