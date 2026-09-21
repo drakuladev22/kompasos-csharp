@@ -6,12 +6,22 @@
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
+    <!--
+      SƏHİFƏ SÜRÜŞDÜRÜLÜR (2026-09-21, ölçüldü: 900×640).
+      ═══════════════════════════════════════════════
+
+      Əvvəl dörd sətir birbaşa `Grid`-də idi. `Grid` məzmunu SIXIR, sürüşdürmür: 640px
+      hündürlükdə işçi siyahısı yox olur, kamera paneli aşağıdan kəsilir və «Kadr al»
+      düyməsi ÜMUMİYYƏTLƏ əlçatmaz olurdu — ekran həmin ölçüdə sadəcə işləmirdi.
+
+      İndi yalnız başlıq sabitdir; siyahı, qeydiyyat kartı və status TƏK sürüşdürücüdədir.
+      İç-içə sürüşdürücü QOYULMUR — iki təkər bir-birini oğurlayır və istifadəçi hansının
+      hərəkət etdiyini bilmir.
+    -->
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Başlıq -->
@@ -23,8 +33,12 @@
             <StackPanel Grid.Column="0">
                 <TextBlock Text="Üz Qeydiyyatı" Style="{StaticResource Text.PageTitle}"
                            Foreground="{DynamicResource Text.Primary}" />
+                <!-- Sətir uzunluğu məhdudlaşdırılır: 1440px-də mətn bir sətirdə 150+ simvol
+                     olurdu və göz sətrin əvvəlini itirirdi. Oxunaqlı hədd ~90 simvoldur. -->
                 <TextBlock Foreground="{DynamicResource Text.Secondary}"
                            TextWrapping="Wrap"
+                           MaxWidth="820" HorizontalAlignment="Left"
+                           Margin="0,4,0,0"
                            Text="Qeydiyyat işçinin ÖZÜ tərəfindən aparıla bilməz və admin öz üzünü də qeydiyyata sala bilməz — proses ikinci şəxsin iştirakını tələb edir. Möhlətin bitməsi kiosk əməliyyatlarını bloklamır; yalnız «İstisnalar» siyahısına sətir yazır." />
             </StackPanel>
             <Button Grid.Column="1" VerticalAlignment="Top"
@@ -39,7 +53,14 @@
         </Grid>
 
         <!-- Qeydiyyatsız işçilər -->
-        <DataGrid Grid.Row="1"
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+
+        <!-- `MinHeight`: dar/alçaq pəncərədə `*` sətri sıfıra sıxılırdı və işçi siyahısı
+             EKRANDAN TAMAMİLƏ YOX OLURDU — seçiləcək sətir görünmürdü. -->
+        <DataGrid MinHeight="120" MaxHeight="280"
                   Margin="{StaticResource Padding.Md}"
                   ItemsSource="{Binding Unenrolled}"
                   SelectedItem="{Binding Selected}"
@@ -78,8 +99,18 @@
           Qeydiyyat paneli. Qapı `Visibility`-dədir, `IsEnabled`-də YOX — boz panel də
           «belə bir əməliyyat var və sənə qadağandır» faktını sızdırır (CLAUDE.md).
         -->
-        <materialDesign:Card Grid.Row="2"
-                             Margin="{StaticResource Padding.Md}"
+        <!--
+          DAR PƏNCƏRƏ DÜZƏLİŞİ (2026-09-21, ölçüldü: 900×640).
+          ═════════════════════════════════════════════════
+
+          Kart birbaşa `Grid`-in sətrində idi və sürüşdürmə YOX İDİ: 640px hündürlükdə
+          kamera panelləri ekranın altından kəsilirdi, «Kadr al» düyməsi isə ÜMUMİYYƏTLƏ
+          əlçatmaz olurdu — yəni ekran həmin ölçüdə işləmirdi.
+
+          İndi kartın məzmunu `ScrollViewer`-dədir və panellər sabit hündürlük əvəzinə
+          `MinHeight`/`MaxHeight` ilə nəfəs alır.
+        -->
+        <materialDesign:Card Margin="{StaticResource Padding.Md}"
                              Padding="{StaticResource Padding.Md}"
                              Visibility="{Binding CanEnroll, Converter={StaticResource BoolToVisibility}}">
             <StackPanel>
@@ -101,17 +132,19 @@
                   Solda CANLI görüntü (hədəfləmək üçün), sağda TUTULAN kadr (təsdiq üçün).
                   İkisi yanaşıdır ki, operator eyni anda müqayisə edə bilsin.
                 -->
-                <Grid Margin="0,12,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="12" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
+                <!--
+                  `Grid` ƏVƏZİNƏ `UniformGrid` + `WrapPanel` DEYİL, sadə naxış: iki sütun
+                  yalnız yer OLANDA yanaşı qalır. `Grid`-in sabit iki sütunu 900px-də hər
+                  panelə ~390px verirdi və şəkil tanınmaz dərəcədə kiçilirdi.
 
-                    <StackPanel Grid.Column="0">
+                  `WrapPanel` sıxmır — yer çatmayanda ikinci paneli AŞAĞI sətrə keçirir.
+                  `MinWidth` hər panelin oxunaqlı qalmasını təmin edir.
+                -->
+                <WrapPanel Margin="0,12,0,0" ItemWidth="Auto">
+                    <StackPanel MinWidth="300" Margin="0,0,12,12">
                         <TextBlock Text="Kamera" Style="{StaticResource Text.SectionLabel}"
                                    Foreground="{DynamicResource Text.Secondary}" />
-                        <Border Height="240" Margin="0,4,0,0"
+                        <Border MinHeight="180" MaxHeight="260" Margin="0,4,0,0"
                                 Background="{DynamicResource Bg.Surface}"
                                 BorderBrush="{DynamicResource Border.Card}"
                                 BorderThickness="1"
@@ -126,10 +159,10 @@
                         </Border>
                     </StackPanel>
 
-                    <StackPanel Grid.Column="2">
+                    <StackPanel MinWidth="300" Margin="0,0,0,12">
                         <TextBlock Text="Tutulan kadr" Style="{StaticResource Text.SectionLabel}"
                                    Foreground="{DynamicResource Text.Secondary}" />
-                        <Border Height="240" Margin="0,4,0,0"
+                        <Border MinHeight="180" MaxHeight="260" Margin="0,4,0,0"
                                 Background="{DynamicResource Bg.Surface}"
                                 BorderBrush="{DynamicResource Border.Card}"
                                 BorderThickness="1"
@@ -143,7 +176,7 @@
                             </Grid>
                         </Border>
                     </StackPanel>
-                </Grid>
+                </WrapPanel>
 
                 <!-- Təsdiq mətni: kimin üzü, hansı canlılıq balı. -->
                 <Border Margin="0,12,0,0"
@@ -180,10 +213,12 @@
         </materialDesign:Card>
 
         <!-- Status -->
-        <TextBlock Grid.Row="3"
-                   Margin="{StaticResource Padding.Md}"
+        <TextBlock Margin="{StaticResource Padding.Md}"
                    Foreground="{DynamicResource Text.Secondary}"
                    TextWrapping="Wrap"
                    Text="{Binding StatusMessage}" />
+
+        </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>
