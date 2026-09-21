@@ -458,11 +458,22 @@ COMMENT ON FUNCTION kompasos.record_support_message_throttle(uuid, uuid, timesta
 INSERT INTO kompasos.permission_flags (code, category, name_az, description_az, hardlock_level, is_anti_fraud, is_camera_only, is_system, excludes_camera_role) VALUES ('can_use_branch_chat', 'DESTEK', 'Filiallar arası söhbət', 'Mağazaların bir-biri ilə birbaşa yazışması (BRANCH kanalı)', 0, false, false, true, false) ON CONFLICT (code) DO NOTHING;
 
 -- Rol matrisi — kodla (`PermissionCatalog`) HƏRFİ-HƏRFİNƏ eyni olmalıdır.
+--
+-- DÜZƏLİŞ (2026-09-21): siyahıda `'STORE_MANAGER'` və `'SELLER'` yazılmışdı, lakin
+-- `positions` seed-indəki HƏQİQİ kodlar `MAGAZA_MENECERI` və `SATICI`-dir. `IN` uyğun
+-- gəlməyən koda SÜKUTLA sıfır sətir verir — nə xəta, nə xəbərdarlıq. Nəticədə mağaza
+-- meneceri və satıcı filiallar arası söhbəti HEÇ VAXT almırdı və səbəb heç yerdə
+-- görünmürdü. Artıq tətbiq olunmuş bazalar üçün eyni qrant `014`-də verilir; bu düzəliş
+-- TƏMİZ quraşdırmaların qüsuru miras almaması üçündür.
+--
+-- Qeyd: bu fayl artıq tətbiq olunubsa `SqlMigrationRunner` checksum fərqini görüb
+-- «fayl tətbiqdən SONRA dəyişdirilib» xəbərdarlığı yazacaq və TƏKRAR İCRA ETMƏYƏCƏK —
+-- gözlənilən davranış budur, düzəliş 014-dən gəlir.
 INSERT INTO kompasos.position_permissions (position_id, flag_code, granted)
 SELECT p.id, 'can_use_branch_chat', true
   FROM kompasos.positions p
  WHERE p.tenant_id IS NULL
-   AND p.code IN ('ROOT', 'CEO', 'ADMIN', 'HR_ADMIN', 'STORE_MANAGER', 'SELLER')
+   AND p.code IN ('ROOT', 'CEO', 'ADMIN', 'HR_ADMIN', 'MAGAZA_MENECERI', 'SATICI')
 ON CONFLICT (position_id, flag_code) DO NOTHING;
 
 

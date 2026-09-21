@@ -137,6 +137,10 @@ public class SqlMigrationRunnerTests
                 // sıra tərsinə olsaydı nəticə eyni olardı, lakin faylların oxunuşu
                 // «kim nəyi əlavə etdi» sualını çaşdırardı.
                 "013-seed-root-catalog.sql",
+                // İcazə matrisini `PermissionCatalog` ilə uyğunlaşdırır. 009-dan SONRA
+                // olmalıdır: 009 filial söhbəti qrantını verir, 014 isə onun səhv vəzifə
+                // kodu ucbatından düşməyən hissəsini tamamlayır.
+                "014-permission-matrix-reconcile.sql",
             },
             names);
 
