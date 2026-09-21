@@ -149,11 +149,31 @@ public static class PermissionGuard
                 "eyni şəxs ola bilməz (SEC-001).");
         }
 
-        // 3) Yalnız-kamera flag qeyri-kamera rola verilmir.
-        if (descriptor.IsCameraOnly && !targetIsCamera)
+        // 3) Yalnız-kamera flag qeyri-kamera rola verilmir — ROOT İSTİSNADIR.
+        //
+        // ═══ ROOT İSTİSNASI (sahibin qərarı, 2026-09-21) ═══
+        //
+        // NƏ SINMIŞDI: bu qayda Root-u da bloklayırdı və nəticədə sistem sahibi ÜÇ ekranı
+        // — «Cərimə ver», «Qayıdış Təsdiqi», «Gəliş Təsdiq Növbəsi» — ÜMUMİYYƏTLƏ AÇA
+        // BİLMİRDİ. QA rol gəzintisində ölçüldü: Root 69 marşrutdan 66-sını görürdü,
+        // kamera operatoru isə həmin üçünü görən yeganə rol idi.
+        //
+        // NİYƏ İSTİSNA HAQLIDIR: sənədləşdirilmiş zəmanət (CLAUDE.md §5 və DB-dəki BİRİNCİ
+        // qayda) belədir — «anti-fraud flag `StoreManager`/`Satıcı`-ya heç vaxt verilmir».
+        // Root orada YOXDUR. Yəni bu qaydanın Root-u tutması tətbiqin sənəddən GENİŞ
+        // olması idi, zəmanətin özü deyil. Mağaza-pilləli rollar aşağıdakı 1-ci qayda ilə
+        // (və DB-də eyni qayda ilə) ƏVVƏLCƏDƏN bloklanır — o toxunulmadı.
+        //
+        // NƏYİN QARŞISINI ALMIR (açıq qeyd): Root artıq `can_publish_fines` daşıyır, indi
+        // `can_issue_fines` də ala bilər — yəni Root öz yazdığı cəriməni özü nəşr edə
+        // bilər. Root üçün bu, onsuz da mövcud vəziyyətdir (DB keçidi, break-glass,
+        // hardlock hamısı ondadır); yeganə nəzarət audit jurnalıdır və hər addım oraya
+        // yazılır. Kamera-YARADAN / kamera-TƏSDİQLƏYƏN ayrılığı (2-ci və 4-cü qaydalar)
+        // DƏYİŞMƏDİ.
+        if (descriptor.IsCameraOnly && !targetIsCamera && targetRole != SystemRole.Root)
         {
             return GrantDecision.Denied("CameraOnly",
-                "Bu flag yalnız kamera-tipli rollarda ola bilər.");
+                "Bu flag yalnız kamera-tipli rollarda (və sistem sahibi Root-da) ola bilər.");
         }
 
         // 4) SEC-001 xüsusi qaydası: override YARADAN rol onu TƏSDİQLƏYƏ bilməz.

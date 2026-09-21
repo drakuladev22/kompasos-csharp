@@ -48,6 +48,16 @@ public partial class KompasDialog : Window
 
     // ─────────────────────────── MessageBox-uyğun API ───────────────────────────
 
+    /// <summary>
+    /// DÜYMƏ AUDİTİ REJİMİ — dialoq modal açılmır, mətni <see cref="LastAuditedMessage"/>-ə
+    /// yazılır. Yalnız <c>--press-buttons</c> diaqnostikası qoyur; produksiyada həmişə
+    /// <c>false</c>-dur.
+    /// </summary>
+    public static bool AutoDismissForAudit { get; set; }
+
+    /// <summary>Audit rejimində göstərilməyən sonuncu dialoqun mətni.</summary>
+    public static string? LastAuditedMessage { get; set; }
+
     public static MessageBoxResult Show(string messageBoxText) =>
         Show(messageBoxText, string.Empty, MessageBoxButton.OK, MessageBoxImage.None);
 
@@ -95,6 +105,24 @@ public partial class KompasDialog : Window
 
         dialog._result = defaultResult;
         dialog.Compose(messageBoxText, caption, button, icon);
+
+        // ─── DÜYMƏ AUDİTİ REJİMİ: dialoq göstərilmir, MƏTNİ yazılır ───
+        //
+        // `ShowDialog()` modaldır — dispatcher-i BLOKLAYIR və insan «OK» basana qədər
+        // qaytarmır. Düymə auditi yüzlərlə düyməni ardıcıl basır; ilk təsdiq dialoqu
+        // bütün gəzintini əbədi dondurardı.
+        //
+        // Susdurmaq DEYİL: mətn `LastAuditedMessage`-ə yazılır və hesabata düşür, yəni
+        // düymənin NƏ DEDİYİ görünür. Rejim yalnız `--press-buttons` ilə açılır və
+        // produksiya axınına toxunmur.
+        if (AutoDismissForAudit)
+        {
+            LastAuditedMessage = string.IsNullOrWhiteSpace(caption)
+                ? messageBoxText
+                : $"{caption}: {messageBoxText}";
+            return defaultResult;
+        }
+
         dialog.ShowDialog();
         return dialog._result;
     }

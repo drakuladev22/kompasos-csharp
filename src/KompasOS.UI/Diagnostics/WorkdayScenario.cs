@@ -117,6 +117,7 @@ public sealed class WorkdayScenario
         await CameraOperatorAsync(ct).ConfigureAwait(false); Flush();
         await StoreManagerAsync(ct).ConfigureAwait(false); Flush();
         await SecurityGuaranteesAsync(ct).ConfigureAwait(false); Flush();
+        await ButtonsAsync(ct).ConfigureAwait(false); Flush();
         await ReadSweepAsync(ct).ConfigureAwait(false); Flush();
     }
 
@@ -597,6 +598,23 @@ public sealed class WorkdayScenario
                 return $"{rows.Count} işçi göründü; yoxlanan sətir («{first.FullName}») öz şirkətindəndir";
             },
         }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// DÜYMƏ → SORĞU → BAZA. Ekranın öz əmrini icra edib bazada nəticəni ölçür —
+    /// use-case-i birbaşa çağırmaqdan FƏRQLİ olaraq ViewModel və əmr qatını da keçir.
+    /// </summary>
+    private async Task ButtonsAsync(CancellationToken ct)
+    {
+        if (!_cast.TryGetValue(SystemRole.Seller, out var seller))
+        {
+            _runner.Skip("Satıcı", "Düymə → baza", "«Şəxsi kabinet» düymələri",
+                "Satıcı hesabı yaradılmadı.");
+            return;
+        }
+
+        await new ButtonRoundTrip(_sp, _runner, _scope, _storeId)
+            .RunAsync(seller, ct).ConfigureAwait(false);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

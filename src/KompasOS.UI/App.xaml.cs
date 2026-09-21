@@ -63,6 +63,13 @@ public partial class App : Application
         KompasOS.Core.Domain.Auth.SystemRole.Root;
 
     /// <summary>
+    /// `--press-buttons` — çəkiliş zamanı hər ekranın hər düyməsi BASILIR və bazadakı
+    /// izi ölçülür (bax <see cref="Diagnostics.ButtonPressAudit"/>). Yazan əmrlər icra
+    /// olunduğu üçün YALNIZ atılacaq QA şirkətində işlədilməlidir.
+    /// </summary>
+    private Diagnostics.ButtonPressAudit? _buttonAudit;
+
+    /// <summary>
     /// ÖLÜ DÜYMƏ AUDİTİNİN toplayıcısı — çəkilən hər ekrandan tapıntılar bura yığılır.
     /// Yalnız çəkiliş rejimində doldurulur; bax <see cref="InteractionAudit"/>.
     /// </summary>
@@ -404,6 +411,14 @@ public partial class App : Application
                 {
                     _captureSize = (capW, capH);
                 }
+            }
+
+            // `--press-buttons` — hər düyməni bas və bazadakı izini ölç.
+            if (Array.IndexOf(e.Args, "--press-buttons") >= 0)
+            {
+                // Modal dialoq dispatcher-i bloklayardı — audit rejimində mətn yazılır,
+                // pəncərə açılmır (bax `KompasDialog.AutoDismissForAudit`).
+                Views.Shared.KompasDialog.AutoDismissForAudit = true;
             }
 
             // `--capture-role <rol>` — gəzintinin aparılacağı rol (bax `_captureRole`).
@@ -3748,6 +3763,9 @@ public partial class App : Application
             }
         }
 
+        if (Views.Shared.KompasDialog.AutoDismissForAudit && _captureTenantId is Guid auditTenant)
+            _buttonAudit = new Diagnostics.ButtonPressAudit(_host!.Services, auditTenant);
+
         // Qalan HƏR marşrut — eyni tək mənbədən. `license-blocked` PreAuth-dur, ona görə
         // yuxarıdakı dövrədə artıq çəkilib və burada təkrarlanmır.
         var routes = KompasOS.UI.Services.ProductionRoutePolicies.All
@@ -3830,6 +3848,21 @@ public partial class App : Application
                 // Hesabat yazıla bilmədi — çəkilişin özü onsuz da bitib, prosesi
                 // öldürmək mənasızdır.
                 _logger?.LogWarning(ex, "BINDING_REPORT_WRITE_FAILED");
+            }
+        }
+
+        if (_buttonAudit is not null)
+        {
+            try
+            {
+                System.IO.File.WriteAllText(
+                    System.IO.Path.Combine(outDir, "button-presses.txt"),
+                    _buttonAudit.BuildReport(), System.Text.Encoding.UTF8);
+                _logger?.LogInformation("BUTTON_PRESS_REPORT yazıldı: {Count} basış.", _buttonAudit.Count);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "BUTTON_PRESS_REPORT_WRITE_FAILED");
             }
         }
 
@@ -4016,6 +4049,10 @@ public partial class App : Application
 
             await main.Dispatcher.InvokeAsync(
                 () => CaptureWindowToPng(main, System.IO.Path.Combine(outDir, $"{route}.png")));
+
+            // DÜYMƏ BASMA AUDİTİ — şəkildən SONRA, çünki basış ekranı dəyişdirir.
+            if (_buttonAudit is not null)
+                await _buttonAudit.PressAllAsync(main, route).ConfigureAwait(true);
 
             // ÖLÜ DÜYMƏ AUDİTİ — şəkil çəkildikdən SONRA, eyni render olunmuş ağac üzərində.
             // Şəkil nəyin göründüyünü, bu isə nəyin İŞLƏDİYİNİ yoxlayır.

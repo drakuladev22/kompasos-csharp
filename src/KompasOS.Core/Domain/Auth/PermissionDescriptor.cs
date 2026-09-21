@@ -84,9 +84,18 @@ public sealed record PermissionDescriptor(
                 throw new InvalidOperationException(
                     $"{DbKey}: bu flag kamera-tipli «{role}» rolundan QADAĞANdır, defolt verilə bilməz.");
 
-            if (IsCameraOnly && !role.IsCameraType())
+            // ROOT İSTİSNASI — `PermissionGuard`-ın 3-cü qaydası ilə EYNİ sərhəd.
+            //
+            // Bu özünü-yoxlama qaydanın ÜÇÜNCÜ nüsxəsidir (digər ikisi: `PermissionGuard`
+            // və DB-dəki `enforce_anti_fraud_segregation`). Sahibin qərarı ilə sistem
+            // sahibi bu flag-ləri daşıyır — əks halda üç ekran («Cərimə ver», «Qayıdış
+            // Təsdiqi», «Gəliş Təsdiq Növbəsi») ona bağlı qalırdı. Üçü də eyni anda
+            // dəyişməlidir, yoxsa kataloq öz defoltunu «qanunsuz» sayıb proqramı
+            // açılışda dayandırır — məhz bu istisna yazılana qədər belə oldu.
+            if (IsCameraOnly && !role.IsCameraType() && role != SystemRole.Root)
                 throw new InvalidOperationException(
-                    $"{DbKey}: bu flag yalnız kamera-tipli rolda ola bilər, «{role}» isə deyil.");
+                    $"{DbKey}: bu flag yalnız kamera-tipli rolda (və Root-da) ola bilər, "
+                    + $"«{role}» isə heç biri deyil.");
         }
     }
 }

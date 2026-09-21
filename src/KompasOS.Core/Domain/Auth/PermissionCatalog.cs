@@ -14,10 +14,20 @@ public static class PermissionCatalog
 
     private static FrozenSet<SystemRole> R(params SystemRole[] roles) => new HashSet<SystemRole>(roles).ToFrozenSet();
 
+    // ═══ ROOT DÖRD ANTİ-FRAUD FLAG-İNİ DƏ DAŞIYIR (sahibin qərarı, 2026-09-21) ═══
+    //
+    // `can_issue_fines`, `can_override_return_time`, `can_verify_returns` və
+    // `can_approve_dual_control_override` əvvəl Root-un defolt dəstində YOX idi.
+    // Nəticə QA rol gəzintisində ölçüldü: sistem sahibi «Cərimə ver», «Qayıdış Təsdiqi»
+    // və «Gəliş Təsdiq Növbəsi» ekranlarını ümumiyyətlə aça bilmirdi — marşrut qapıları
+    // məhz bu flag-ləri tələb edir, yəni 69 marşrutdan 3-ü sahibə bağlı idi.
+    //
+    // Mağaza-pilləli rollar (`StoreManager`, `Satıcı`) HƏLƏ DƏ bloklanır — sənədləşdirilmiş
+    // zəmanət odur (CLAUDE.md §5) və o, `PermissionGuard`-ın BİRİNCİ qaydasındadır.
     private static readonly List<PermissionDescriptor> _all = new()
     {
         new(Permission.CanApproveBreakGlass, "can_approve_break_glass", "Fövqəladə girişi təsdiqlə", HardlockLevel.RootCeo, R(SystemRole.Root, SystemRole.Ceo)),
-        new(Permission.CanApproveDualControlOverride, "can_approve_dual_control_override", "Cüt nəzarət təsdiqi", HardlockLevel.None, R(SystemRole.HrAdmin), IsAntiFraud: true),
+        new(Permission.CanApproveDualControlOverride, "can_approve_dual_control_override", "Cüt nəzarət təsdiqi", HardlockLevel.None, R(SystemRole.Root, SystemRole.HrAdmin), IsAntiFraud: true),
         new(Permission.CanApproveLeaveAppeal, "can_approve_leave_appeal", "İcazə etirazını təsdiqlə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanApproveShiftSwap, "can_approve_shift_swap", "Növbə dəyişməni təsdiqlə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanApproveTaskEvidence, "can_approve_task_evidence", "Tapşırıq sübutunu təsdiqlə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin, SystemRole.StoreManager)),
@@ -36,7 +46,7 @@ public static class PermissionCatalog
         new(Permission.CanEditDashboardWidgets, "can_edit_dashboard_widgets", "Widget-ləri redaktə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
         new(Permission.CanExportReports, "can_export_reports", "Hesabatları export et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanFillDailyAttendance, "can_fill_daily_attendance", "Gündəlik tabeli doldur", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.StoreManager)),
-        new(Permission.CanIssueFines, "can_issue_fines", "Cərimə ver", HardlockLevel.None, R(SystemRole.CameraOperator), IsAntiFraud: true, IsCameraOnly: true),
+        new(Permission.CanIssueFines, "can_issue_fines", "Cərimə ver", HardlockLevel.None, R(SystemRole.Root, SystemRole.CameraOperator), IsAntiFraud: true, IsCameraOnly: true),
         new(Permission.CanManageBackups, "can_manage_backups", "Ehtiyat nüsxə/bərpa", HardlockLevel.RootCeo, R(SystemRole.Root, SystemRole.Ceo)),
         new(Permission.CanManageBreakGlass, "can_manage_break_glass", "Fövqəladə giriş reyestrini idarə et", HardlockLevel.RootOnly, R(SystemRole.Root)),
         new(Permission.CanManageCampaignPeriods, "can_manage_campaign_periods", "Kampaniya dövrlərini idarə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
@@ -63,7 +73,7 @@ public static class PermissionCatalog
         new(Permission.CanManageTelegramConfig, "can_manage_telegram_config", "Telegram ayarlarını idarə et", HardlockLevel.RootOnly, R(SystemRole.Root)),
         new(Permission.CanManageWebhooks, "can_manage_webhooks", "Webhook uc nöqtələrini idarə et", HardlockLevel.RootOnly, R(SystemRole.Root)),
         new(Permission.CanManageWorkModes, "can_manage_work_modes", "İş rejimlərini idarə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
-        new(Permission.CanOverrideReturnTime, "can_override_return_time", "Vaxtı əllə təyin et", HardlockLevel.None, R(SystemRole.CameraOperator), IsAntiFraud: true, IsCameraOnly: true),
+        new(Permission.CanOverrideReturnTime, "can_override_return_time", "Vaxtı əllə təyin et", HardlockLevel.None, R(SystemRole.Root, SystemRole.CameraOperator), IsAntiFraud: true, IsCameraOnly: true),
         new(Permission.CanPerformBulkOperations, "can_perform_bulk_operations", "Toplu əməliyyat apar", HardlockLevel.Delegable, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),
         new(Permission.CanPublishFines, "can_publish_fines", "Cərimələri filiallara göndər", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin), IsAntiFraud: true, ExcludesCameraRole: true),
         new(Permission.CanPublishWhatsNew, "can_publish_whats_new", "\"Nə Yeni?\" qeydi nəşr et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
@@ -73,7 +83,7 @@ public static class PermissionCatalog
         new(Permission.CanResolveSyncConflicts, "can_resolve_sync_conflicts", "Sinxronizasiya konfliktini həll et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin), IsAntiFraud: true, ExcludesCameraRole: true),
         new(Permission.CanRevokeSessions, "can_revoke_sessions", "Sessiyaları uzaqdan ləğv et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
         new(Permission.CanSwitchDb, "can_switch_db", "Baza keçidi (DB switcher)", HardlockLevel.RootOnly, R(SystemRole.Root)),
-        new(Permission.CanVerifyReturns, "can_verify_returns", "Qayıdışları təsdiqlə", HardlockLevel.None, R(SystemRole.CameraOperator), IsAntiFraud: true, IsCameraOnly: true),
+        new(Permission.CanVerifyReturns, "can_verify_returns", "Qayıdışları təsdiqlə", HardlockLevel.None, R(SystemRole.Root, SystemRole.CameraOperator), IsAntiFraud: true, IsCameraOnly: true),
         new(Permission.CanViewAttritionRisk, "can_view_attrition_risk", "İşdən çıxma riskinə bax", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.HrAdmin)),
         new(Permission.CanViewAuditLogs, "can_view_audit_logs", "Audit log-lara bax", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanViewDashboardBuilder, "can_view_dashboard_builder", "Panel Qurucusuna bax", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin)),

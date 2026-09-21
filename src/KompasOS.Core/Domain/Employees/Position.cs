@@ -190,10 +190,16 @@ public sealed class Position
                 "eyni şəxs ola bilməz (SEC-001).");
         }
 
-        if (descriptor.IsCameraOnly && !cameraCapable)
+        // ROOT İSTİSNASI — qaydanın DÖRDÜNCÜ nüsxəsi (digərləri: `PermissionGuard`,
+        // `PermissionDescriptor` özünü-yoxlaması və DB-dəki `enforce_anti_fraud_segregation`).
+        // Sahibin qərarı ilə sistem sahibi bu flag-ləri daşıyır, əks halda «Cərimə ver»,
+        // «Qayıdış Təsdiqi» və «Gəliş Təsdiq Növbəsi» ekranları ona bağlı qalırdı.
+        // Dördü də eyni anda dəyişməlidir — biri unudulsa rol bazadan yüklənərkən
+        // `RestoreGrantedFlag` istisna atır və proqram sahibi ÜMUMİYYƏTLƏ içəri buraxmır.
+        if (descriptor.IsCameraOnly && !cameraCapable && EffectiveSystemRole != SystemRole.Root)
         {
             throw new UnauthorizedAccessException(
-                "Bu flag yalnız kamera-tipli rollarda ola bilər (SEC-001).");
+                "Bu flag yalnız kamera-tipli rollarda (və sistem sahibi Root-da) ola bilər (SEC-001).");
         }
 
         if (permission == Permission.CanApproveDualControlOverride && cameraCapable)
