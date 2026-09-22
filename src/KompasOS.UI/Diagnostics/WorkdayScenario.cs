@@ -618,6 +618,43 @@ public sealed class WorkdayScenario
 
         await new CrossRoleHandoffs(_sp, _runner, _scope, _storeId)
             .RunAsync(seller, hr, manager, _cast[SystemRole.Ceo], ct).ConfigureAwait(false);
+
+        await ManagerEmployeeSyncAsync(seller, manager, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// MENECER → İŞÇİ SİNXRONİZASİYASI + FİLİAL İZOLYASİYASI (QA planı ADDIM 3).
+    ///
+    /// <para>
+    /// <b>YAD menecer AYRI filialdan olmalıdır</b>, əks halda izolyasiya yoxlaması boş
+    /// yerə yaşıl olardı: eyni filialın meneceri onsuz da icazəlidir. Ona görə ikinci
+    /// menecer bazadan ADI ilə tapılır və mağazası satıcınınkı ilə tutuşdurulur.
+    /// </para>
+    /// </summary>
+    private async Task ManagerEmployeeSyncAsync(
+        ScenarioRunner.Actor seller, ScenarioRunner.Actor manager, CancellationToken ct)
+    {
+        var employees = Use<IEmployeeRepository>();
+
+        KompasOS.Core.Domain.Employees.Employee? foreign = null;
+        foreach (var candidate in new[] { "qa.menecer2", "qa.menecer3" })
+        {
+            var row = await employees.GetByUsernameAsync(_scope.TenantId, candidate, ct).ConfigureAwait(false);
+            if (row?.StoreId is Guid sid && sid != seller.StoreId) { foreign = row; break; }
+        }
+
+        if (foreign?.StoreId is not Guid foreignStore)
+        {
+            _runner.Skip("Filial izolyasiyası", "Rollararası", "Yad filial meneceri",
+                "Satıcıdan FƏRQLİ filialda menecer tapılmadı — `--seed-qa` ilə dataset genişləndirilməlidir.");
+            return;
+        }
+
+        var foreignManager = new ScenarioRunner.Actor(
+            "Yad filial meneceri", foreign.Id, SystemRole.StoreManager, _scope, foreignStore);
+
+        await new ManagerEmployeeSyncChecks(_sp, _runner, _scope)
+            .RunAsync(manager, seller, foreignManager, seller.StoreId, ct).ConfigureAwait(false);
     }
 
     /// <summary>
