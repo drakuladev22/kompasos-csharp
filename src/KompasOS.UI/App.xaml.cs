@@ -50,6 +50,18 @@ public partial class App : Application
     private string? _scenarioMode;
 
     /// <summary>
+    /// `--seed-qa <filial> <isci>` — QA şirkətini hədəf ölçüsünə GENİŞLƏNDİRİR.
+    ///
+    /// <para>
+    /// Yalnız ÇATIŞMAYANI yaradır (idempotent) və məhsulun öz use-case-lərini çağırır —
+    /// xam <c>INSERT</c> trigger/RBAC qapılarını yan keçərdi. Şirkət və CEO ID-ləri
+    /// <c>KOMPASOS_SCENARIO_TENANT</c> / <c>_CEO</c>-dan gəlir: verilməsə rejim İŞƏ
+    /// DÜŞMÜR, ona görə alət təsadüfən müştərinin real şirkətinə yaza bilməz.
+    /// </para>
+    /// </summary>
+    private (int Stores, int Employees)? _seedQa;
+
+    /// <summary>
     /// `--capture-role <rol>` — çəkilişin HANSI ROLLA aparılacağı.
     ///
     /// <para>
@@ -371,6 +383,15 @@ public partial class App : Application
         {
             _scenarioMode = scenarioIdx + 1 < e.Args.Length ? e.Args[scenarioIdx + 1] : "scenario-out";
             System.IO.Directory.CreateDirectory(_scenarioMode);
+        }
+
+        var seedIdx = Array.IndexOf(e.Args, "--seed-qa");
+        if (seedIdx >= 0
+            && seedIdx + 2 < e.Args.Length
+            && int.TryParse(e.Args[seedIdx + 1], out var wantStores)
+            && int.TryParse(e.Args[seedIdx + 2], out var wantEmployees))
+        {
+            _seedQa = (wantStores, wantEmployees);
         }
 
         // `--capture-screens <dir>` — hər view-u ardıcıl renderləyib PNG-yə saxlayır.
@@ -2081,6 +2102,12 @@ public partial class App : Application
         if (_scenarioMode is not null)
         {
             _ = RunWorkdayScenarioAsync(_scenarioMode);
+        }
+
+        // QA datasetini genişləndir (yalnız çatışmayan sətirlər).
+        if (_seedQa is { } targets)
+        {
+            _ = RunQaSeedAsync(targets.Stores, targets.Employees);
         }
 
         // Fon: PIN hash pepper-ini BİR DƏFƏ yüklə (SEC-005).
@@ -3913,6 +3940,42 @@ public partial class App : Application
     /// nüsxəsini yoxlayardı.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// QA datasetini genişləndirir. Ssenari ilə EYNİ mühafizə: ID-lər env-dən gəlir,
+    /// verilməsə heç nə edilmir (bax <see cref="_seedQa"/>).
+    /// </summary>
+    private async System.Threading.Tasks.Task RunQaSeedAsync(int stores, int employees)
+    {
+        try
+        {
+            static Guid? EnvGuid(string key) =>
+                Guid.TryParse(Environment.GetEnvironmentVariable(key), out var value) && value != Guid.Empty
+                    ? value : null;
+
+            var tenantId = EnvGuid("KOMPASOS_SCENARIO_TENANT");
+            var ceoId = EnvGuid("KOMPASOS_SCENARIO_CEO");
+
+            if (tenantId is null || ceoId is null)
+            {
+                _logger?.LogWarning(
+                    "QA_SEED_SKIPPED — KOMPASOS_SCENARIO_TENANT/_CEO verilməyib; "
+                    + "defolt şirkət QƏSDƏN yoxdur (müştəri bazasına təsadüfi yazının qarşısı).");
+            }
+            else
+            {
+                var seeder = new Diagnostics.QaDatasetSeeder(_host!.Services, tenantId.Value);
+                await seeder.RunAsync(ceoId.Value, stores, employees).ConfigureAwait(false);
+                _logger?.LogInformation("QA_SEED_DONE{Newline}{Report}", Environment.NewLine, seeder.Report);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "QA_SEED_FAILED");
+        }
+
+        await Dispatcher.InvokeAsync(() => Shutdown(0));
+    }
+
     private async System.Threading.Tasks.Task RunWorkdayScenarioAsync(string outDir)
     {
         var report = new Diagnostics.ScenarioReport();
