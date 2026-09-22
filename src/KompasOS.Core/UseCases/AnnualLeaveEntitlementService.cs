@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -280,7 +280,7 @@ public sealed class AnnualLeaveEntitlementService
         // gün iş günü sayılar və işçinin balansından səssizcə artıq gün silinərdi —
         // audit-kritik rəqəmi təxminlə doldurmuruq.
         var assignments = await _shifts
-            .ListRangeAsync(scope, startDate, endDate, null, new[] { employeeId }, ct)
+            .ListRangeAsync(scope, startDate, endDate, null, new[] { employeeId }, ct: ct)
             .ConfigureAwait(false);
 
         var offDays = new HashSet<DateOnly>();

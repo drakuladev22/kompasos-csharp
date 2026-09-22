@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -195,6 +195,7 @@ public class StoreStaffingConflictTests
             TenantScope tenantScope, DateOnly start, DateOnly end,
             IReadOnlyCollection<Guid>? storeIds = null,
             IReadOnlyCollection<Guid>? employeeIds = null,
+            bool includeStorelessEmployees = false,
             CancellationToken ct = default)
         {
             var rows = new List<ShiftAssignment>();

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -242,9 +242,17 @@ public sealed class ShiftPlanningUseCase
             if (storeId is Guid requested)
             {
                 actorStoreScope.Assert(requested, "shift.matrix.view");
-                return await _shifts.ListRangeAsync(scope, start, end, new[] { requested }, null, ct).ConfigureAwait(false);
+
+                // FİLİALSIZ İŞÇİLƏR DƏ DAXİLDİR. Bu, GÖRÜNTÜ süzgəcidir: aktorun əhatəsi
+                // onsuz da şəbəkə səviyyəlidir (yuxarıdakı `CanManageShifts` qolu).
+                // Matrisin sətir siyahısı filialsız işçini göstərir, ona görə təyinat
+                // sorğusu da onu GÖSTƏRMƏLİDİR — əks halda sətir var, plan yoxdur.
+                return await _shifts
+                    .ListRangeAsync(scope, start, end, new[] { requested }, null,
+                        includeStorelessEmployees: true, ct)
+                    .ConfigureAwait(false);
             }
-            return await _shifts.ListRangeAsync(scope, start, end, null, null, ct).ConfigureAwait(false);
+            return await _shifts.ListRangeAsync(scope, start, end, null, null, ct: ct).ConfigureAwait(false);
         }
 
         if (await _permissions.HasPermissionAsync(scope, actorId, Permission.CanFillDailyAttendance, ct).ConfigureAwait(false))
@@ -254,11 +262,11 @@ public sealed class ShiftPlanningUseCase
             var own = actorStoreScope.Category == StoreScopeCategory.AllStores
                 ? null
                 : new List<Guid>(actorStoreScope.StoreIds);
-            return await _shifts.ListRangeAsync(scope, start, end, own, null, ct).ConfigureAwait(false);
+            return await _shifts.ListRangeAsync(scope, start, end, own, null, ct: ct).ConfigureAwait(false);
         }
 
         // Satıcı və digər personal — yalnız öz təqvimi.
-        return await _shifts.ListRangeAsync(scope, start, end, null, new[] { actorId }, ct).ConfigureAwait(false);
+        return await _shifts.ListRangeAsync(scope, start, end, null, new[] { actorId }, ct: ct).ConfigureAwait(false);
     }
 
     // ─────────────────────────── REDAKTƏ ─────────────────────────── //
@@ -485,7 +493,7 @@ public sealed class ShiftPlanningUseCase
             required = r;
 
             var rows = await _shifts.ListRangeAsync(
-                tenantScope, shiftDate, shiftDate, new[] { storeId }, null, ct).ConfigureAwait(false);
+                tenantScope, shiftDate, shiftDate, new[] { storeId }, null, ct: ct).ConfigureAwait(false);
 
             planned = 0;
             foreach (var row in rows)
@@ -708,12 +716,33 @@ public interface IShiftPlanningRepository
     /// Shift Matrix-in bir dövrü. <paramref name="storeIds"/>/<paramref name="employeeIds"/>
     /// <c>null</c> olduqda həmin süzgəc tətbiq olunmur.
     /// </summary>
+    /// <param name="includeStorelessEmployees">
+    /// <c>true</c> — mağaza süzgəci tətbiq olunanda FİLİALSIZ işçilərin təyinatları da
+    /// qaytarılır.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (sahib bildirdi, 2026-09-22).</b> <c>shift_assignments</c>-də
+    /// <c>store_id</c> YOXDUR — süzgəc <c>employees.store_id</c> üzərindən işləyir.
+    /// Matrisin SƏTİR siyahısı isə filialsız işçiləri QƏSDƏN göstərir (filiala
+    /// bağlanmamış CEO/HR hesabı). Nəticədə həmin işçinin sətri görünürdü, planı isə
+    /// YOX: canlı bazada CEO-nun 21–27 sentyabr üçün ON təyinatı vardı və matris
+    /// tamamilə boş görünürdü. İki süzgəc bir-birindən ayrı düşmüşdü.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə defolt <c>false</c>:</b> mağazaya bağlı rol üçün <paramref name="storeIds"/>
+    /// TƏHLÜKƏSİZLİK əhatəsidir, görüntü süzgəci deyil. Orada genişlətmək Mağaza
+    /// Menecerinə şəbəkə səviyyəli işçinin cədvəlini açardı. Bayraq YALNIZ planlayıcının
+    /// (şəbəkə əhatəli aktor) seçdiyi mağaza süzgəcində qaldırılır.
+    /// </para>
+    /// </param>
     Task<IReadOnlyList<ShiftAssignment>> ListRangeAsync(
         TenantScope tenantScope,
         DateOnly start,
         DateOnly end,
         IReadOnlyCollection<Guid>? storeIds = null,
         IReadOnlyCollection<Guid>? employeeIds = null,
+        bool includeStorelessEmployees = false,
         CancellationToken ct = default);
 }
 

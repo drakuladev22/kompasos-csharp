@@ -574,12 +574,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
     private Employee SynthActor()
     {
         var position = Position.CreateSystemRole(_actor.ActorRole);
-        return new Employee(
-            employeeId: _actor.ActorId,
-            tenantId: ScopeTenantId,
-            position: position,
-            name: new EmployeeName("Aktor", "Sessiya"),
-            hasPassword: true);
+        return Employee.ForAuthorization(_actor.ActorId, ScopeTenantId, position);
     }
 }
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -44,6 +44,7 @@ internal sealed class StubShiftMatrix : IShiftPlanningRepository
         TenantScope tenantScope, DateOnly start, DateOnly end,
         IReadOnlyCollection<Guid>? storeIds = null,
         IReadOnlyCollection<Guid>? employeeIds = null,
+        bool includeStorelessEmployees = false,
         CancellationToken ct = default)
     {
         var employeeId = employeeIds?.FirstOrDefault() ?? Guid.Empty;
@@ -79,6 +80,7 @@ internal sealed class ThrowingShiftMatrix : IShiftPlanningRepository
         TenantScope tenantScope, DateOnly start, DateOnly end,
         IReadOnlyCollection<Guid>? storeIds = null,
         IReadOnlyCollection<Guid>? employeeIds = null,
+        bool includeStorelessEmployees = false,
         CancellationToken ct = default)
         => throw new InvalidOperationException("Shift Matrix əlçatmazdır.");
 

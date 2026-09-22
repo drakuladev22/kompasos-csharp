@@ -1,4 +1,4 @@
-#pragma warning disable CS0618
+﻿#pragma warning disable CS0618
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -73,6 +73,51 @@ public class ShiftPlanningUseCaseTests
         var rows = await f.Planning.ViewMatrixAsync(HrScope, Tenant, Hr, Day, Day);
 
         Assert.Equal(2, rows.Count);
+    }
+
+    // ─────── filialsız işçi: sətir görünür, plan da görünməlidir ───────
+    //
+    // NƏ SINMIŞDI (sahib bildirdi, 2026-09-22 — «növbə matrisi yenə işləmir»).
+    // `shift_assignments`-də `store_id` YOXDUR; mağaza süzgəci `employees.store_id`
+    // üzərindən işləyir. Matrisin SƏTİR siyahısı isə filialsız işçini QƏSDƏN göstərir
+    // (filiala bağlanmamış CEO/HR hesabı). Nəticədə sətir vardı, plan yox idi.
+    //
+    // Canlı bazada ölçüldü: CEO-nun 21–27 sentyabr üçün 7 təyinatı vardı və həmin
+    // həftədə matris TAMAMİLƏ boş görünürdü (köhnə süzgəclə 0, yenisi ilə 7).
+
+    [Fact]
+    public async Task ViewMatrix_With_Store_Filter_Includes_Employees_Without_A_Store()
+    {
+        var f = new Fixture();
+        f.Permissions.Grant(Hr, Permission.CanManageShifts);
+        f.Shifts.SeedEmployeeStore(Emp, Store);
+        // `OtherEmp` üçün mağaza QEYD EDİLMİR — filialsız işçi (CEO/HR hesabı).
+        await f.SeedWorkDayAsync(Emp);
+        await f.SeedWorkDayAsync(OtherEmp);
+
+        var rows = await f.Planning.ViewMatrixAsync(HrScope, Tenant, Hr, Day, Day, Store);
+
+        Assert.Equal(2, rows.Count);
+        Assert.Contains(rows, r => r.EmployeeId == OtherEmp);
+    }
+
+    /// <summary>
+    /// ƏHATƏ GENİŞLƏNMİR: mağazaya bağlı rol üçün mağaza süzgəci TƏHLÜKƏSİZLİK
+    /// sərhədidir, görüntü süzgəci deyil — filialsız işçinin cədvəli ona açılmır.
+    /// </summary>
+    [Fact]
+    public async Task A_store_bound_actor_does_not_see_employees_without_a_store()
+    {
+        var f = new Fixture();
+        f.Permissions.Grant(Hr, Permission.CanFillDailyAttendance);
+        f.Shifts.SeedEmployeeStore(Emp, Store);
+        await f.SeedWorkDayAsync(Emp);
+        await f.SeedWorkDayAsync(OtherEmp);   // filialsız
+
+        var rows = await f.Planning.ViewMatrixAsync(StoreManagerScope, Tenant, Hr, Day, Day);
+
+        Assert.Single(rows);
+        Assert.Equal(Emp, rows[0].EmployeeId);
     }
 
     [Fact]
@@ -372,12 +417,19 @@ public class ShiftPlanningUseCaseTests
         public Task<IReadOnlyList<ShiftAssignment>> ListRangeAsync(
             TenantScope scope, DateOnly start, DateOnly end,
             IReadOnlyCollection<Guid>? storeIds = null, IReadOnlyCollection<Guid>? employeeIds = null,
+            bool includeStorelessEmployees = false,
             CancellationToken ct = default)
         {
             var q = _rows.Values.Where(r => r.TenantId == scope.TenantId && r.ShiftDate >= start && r.ShiftDate <= end);
             if (employeeIds is { Count: > 0 }) q = q.Where(r => employeeIds.Contains(r.EmployeeId));
             if (storeIds is { Count: > 0 })
-                q = q.Where(r => _stores.TryGetValue(r.EmployeeId, out var s) && storeIds.Contains(s));
+            {
+                // Qoşqu SQL-in semantikasını təkrarlayır: mağaza süzgəci işçinin
+                // mağazasına baxır, filialsız işçi isə YALNIZ bayraq qalxanda qalır.
+                q = q.Where(r => _stores.TryGetValue(r.EmployeeId, out var s)
+                    ? storeIds.Contains(s)
+                    : includeStorelessEmployees);
+            }
             return Task.FromResult<IReadOnlyList<ShiftAssignment>>(q.OrderBy(r => r.EmployeeId).ToList());
         }
     }

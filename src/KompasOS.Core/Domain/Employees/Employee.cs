@@ -78,6 +78,50 @@ public sealed class Employee : AggregateRoot
         AssertHasAuthenticationMethod();
     }
 
+    /// <summary>
+    /// YALNIZ SƏLAHİYYƏT YOXLAMASI ÜÇÜN aktor — saxlanılan işçi qeydi DEYİL.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (sahib bildirdi, 2026-09-22).</b> UI qatı səlahiyyət yoxlamasına
+    /// aktor ötürmək üçün <c>new Employee(…)</c> ilə süni obyekt qururdu. Konstruktor isə
+    /// <see cref="AssertHasAuthenticationMethod"/> işlədir: ya PIN, ya da
+    /// <b>istifadəçi adı + şifrə</b>. Yeddi çağırış yerindən beşi <c>hasPin: true</c>
+    /// yazıb təsadüfən keçirdi; İKİSİ <c>hasPassword: true</c> yazmışdı, istifadəçi adı
+    /// isə vermirdi — və onlar HƏMİŞƏ istisna atırdı:
+    /// «Vəzifə dəyişikliyi uğursuz oldu» (<c>UserManagementViewModel</c>) və işçi profili
+    /// ekranı. Yəni bütöv iki ekranın yazma tərəfi ölü idi, səbəb isə hədəf işçiyə aid
+    /// görünürdü — halbuki problem AKTOR obyektində idi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə invariant burada tətbiq olunmur.</b> Qayda SAXLANILAN işçi üçündür: hesabı
+    /// olan, lakin daxil ola bilməyən sətir mənasızdır. Səlahiyyət subyekti isə sətir
+    /// deyil — o, yalnız KİMLİK və VƏZİFƏ daşıyır (<c>RoleGuard</c>, <c>PermissionGuard</c>
+    /// məhz bunlara baxır). Aktorun necə daxil olduğu bu yoxlamalara dəxli yoxdur, çünki
+    /// o, ARTIQ daxil olub.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə adlandırılmış fabrika, niyə «düzgün bayraq yaz» deyil.</b> Çağıran hər
+    /// dəfə <c>hasPin</c> ilə <c>hasPassword</c> arasında seçim etməli olsaydı, tələ
+    /// qalardı — bir dəfə səhv seçim yenidən ölü ekran verərdi. Burada seçim YOXDUR.
+    /// </para>
+    /// </summary>
+    public static Employee ForAuthorization(Guid actorId, Guid tenantId, Position position)
+    {
+        if (position is null) throw new ArgumentNullException(nameof(position));
+
+        // PIN bayrağı QOYULUR ki, obyekt öz-özü ilə ziddiyyətli olmasın: aktor sistemə
+        // onsuz da daxil olub, yəni bir autentifikasiya vasitəsi mövcuddur. Hansı olduğu
+        // UI qatına məlum deyil və bu yoxlamalarda istifadə olunmur.
+        return new Employee(
+            employeeId: actorId,
+            tenantId: tenantId,
+            position: position,
+            name: new EmployeeName("Aktor", "Sessiya"),
+            hasPin: true);
+    }
+
     public Guid Id { get; }
     public Guid TenantId { get; }
     public Position Position { get; private set; }

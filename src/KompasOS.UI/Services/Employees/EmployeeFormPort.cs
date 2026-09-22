@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -137,14 +137,7 @@ public sealed class EmployeeFormPort : IEmployeeFormPort
         if (_actor.ActorId == Guid.Empty)
             throw new InvalidOperationException("Sessiya aktoru təyin olunmayıb — yenidən daxil olun.");
 
-        var actor = new Employee(
-            employeeId: _actor.ActorId,
-            tenantId: scope.TenantId,
-            position: Position.CreateSystemRole(_actor.ActorRole),
-            name: new EmployeeName("Aktor", "Sessiya"),
-            // Employee «ən azı bir autentifikasiya vasitəsi» tələb edir; bu obyekt UI
-            // transient-dir və DB-yə yazılmır.
-            hasPin: true);
+        var actor = Employee.ForAuthorization(_actor.ActorId, scope.TenantId, Position.CreateSystemRole(_actor.ActorRole));
 
         return (scope, actor);
     }

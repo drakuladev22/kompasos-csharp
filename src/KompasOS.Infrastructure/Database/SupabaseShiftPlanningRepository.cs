@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -150,6 +150,7 @@ public sealed class SupabaseShiftPlanningRepository : TenantScopedRepositoryBase
         DateOnly end,
         IReadOnlyCollection<Guid>? storeIds = null,
         IReadOnlyCollection<Guid>? employeeIds = null,
+        bool includeStorelessEmployees = false,
         CancellationToken ct = default)
     {
         AssertTenantScope(tenantScope);
@@ -169,13 +170,17 @@ public sealed class SupabaseShiftPlanningRepository : TenantScopedRepositoryBase
                AND sa.shift_date <= @to
                AND (@t::uuid IS NULL OR sa.tenant_id = @t)
                AND (@employees::uuid[] IS NULL OR sa.employee_id = ANY(@employees))
-               AND (@stores::uuid[]    IS NULL OR emp.store_id   = ANY(@stores))
+               AND (@stores::uuid[]    IS NULL OR emp.store_id   = ANY(@stores)
+                                               OR (@storeless AND emp.store_id IS NULL))
              ORDER BY sa.shift_date, sa.employee_id", session.Connection);
         cmd.Parameters.Add("@from", NpgsqlDbType.Date).Value = start;
         cmd.Parameters.Add("@to", NpgsqlDbType.Date).Value = end;
         AddTenant(cmd, tenantScope);
         cmd.Parameters.Add("@employees", NpgsqlDbType.Array | NpgsqlDbType.Uuid).Value = ToArrayOrNull(employeeIds);
         cmd.Parameters.Add("@stores", NpgsqlDbType.Array | NpgsqlDbType.Uuid).Value = ToArrayOrNull(storeIds);
+        // Filialsız işçi: sətir siyahısı onu göstərir, deməli planı da görünməlidir
+        // (bax portun `includeStorelessEmployees` şərhi).
+        cmd.Parameters.Add("@storeless", NpgsqlDbType.Boolean).Value = includeStorelessEmployees;
 
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))

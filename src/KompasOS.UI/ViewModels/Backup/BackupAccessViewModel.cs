@@ -190,12 +190,7 @@ public partial class BackupAccessViewModel : ObservableObject
         var position = Position.CreateSystemRole(_actor.ActorRole);
         // hasPin: true — Employee ctor "hasPin, VEYA username+hasPassword" invariantını
         // sxematik təmin edir; UI transient synth actor real DB-yə yazılmır.
-        return new Employee(
-            employeeId: _actor.ActorId,
-            tenantId: ScopeTenantId,
-            position: position,
-            name: new EmployeeName("Aktor", "Sessiya"),
-            hasPin: true);
+        return Employee.ForAuthorization(_actor.ActorId, ScopeTenantId, position);
     }
 
     private void Warn(Exception ex, string title)

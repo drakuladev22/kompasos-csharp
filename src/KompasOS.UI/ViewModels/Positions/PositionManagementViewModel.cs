@@ -278,12 +278,7 @@ public partial class PositionManagementViewModel : ObservableObject
         // (hasPin, VEYA username+hasPassword). Synth actor UI transient-dir —
         // parol/PIN yoxdur, sadəcə səlahiyyət yoxlaması üçün. `hasPin: true`
         // vermək invariantı sxematik təmin edir (real DB-yə yazılmır).
-        return new Employee(
-            employeeId: _actor.ActorId,
-            tenantId: ScopeTenantId,
-            position: position,
-            name: new EmployeeName("Aktor", "Sessiya"),
-            hasPin: true);
+        return Employee.ForAuthorization(_actor.ActorId, ScopeTenantId, position);
     }
 
     private void Warn(Exception ex, string title)

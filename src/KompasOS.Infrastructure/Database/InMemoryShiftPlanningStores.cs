@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -76,6 +76,7 @@ public sealed class InMemoryShiftPlanningRepository : IShiftPlanningRepository
         DateOnly end,
         IReadOnlyCollection<Guid>? storeIds = null,
         IReadOnlyCollection<Guid>? employeeIds = null,
+        bool includeStorelessEmployees = false,
         CancellationToken ct = default)
     {
         lock (_gate)

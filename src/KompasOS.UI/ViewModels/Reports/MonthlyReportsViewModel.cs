@@ -680,12 +680,7 @@ public partial class MonthlyReportsViewModel : ObservableObject
     /// </summary>
     private Employee SynthActor(TenantScope scope)
     {
-        var actor = new Employee(
-            employeeId: _actor.ActorId,
-            tenantId: scope.TenantId,
-            position: Position.CreateSystemRole(_actor.ActorRole),
-            name: new EmployeeName("Aktor", "Sessiya"),
-            hasPin: true);
+        var actor = Employee.ForAuthorization(_actor.ActorId, scope.TenantId, Position.CreateSystemRole(_actor.ActorRole));
 
         if (CanExportReports)
         {
