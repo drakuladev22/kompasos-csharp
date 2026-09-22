@@ -1,0 +1,905 @@
+﻿DÜYMƏ BASMA AUDİTİ — hər düymə basıldı, bazadakı izi ölçüldü
+==============================================================================
+
+Ölçü: `pg_stat_user_tables` anlıq şəkli basışdan ƏVVƏL və SONRA.
+«OXUDU» = seq_scan+idx_scan artdı, «YAZDI» = n_tup_ins/upd/del artdı.
+Statistika bütün sessiyalar üzrədir — fon işçisi az miqdarda səs-küy
+yarada bilər, ona görə yalnız ARTIM göstərilir, mütləq rəqəm yox.
+
+Basıldı      : 347
+  BAZAYA YAZDI : 29
+  yalnız oxudu : 104
+  BAZAYA HEÇ NƏ: 214  ← diqqət tələb edir
+Basılmadı    : 30 (təhlükəli)
+
+İSTİSNA ATDI : 0
+6 san.-ə sığmadı: 0 (audit gözləməni kəsdi — çökmə deyil)
+
+BASILDI, LAKİN BAZAYA HEÇ BİR SORĞU GETMƏDİ
+------------------------------------------------------------------------------
+(Bir qismi normaldır — yerli ekran açan/bağlayan düymələr.)
+
+  [kiosk] «RT» → icra olundu
+  [my-day] «RT» → icra olundu
+  [my-day] «Fasiləyə çıx» → icra olundu | ekran: Hesabınız heç bir filiala bağlı deyil — fasilə qeydə alına bilməz. HR-dan filial təyin etməsini xahiş edin.
+  [my-day] «Fasilədən qayıt» → icra olundu
+  [my-day] «Şəkli dəyiş» → icra olundu | ekran: Profil şəkli üçün yükləmə hələ konfiqurasiya edilməyib. Şəkli administratorunuz təyin edə bilər.
+  [my-day] «Xal detalı» → icra olundu | ekran: Filial təyin edilməyib — bu əməliyyat filial tələb edir. Hesabınız hər hansı filiala bağlı deyilsə HR-la əlaqə…
+  [my-day] «Məzuniyyət istə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [my-day] «Təhvil qeydi yaz» → icra olundu
+  [my-day] «Köçürmə istə» → icra olundu
+  [profile] «RT» → icra olundu
+  [tasks] «RT» → icra olundu
+  [tasks] «Yeni tapşırıq» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [task-review] «RT» → icra olundu
+  [employees] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [users] «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [users] «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [users] «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [users] «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [users] «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [users] «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [users] «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [users] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [positions] «RT» → icra olundu
+  [positions] «Yeni rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [positions] «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [positions] «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [positions] «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [positions] «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [positions] «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [positions] «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [positions] «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [positions] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [documents] «RT» → icra olundu
+  [documents] «Yenilə» → icra olundu
+  [documents] «Sənəd əlavə et» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [documents] «Sənəd əlavə et» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [backup] «İndi Nüsxə Yarat» → dialoq: İndi Nüsxə Yarat: İndi manual ehtiyat nüsxə yaradılsın? Planlaşdırılmış gecə nüsxəsindən əlavə olacaq.
+  [backup] «İndi Nüsxə Yarat» → dialoq: İndi Nüsxə Yarat: İndi manual ehtiyat nüsxə yaradılsın? Planlaşdırılmış gecə nüsxəsindən əlavə olacaq.
+  [webhooks] «RT» → icra olundu
+  [webhooks] «Yeni Webhook» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [webhooks] «Yeni Webhook» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [plugins] «RT» → icra olundu
+  [plugin-wizard] «RT» → icra olundu
+  [plugin-wizard] «Növbəti» → icra olundu | ekran: Paket faylı seçilməyib.
+  [db-switch] «Bağlantını Test Et» → dialoq: Test: Hədəf endpoint seçilməlidir.
+  [catalog] «RT» → icra olundu
+  [catalog] «Əlavə et» → dialoq: Yoxlama: İş rejimi adı boş ola bilməz.
+  [sales-review] «RT» → icra olundu
+  [sales-review] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [sync-conflicts] «RT» → icra olundu
+  [sync-conflicts] «Server qaldı» → icra olundu
+  [sync-conflicts] «Birləşdirildi (əl ilə)» → icra olundu
+  [fine-management] «RT» → icra olundu
+  [fine-management] «Bütün Filiallara Göndər» → icra olundu
+  [campaigns] «RT» → icra olundu
+  [campaigns] «Əlavə et» → dialoq: Yoxlama: Kampaniya adı ən azı 2 simvol olmalıdır.
+  [manual-fine] «RT» → icra olundu
+  [manual-fine] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [export-corrections] «RT» → icra olundu
+  [export-corrections] «Düzəlişi yaz» → icra olundu | ekran: İşçi ID-si düzgün UUID deyil.
+  [annual-leave-approvals] «RT» → icra olundu
+  [holiday-calendar] «RT» → icra olundu
+  [camera-operator-stores] «RT» → icra olundu
+  [camera-operator-stores] «Yadda saxla» → icra olundu
+  [face-enrollment] «RT» → icra olundu
+  [staffing] «RT» → icra olundu
+  [shift-matrix] «RT» → icra olundu
+  [shift-matrix] «İş günü» → icra olundu | ekran: Əvvəlcə bir xana seçin.
+  [shift-matrix] «İstirahət» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [shift-matrix] «(adsız)» → icra olundu
+  [compliance] «RT» → icra olundu
+  [overtime] «RT» → icra olundu
+  [audit] «RT» → icra olundu
+  [audit] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [support-inbox] «RT» → icra olundu
+  [support-inbox] «Cavab yaz» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [support-inbox] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [branch-chat] «RT» → icra olundu
+  [branch-chat] «Göndər» → icra olundu
+  [branch-chat] «(audit 2 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [chat-archive] «RT» → icra olundu
+  [chat-archive] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [dashboard-builder] «RT» → icra olundu
+  [digest-config] «RT» → icra olundu
+  [benchmark] «RT» → icra olundu
+  [monthly-reports] «RT» → icra olundu
+  [camera-picker] «RT» → icra olundu
+  [camera-picker] «Yenilə» → icra olundu
+  [camera-picker] «Yadda saxla» → icra olundu | ekran: Seçim yadda saxlandı: Razer Kiyo X.
+  [leave-verification] «RT» → icra olundu
+  [attendance-approval] «RT» → icra olundu
+  [attendance-approval] «Rədd et» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [attendance-approval] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [daily-attendance] «RT» → icra olundu
+  [daily-attendance] «Təsdiqi geri al» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  [daily-attendance] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [payments] «RT» → icra olundu
+  [payments] «Test məktubu göndər» → icra olundu | ekran: Test üçün alıcı ünvanı yazın.
+  [payments] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [offboarding] «RT» → icra olundu
+  [offboarding] «Checklist başlat» → icra olundu | ekran: Əvvəlcə işçi seçin.
+  [offboarding] «Bəndləri aç» → icra olundu | ekran: Əvvəlcə checklist seçin.
+  [offboarding] «Keçdi» → icra olundu | ekran: Checklist və bənd seçin.
+  [offboarding] «Keçmədi» → icra olundu
+  [offboarding] «Tamamla» → icra olundu | ekran: Əvvəlcə checklist seçin.
+  [fraud-console] «RT» → icra olundu
+  [fraud-console] «Kollyuziya balı» → icra olundu | ekran: Əvvəlcə cütlük seçin.
+  [exceptions] «RT» → icra olundu
+  [exceptions] «Baxıldı» → icra olundu | ekran: Əvvəlcə istisna seçin.
+  [exceptions] «Yanlış həyəcan» → icra olundu
+  [sessions] «RT» → icra olundu
+  [sessions] «Sessiyanı dayandır» → icra olundu | ekran: Əvvəlcə sessiya seçin.
+  [bulk-operations] «RT» → icra olundu
+  [bulk-operations] «Hamısını seç» → icra olundu | ekran: 35 işçi seçildi.
+  [bulk-operations] «Seçimi təmizlə» → icra olundu | ekran: Seçim təmizləndi.
+  [bulk-operations] «İcra et» → dialoq: Toplu əməliyyat: Heç bir işçi seçilməyib. Cədvəldəki «Seç» qutucuğunu işarələyin və ya «HAMISINI SEÇ» düyməsin… | ekran: Heç bir işçi seçilməyib. Cədvəldəki «Seç» qutucuğunu işarələyin və ya «HAMISINI SEÇ» düyməsini basın.
+  [bulk-operations] «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+  [whats-new] «RT» → icra olundu
+  [field-reports] «RT» → icra olundu
+  [field-reports] «İcraya götür» → icra olundu | ekran: İcraya götürmək üçün «Yeni» statusunda hesabat seçin.
+  [field-reports] «Həll edildi» → icra olundu | ekran: Bağlamaq üçün açıq hesabat seçin.
+  [field-reports] «Rədd et» → icra olundu
+  [performance-reviews] «Yaz» → icra olundu | ekran: Ən azı bir KPI üçün 1–5 aralığında bal verin.
+  [attrition-risk] «RT» → icra olundu
+  [break-glass] «RT» → icra olundu
+  [break-glass] «Təsdiqlə» → icra olundu | ekran: Təsdiq üçün «Gözləyir» statusunda sətir seçin.
+  [break-glass] «Rədd et» → icra olundu | ekran: Rədd üçün «Gözləyir» statusunda sətir seçin.
+  [transfer-approvals] «RT» → icra olundu
+  [transfer-approvals] «Təsdiqlə» → icra olundu | ekran: Əvvəlcə sorğu seçin.
+  [transfer-approvals] «Rədd et» → icra olundu
+  [shift-swap-approvals] «RT» → icra olundu
+  [shift-swap-approvals] «Təsdiqlə» → icra olundu | ekran: Əvvəlcə sorğu seçin.
+  [shift-swap-approvals] «Rədd et» → icra olundu
+  [shift-swap-approvals] «Qeyd əlavə et» → icra olundu
+  [devices] «RT» → icra olundu
+  [devices] «Təsdiqlə» → icra olundu | ekran: Təsdiq üçün «Gözləyir» statusunda cihaz seçin.
+  [devices] «Aparat izini qəbul et» → icra olundu | ekran: Gözləyən aparat izi olan cihaz seçin.
+  [stores] «RT» → icra olundu
+  [stores] «Yeni filial» → icra olundu
+
+TAM SİYAHI — ekran üzrə
+------------------------------------------------------------------------------
+
+### kiosk
+  «RT» → icra olundu
+  «Başlat» → icra olundu | ekran: Gəlişiniz qeydə alınmadı: Əməliyyat tamamlanmadı — texniki xəta. Detal jurnaldadır. — rəhbərə bildirin.
+      oxudu : fines(1)
+  «Yenilə» → icra olundu | ekran: Şiftə başlamağa hazırsınız.
+      YAZDI : attendance_events(1)
+      oxudu : employees(5), fines(1), positions(3)
+
+### my-day
+  «RT» → icra olundu
+  «Fasiləyə çıx» → icra olundu | ekran: Hesabınız heç bir filiala bağlı deyil — fasilə qeydə alına bilməz. HR-dan filial təyin etməsini xahiş edin.
+  «Fasilədən qayıt» → icra olundu
+  «Yenilə» → icra olundu | ekran: Hesabınız heç bir filiala bağlı deyil — fasilə, köçürmə və növbə əməliyyatları filial tələb edir. HR-dan filia…
+      oxudu : announcements(1), employees(1), points_ledger(1), reward_redemptions(1), rewards(2), system_limits(2) +1
+  «Şəkli dəyiş» → icra olundu | ekran: Profil şəkli üçün yükləmə hələ konfiqurasiya edilməyib. Şəkli administratorunuz təyin edə bilər.
+  «Xal detalı» → icra olundu | ekran: Filial təyin edilməyib — bu əməliyyat filial tələb edir. Hesabınız hər hansı filiala bağlı deyilsə HR-la əlaqə…
+  «Məzuniyyət istə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Təhvil qeydi yaz» → icra olundu
+  «Köçürmə istə» → icra olundu
+
+### profile
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : annual_leave_balances(1)
+
+### announcements
+  «RT» → icra olundu
+      oxudu : announcements(1), points_ledger(1), reward_redemptions(1), rewards(2), tasks(1)
+  «Yenilə» → icra olundu
+      oxudu : stores(1)
+
+### tasks
+  «RT» → icra olundu
+  «Yeni tapşırıq» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(9), positions(5), stores(1), tasks(1)
+
+### task-review
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2), stores(1), tasks(1)
+
+### dev-console
+  «RT» → icra olundu
+      oxudu : system_limits(1)
+  «Yenilə» → icra olundu | ekran: 0 unikal qrup, 0 sətir. Geniş yayılan: 0.
+      oxudu : employees(5), positions(2), system_limits(2)
+  «İcra et» → dialoq: Developer Console icrası: «cache.clear» komandasını icra et?  TƏHLÜKƏLİ: bütün istifadəçilər üçün ani effekt y…
+      oxudu : system_limits(1)
+
+### branding
+  «RT» → icra olundu
+      oxudu : system_limits(1)
+  «Təmizlə» → icra olundu | ekran: Vurğu rəngi təmizləndi (yaddaşa yazmaq üçün Saxla düyməsinə basın).
+      oxudu : system_limits(1)
+  «Fayl seç» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : erp_servers(1), system_limits(5)
+  «Loqonu təmizlə» → icra olundu | ekran: Loqo təmizləndi (yaddaşa yazmaq üçün Saxla düyməsinə basın).
+      oxudu : system_limits(1)
+  «Saxla» → icra olundu | ekran: Əməliyyat tamamlanmadı — texniki xəta. Detal jurnaldadır.
+      oxudu : system_limits(6)
+
+### admin
+  «RT» → icra olundu
+      oxudu : system_limits(1)
+  «Root Control» → icra olundu
+      oxudu : system_limits(1)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+
+### analytics
+  «RT» → icra olundu
+      oxudu : employees(3), positions(3)
+
+### employees
+  «RT» → icra olundu
+      oxudu : stores(1)
+  «Yenilə» → icra olundu
+      oxudu : stores(1), system_limits(4)
+  «Yeni işçi» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : employees(4), position_permissions(1), positions(4), system_limits(4)
+  «Paneli bağla (Esc)» → BASILMADI — təhlükəli siyahıda
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### fines-review
+  «RT» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(1)
+  «Yenilə» → icra olundu
+      oxudu : employees(3), positions(3), system_limits(12)
+
+### users
+  «RT» → icra olundu
+      oxudu : system_limits(1)
+  «Yenilə» → icra olundu
+      oxudu : system_limits(3)
+  «Yeni işçi» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : employees(3), position_permissions(7), positions(4), system_limits(15)
+  «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : employees(3), positions(3), system_limits(2)
+  «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : erp_servers(1), system_limits(3)
+  «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+  «Deaktiv» → BASILMADI — təhlükəli siyahıda
+  «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+  «Deaktiv» → BASILMADI — təhlükəli siyahıda
+  «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(5)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+  «Deaktiv» → BASILMADI — təhlükəli siyahıda
+  «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : employees(2), system_limits(4)
+  «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(7)
+  «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : employees(1), system_limits(6)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+  «Deaktiv» → BASILMADI — təhlükəli siyahıda
+  «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      YAZDI : audit_logs(1)
+      oxudu : system_limits(3)
+  «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+  «Deaktiv» → BASILMADI — təhlükəli siyahıda
+  «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(4)
+  «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+  «Deaktiv» → BASILMADI — təhlükəli siyahıda
+  «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(1)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+  «Deaktiv» → BASILMADI — təhlükəli siyahıda
+  «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(3)
+  «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : system_limits(2)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+  «Deaktiv» → BASILMADI — təhlükəli siyahıda
+  «PIN» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Şifrə» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Bərpa» → BASILMADI — təhlükəli siyahıda
+  «Deaktiv» → BASILMADI — təhlükəli siyahıda
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### positions
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : position_permissions(7), positions(1)
+  «Yeni rol» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Flag-lər» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### documents
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+  «Sənəd əlavə et» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Sənəd əlavə et» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+
+### backup
+  «RT» → icra olundu
+      oxudu : employees(3), positions(3)
+  «Yenilə» → icra olundu
+      oxudu : employee_documents(1), erp_servers(1)
+  «İndi Nüsxə Yarat» → dialoq: İndi Nüsxə Yarat: İndi manual ehtiyat nüsxə yaradılsın? Planlaşdırılmış gecə nüsxəsindən əlavə olacaq.
+  «İndi Nüsxə Yarat» → dialoq: İndi Nüsxə Yarat: İndi manual ehtiyat nüsxə yaradılsın? Planlaşdırılmış gecə nüsxəsindən əlavə olacaq.
+
+### erp
+  «RT» → icra olundu
+      oxudu : system_limits(2)
+  «Yenilə» → icra olundu
+      oxudu : app_scheduled_job_runs(2), offline_buffer(1), system_limits(6)
+  «Yeni Server Əlavə Et» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : employees(1), leave_requests(1), system_limits(2)
+  «Yeni Server Əlavə Et» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : annual_leave_balances(2), employees(1), system_limits(3)
+
+### telegram
+  «RT» → icra olundu
+      oxudu : system_limits(1)
+  «Yadda saxla» → dialoq: Token tələb olunur: İlk konfiqurasiya üçün bot token daxil edilməlidir.
+      oxudu : system_limits(1)
+
+### webhooks
+  «RT» → icra olundu
+  «Yenilə» → dialoq: İcazə yoxdur: Bu ekran yalnız Root üçündür (can_manage_webhooks, ROOT_ONLY).
+      oxudu : system_limits(1)
+  «Yeni Webhook» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «Yeni Webhook» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+
+### plugins
+  «RT» → icra olundu
+  «Yenilə» → dialoq: İcazə yoxdur: Yalnız Root plugin idarə edə bilər (can_manage_plugins, ROOT_ONLY).
+      oxudu : annual_leave_balances(1)
+
+### plugin-wizard
+  «RT» → icra olundu
+  «Fayl seç» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : employees(5), positions(2)
+  «Növbəti» → icra olundu | ekran: Paket faylı seçilməyib.
+
+### db-switch
+  «RT» → icra olundu
+      oxudu : erp_servers(1)
+  «Bağlantını Test Et» → dialoq: Test: Hədəf endpoint seçilməlidir.
+  «Keçidi İcra Et» → BASILMADI — təhlükəli siyahıda
+
+### catalog
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : db_endpoints(1)
+  «Əlavə et» → dialoq: Yoxlama: İş rejimi adı boş ola bilməz.
+
+### sales-review
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(11), positions(4)
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### sync-conflicts
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2)
+  «Server qaldı» → icra olundu
+  «Birləşdirildi (əl ilə)» → icra olundu
+
+### fine-management
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(2)
+      oxudu : employees(7), positions(2)
+  «Bütününü sil» → BASILMADI — təhlükəli siyahıda
+  «Bütün Filiallara Göndər» → icra olundu
+
+### campaigns
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : employees(3), fines(1), positions(3)
+  «Əlavə et» → dialoq: Yoxlama: Kampaniya adı ən azı 2 simvol olmalıdır.
+
+### manual-fine
+  «RT» → icra olundu
+  «Foto seç» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : erp_servers(1), fines(1)
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### export-corrections
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2)
+  «Düzəlişi yaz» → icra olundu | ekran: İşçi ID-si düzgün UUID deyil.
+
+### annual-leave-approvals
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : annual_leave_requests(1), employees(3), export_manual_corrections(2), positions(3), public_holidays(1), shift_assignments(1)
+  «Rədd et» → icra olundu | ekran: Qərar yazılmadı — Rədd səbəbi məcburidir.
+      oxudu : annual_leave_balances(1), annual_leave_requests(1), employees(3), positions(3), public_holidays(1), system_limits(1)
+  «Xəstəlik icazəsi» → icra olundu | ekran: Qərar yazılmadı — Xəstəlik vərəqəsinin istinadı məcburidir.
+      oxudu : annual_leave_balances(1), annual_leave_requests(1), employees(3), positions(3), public_holidays(1), shift_assignments(2)
+  «Təsdiqlə» → icra olundu | ekran: Qərar yazılmadı — Əməliyyat tamamlanmadı — texniki xəta. Detal jurnaldadır.
+      oxudu : annual_leave_balances(2), annual_leave_requests(2), employees(3), erp_servers(1), positions(3), public_holidays(2) +1
+
+### holiday-calendar
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(1)
+  «Seçiləni sil» → BASILMADI — təhlükəli siyahıda
+  «Əlavə et» → icra olundu | ekran: Əməliyyat alınmadı — Əməliyyat tamamlanmadı — texniki xəta. Detal jurnaldadır.
+      oxudu : annual_leave_requests(1), employees(3), positions(3), public_holidays(1)
+
+### camera-operator-stores
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : annual_leave_balances(1)
+  «Yadda saxla» → icra olundu
+
+### face-enrollment
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2)
+  «Kadr al» → icra olundu | ekran: Əvvəlcə işçi seçin.
+      oxudu : public_holidays(1)
+
+### staffing
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : employees(5), positions(2)
+  «Yenidən hesabla» → icra olundu
+      oxudu : employees(2)
+
+### shift-matrix
+  «RT» → icra olundu
+  «Əvvəlki həftə» → icra olundu | ekran: 12 işçi · 14.09 – 20.09
+      oxudu : employees(5), erp_servers(1), positions(2), work_modes(1)
+  «Növbəti həftə» → icra olundu | ekran: 12 işçi · 21.09 – 27.09
+      oxudu : employees(13), positions(7), shift_assignments(1)
+  «İş günü» → icra olundu | ekran: Əvvəlcə bir xana seçin.
+  «İstirahət» → icra olundu
+  «Planı sil» → BASILMADI — təhlükəli siyahıda
+  «Yadda saxla» → icra olundu | ekran: Yadda saxlanılmamış dəyişiklik yoxdur.
+      oxudu : employees(5), positions(2)
+  «Yenilə» → icra olundu | ekran: 12 işçi · 21.09 – 27.09
+      oxudu : employees(18), license_tenants(1), offline_buffer(1), positions(5), shift_assignments(3), stores(2) +1
+  «(adsız)» → icra olundu
+      oxudu : shift_assignments(1)
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+      oxudu : system_limits(2)
+  «(adsız)» → icra olundu
+      oxudu : system_limits(3)
+  «(adsız)» → icra olundu
+      oxudu : employees(1), leave_requests(1)
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+      oxudu : system_limits(2)
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+      oxudu : employees(5), positions(2), system_limits(1)
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+      oxudu : leave_requests(1)
+  «(adsız)» → icra olundu
+      oxudu : system_limits(1)
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+  «(adsız)» → icra olundu
+
+### compliance
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : employees(3), positions(3)
+
+### overtime
+  «RT» → icra olundu
+  «Gətir» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2)
+  «Yenidən hesabla» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : attendance_records(1), employees(6), positions(2)
+
+### audit
+  «RT» → icra olundu
+  «Axtar» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2)
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### support-inbox
+  «RT» → icra olundu
+  «Yenidən aç» → icra olundu | ekran: OPEN
+      oxudu : employees(2), stores(2), support_messages(4), support_tickets(1), system_limits(1)
+  «İşdə» → icra olundu | ekran: Əməliyyat tamamlanmadı — texniki xəta. Detal jurnaldadır.
+      oxudu : support_messages(2), support_tickets(2), system_limits(1)
+  «Məlumat gözlənilir» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2), support_messages(1), support_tickets(1)
+  «Həll edildi» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), erp_servers(1), positions(2), support_messages(1), support_tickets(1)
+  «Bağla» → BASILMADI — təhlükəli siyahıda
+  «Cavab yaz» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### branch-chat
+  «RT» → icra olundu
+  «Göndər» → icra olundu
+  «(audit 2 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### chat-archive
+  «RT» → icra olundu
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### dashboard-builder
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : offline_buffer(1)
+
+### digest-config
+  «RT» → icra olundu
+
+### benchmark
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : employees(5), positions(2), system_limits(1)
+
+### monthly-reports
+  «RT» → icra olundu
+  «Önbaxışı yenilə» → icra olundu | ekran: Önbaxış hazırdır: Sentyabr 2026.
+      YAZDI : audit_logs(1)
+      oxudu : employees(7), points_ledger(36), positions(2), sales_transactions(36), stores(5)
+  «Davamiyyət faylını yüklə» → icra olundu | ekran: Saxlama ləğv edildi — fayl yazılmadı. | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : export_manual_corrections(1), fine_appeals(6), fines(1), system_limits(1)
+  «Premiya və Cərimə faylını yüklə» → icra olundu | ekran: Saxlama ləğv edildi — fayl yazılmadı, heç bir cərimə işarələnmədi. | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : attendance_records(36), employees(3), erp_servers(1), export_manual_corrections(1), positions(3), shift_assignments(36) +1
+
+### camera-picker
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+  «Bağla» → BASILMADI — təhlükəli siyahıda
+  «Yadda saxla» → icra olundu | ekran: Seçim yadda saxlandı: Razer Kiyo X.
+
+### leave-verification
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : export_manual_corrections(1), leave_requests(1)
+
+### attendance-approval
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : leave_requests(1)
+  «Təsdiqlə» → icra olundu
+      oxudu : attendance_records(1), employees(6), positions(6)
+  «Rədd et» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### daily-attendance
+  «RT» → icra olundu
+  «Yenilə» → icra olundu
+      oxudu : employees(3), positions(3), stores(1)
+  «Təsdiqi geri al» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### payments
+  «RT» → icra olundu
+  «Xatırlatmaları indi göndər» → icra olundu
+      oxudu : erp_servers(1), license_tenants(1), smtp_config(1)
+  «Yenilə» → icra olundu
+      oxudu : license_tenants(2)
+  «Ayarı yadda saxla» → icra olundu
+      oxudu : smtp_config(1)
+  «Test məktubu göndər» → icra olundu | ekran: Test üçün alıcı ünvanı yazın.
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### offboarding
+  «RT» → icra olundu
+  «Checklist başlat» → icra olundu | ekran: Əvvəlcə işçi seçin.
+  «Bəndləri aç» → icra olundu | ekran: Əvvəlcə checklist seçin.
+  «Keçdi» → icra olundu | ekran: Checklist və bənd seçin.
+  «Keçmədi» → icra olundu
+  «Tamamla» → icra olundu | ekran: Əvvəlcə checklist seçin.
+  «Tamamlanmışları göstər» → icra olundu | ekran: Offboarding qeydi yoxdur.
+      oxudu : employees(1), smtp_config(1)
+  «Yenilə» → icra olundu
+      oxudu : employee_offboarding_checklists(1), employees(1)
+
+### fraud-console
+  «RT» → icra olundu
+  «Cütlükləri hesabla» → icra olundu | ekran: Həddi keçən cütlük tapılmadı — bu, yaxşı nəticədir.
+      oxudu : attendance_records(1), employee_offboarding_checklists(2), employees(4), positions(3), stores(2), system_limits(1)
+  «Davranış bazasını hesabla» → icra olundu | ekran: Hesablama alınmadı — jurnala baxın.
+      oxudu : system_limits(3)
+  «Kollyuziya balı» → icra olundu | ekran: Əvvəlcə cütlük seçin.
+
+### exceptions
+  «RT» → icra olundu
+  «Baxıldı» → icra olundu | ekran: Əvvəlcə istisna seçin.
+  «Yanlış həyəcan» → icra olundu
+  «Yenilə» → icra olundu | ekran: İstisnalar yüklənmədi — jurnala baxın.
+      YAZDI : audit_logs(1)
+      oxudu : employees(14), positions(7), stores(2)
+
+### sessions
+  «RT» → icra olundu
+  «Sessiyanı dayandır» → icra olundu | ekran: Əvvəlcə sessiya seçin.
+  «Yenilə» → icra olundu | ekran: Sessiyalar yüklənmədi — jurnala baxın.
+      YAZDI : audit_logs(1)
+      oxudu : employees(9), positions(5)
+
+### bulk-operations
+  «RT» → icra olundu
+  «Hamısını seç» → icra olundu | ekran: 35 işçi seçildi.
+  «Seçimi təmizlə» → icra olundu | ekran: Seçim təmizləndi.
+  «İcra et» → dialoq: Toplu əməliyyat: Heç bir işçi seçilməyib. Cədvəldəki «Seç» qutucuğunu işarələyin və ya «HAMISINI SEÇ» düyməsin… | ekran: Heç bir işçi seçilməyib. Cədvəldəki «Seç» qutucuğunu işarələyin və ya «HAMISINI SEÇ» düyməsini basın.
+  «Yenilə» → icra olundu | ekran: 35 işçi seçimə açıqdır.
+      YAZDI : audit_logs(1)
+      oxudu : employees(1), stores(1)
+  «(audit 1 siyahıda birinci sətri seçdi)» → hazırlıq — düymə basılmadı
+
+### whats-new
+  «RT» → icra olundu
+  «Nəşr et» → icra olundu | ekran: Nəşr alınmadı — jurnala baxın.
+      oxudu : employees(8), positions(5)
+  «Arxivləşdir» → BASILMADI — təhlükəli siyahıda
+  «Yenilə» → icra olundu | ekran: Jurnal yüklənmədi — jurnala baxın.
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2)
+
+### field-reports
+  «RT» → icra olundu
+  «İcraya götür» → icra olundu | ekran: İcraya götürmək üçün «Yeni» statusunda hesabat seçin.
+  «Həll edildi» → icra olundu | ekran: Bağlamaq üçün açıq hesabat seçin.
+  «Rədd et» → icra olundu
+  «Bağlanmışları göstər» → icra olundu | ekran: Hesabatlar yüklənmədi — jurnala baxın.
+      oxudu : employees(5), positions(2), stores(1)
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2)
+
+### performance-reviews
+  «RT» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(1)
+  «Yaz» → icra olundu | ekran: Ən azı bir KPI üçün 1–5 aralığında bal verin.
+  «Tarixçə» → icra olundu | ekran: Aktor tapılmadı.
+      oxudu : employees(3), positions(3)
+  «Yenilə» → icra olundu | ekran: 35 işçi, 4 KPI.
+      oxudu : system_limits(1)
+
+### attrition-risk
+  «RT» → icra olundu
+  «Yenidən hesabla» → icra olundu | ekran: Hesablama alınmadı — jurnala baxın.
+      oxudu : employees(8), positions(5)
+  «Yenilə» → icra olundu | ekran: Ballar yüklənmədi — jurnala baxın.
+      YAZDI : audit_logs(2)
+      oxudu : employees(7), positions(2)
+
+### break-glass
+  «RT» → icra olundu
+  «Təsdiqlə» → icra olundu | ekran: Təsdiq üçün «Gözləyir» statusunda sətir seçin.
+  «Rədd et» → icra olundu | ekran: Rədd üçün «Gözləyir» statusunda sətir seçin.
+  «Ləğv et» → BASILMADI — təhlükəli siyahıda
+  «Bağlanmışları göstər» → icra olundu | ekran: Siyahı yüklənmədi — jurnala baxın.
+      YAZDI : audit_logs(1)
+      oxudu : employees(24), positions(11)
+  «Yenilə» → icra olundu
+      YAZDI : audit_logs(1)
+      oxudu : employees(12), leave_requests(2), positions(4), system_limits(2)
+
+### transfer-approvals
+  «RT» → icra olundu
+  «Yeni sorğu» → icra olundu | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)
+      oxudu : stores(1)
+  «Təsdiqlə» → icra olundu | ekran: Əvvəlcə sorğu seçin.
+  «Rədd et» → icra olundu
+  «Yenilə» → icra olundu | ekran: Növbə yüklənmədi — jurnala baxın.
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2)
+
+### shift-swap-approvals
+  «RT» → icra olundu
+  «Təsdiqlə» → icra olundu | ekran: Əvvəlcə sorğu seçin.
+  «Rədd et» → icra olundu
+  «Qeyd əlavə et» → icra olundu
+  «Yenilə» → icra olundu | ekran: Növbə yüklənmədi — jurnala baxın.
+      YAZDI : audit_logs(1)
+      oxudu : employees(6), positions(2)
+
+### devices
+  «RT» → icra olundu
+  «Təsdiqlə» → icra olundu | ekran: Təsdiq üçün «Gözləyir» statusunda cihaz seçin.
+  «Blokla» → BASILMADI — təhlükəli siyahıda
+  «Bərpa et» → BASILMADI — təhlükəli siyahıda
+  «Aparat izini qəbul et» → icra olundu | ekran: Gözləyən aparat izi olan cihaz seçin.
+  «Yenilə» → icra olundu | ekran: Bu ekran üçün `can_manage_devices` icazəsi tələb olunur.
+      YAZDI : audit_logs(1)
+      oxudu : employees(1)
+
+### stores
+  «RT» → icra olundu
+  «Yenilə» → icra olundu | ekran: Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+      oxudu : employees(5), positions(2)
+  «Yeni filial» → icra olundu

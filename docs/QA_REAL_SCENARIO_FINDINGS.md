@@ -7,13 +7,13 @@ Qaçış: 2026-09-22. Qapılar: build 0 warning, **3924 test yaşıl, 0 skip**.
 Mühit: 4 filial, 36 işçi, hər filialda menecer + kamera nəzarətçisi + 3 satıcı,
 mərkəzi HR/Admin/CEO/Root. Üz qeydiyyatı 36/36 (sintetik vektor, real şifrələmə yolu).
 
-Ssenari — düzəlişlərdən ƏVVƏL (`qa-out7/workday.txt`): 342 addım, 241 keçdi, **2 TAPINTI**.
-Ssenari — düzəlişlərdən SONRA (`qa-final/workday.txt`): **342 addım, 242 keçdi, 1 TAPINTI**,
+Ssenari — düzəlişlərdən ƏVVƏL (`qa-evidence/workday-final.txt`): 342 addım, 241 keçdi, **2 TAPINTI**.
+Ssenari — düzəlişlərdən SONRA (`qa-evidence/workday-final.txt`): **342 addım, 242 keçdi, 1 TAPINTI**,
 24 atlandı, 75 icazəsiz (rol sərhədi — tapıntı deyil).
 
 Qalan tək TAPINTI — satıcının dəstəyə yazması — **kod tərəfdə bağlanıb**; miqrasiya 024
 tətbiq olunan kimi yox olacaq (icazə runtime-da `position_permissions`-dan oxunur).
-Düymə auditi (`qa-shots/`): **345 düymə basıldı, 0 istisna, ölü düymə YOXDUR**.
+Düymə auditi (`qa-evidence/`): **345 düymə basıldı, 0 istisna, ölü düymə YOXDUR**.
 
 ---
 
@@ -21,8 +21,8 @@ Düymə auditi (`qa-shots/`): **345 düymə basıldı, 0 istisna, ölü düymə 
 
 **Ciddiyyət:** yüksək (filial izolyasiyasının pozulması).
 **Status:** **BAĞLANDI** — canlı bazada təsdiqləndi: **8 sətir → 0 sətir**
-(`qa-fix1/workday.txt`: «port bağlıdır — nəticə Ok, 0 sətir»).
-**Ölçüldü:** `qa-out7/workday.txt` → «Yad işçinin şəxsi siyahısı BAĞLIDIR» →
+(`qa-evidence/workday-final.txt`: «port bağlıdır — nəticə Ok, 0 sətir»).
+**Ölçüldü:** `qa-evidence/workday-final.txt` → «Yad işçinin şəxsi siyahısı BAĞLIDIR» →
 `SIZMA: yad işçinin şəxsi siyahısından 8 sətir oxundu`.
 
 ### Kök səbəb
@@ -143,7 +143,7 @@ Vahid testlər tuta bilmirdi: in-memory adapter enum tipi tanımır. Ona görə 
 **SQL formasında** qoyuldu:
 `FineReviewHoldPortsSqlShapeTests.Cerime_INSERT_i_Butun_Enum_Sutunlarini_Acig_Cast_Ile_Yazir`.
 
-Düzəlişdən sonra real bazada cərimə yazılışı **keçdi** (`qa-out7`).
+Düzəlişdən sonra real bazada cərimə yazılışı **keçdi** (`qa-evidence/`).
 
 ---
 
@@ -253,7 +253,7 @@ Bu ayağı qaçırmaq üçün sübut-yükləmə zənciri konfiqurasiya olunmalı
    **Ölçüldü:** `public_holidays` 3→1, `shift_assignments` 3→1, `annual_leave_balances` 3→1,
    «6 saniyəyə sığmayan düymə» **1→0**. Sorğu sayı artıq sətir sayından ASILI DEYİL.
 2. **1 bağlantı xətası:** `ComboBox.Foreground` üçün `RelativeSource FindAncestor`
-   mənbəni tapmır (`qa-shots/binding-errors.txt`). **Araşdırıldı — bizim kod deyil:**
+   mənbəni tapmır (`qa-evidence/binding-errors.txt`). **Araşdırıldı — bizim kod deyil:**
    `src/KompasOS.UI` boyu heç bir öz stilimiz `ComboBox.Foreground` bağlamır; iz
    MaterialDesignThemes-in öz şablonundandır (`Path=(0)`, `DataItem=null` — element hələ
    vizual ağacda deyilkən). Kitabxana stilini kor-koranə dəyişmək düzəliş yox, ixtira

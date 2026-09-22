@@ -1,0 +1,417 @@
+﻿İŞ GÜNÜ SSENARİSİ — NƏTİCƏ
+==============================================================================
+Tarix   : 2026-09-22 13:35
+Addım   : 342
+Keçdi   : 243
+TAPINTI : 1
+Atlandı : 23
+İcazəsiz: 75  (tapıntı deyil — rol sərhədi)
+
+TAPINTILAR — gözlənti pozulan addımlar
+------------------------------------------------------------------------------
+[Satıcı] Ötürmə: texniki dəstək → 1) Satıcı texniki dəstəyə yazır
+    gözlənti : baş tutmalı idi
+    nəticə   : göndərilmədi: Denied — `can_contact_support` satıcıda YOXDUR (defolt rollar: Root/CEO/Admin/HR). Kiosk terminalında işləyən satıcı nasazlığı kimə bildirsin?
+
+TAM SİYAHI — rol üzrə
+------------------------------------------------------------------------------
+
+### CEO  (45/49)
+  İşə qəbul
+    [  OK  ] «Admin» hesabı — əvvəlki qaçışdan mövcuddur
+    [  OK  ] «HR Admin» hesabı — əvvəlki qaçışdan mövcuddur
+    [  OK  ] «Mağaza Meneceri» hesabı — əvvəlki qaçışdan mövcuddur
+    [  OK  ] «Kamera Nəzarətçisi» hesabı — əvvəlki qaçışdan mövcuddur
+    [  OK  ] «Satıcı» hesabı — əvvəlki qaçışdan mövcuddur
+  Kataloq
+    [  OK  ] Cərimə növləri siyahısı (yeni şirkətdə) — 1 növ
+    [  OK  ] «Gecikmə» cərimə növü — əvvəlki qaçışdan mövcuddur
+  Ötürmə: filial köçürməsi
+    [  OK  ] 0) CEO ikinci filial açır — artıq var (4 filial)
+  Oxu yolları
+    [  OK  ] Announcement → ListVisible — 0 sətir
+    [  OK  ] Announcement → ListForManagement — 0 sətir
+    [  OK  ] Announcement → ListUpcomingBirthdays — 0 sətir
+    [  OK  ] AttritionRisk → ListScores — 23 sətir
+    [icazəsiz] BreakGlass → ListTrustees — Bu əməliyyat üçün `can_manage_break_glass` icazəsi tələb olunur.
+    [  OK  ] CampaignPeriods → ListPeriods — 0 sətir
+    [  OK  ] CatalogManagement → ListWorkModesForSelection — 4 sətir
+    [  OK  ] CatalogManagement → ListWorkModesForManagement — 4 sətir
+    [  OK  ] CatalogManagement → ListFineTypesForSelection — 1 sətir
+    [  OK  ] CatalogManagement → ListFineTypesForManagement — 1 sətir
+    [  OK  ] CatalogManagement → ListLeaveTypesForSelection — 4 sətir
+    [  OK  ] CatalogManagement → ListLeaveTypesForManagement — 4 sətir
+    [  OK  ] DailyAttendanceSheet → ListUnconfirmed — 0 sətir
+    [  OK  ] DeviceRegistration → List — 1 sətir
+    [  OK  ] EmployeeDocuments → ListExpiring — 0 sətir
+    [  OK  ] ExecutiveDigest → ListForManagement — 0 sətir
+    [  OK  ] ExecutiveDigest → ListForManagement — 0 sətir
+    [  OK  ] ExportPreflight → ListCorrections — 0 sətir
+    [  OK  ] FieldReport → List — 0 sətir
+    [  OK  ] FineAppeal → ResolveAppealWindowHours — 72
+    [  OK  ] FineAppeal → ListUndecided — 0 sətir
+    [  OK  ] HolidayCalendar → ListYear — 0 sətir
+    [  OK  ] LicenseStatus → GetStatus — KompasOS.Core.Domain.Licensing.LicenseStatus
+    [ atl. ] MasterLicensePanel → ListTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] PerformanceReviews → ListOwn — 0 sətir
+    [  OK  ] PerformanceReviews → ListForEmployee — 0 sətir
+    [  OK  ] PluginManagement → List — PluginListResult { Outcome = NotAuthorized, Plugins = KompasOS.Core.Domain.Plugins.Plugin[] }
+    [  OK  ] Reporting → ResolveMonth — 2026-09
+    [  OK  ] Reporting → ResolveRange — 2026-08-23_2026-09-23
+    [  OK  ] SessionManagement → ListActive — 0 sətir
+    [  OK  ] StoreManagement → ListRequiredStaff — 0 sətir
+    [  OK  ] StoreManagement → List — 4 sətir
+    [  OK  ] StoreManagement → ListTimezones — 554 sətir
+    [  OK  ] TaskWorkflow → ListForStoreScope — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TaskWorkflow → ListAwaitingReview — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TelegramConfig → Get — TelegramConfigResult { Outcome = NotAuthorized, Config =  }
+    [  OK  ] TenantBranding → Get — KompasOS.Core.Domain.Branding.TenantBranding
+    [ atl. ] VendorTelemetry → Query — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [ atl. ] VendorTelemetry → QueryAllTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] WebhookRegistry → List — WebhookListResult { Outcome = NotAuthorized, Webhooks = KompasOS.Core.Domain.Webhooks.Webhook[] }
+    [  OK  ] WhatsNew → ListForAdmin — 0 sətir
+
+### Admin  (25/42)
+  Kataloq
+    [  OK  ] Cərimə növü yaratmağa çalışır (icazə Root/CEO-dadır) — icazə ilə rədd edildi (düzgün)
+  Oxu yolları
+    [  OK  ] Announcement → ListVisible — 0 sətir
+    [  OK  ] Announcement → ListForManagement — 0 sətir
+    [  OK  ] Announcement → ListUpcomingBirthdays — 0 sətir
+    [icazəsiz] AttritionRisk → ListScores — İşdən çıxma riski üçün `can_view_attrition_risk` icazəsi tələb olunur.
+    [icazəsiz] BreakGlass → ListTrustees — Bu əməliyyat üçün `can_manage_break_glass` icazəsi tələb olunur.
+    [icazəsiz] CampaignPeriods → ListPeriods — «can_manage_campaign_periods» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListWorkModesForSelection — 4 sətir
+    [icazəsiz] CatalogManagement → ListWorkModesForManagement — «CanManageWorkModes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListFineTypesForSelection — 1 sətir
+    [icazəsiz] CatalogManagement → ListFineTypesForManagement — «CanManageFineTypes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListLeaveTypesForSelection — 4 sətir
+    [icazəsiz] CatalogManagement → ListLeaveTypesForManagement — «CanManageLeaveTypes» səlahiyyəti yoxdur.
+    [  OK  ] DailyAttendanceSheet → ListUnconfirmed — 0 sətir
+    [icazəsiz] DeviceRegistration → List — Cihaz idarəetməsi üçün `can_manage_devices` icazəsi tələb olunur.
+    [  OK  ] EmployeeDocuments → ListExpiring — 0 sətir
+    [icazəsiz] ExecutiveDigest → ListForManagement — «can_configure_executive_digest» səlahiyyəti yoxdur.
+    [icazəsiz] ExecutiveDigest → ListForManagement — «can_configure_executive_digest» səlahiyyəti yoxdur.
+    [  OK  ] ExportPreflight → ListCorrections — 0 sətir
+    [  OK  ] FieldReport → List — 0 sətir
+    [  OK  ] FineAppeal → ResolveAppealWindowHours — 72
+    [  OK  ] FineAppeal → ListUndecided — 0 sətir
+    [  OK  ] HolidayCalendar → ListYear — 0 sətir
+    [  OK  ] LicenseStatus → GetStatus — KompasOS.Core.Domain.Licensing.LicenseStatus
+    [ atl. ] MasterLicensePanel → ListTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] PerformanceReviews → ListOwn — 0 sətir
+    [  OK  ] PerformanceReviews → ListForEmployee — 0 sətir
+    [  OK  ] PluginManagement → List — PluginListResult { Outcome = NotAuthorized, Plugins = KompasOS.Core.Domain.Plugins.Plugin[] }
+    [  OK  ] Reporting → ResolveMonth — 2026-09
+    [  OK  ] Reporting → ResolveRange — 2026-08-23_2026-09-23
+    [icazəsiz] SessionManagement → ListActive — Sessiya idarəsi üçün `can_revoke_sessions` icazəsi tələb olunur.
+    [icazəsiz] StoreManagement → ListRequiredStaff — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → List — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → ListTimezones — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [  OK  ] TaskWorkflow → ListForStoreScope — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TaskWorkflow → ListAwaitingReview — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TelegramConfig → Get — TelegramConfigResult { Outcome = NotAuthorized, Config =  }
+    [  OK  ] TenantBranding → Get — KompasOS.Core.Domain.Branding.TenantBranding
+    [ atl. ] VendorTelemetry → Query — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [ atl. ] VendorTelemetry → QueryAllTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] WebhookRegistry → List — WebhookListResult { Outcome = NotAuthorized, Webhooks = KompasOS.Core.Domain.Webhooks.Webhook[] }
+    [icazəsiz] WhatsNew → ListForAdmin — Bu əməliyyat üçün `can_view_whats_new` icazəsi tələb olunur.
+
+### Satıcı  (37/58)
+  Davamiyyət
+    [  OK  ] PIN ilə səhər girişi — CheckInResult { Outcome = FaceRejected, AttendanceId =  }
+  İcazə
+    [  OK  ] Nahar fasiləsinə çıxır — LeaveOpenResult { Outcome = AlreadyOpen, Request = KompasOS.Core.Domain.Leaves.LeaveRequest, Warning = None, CooldownRemainingMinutes = 0, CooldownRule = None }
+    [  OK  ] Fasilədən qayıdır (təsdiq gözləyir) — Ok
+    [  OK  ] Təsdiqdən sonra yeni fasilə istəyir (soyuma vəziyyəti) — soyuma AKTİV — Tea, 60 dəq qalıb
+  Təhlükəsizlik
+    [  OK  ] Özü cərimə kəsməyə çalışır — icazə ilə rədd edildi (düzgün)
+  Ötürmə: illik məzuniyyət
+    [  OK  ] 1) Satıcı məzuniyyət istəyir — Ok — 21.11 … 23.11
+  Ötürmə: filial köçürməsi
+    [  OK  ] 1) Satıcı köçürmə istəyir — TransferResult { Outcome = Ok, Request = KompasOS.Core.Domain.Employees.EmployeeTransferRequest }
+  Ötürmə: təhvil qeydi
+    [  OK  ] 1) Satıcı təhvil qeydi yazır — ShiftHandoffResult { Outcome = Ok, Note = KompasOS.Core.Domain.ShiftHandoff.ShiftHandoffNote, MaxNoteLength = 1000 }
+  Sinxronizasiya: tapşırıq
+    [  OK  ] 2) İşçinin öz siyahısında GÖRÜNÜR — siyahıda 11 sətir, təyin olunan TAPILDI
+    [  OK  ] 3) İşçi sübut göndərir (status dəyişir) — Ok
+  Ötürmə: cərimə
+    [  OK  ] 2) DƏRCDƏN ƏVVƏL işçi cəriməni GÖRMÜR — işçiyə görünən 0 cərimə, yenisi YOXDUR (düzgün)
+    [ atl. ] 4) DƏRCDƏN SONRA işçi cəriməni GÖRÜR — manual cərimə üçün foto MƏCBURİDİR və şəkil Drive-a yüklənməyincə dərc qapısı sətri saxlayır; QA mühitində Drive bağlantısı qurulmayıb. Bu ayağı qaçırmaq üçün sübut yükləmə zənciri konfiqurasiya olunmalıdır.
+  Ötürmə: texniki dəstək
+    [TAPINTI] 1) Satıcı texniki dəstəyə yazır — göndərilmədi: Denied — `can_contact_support` satıcıda YOXDUR (defolt rollar: Root/CEO/Admin/HR). Kiosk terminalında işləyən satıcı nasazlığı kimə bildirsin?
+  Düymə → baza
+    [  OK  ] «Şəxsi kabinet» ekranı açılır — ad «Qa Satici», vəzifə «Satıcı», filial «QA Filial 1»
+    [  OK  ] «Məzuniyyət istə» düyməsi — sətir dəyişmədi (16). Status: istisna yoxdur
+    [  OK  ] «Təhvil qeydi yaz» düyməsi — sətir dəyişmədi (16). Status: istisna yoxdur
+    [  OK  ] «Xal detalı» düyməsi (oxuyan) — Bu dövrdə xal hərəkəti yoxdur.
+  Oxu yolları
+    [  OK  ] Announcement → ListVisible — 0 sətir
+    [  OK  ] Announcement → ListForManagement — 0 sətir
+    [  OK  ] Announcement → ListUpcomingBirthdays — 0 sətir
+    [icazəsiz] AttritionRisk → ListScores — İşdən çıxma riski üçün `can_view_attrition_risk` icazəsi tələb olunur.
+    [icazəsiz] BreakGlass → ListTrustees — Bu əməliyyat üçün `can_manage_break_glass` icazəsi tələb olunur.
+    [icazəsiz] CampaignPeriods → ListPeriods — «can_manage_campaign_periods» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListWorkModesForSelection — 4 sətir
+    [icazəsiz] CatalogManagement → ListWorkModesForManagement — «CanManageWorkModes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListFineTypesForSelection — 1 sətir
+    [icazəsiz] CatalogManagement → ListFineTypesForManagement — «CanManageFineTypes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListLeaveTypesForSelection — 4 sətir
+    [icazəsiz] CatalogManagement → ListLeaveTypesForManagement — «CanManageLeaveTypes» səlahiyyəti yoxdur.
+    [  OK  ] DailyAttendanceSheet → ListUnconfirmed — 0 sətir
+    [icazəsiz] DeviceRegistration → List — Cihaz idarəetməsi üçün `can_manage_devices` icazəsi tələb olunur.
+    [  OK  ] EmployeeDocuments → ListExpiring — 0 sətir
+    [icazəsiz] ExecutiveDigest → ListForManagement — Store scope violation during 'digest.list': actor category=SingleStore, authorized stores=1, attempted …9fd5.
+    [icazəsiz] ExecutiveDigest → ListForManagement — «can_configure_executive_digest» səlahiyyəti yoxdur.
+    [  OK  ] ExportPreflight → ListCorrections — 0 sətir
+    [icazəsiz] FieldReport → List — Bu əməliyyat üçün `can_conduct_store_audit` icazəsi tələb olunur.
+    [  OK  ] FineAppeal → ResolveAppealWindowHours — 72
+    [icazəsiz] FineAppeal → ListUndecided — «can_approve_leave_appeal» icazəsi yoxdur — etiraza qərar verilə bilməz.
+    [  OK  ] HolidayCalendar → ListYear — 0 sətir
+    [  OK  ] LicenseStatus → GetStatus — KompasOS.Core.Domain.Licensing.LicenseStatus
+    [ atl. ] MasterLicensePanel → ListTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] PerformanceReviews → ListOwn — 0 sətir
+    [  OK  ] PerformanceReviews → ListForEmployee — 0 sətir
+    [  OK  ] PluginManagement → List — PluginListResult { Outcome = NotAuthorized, Plugins = KompasOS.Core.Domain.Plugins.Plugin[] }
+    [  OK  ] Reporting → ResolveMonth — 2026-09
+    [  OK  ] Reporting → ResolveRange — 2026-08-23_2026-09-23
+    [icazəsiz] SessionManagement → ListActive — Sessiya idarəsi üçün `can_revoke_sessions` icazəsi tələb olunur.
+    [icazəsiz] StoreManagement → ListRequiredStaff — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → List — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → ListTimezones — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [  OK  ] TaskWorkflow → ListForStoreScope — TaskQueryResult { Outcome = PermissionDenied, Tasks = KompasOS.Core.Domain.Tasks.TaskItem[] }
+    [  OK  ] TaskWorkflow → ListAwaitingReview — TaskQueryResult { Outcome = PermissionDenied, Tasks = KompasOS.Core.Domain.Tasks.TaskItem[] }
+    [  OK  ] TelegramConfig → Get — TelegramConfigResult { Outcome = NotAuthorized, Config =  }
+    [  OK  ] TenantBranding → Get — KompasOS.Core.Domain.Branding.TenantBranding
+    [ atl. ] VendorTelemetry → Query — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [ atl. ] VendorTelemetry → QueryAllTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] WebhookRegistry → List — WebhookListResult { Outcome = NotAuthorized, Webhooks = KompasOS.Core.Domain.Webhooks.Webhook[] }
+    [icazəsiz] WhatsNew → ListForAdmin — Bu əməliyyat üçün `can_view_whats_new` icazəsi tələb olunur.
+
+### Kamera Nəzarətçisi  (25/44)
+  Təsdiq
+    [  OK  ] Satıcının qayıdışını təsdiqləyir (cərimə hesablanır) — LeaveVerifyResult { Outcome = Ok, Penalty = LeavePenalty { ElapsedMinutes = 45, AllowanceMinutes = 15, DelayMinutes = 30, TotalMinutes = 75, IsLate = True }, Fine =  }
+  Təhlükəsizlik
+    [  OK  ] Dual-control təsdiqi verməyə çalışır (SEC-001) — icazə ilə rədd edildi (düzgün)
+  Ötürmə: cərimə
+    [  OK  ] 1) Kamera nəzarətçisi ŞƏKİLLİ cərimə yazır — cərimə id=51a2fb4a-c15b-46fe-82ee-6676db91a619, məbləğ=10.00 AZN
+  Oxu yolları
+    [  OK  ] Announcement → ListVisible — 0 sətir
+    [  OK  ] Announcement → ListForManagement — 0 sətir
+    [  OK  ] Announcement → ListUpcomingBirthdays — 0 sətir
+    [icazəsiz] AttritionRisk → ListScores — İşdən çıxma riski üçün `can_view_attrition_risk` icazəsi tələb olunur.
+    [icazəsiz] BreakGlass → ListTrustees — Bu əməliyyat üçün `can_manage_break_glass` icazəsi tələb olunur.
+    [icazəsiz] CampaignPeriods → ListPeriods — «can_manage_campaign_periods» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListWorkModesForSelection — 4 sətir
+    [icazəsiz] CatalogManagement → ListWorkModesForManagement — «CanManageWorkModes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListFineTypesForSelection — 1 sətir
+    [icazəsiz] CatalogManagement → ListFineTypesForManagement — «CanManageFineTypes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListLeaveTypesForSelection — 4 sətir
+    [icazəsiz] CatalogManagement → ListLeaveTypesForManagement — «CanManageLeaveTypes» səlahiyyəti yoxdur.
+    [  OK  ] DailyAttendanceSheet → ListUnconfirmed — 0 sətir
+    [icazəsiz] DeviceRegistration → List — Cihaz idarəetməsi üçün `can_manage_devices` icazəsi tələb olunur.
+    [  OK  ] EmployeeDocuments → ListExpiring — 0 sətir
+    [icazəsiz] ExecutiveDigest → ListForManagement — Store scope violation during 'digest.list': actor category=SingleStore, authorized stores=1, attempted …9fd5.
+    [icazəsiz] ExecutiveDigest → ListForManagement — «can_configure_executive_digest» səlahiyyəti yoxdur.
+    [  OK  ] ExportPreflight → ListCorrections — 0 sətir
+    [icazəsiz] FieldReport → List — Bu əməliyyat üçün `can_conduct_store_audit` icazəsi tələb olunur.
+    [  OK  ] FineAppeal → ResolveAppealWindowHours — 72
+    [icazəsiz] FineAppeal → ListUndecided — «can_approve_leave_appeal» icazəsi yoxdur — etiraza qərar verilə bilməz.
+    [  OK  ] HolidayCalendar → ListYear — 0 sətir
+    [  OK  ] LicenseStatus → GetStatus — KompasOS.Core.Domain.Licensing.LicenseStatus
+    [ atl. ] MasterLicensePanel → ListTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] PerformanceReviews → ListOwn — 0 sətir
+    [  OK  ] PerformanceReviews → ListForEmployee — 0 sətir
+    [  OK  ] PluginManagement → List — PluginListResult { Outcome = NotAuthorized, Plugins = KompasOS.Core.Domain.Plugins.Plugin[] }
+    [  OK  ] Reporting → ResolveMonth — 2026-09
+    [  OK  ] Reporting → ResolveRange — 2026-08-23_2026-09-23
+    [icazəsiz] SessionManagement → ListActive — Sessiya idarəsi üçün `can_revoke_sessions` icazəsi tələb olunur.
+    [icazəsiz] StoreManagement → ListRequiredStaff — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → List — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → ListTimezones — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [  OK  ] TaskWorkflow → ListForStoreScope — TaskQueryResult { Outcome = PermissionDenied, Tasks = KompasOS.Core.Domain.Tasks.TaskItem[] }
+    [  OK  ] TaskWorkflow → ListAwaitingReview — TaskQueryResult { Outcome = PermissionDenied, Tasks = KompasOS.Core.Domain.Tasks.TaskItem[] }
+    [  OK  ] TelegramConfig → Get — TelegramConfigResult { Outcome = NotAuthorized, Config =  }
+    [  OK  ] TenantBranding → Get — KompasOS.Core.Domain.Branding.TenantBranding
+    [ atl. ] VendorTelemetry → Query — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [ atl. ] VendorTelemetry → QueryAllTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] WebhookRegistry → List — WebhookListResult { Outcome = NotAuthorized, Webhooks = KompasOS.Core.Domain.Webhooks.Webhook[] }
+    [icazəsiz] WhatsNew → ListForAdmin — Bu əməliyyat üçün `can_view_whats_new` icazəsi tələb olunur.
+
+### Mağaza Meneceri  (29/48)
+  Gündəlik
+    [  OK  ] Gündəlik tabeli oxuyur — 0 sətir
+  Təhlükəsizlik
+    [  OK  ] Cərimə kəsməyə çalışır (vəzifə ayrılığı) — icazə ilə rədd edildi (düzgün)
+    [  OK  ] Qayıdış təsdiqləməyə çalışır (kamera-only) — icazə ilə rədd edildi (düzgün)
+  Ötürmə: təhvil qeydi
+    [  OK  ] 2) Mağaza meneceri həmin qeydi GÖRÜR — siyahıda 11 qeyd, satıcınınkı TAPILDI
+  Sinxronizasiya: tapşırıq
+    [  OK  ] 1) Menecer işçiyə tapşırıq təyin edir — Ok · id=4ecf112c-830b-4c83-aac0-a919eefccea9
+    [  OK  ] 4) Menecerin baxış növbəsində GÖRÜNÜR — növbədə 11 sətir, dəyişən TAPILDI
+  Ötürmə: filiallararası mesaj
+    [  OK  ] 1) Menecer «QA Filial 1» filialına mesaj göndərir — Ok · ticket=bb008e8c-4d17-4071-8e2b-99df6c70d61c
+  Oxu yolları
+    [  OK  ] Announcement → ListVisible — 0 sətir
+    [  OK  ] Announcement → ListForManagement — 0 sətir
+    [  OK  ] Announcement → ListUpcomingBirthdays — 0 sətir
+    [icazəsiz] AttritionRisk → ListScores — İşdən çıxma riski üçün `can_view_attrition_risk` icazəsi tələb olunur.
+    [icazəsiz] BreakGlass → ListTrustees — Bu əməliyyat üçün `can_manage_break_glass` icazəsi tələb olunur.
+    [icazəsiz] CampaignPeriods → ListPeriods — «can_manage_campaign_periods» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListWorkModesForSelection — 4 sətir
+    [icazəsiz] CatalogManagement → ListWorkModesForManagement — «CanManageWorkModes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListFineTypesForSelection — 1 sətir
+    [icazəsiz] CatalogManagement → ListFineTypesForManagement — «CanManageFineTypes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListLeaveTypesForSelection — 4 sətir
+    [icazəsiz] CatalogManagement → ListLeaveTypesForManagement — «CanManageLeaveTypes» səlahiyyəti yoxdur.
+    [  OK  ] DailyAttendanceSheet → ListUnconfirmed — 0 sətir
+    [icazəsiz] DeviceRegistration → List — Cihaz idarəetməsi üçün `can_manage_devices` icazəsi tələb olunur.
+    [  OK  ] EmployeeDocuments → ListExpiring — 0 sətir
+    [icazəsiz] ExecutiveDigest → ListForManagement — Store scope violation during 'digest.list': actor category=SingleStore, authorized stores=1, attempted …9fd5.
+    [icazəsiz] ExecutiveDigest → ListForManagement — «can_configure_executive_digest» səlahiyyəti yoxdur.
+    [  OK  ] ExportPreflight → ListCorrections — 0 sətir
+    [icazəsiz] FieldReport → List — Bu əməliyyat üçün `can_conduct_store_audit` icazəsi tələb olunur.
+    [  OK  ] FineAppeal → ResolveAppealWindowHours — 72
+    [icazəsiz] FineAppeal → ListUndecided — «can_approve_leave_appeal» icazəsi yoxdur — etiraza qərar verilə bilməz.
+    [  OK  ] HolidayCalendar → ListYear — 0 sətir
+    [  OK  ] LicenseStatus → GetStatus — KompasOS.Core.Domain.Licensing.LicenseStatus
+    [ atl. ] MasterLicensePanel → ListTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] PerformanceReviews → ListOwn — 0 sətir
+    [  OK  ] PerformanceReviews → ListForEmployee — 0 sətir
+    [  OK  ] PluginManagement → List — PluginListResult { Outcome = NotAuthorized, Plugins = KompasOS.Core.Domain.Plugins.Plugin[] }
+    [  OK  ] Reporting → ResolveMonth — 2026-09
+    [  OK  ] Reporting → ResolveRange — 2026-08-23_2026-09-23
+    [icazəsiz] SessionManagement → ListActive — Sessiya idarəsi üçün `can_revoke_sessions` icazəsi tələb olunur.
+    [icazəsiz] StoreManagement → ListRequiredStaff — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → List — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → ListTimezones — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [  OK  ] TaskWorkflow → ListForStoreScope — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TaskWorkflow → ListAwaitingReview — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TelegramConfig → Get — TelegramConfigResult { Outcome = NotAuthorized, Config =  }
+    [  OK  ] TenantBranding → Get — KompasOS.Core.Domain.Branding.TenantBranding
+    [ atl. ] VendorTelemetry → Query — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [ atl. ] VendorTelemetry → QueryAllTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] WebhookRegistry → List — WebhookListResult { Outcome = NotAuthorized, Webhooks = KompasOS.Core.Domain.Webhooks.Webhook[] }
+    [icazəsiz] WhatsNew → ListForAdmin — Bu əməliyyat üçün `can_view_whats_new` icazəsi tələb olunur.
+
+### Root  (44/47)
+  Təhlükəsizlik
+    [  OK  ] ROOT_ONLY flag-ı CEO-ya verməyə çalışır (hardlock) — icazə ilə rədd edildi (düzgün)
+    [  OK  ] Özünə qarşı əməliyyat (self-escalation) — icazə ilə rədd edildi (düzgün)
+    [  OK  ] Kamera-only flag Mağaza Menecerinə verilməyə çalışılır — icazə ilə rədd edildi (düzgün)
+    [  OK  ] Başqa şirkətin işçiləri görünmür (tenant izolyasiyası) — 36 işçi göründü; yoxlanan sətir («Qa Admin») öz şirkətindəndir
+  Ötürmə: texniki dəstək
+    [  OK  ] 2) Root Dəstək tabında GÖRÜR — qutuda 1 müraciət, yenisi TAPILDI
+    [  OK  ] 3) Root cavab yazır — Ok
+  Oxu yolları
+    [  OK  ] Announcement → ListVisible — 0 sətir
+    [  OK  ] Announcement → ListForManagement — 0 sətir
+    [  OK  ] Announcement → ListUpcomingBirthdays — 0 sətir
+    [  OK  ] AttritionRisk → ListScores — 23 sətir
+    [  OK  ] BreakGlass → ListTrustees — 0 sətir
+    [  OK  ] CampaignPeriods → ListPeriods — 0 sətir
+    [  OK  ] CatalogManagement → ListWorkModesForSelection — 4 sətir
+    [  OK  ] CatalogManagement → ListWorkModesForManagement — 4 sətir
+    [  OK  ] CatalogManagement → ListFineTypesForSelection — 1 sətir
+    [  OK  ] CatalogManagement → ListFineTypesForManagement — 1 sətir
+    [  OK  ] CatalogManagement → ListLeaveTypesForSelection — 4 sətir
+    [  OK  ] CatalogManagement → ListLeaveTypesForManagement — 4 sətir
+    [  OK  ] DailyAttendanceSheet → ListUnconfirmed — 0 sətir
+    [  OK  ] DeviceRegistration → List — 1 sətir
+    [  OK  ] EmployeeDocuments → ListExpiring — 0 sətir
+    [  OK  ] ExecutiveDigest → ListForManagement — 0 sətir
+    [  OK  ] ExecutiveDigest → ListForManagement — 0 sətir
+    [  OK  ] ExportPreflight → ListCorrections — 0 sətir
+    [  OK  ] FieldReport → List — 0 sətir
+    [  OK  ] FineAppeal → ResolveAppealWindowHours — 72
+    [  OK  ] FineAppeal → ListUndecided — 0 sətir
+    [  OK  ] HolidayCalendar → ListYear — 0 sətir
+    [  OK  ] LicenseStatus → GetStatus — KompasOS.Core.Domain.Licensing.LicenseStatus
+    [ atl. ] MasterLicensePanel → ListTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] PerformanceReviews → ListOwn — 0 sətir
+    [  OK  ] PerformanceReviews → ListForEmployee — 0 sətir
+    [  OK  ] PluginManagement → List — PluginListResult { Outcome = Ok, Plugins = System.Collections.Generic.List`1[KompasOS.Core.Domain.Plugins.Plugin] }
+    [  OK  ] Reporting → ResolveMonth — 2026-09
+    [  OK  ] Reporting → ResolveRange — 2026-08-23_2026-09-23
+    [  OK  ] SessionManagement → ListActive — 0 sətir
+    [  OK  ] StoreManagement → ListRequiredStaff — 0 sətir
+    [  OK  ] StoreManagement → List — 4 sətir
+    [  OK  ] StoreManagement → ListTimezones — 554 sətir
+    [  OK  ] TaskWorkflow → ListForStoreScope — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TaskWorkflow → ListAwaitingReview — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TelegramConfig → Get — TelegramConfigResult { Outcome = Ok, Config = KompasOS.Core.Domain.Notifications.TelegramConfig }
+    [  OK  ] TenantBranding → Get — KompasOS.Core.Domain.Branding.TenantBranding
+    [ atl. ] VendorTelemetry → Query — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [ atl. ] VendorTelemetry → QueryAllTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] WebhookRegistry → List — WebhookListResult { Outcome = Ok, Webhooks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Webhooks.Webhook] }
+    [  OK  ] WhatsNew → ListForAdmin — 0 sətir
+
+### HR Admin  (33/49)
+  Ötürmə: illik məzuniyyət
+    [  OK  ] 2) HR-ın təsdiq növbəsində GÖRÜNÜR — növbədə 15 sətir, satıcınınkı TAPILDI
+    [  OK  ] 3) HR təsdiqləyir — InsufficientBalance
+    [ atl. ] 4) Təsdiqlənən sətir növbədən ÇIXIR — Təsdiq baş tutmadı (balans/qayda) — sətrin növbədə qalması DÜZGÜNDÜR.
+  Ötürmə: filial köçürməsi
+    [  OK  ] 2) HR-ın gələnlər qutusunda GÖRÜNÜR — qutuda 1 sətir, satıcınınkı TAPILDI
+    [  OK  ] 3) HR təsdiqləyir — TransferResult { Outcome = Ok, Request = KompasOS.Core.Domain.Employees.EmployeeTransferRequest }
+  Ötürmə: cərimə
+    [  OK  ] 3) Şəkli YÜKLƏNMƏMİŞ cərimə dərcdə SAXLANILIR — saxlanıldı (sübut gözlənilir), dərc olunan 0
+  Ötürmə: texniki dəstək
+    [  OK  ] 1b) HR texniki dəstəyə yazır (satıcı əvəzinə) — Ok · ticket=dc666a66-5595-4345-b023-51b3e3ed0fbd
+    [  OK  ] 4) Göndərən CAVABI görür — söhbətdə 16 mesaj, CAVAB TAPILDI
+  Oxu yolları
+    [  OK  ] Announcement → ListVisible — 0 sətir
+    [  OK  ] Announcement → ListForManagement — 0 sətir
+    [  OK  ] Announcement → ListUpcomingBirthdays — 0 sətir
+    [  OK  ] AttritionRisk → ListScores — 23 sətir
+    [icazəsiz] BreakGlass → ListTrustees — Bu əməliyyat üçün `can_manage_break_glass` icazəsi tələb olunur.
+    [icazəsiz] CampaignPeriods → ListPeriods — «can_manage_campaign_periods» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListWorkModesForSelection — 4 sətir
+    [icazəsiz] CatalogManagement → ListWorkModesForManagement — «CanManageWorkModes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListFineTypesForSelection — 1 sətir
+    [icazəsiz] CatalogManagement → ListFineTypesForManagement — «CanManageFineTypes» səlahiyyəti yoxdur.
+    [  OK  ] CatalogManagement → ListLeaveTypesForSelection — 4 sətir
+    [  OK  ] CatalogManagement → ListLeaveTypesForManagement — 4 sətir
+    [  OK  ] DailyAttendanceSheet → ListUnconfirmed — 0 sətir
+    [icazəsiz] DeviceRegistration → List — Cihaz idarəetməsi üçün `can_manage_devices` icazəsi tələb olunur.
+    [  OK  ] EmployeeDocuments → ListExpiring — 0 sətir
+    [icazəsiz] ExecutiveDigest → ListForManagement — «can_configure_executive_digest» səlahiyyəti yoxdur.
+    [icazəsiz] ExecutiveDigest → ListForManagement — «can_configure_executive_digest» səlahiyyəti yoxdur.
+    [  OK  ] ExportPreflight → ListCorrections — 0 sətir
+    [  OK  ] FieldReport → List — 0 sətir
+    [  OK  ] FineAppeal → ResolveAppealWindowHours — 72
+    [  OK  ] FineAppeal → ListUndecided — 0 sətir
+    [  OK  ] HolidayCalendar → ListYear — 0 sətir
+    [  OK  ] LicenseStatus → GetStatus — KompasOS.Core.Domain.Licensing.LicenseStatus
+    [ atl. ] MasterLicensePanel → ListTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] PerformanceReviews → ListOwn — 0 sətir
+    [  OK  ] PerformanceReviews → ListForEmployee — 0 sətir
+    [  OK  ] PluginManagement → List — PluginListResult { Outcome = NotAuthorized, Plugins = KompasOS.Core.Domain.Plugins.Plugin[] }
+    [  OK  ] Reporting → ResolveMonth — 2026-09
+    [  OK  ] Reporting → ResolveRange — 2026-08-23_2026-09-23
+    [icazəsiz] SessionManagement → ListActive — Sessiya idarəsi üçün `can_revoke_sessions` icazəsi tələb olunur.
+    [icazəsiz] StoreManagement → ListRequiredStaff — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → List — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [icazəsiz] StoreManagement → ListTimezones — Filial reyestrini idarə etmək üçün «can_manage_positions» səlahiyyəti tələb olunur.
+    [  OK  ] TaskWorkflow → ListForStoreScope — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TaskWorkflow → ListAwaitingReview — TaskQueryResult { Outcome = Ok, Tasks = System.Collections.Generic.List`1[KompasOS.Core.Domain.Tasks.TaskItem] }
+    [  OK  ] TelegramConfig → Get — TelegramConfigResult { Outcome = NotAuthorized, Config =  }
+    [  OK  ] TenantBranding → Get — KompasOS.Core.Domain.Branding.TenantBranding
+    [ atl. ] VendorTelemetry → Query — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [ atl. ] VendorTelemetry → QueryAllTenants — QURAŞDIRILMAYIB: Vendor DB DSN tapılmadı — nə VENDOR_DB_DSN mühit dəyişəni, nə də %PROGRAMDATA%\KompasOS\vendor.dsn DPAPI faylı mövcuddur. Vendor DB provisioning tamamlanmalıdır…
+    [  OK  ] WebhookRegistry → List — WebhookListResult { Outcome = NotAuthorized, Webhooks = KompasOS.Core.Domain.Webhooks.Webhook[] }
+    [icazəsiz] WhatsNew → ListForAdmin — Bu əməliyyat üçün `can_view_whats_new` icazəsi tələb olunur.
+
+### Yad filial meneceri  (3/3)
+  Filial izolyasiyası
+    [  OK  ] Yad filialın işçisinə tapşırıq təyin edir — icazə ilə rədd edildi (düzgün)
+    [  OK  ] Öz lövhəsində YAD filialın sətri görünmür — lövhədə 0 sətir, yad filialdan 0
+    [  OK  ] Yad işçinin şəxsi siyahısı BAĞLIDIR — port bağlıdır — nəticə Ok, 0 sətir
+
+### Hədəf filial  (1/1)
+  Ötürmə: filiallararası mesaj
+    [  OK  ] 2) «QA Filial 1» danışığı GÖRÜR — siyahıda 1 danışıq, göndərilən TAPILDI
+
+### Kənar filial  (1/1)
+  Ötürmə: filiallararası mesaj
+    [  OK  ] 3) «QA İkinci Mağaza» danışığı GÖRMÜR (izolyasiya) — siyahıda 0 danışıq, yad yazışma YOXDUR (düzgün)

@@ -1,0 +1,9 @@
+﻿ÖLÜ DÜYMƏ AUDİTİ — render olunmuş ekranlarda heç nə etməyən elementlər
+==============================================================================
+
+ƏHATƏ: yalnız ekran açılanda GÖRÜNƏN elementlər. Qapalı popup-ın,
+açılmamış tabın və boş siyahının içindəki düymələr render olunmadığı
+üçün bu qaçışda yoxlanılmır. `DataGridColumnHeader` və `ToggleButton`
+qəsdən kənardadır (səbəb `InteractionAudit.Check` şərhindədir).
+
+Tapıntı yoxdur: render olunmuş hər düymə ya əmrə, ya Click abunəsinə bağlıdır.

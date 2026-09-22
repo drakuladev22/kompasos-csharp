@@ -1,0 +1,3 @@
+﻿BAĞLANTI XƏTASI: 1 fərqli hal.
+
+[root] System.Windows.Data Error: 4 : Cannot find source for binding with reference 'RelativeSource FindAncestor, AncestorType='System.Windows.FrameworkElement', AncestorLevel='1''. BindingExpression:Path=(0); DataItem=null; target element is 'ComboBox' (Name=''); target property is 'Foreground' (type 'Brush')
