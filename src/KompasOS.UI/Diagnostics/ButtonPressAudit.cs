@@ -64,6 +64,23 @@ public sealed class ButtonPressAudit
     /// </summary>
     public ModalWatchdog? Watchdog { get; set; }
 
+    /// <summary>
+    /// SÜRƏTLİ İKİQAT KLİK rejimi — hər əmr ARDICIL İKİ dəfə işə salınır.
+    ///
+    /// <para>
+    /// <b>Nə axtarılır:</b> ikinci basış birincinin işini TƏKRARLAYIRMI — yəni bazada
+    /// dublikat sətir yaranırmı. Bu, istifadəçinin səbirsiz iki klikinin real nəticəsidir
+    /// və adi auditdə GÖRÜNMÜR, çünki orada hər əmr bir dəfə basılır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Nəticə «qüsur» yox, «baxılmalı» kimi yazılır:</b> bəzi əmr qanuni olaraq iki
+    /// sətir yazır (məsələn əməliyyat + audit izi). Alət fərqi bilmir, ona görə qərar
+    /// oxuyana buraxılır — yalançı «sındı» hesabatı doğrudan da sınmış sətri gizlədərdi.
+    /// </para>
+    /// </summary>
+    public bool DoublePress { get; set; }
+
     public ButtonPressAudit(IServiceProvider sp, Guid tenantId)
     {
         _sp = sp;
@@ -181,6 +198,10 @@ public sealed class ButtonPressAudit
             {
                 command.Execute(parameter);
 
+                // İKİNCİ BASIŞ — birincini GÖZLƏMƏDƏN. Səbirsiz istifadəçi məhz belə
+                // edir; `await`-dən sonra basmaq təkrar-giriş qapısını sınamazdı.
+                if (DoublePress && command.CanExecute(parameter)) command.Execute(parameter);
+
                 // Async əmr DƏRHAL qayıdır — gözləməsək bazaya baxmaq vaxtından əvvəl
                 // olar və HƏR yazan düymə «heç nə etmədi» görünərdi.
                 // 6 saniyə: ÖLÇÜLDÜ — 15 saniyə ilə bir rol ~70 dəqiqə çəkirdi və yeddi
@@ -218,8 +239,12 @@ public sealed class ButtonPressAudit
             if ((Watchdog?.ClosedCount ?? 0) > dialogsBefore)
                 outcome += " | GİRİŞ DİALOQU açdı — audit ləğv etdi (forma doldurulmur)";
 
+            var written = Diff(before, after, reads: false);
+            if (DoublePress && HasMultiInsert(before, after))
+                outcome += " | İKİQAT? eyni cədvələ 2+ yazı — baxılmalı";
+
             _presses.Add(new Press(route, label, outcome,
-                Diff(before, after, reads: true), Diff(before, after, reads: false)));
+                Diff(before, after, reads: true), written));
         }
 
         if (selectedLists > 0)
@@ -301,6 +326,27 @@ public sealed class ButtonPressAudit
         }
 
         return selected;
+    }
+
+    /// <summary>
+    /// Hər hansı cədvələ İKİ və daha çox yazı gedibmi — dublikat şübhəsinin imzası.
+    ///
+    /// <para>
+    /// <b>Niyə «şübhə», «qüsur» deyil:</b> bir əmr qanuni olaraq iki sətir yaza bilər
+    /// (əməliyyat + audit izi ayrı cədvəllərdədir, lakin bəzi axın eyni cədvələ iki sətir
+    /// yazır). Alət fərqi bilmir; «sındı» yazsaydı hesabat yalançı siqnalla dolar və
+    /// HƏQİQİ dublikat onların arasında itərdi.
+    /// </para>
+    /// </summary>
+    private static bool HasMultiInsert(
+        Dictionary<string, TableStat> before, Dictionary<string, TableStat> after)
+    {
+        foreach (var (table, now) in after)
+        {
+            var was = before.TryGetValue(table, out var b) ? b.Writes : 0;
+            if (now.Writes - was >= 2) return true;
+        }
+        return false;
     }
 
     private async Task<Dictionary<string, TableStat>> SnapshotAsync(CancellationToken ct)

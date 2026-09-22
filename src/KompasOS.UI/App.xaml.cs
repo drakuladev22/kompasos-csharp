@@ -61,6 +61,9 @@ public partial class App : Application
     /// </summary>
     private (int Stores, int Employees)? _seedQa;
 
+    /// <summary>`--press-twice` — düymə auditində hər əmr ardıcıl iki dəfə basılır.</summary>
+    private bool _pressTwice;
+
     /// <summary>
     /// `--capture-role <rol>` — çəkilişin HANSI ROLLA aparılacağı.
     ///
@@ -438,6 +441,9 @@ public partial class App : Application
             }
 
             // `--press-buttons` — hər düyməni bas və bazadakı izini ölç.
+            // `--press-twice` — hər əmri sürətlə İKİ dəfə işə salır (dublikat axtarışı).
+            _pressTwice = Array.IndexOf(e.Args, "--press-twice") >= 0;
+
             if (Array.IndexOf(e.Args, "--press-buttons") >= 0)
             {
                 // Modal dialoq dispatcher-i bloklayardı — audit rejimində mətn yazılır,
@@ -3796,6 +3802,7 @@ public partial class App : Application
         if (Views.Shared.KompasDialog.AutoDismissForAudit && _captureTenantId is Guid auditTenant)
         {
             _buttonAudit = new Diagnostics.ButtonPressAudit(_host!.Services, auditTenant);
+            _buttonAudit.DoublePress = _pressTwice;
 
             // Modal pəncərə nəzarətçisi — native fayl seçicisi UI axınını dondurur və
             // onu yalnız AYRI axın bağlaya bilər (bax `ModalWatchdog` başlığı).
