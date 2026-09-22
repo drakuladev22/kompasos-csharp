@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -263,7 +263,7 @@ public partial class TaskBoardViewModel : ObservableObject
 
     private async Task LoadMyTasksAsync(DateTimeOffset? now)
     {
-        var result = await _tasks.ListMyOpenTasksAsync(_actor.ActingScope, _actor.ActorId);
+        var result = await _tasks.ListMyOpenTasksAsync(ActingStoreScope, _actor.ActorId, _actor.ActorId);
         foreach (var task in Order(result.Tasks)) MyItems.Add(Row(task, now));
     }
 

@@ -620,6 +620,8 @@ public sealed class WorkdayScenario
             .RunAsync(seller, hr, manager, _cast[SystemRole.Ceo], ct).ConfigureAwait(false);
 
         await ManagerEmployeeSyncAsync(seller, manager, ct).ConfigureAwait(false);
+
+        await BusinessDayHandoffsAsync(seller, manager, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -655,6 +657,58 @@ public sealed class WorkdayScenario
 
         await new ManagerEmployeeSyncChecks(_sp, _runner, _scope)
             .RunAsync(manager, seller, foreignManager, seller.StoreId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// `test.md` FAZA 2 — ssenari C (cərimə), D (filiallararası mesaj), F (texniki dəstək).
+    ///
+    /// <para>
+    /// <b>Niyə kamera nəzarətçisi MƏCBURİDİR:</b> cərimə yazmaq üçün <c>can_issue_fines</c>
+    /// lazımdır və anti-fraud vəzifə ayrılığına görə bu bayraq menecerə/satıcıya HEÇ VAXT
+    /// verilmir (CLAUDE.md §5). Yəni bu axını başqa rolla əvəz etmək mümkün deyil —
+    /// nəzarətçi yoxdursa addım atlanmalıdır, saxta rolla «keçirilməməlidir».
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Filial siyahısı CEO ilə oxunur:</b> menecerin öz əhatəsi tək filialdır, yəni
+    /// onunla oxusaq D ssenarisi üçün lazım olan üçüncü filialı heç vaxt görməzdik.
+    /// </para>
+    /// </summary>
+    private async Task BusinessDayHandoffsAsync(
+        ScenarioRunner.Actor seller, ScenarioRunner.Actor manager, CancellationToken ct)
+    {
+        if (!_cast.TryGetValue(SystemRole.CameraOperator, out var camera))
+        {
+            _runner.Skip("Ötürmə", "Rollararası", "İş günü ötürmələri (C/D/F)",
+                "Kamera Nəzarətçisi hesabı lazımdır — cərimə bayrağı yalnız ondadır.");
+            return;
+        }
+
+        if (!_cast.TryGetValue(SystemRole.Root, out var root))
+        {
+            _runner.Skip("Ötürmə", "Rollararası", "İş günü ötürmələri (C/D/F)",
+                "Root hesabı lazımdır — texniki dəstək qarşı tərəfidir.");
+            return;
+        }
+
+        var stores = new List<(Guid Id, string Name)>();
+        try
+        {
+            var rows = await Use<StoreManagementUseCase>()
+                .ListAsync(_scope, _cast[SystemRole.Ceo].EmployeeId, includeInactive: false, ct)
+                .ConfigureAwait(false);
+            stores.AddRange(rows.Select(s => (s.Id, s.Name)));
+        }
+        catch (Exception ex)
+        {
+            _runner.Skip("Ötürmə", "Rollararası", "İş günü ötürmələri (C/D/F)",
+                $"filial siyahısı oxunmadı: {ex.GetBaseException().Message}");
+            return;
+        }
+
+        await new BusinessDayHandoffs(_sp, _runner, _scope, _storeId, stores)
+            .RunAsync(seller, camera, manager, _cast[SystemRole.HrAdmin], root, ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

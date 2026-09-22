@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -183,16 +183,33 @@ public sealed class SupabaseFineRepository : TenantScopedRepositoryBase, IFineRe
           exported_period, review_batch_id, idempotency_key";
 
     /// <summary>
-    /// <c>@evidenceUploadStatus</c> AÇIQ cast ilə yazılır: sütun <c>kompasos.sync_status</c>
-    /// enum tipidir (canlı sxem) və mətn parametrinin enum sütununa MƏNİMSƏMƏ cast-ı
-    /// PostgreSQL-də yoxdur — yalnız AÇIQ cast qanunidir.
-    /// <c>PostgresUploadOwnerLinkWriter.WriteFineAsync</c> eyni cast formasını işlədir.
+    /// ÜÇ sütun da enum tipindədir və hər üçü AÇIQ cast tələb edir: <c>source</c>
+    /// (<c>kompasos.fine_source</c>), <c>status</c> (<c>kompasos.fine_status</c>),
+    /// <c>evidence_upload_status</c> (<c>kompasos.sync_status</c>). Mətn parametrinin enum
+    /// sütununa MƏNİMSƏMƏ cast-ı PostgreSQL-də yoxdur — yalnız AÇIQ cast qanunidir.
+    /// <c>PostgresUploadOwnerLinkWriter.WriteFineAsync</c> eyni formanı işlədir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (ölçüldü 2026-09-22, real bazada).</b> Cast yalnız
+    /// <c>@evidenceUploadStatus</c>-a qoyulmuşdu; <c>@source</c> və <c>@status</c> mətn kimi
+    /// gedirdi. Nəticədə HƏR manual cərimə yazılışı
+    /// <c>42804: column "source" is of type fine_source but expression is of type text</c>
+    /// ilə dayanırdı — yəni funksiya canlı sxemdə ÜMUMİYYƏTLƏ işləmirdi. Vahid testlər
+    /// bunu tuta bilmirdi, çünki in-memory adapter enum tipi tanımır; qüsur yalnız real
+    /// bazaya yazanda görünür.
+    /// </para>
+    ///
+    /// <para>
+    /// <c>ON CONFLICT</c> bəndi dəyərləri <c>EXCLUDED</c>-dən götürdüyü üçün bu iki cast
+    /// həm INSERT, həm UPDATE yolunu birlikdə düzəldir.
+    /// </para>
     /// </summary>
     private const string SaveValuesCore =
-        @"@id, @tenantId, @employeeId, @storeId, @source, @fineTypeId,
+        @"@id, @tenantId, @employeeId, @storeId,
+          @source::kompasos.fine_source, @fineTypeId,
           @leaveRequestId, @amount, @fineDate, @issuedBy, @photoEvidenceUrl,
           @evidenceUploadStatus::kompasos.sync_status,
-          @status, @publishedAt, @reviewedBy, @reviewDecisionReason,
+          @status::kompasos.fine_status, @publishedAt, @reviewedBy, @reviewDecisionReason,
           @reversedBy, @reversedAt, @reversalReason, @appealWindowClosesAt,
           @exportedPeriod, @reviewBatchId, @idempotencyKey";
 

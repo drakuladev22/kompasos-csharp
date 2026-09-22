@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.AnnualLeave;
@@ -411,6 +412,67 @@ public sealed class SupabaseAnnualLeaveRepository : TenantScopedRepositoryBase, 
             EntitledDays: r.GetDecimal(3),
             CarriedOverDays: r.GetDecimal(4),
             UsedDays: r.GetDecimal(5));
+    }
+
+    /// <summary>
+    /// ÇOX İŞÇİNİN balansı BİR sorğuda (<c>= ANY(@ids)</c>).
+    ///
+    /// <para>
+    /// <b>Niyə override edilir.</b> Portun defolt impl-i döngü ilə tək-tək oxuyur —
+    /// nəticə eynidir, lakin sətir sayı qədər gediş-gəliş yaradır. Supabase pooler-i
+    /// SESSİYA rejimindədir (<c>pool_size = 15</c>, CLAUDE.md §7), yəni «İllik Məzuniyyət
+    /// Təsdiqi» ekranının açılışı sətir sayı ilə artan bağlantı tsikli demək idi. QA
+    /// düymə auditi (2026-09-22) həmin ekranın «Yenilə» düyməsini <b>6 saniyəyə
+    /// sığmayan</b> yeganə düymə kimi ölçdü.
+    /// </para>
+    ///
+    /// <para>
+    /// Boş massiv üçün sorğu ÜMUMİYYƏTLƏ göndərilmir — <c>= ANY('{}')</c> heç nə
+    /// qaytarmayacaq sorğu üçün bağlantı tutmağın mənası yoxdur.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, AnnualLeaveBalance>> ListBalancesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> employeeIds, int year,
+        CancellationToken ct = default)
+    {
+        var map = new Dictionary<Guid, AnnualLeaveBalance>();
+        if (employeeIds is null || employeeIds.Count == 0) return map;
+
+        var scope = Wave3ScopeHelper.ToScope(tenantId);
+        AssertTenantScope(scope);
+
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null)
+            throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — məzuniyyət balansları oxuna bilmədi.");
+
+        await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT tenant_id, employee_id, year, entitled_days, carried_over_days, used_days
+              FROM kompasos.annual_leave_balances
+             WHERE employee_id = ANY(@ids)
+               AND year        = @y
+               AND (@t::uuid IS NULL OR tenant_id = @t)", session.Connection);
+
+        cmd.Parameters.Add("@ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid).Value = employeeIds.ToArray();
+        cmd.Parameters.Add("@y", NpgsqlDbType.Smallint).Value = (short)year;
+        AddTenant(cmd, scope);
+
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var balance = new AnnualLeaveBalance(
+                TenantId: r.GetGuid(0),
+                EmployeeId: r.GetGuid(1),
+                Year: r.GetInt16(2),
+                EntitledDays: r.GetDecimal(3),
+                CarriedOverDays: r.GetDecimal(4),
+                UsedDays: r.GetDecimal(5));
+
+            map[balance.EmployeeId] = balance;
+        }
+
+        return map;
     }
 
     /// <summary>

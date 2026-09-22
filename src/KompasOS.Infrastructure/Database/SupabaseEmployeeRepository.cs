@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -626,5 +626,75 @@ public sealed class SupabaseEmployeeRepository : TenantScopedRepositoryBase, IEm
             throw new InvalidOperationException($"Postgres bağlantısı konfiqurasiya olunmayıb — {what}.");
         }
         return src;
+    }
+
+    /// <summary>
+    /// Kamera nəzarətçisinin filial təyinatlarını BİR tranzaksiyada tam əvəz edir.
+    ///
+    /// <para>
+    /// <b>Niyə DELETE + INSERT, «fərqi hesabla» DEYİL:</b> cədvəlin açarı
+    /// <c>(operator_id, store_id)</c> cütlüyüdür və sətirdə saxlanılası başqa vəziyyət
+    /// yoxdur (<c>assigned_at</c> təyinatın özünün tarixidir). Fərq hesablamaq eyni
+    /// nəticəni verər, lakin iki əlavə oxu tələb edərdi — pooler SESSİYA rejimindədir
+    /// (CLAUDE.md §7), yəni artıq gediş-gəliş ucuz deyil.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Tranzaksiya MƏCBURİDİR:</b> silmə keçib əlavə sınsaydı, nəzarətçi BÜTÜN
+    /// əhatəsini itirərdi və <c>CanSeeStore</c> fail-closed olduğuna görə heç nə görməzdi —
+    /// yəni qismən uğursuzluq tam kor-luğa çevrilərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Rolun yoxlanışı BURADA DEYİL:</b> «yalnız kamera nəzarətçisi» qaydası domendədir
+    /// (<see cref="Employee.AssignStore"/>) və use-case onu aqreqat üzərində tətbiq edir.
+    /// Repozitoriya qaydanı TƏKRAR yoxlasaydı, iki mənbə yaranardı və biri dəyişəndə
+    /// digəri səssizcə köhnələrdi.
+    /// </para>
+    /// </summary>
+    public async Task ReplaceCameraStoreAssignmentsAsync(
+        TenantScope tenantScope, Guid operatorId, IReadOnlyCollection<Guid> storeIds,
+        Guid assignedBy, CancellationToken cancellationToken = default)
+    {
+        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+        if (storeIds is null) throw new ArgumentNullException(nameof(storeIds));
+        AssertTenantScope(tenantScope);
+
+        var src = await RequireSourceAsync(
+            "kamera nəzarətçisinin filial təyinatı yazıla bilmədi", cancellationToken)
+            .ConfigureAwait(false);
+
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken)
+            .ConfigureAwait(false);
+
+        await using var tx = await session.Connection
+            .BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        await using (var del = new NpgsqlCommand(@"
+            DELETE FROM kompasos.camera_operator_store_assignment
+             WHERE operator_id = @op", session.Connection, tx))
+        {
+            del.Parameters.Add("@op", NpgsqlDbType.Uuid).Value = operatorId;
+            await del.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (storeIds.Count > 0)
+        {
+            await using var ins = new NpgsqlCommand(@"
+                INSERT INTO kompasos.camera_operator_store_assignment
+                    (operator_id, store_id, assigned_by)
+                SELECT @op, s, @by
+                  FROM unnest(@stores) AS s
+                ON CONFLICT (operator_id, store_id) DO NOTHING", session.Connection, tx);
+
+            ins.Parameters.Add("@op", NpgsqlDbType.Uuid).Value = operatorId;
+            ins.Parameters.Add("@by", NpgsqlDbType.Uuid).Value = assignedBy;
+            ins.Parameters.Add("@stores", NpgsqlDbType.Array | NpgsqlDbType.Uuid).Value =
+                storeIds.ToArray();
+
+            await ins.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 }

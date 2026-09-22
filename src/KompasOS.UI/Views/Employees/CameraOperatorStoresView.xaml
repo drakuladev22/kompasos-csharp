@@ -1,0 +1,110 @@
+<UserControl x:Class="KompasOS.UI.Views.Employees.CameraOperatorStoresView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             Background="{DynamicResource Bg.Content}">
+    <!--
+      KAMERA NƏZARƏTÇİSİ → FİLİALLAR (BACKLOG-1).
+
+      Tərtibat FaceEnrollmentView ilə eyni qaydadadır: yalnız başlıq sabitdir, qalan hər şey
+      TƏK sürüşdürücüdədir. `Grid` məzmunu sıxır, sürüşdürmür — 640px hündürlükdə filial
+      siyahısı və «Yadda saxla» düyməsi əlçatmaz olardı. İç-içə sürüşdürücü qoyulmur.
+    -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Başlıq -->
+        <Grid Grid.Row="0" Margin="{StaticResource Padding.Md}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Kamera Nəzarəti — Filiallar"
+                           Style="{StaticResource Text.PageTitle}"
+                           Foreground="{DynamicResource Text.Primary}" />
+                <!-- Sətir uzunluğu məhdudlaşdırılır — 1440px-də mətn bir sətirdə 150+ simvol
+                     olur və göz sətrin əvvəlini itirir. Oxunaqlı hədd ~90 simvoldur. -->
+                <TextBlock Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap"
+                           MaxWidth="820" HorizontalAlignment="Left"
+                           Margin="0,4,0,0"
+                           Text="Nəzarətçi YALNIZ ona təyin edilmiş filialların işçilərini görür. Heç bir filial seçilməyibsə heç nə görmür — bu, təhlükəsiz defoltdur, nasazlıq deyil. Seçim yadda saxlananda nəzarətçinin əvvəlki dəsti TAM əvəz olunur." />
+            </StackPanel>
+
+            <Button Grid.Column="1" VerticalAlignment="Top"
+                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                    Content="Yenilə"
+                    Command="{Binding LoadCommand}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                      Padding="{StaticResource Padding.Md}">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Nəzarətçilər -->
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <TextBlock Text="Kamera nəzarətçiləri"
+                                   Style="{StaticResource Text.SectionTitle}"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                        <ListBox ItemsSource="{Binding Operators}"
+                                 SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                 MinHeight="220" Margin="0,8,0,0">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding FullName}" Margin="4" />
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+
+                    <!-- Filiallar -->
+                    <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                        <TextBlock Text="Baxdığı filiallar"
+                                   Style="{StaticResource Text.SectionTitle}"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                        <ItemsControl ItemsSource="{Binding Stores}" Margin="0,8,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <!-- İcazə xassəsi `IsEnabled`-a BAĞLANMIR (CLAUDE.md:
+                                         «görmək = səlahiyyət»). Bu ekrana marşrut qapısı
+                                         onsuz da `can_manage_employees` tələb edir, yəni
+                                         bura çatan aktor redaktə edə bilər; söndürülmüş
+                                         qutu göstərmək yalnız «niyə işləmir?» sualı yaradardı. -->
+                                    <CheckBox Content="{Binding Name}"
+                                              IsChecked="{Binding IsAssigned, Mode=TwoWay}"
+                                              Margin="4" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Grid>
+
+                <!-- «Görmək = səlahiyyət»: bayraq yoxdursa düymə ÜMUMİYYƏTLƏ göstərilmir,
+                     söndürülmüş halda da yox — CLAUDE.md qırmızı xətti. -->
+                <Button HorizontalAlignment="Left" Margin="0,16,0,0"
+                        Style="{StaticResource MaterialDesignRaisedButton}"
+                        Content="Yadda saxla"
+                        Command="{Binding SaveCommand}"
+                        Visibility="{Binding CanEdit, Converter={StaticResource BoolToVisibility}}" />
+
+                <TextBlock Text="{Binding StatusMessage}"
+                           Foreground="{DynamicResource Text.Secondary}"
+                           TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"
+                           Margin="0,12,0,0" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

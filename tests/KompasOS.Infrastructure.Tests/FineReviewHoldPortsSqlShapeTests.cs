@@ -251,6 +251,37 @@ public class FineReviewHoldPortsSqlShapeTests
     }
 
     /// <summary>
+    /// <b>QALAN İKİ ENUM SÜTUNU DA AÇIQ CAST TƏLƏB EDİR.</b>
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (ölçüldü 2026-09-22, real bazada).</b> Yuxarıdakı test yalnız
+    /// <c>evidence_upload_status</c>-u qoruyurdu, halbuki <c>fines</c> cədvəlində ÜÇ enum
+    /// sütunu var: <c>source</c> (<c>fine_source</c>), <c>status</c> (<c>fine_status</c>) və
+    /// <c>evidence_upload_status</c> (<c>sync_status</c>). Cast yalnız sonuncuya qoyulmuşdu,
+    /// digər ikisi mətn kimi gedirdi — nəticədə HƏR manual cərimə yazılışı
+    /// <c>42804: column "source" is of type fine_source but expression is of type text</c>
+    /// ilə dayanırdı. Yəni funksiya canlı sxemdə ÜMUMİYYƏTLƏ işləmirdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə vahid testlər tutmurdu:</b> in-memory adapter enum tipi tanımır və mətni
+    /// məmnuniyyətlə qəbul edir. Qüsur yalnız real Postgres sxemində görünür, ona görə
+    /// qapı SQL FORMASINDA olmalıdır — davranış testində yox.
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Cerime_INSERT_i_Butun_Enum_Sutunlarini_Acig_Cast_Ile_Yazir(bool hasAttendanceColumn)
+    {
+        var insert = InsertPart(SupabaseFineRepository.SaveSqlFor(hasAttendanceColumn));
+
+        Assert.Contains("@source::kompasos.fine_source", insert, StringComparison.Ordinal);
+        Assert.Contains("@status::kompasos.fine_status", insert, StringComparison.Ordinal);
+        Assert.Contains("@evidenceUploadStatus::kompasos.sync_status", insert, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// <b>«ƏBƏDİ PENDING» TƏLƏSİNİN QAPAĞI.</b> <c>evidence_upload_status</c>
     /// <c>ON CONFLICT DO UPDATE SET</c> siyahısında OLMAMALIDIR.
     /// <para>

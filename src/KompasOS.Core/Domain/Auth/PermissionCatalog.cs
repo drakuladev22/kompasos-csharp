@@ -1,4 +1,4 @@
-using System.Collections.Frozen;
+﻿using System.Collections.Frozen;
 using System.Collections.Generic;
 
 namespace KompasOS.Core.Domain.Auth;
@@ -37,7 +37,14 @@ public static class PermissionCatalog
         new(Permission.CanConductPerformanceReview, "can_conduct_performance_review", "Performans qiymətləndirməsi apar", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.HrAdmin, SystemRole.StoreManager)),
         new(Permission.CanConductStoreAudit, "can_conduct_store_audit", "Mağaza auditi apar", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanConfigureExecutiveDigest, "can_configure_executive_digest", "İcra xülasəsini konfiqurasiya et", HardlockLevel.RootCeo, R(SystemRole.Root, SystemRole.Ceo)),
-        new(Permission.CanContactSupport, "can_contact_support", "Texniki dəstəklə əlaqə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
+        // Mağaza pilləsi DƏ daxildir (əlavə olundu 2026-09-22, QA ölçüsündən sonra).
+        // Kanalın öz tərifi «İşçi → hazırlayıcı»dır (bax `SupportChannel.Technical`), lakin
+        // defolt rollar yalnız Root/CEO/Admin/HR idi — yəni nasazlığı GÖRƏN yeganə adam,
+        // kiosk terminalında dayanan satıcı, onu bildirə bilmirdi. Bildirişin rəhbərlikdən
+        // keçməsi tələbi kanalı ləngidir və hadisə anını itirir.
+        // Qonşu `can_use_branch_chat` eyni mülahizə ilə onsuz da mağaza pilləsini daşıyır.
+        // Bu flag anti-fraud DEYİL və hardlock daşımır, yəni vəzifə ayrılığına toxunmur.
+        new(Permission.CanContactSupport, "can_contact_support", "Texniki dəstəklə əlaqə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin, SystemRole.StoreManager, SystemRole.Seller)),
         // Mağaza pilləsi DƏ daxildir — funksiyanın bütün mənası filialların bir-biri ilə
         // yazışmasıdır. Mağaza Müdiri/Satıcı olmadan bu flag mənasız qalardı.
         new(Permission.CanUseBranchChat, "can_use_branch_chat", "Filiallar arası söhbət", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin, SystemRole.StoreManager, SystemRole.Seller)),

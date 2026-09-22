@@ -161,6 +161,10 @@ public class SqlMigrationRunnerTests
                 "021-root-sees-every-screen.sql",
                 "022-app-role-grants.sql",
                 "023-position-update-is-not-silently-discarded.sql",
+                // Satici/menecer texniki desteye yaza bilir. 014 CEKSUMLUDUR
+                // (tetbiq olunub), ona gore yeni qrant YALNIZ yeni faylla bazaya
+                // cata bilir -- 014-u redakte etsek qosucu onu tekrar icra etmir.
+                "024-store-tier-can-contact-support.sql",
             },
             names);
 

@@ -1,4 +1,4 @@
-#pragma warning disable CS0618
+﻿#pragma warning disable CS0618
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -463,9 +463,93 @@ public class TaskAssignmentPermissionTests
         var repo = new Repo();
         var uc = MakeUc(repo, new TogglePermissions());
 
-        var r = await uc.ListMyOpenTasksAsync(TenantScope.ForTests(Tenant), Seller);
+        var r = await uc.ListMyOpenTasksAsync(AllStores, Seller, Seller);
 
         Assert.Equal(TaskWorkflowOutcome.Ok, r.Outcome);
+    }
+
+    /// <summary>
+    /// YAD işçinin şəxsi siyahısı bayraqsız OXUNMUR.
+    ///
+    /// <para>
+    /// <b>Niyə bu test var (QA ADDIM 3, 2026-09-22-də ölçüldü).</b> Metodun aktor parametri
+    /// YOX idi — çağıran hansı işçinin ID-sini versə, onun şəxsi siyahısını alırdı və yad
+    /// filialın meneceri ilə sınananda 1 sətir QAYITDI. Məhsulun yeganə çağırışı öz ID-sini
+    /// ötürdüyü üçün istismar olunmurdu, lakin qapı çağıranın nizam-intizamında deyil,
+    /// PORTDA olmalıdır. Test məhz o qapını kilidləyir.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task MyTasks_Foreign_Employee_Without_Flag_Is_Denied()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, new TogglePermissions());   // heç bir icazə yoxdur
+
+        var r = await uc.ListMyOpenTasksAsync(MyStoreScope, Assigner, Seller);
+
+        Assert.Equal(TaskWorkflowOutcome.PermissionDenied, r.Outcome);
+        Assert.Empty(r.Tasks);
+    }
+
+    /// <summary>
+    /// Bayraq VARSA yad işçinin siyahısı oxunur — qapı «heç kim oxumasın» deyil,
+    /// «hesabat bayrağı olan oxusun» deməkdir (eyni bayraq filial lövhəsində də tələb olunur).
+    /// </summary>
+    [Fact]
+    public async Task MyTasks_Foreign_Employee_With_Flag_Is_Allowed()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, new TogglePermissions(StoreBoardKey));
+
+        var r = await uc.ListMyOpenTasksAsync(MyStoreScope, Assigner, Seller);
+
+        Assert.Equal(TaskWorkflowOutcome.Ok, r.Outcome);
+    }
+
+    /// <summary>
+    /// <b>SIZMA QAPISI.</b> Bayraq olsa BELƏ yad işçinin siyahısı yalnız AKTORUN
+    /// filialından oxunur — scope porta OLDUĞU KİMİ ötürülür, genişləndirilmir.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (QA ilə ölçüldü, 2026-09-22, real bazada).</b> Metod yalnız
+    /// <c>TenantScope</c> alırdı və qapı kimi tək <c>can_view_employee_reports</c>
+    /// yoxlanılırdı. Həmin bayraq isə defolt olaraq HƏR mağaza menecerindədir, sorğu da
+    /// tenant səviyyəsində idi — nəticədə A filialının meneceri B filialının satıcısının
+    /// şəxsi siyahısını oxuyurdu və <b>8 sətir</b> qaytarırdı. Bayraq «hesabata baxa
+    /// bilər» deməkdir, «bütün şəbəkəni görə bilər» demək DEYİL.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task MyTasks_Foreign_Employee_Is_Limited_To_Actor_Stores()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, new TogglePermissions(StoreBoardKey));
+
+        var r = await uc.ListMyOpenTasksAsync(MyStoreScope, Manager, Seller);
+
+        Assert.Equal(TaskWorkflowOutcome.Ok, r.Outcome);
+
+        // Oxu FİLİAL portundan getdi (tenant-səviyyəli «hamısı» portundan YOX)
+        // və aktorun əhatəsi genişləndirilmədi.
+        Assert.Equal(StoreScopeCategory.ForStores, repo.LastStoreScope!.Category);
+        Assert.Contains(MyStore, repo.LastStoreScope.StoreIds);
+        Assert.DoesNotContain(OtherStore, repo.LastStoreScope.StoreIds);
+    }
+
+    /// <summary>
+    /// ÖZ siyahısı filial süzgəcindən KEÇMİR: işçi başqa filialda işləsə belə öz
+    /// tapşırığını görməlidir. Əks halda köçürülmüş işçi öz açıq işini itirərdi.
+    /// </summary>
+    [Fact]
+    public async Task MyTasks_Own_List_Is_Not_Store_Filtered()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo, new TogglePermissions());
+
+        var r = await uc.ListMyOpenTasksAsync(MyStoreScope, Seller, Seller);
+
+        Assert.Equal(TaskWorkflowOutcome.Ok, r.Outcome);
+        Assert.Null(repo.LastStoreScope);   // filial portu ÇAĞIRILMIR
     }
 
     // ─────────────────── 7. PORT MÜQAVİLƏLƏRİ FAIL-CLOSED ─────────────────── //

@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain;
@@ -402,17 +403,61 @@ public sealed class TaskWorkflowUseCase
     // ─────────────────────────── OXU: «KİMLƏR GÖRSÜN» ─────────────────────────── //
 
     /// <summary>
-    /// İŞÇİNİN ÖZ bağlanmamış tapşırıqları. <b>Səlahiyyət bayrağı YOXDUR — və olmamalıdır:</b>
-    /// süzgəc <c>assignee_id = özü</c>-dür, yəni işçi yalnız ona verilmiş işi görür. Bayraq
-    /// tələb etsəydik, flag-siz işçi öz tapşırığını görə bilməzdi.
+    /// İŞÇİNİN ÖZ bağlanmamış tapşırıqları. <b>ÖZ siyahısı üçün səlahiyyət bayrağı YOXDUR —
+    /// və olmamalıdır:</b> süzgəc <c>assignee_id = özü</c>-dür, yəni işçi yalnız ona
+    /// verilmiş işi görür. Bayraq tələb etsəydik, flag-siz işçi öz tapşırığını görə bilməzdi.
     /// </summary>
+    /// <param name="actorStoreScope">
+    /// AKTORUN FİLİAL ƏHATƏSİ. <b>Niyə <c>TenantScope</c> YETMİR (QA ilə ölçüldü,
+    /// 2026-09-22):</b> aktor hədəfdən fərqli olanda qapı kimi yalnız
+    /// <c>can_view_employee_reports</c> yoxlanılırdı — həmin bayraq isə defolt olaraq HƏR
+    /// mağaza menecerindədir (<see cref="PermissionCatalog"/>). Sorğu tenant səviyyəsində
+    /// olduğundan A filialının meneceri B filialının satıcısının şəxsi siyahısını oxuyurdu;
+    /// real bazada <b>8 sətir</b> qayıtdı. Bayraq «hesabata baxa bilər» deməkdir, «bütün
+    /// şəbəkəni görə bilər» demək DEYİL — sərhəd filialdır.
+    /// </param>
+    /// <param name="actorId">SORĞUNU EDƏN.</param>
+    /// <param name="employeeId">Siyahısı istənilən işçi.</param>
     public async Task<TaskQueryResult> ListMyOpenTasksAsync(
-        TenantScope tenantScope, Guid employeeId, CancellationToken ct = default)
+        StoreScope actorStoreScope, Guid actorId, Guid employeeId, CancellationToken ct = default)
     {
-        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
-        var tasks = await _repo.ListOpenForAssigneeAsync(tenantScope, employeeId, ct).ConfigureAwait(false);
-        return new TaskQueryResult(TaskWorkflowOutcome.Ok, tasks);
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        // ÖZ siyahısı — bayraqsız və filial süzgəcsiz: işçi öz işini harada olursa olsun görür.
+        if (actorId == employeeId)
+        {
+            var own = await _repo
+                .ListOpenForAssigneeAsync(actorStoreScope.Tenant, employeeId, ct)
+                .ConfigureAwait(false);
+            return new TaskQueryResult(TaskWorkflowOutcome.Ok, own);
+        }
+
+        var granted = await _permissions
+            .HasPermissionAsync(actorStoreScope.Tenant, actorId, StoreBoardKey, ct)
+            .ConfigureAwait(false);
+
+        if (!granted)
+        {
+            await _audit.WriteAsync("task.my_list.denied_foreign", actorId, actorStoreScope.Tenant, ct)
+                .ConfigureAwait(false);
+            return TaskQueryResult.Denied;
+        }
+
+        // BAŞQASININ siyahısı YALNIZ aktorun filial əhatəsindən oxunur.
+        //
+        // Süzgəc burada, yaddaşda deyil, SORĞUDA tətbiq olunur: `ListForStoreScopeAsync`
+        // artıq filial sərhədini SQL-də qoyan yeganə sübut olunmuş yoldur (eyni port filial
+        // lövhəsini də qidalandırır). Ayrı bir «tenant oxu + sonra süzgəc» variantı yad
+        // sətirləri əvvəl BAZADAN çıxarardı — RLS baxımından fərq yaradır və növbəti
+        // dəyişiklikdə süzgəcin unudulması yenidən sızmaya çevrilərdi.
+        var scoped = await _repo
+            .ListForStoreScopeAsync(actorStoreScope, outstandingOnly: true, ct)
+            .ConfigureAwait(false);
+
+        var forEmployee = scoped.Where(t => t.AssigneeId == employeeId).ToList();
+        return new TaskQueryResult(TaskWorkflowOutcome.Ok, forEmployee);
     }
+
 
     /// <summary>
     /// FİLİALIN tapşırıq lövhəsi — BAŞQALARININ tapşırıqları da daxil.
@@ -462,7 +507,6 @@ public sealed class TaskWorkflowUseCase
         var tasks = await _repo.ListForStoreScopeAsync(actorStoreScope, outstandingOnly, ct).ConfigureAwait(false);
         return new TaskQueryResult(TaskWorkflowOutcome.Ok, tasks);
     }
-
     /// <summary>
     /// TƏSDİQ GÖZLƏYƏN sübutlar — <c>can_approve_task_evidence</c> sahibinin inbox-u.
     /// <para>

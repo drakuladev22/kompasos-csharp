@@ -742,6 +742,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.Interfaces.IStoreStaffingRepository,
                     KompasOS.Infrastructure.Database.SupabaseStoreStaffingRepository>();
                 services.AddSingleton<KompasOS.Core.UseCases.StoreManagementUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.CameraOperatorAssignmentUseCase>();
                 services.AddTransient<KompasOS.UI.ViewModels.Stores.StoreManagementViewModel>();
                 services.AddTransient<KompasOS.UI.Views.Stores.StoreManagementView>();
 
@@ -1399,6 +1400,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.Leaves.AnnualLeaveApprovalsViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Leaves.HolidayCalendarViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.FaceControl.FaceEnrollmentViewModel>();
+                services.AddSingleton<KompasOS.UI.ViewModels.Employees.CameraOperatorStoresViewModel>();
                 // Y-31 — manual cərimə ekranı (IssueManualAsync-in produksiya çağıranı).
                 services.AddSingleton<KompasOS.UI.ViewModels.Fines.ManualFineIssueViewModel>();
                 // ⚠ `TaskWorkflowUseCase` QEYDİYYATI ÇATIŞMIRDI — və bu, tapşırıq
@@ -1434,6 +1436,7 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.Leaves.AnnualLeaveApprovalsView>();
                 services.AddSingleton<KompasOS.UI.Views.Leaves.HolidayCalendarView>();
                 services.AddSingleton<KompasOS.UI.Views.FaceControl.FaceEnrollmentView>();
+                services.AddSingleton<KompasOS.UI.Views.Employees.CameraOperatorStoresView>();
                 services.AddSingleton<KompasOS.UI.Views.Fines.ManualFineIssueView>();
 
                 // Wave 3 — 14 yeni UC + 6 yeni view

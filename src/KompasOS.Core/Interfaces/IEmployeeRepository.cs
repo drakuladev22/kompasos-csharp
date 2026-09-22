@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -124,4 +124,45 @@ public interface IEmployeeRepository
     {
         return GetPasswordHashAsync(employeeId, cancellationToken);
     }
+
+    /// <summary>
+    /// KAMERA NƏZARƏTÇİSİNİN FİLİAL TƏYİNATLARINI TAM ƏVƏZ EDİR (SPEC §4 çox-mağazalı).
+    ///
+    /// <para>
+    /// <b>Niyə bu port var (QA ilə ölçüldü, 2026-09-22).</b> Cədvəl
+    /// (<c>kompasos.camera_operator_store_assignment</c>), RLS, domen metodu
+    /// (<see cref="Employee.AssignStore"/>) və OXU sorğusu mövcud idi, lakin bütün
+    /// <c>src/</c> boyu cədvələ YAZAN bir sətir belə yox idi. <see cref="Employee.CanSeeStore"/>
+    /// isə defolt-təhlükəsizdir — təyinat yoxdursa nəzarətçi HEÇ NƏ görmür. Nəticədə hər
+    /// quraşdırmada hər kamera nəzarətçisi boş ekran görürdü və bunu proqramın içindən
+    /// düzəltmək MÜMKÜN DEYİLDİ.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə «əvəz et», «əlavə et» DEYİL:</b> ekran nəzarətçinin filial DƏSTİNİ göstərir
+    /// və istifadəçi orada həm əlavə, həm çıxarma edir. Ayrı-ayrı əlavə/sil çağırışları
+    /// yarımçıq tətbiq olunsaydı (biri keçdi, biri sınadı) nəzarətçi ekranda göstərilənlə
+    /// üst-üstə düşməyən əhatə ilə qalardı. Tam əvəzləmə BİR tranzaksiyada aparılır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Boş dəst QANUNİDİR</b> və «hamısı» demək DEYİL — nəzarətçinin bütün əhatəsini
+    /// geri almaq deməkdir (məsələn işdən ayrılanda). <c>CanSeeStore</c> fail-closed
+    /// olduğuna görə nəticə dərhal tətbiq olunur.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Default impl <see cref="NotSupportedException"/> atır, sükutla uğur QAYTARMIR:</b>
+    /// yazmayan adapter «təyin edildi» deyib heç nə saxlamasaydı, HR işi bitmiş sayar,
+    /// nəzarətçi isə növbəti girişdə yenə boş ekran görərdi.
+    /// </para>
+    /// </summary>
+    /// <param name="assignedBy">Təyinatı edən aktor — audit izi üçün DB sütununa yazılır.</param>
+    Task ReplaceCameraStoreAssignmentsAsync(
+        TenantScope tenantScope, Guid operatorId, IReadOnlyCollection<Guid> storeIds,
+        Guid assignedBy, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} `IEmployeeRepository.ReplaceCameraStoreAssignmentsAsync` portunu " +
+            "implement etmir — kamera nəzarətçisinin filial təyinatı SAXLANILA bilmir. " +
+            "Sükutla uğur qaytarılmır: təyinatçı işi bitmiş sayardı.");
 }

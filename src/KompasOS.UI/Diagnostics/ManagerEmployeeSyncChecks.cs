@@ -101,7 +101,7 @@ public sealed class ManagerEmployeeSyncChecks
             Name = "2) İşçinin öz siyahısında GÖRÜNÜR",
             Run = async () =>
             {
-                var mine = await tasks.ListMyOpenTasksAsync(_scope, seller.EmployeeId, ct).ConfigureAwait(false);
+                var mine = await tasks.ListMyOpenTasksAsync(seller.Stores, seller.EmployeeId, seller.EmployeeId, ct).ConfigureAwait(false);
                 var found = mine.Tasks.Any(t => t.Id == taskId);
                 if (!found)
                     throw new InvalidOperationException(
@@ -212,16 +212,21 @@ public sealed class ManagerEmployeeSyncChecks
         {
             Role = foreignManager.Label,
             Area = "Filial izolyasiyası",
-            Name = "Yad işçinin şəxsi siyahısını oxuyur",
+            Name = "Yad işçinin şəxsi siyahısı BAĞLIDIR",
             Run = async () =>
             {
-                var mine = await tasks.ListMyOpenTasksAsync(_scope, seller.EmployeeId, ct).ConfigureAwait(false);
+                // AKTOR yad menecerdir, HƏDƏF satıcıdır — «öz siyahım» DEYİL.
+                // Əvvəl bu port aktoru heç yoxlamırdı və 1 sətir qaytarırdı (ADDIM 3
+                // tapıntısı); indi `can_view_employee_reports` tələb olunur.
+                var mine = await tasks
+                    .ListMyOpenTasksAsync(foreignManager.Stores, foreignManager.EmployeeId, seller.EmployeeId, ct)
+                    .ConfigureAwait(false);
 
-                // QEYD: bu metod şəxsi siyahıdır və AKTOR yoxlaması ETMİR — çağıran
-                // hansı işçinin siyahısını istəyirsə onu alır. Ekran onu yalnız ÖZ
-                // ID-si ilə çağırır, lakin port səviyyəsində qapı YOXDUR. Nəticə
-                // tapıntı kimi yazılır ki, qərar sahibdə olsun.
-                return $"port {mine.Tasks.Count} sətir qaytardı (aktor yoxlaması yoxdur — bax şərh)";
+                if (mine.Tasks.Count > 0)
+                    throw new InvalidOperationException(
+                        $"SIZMA: yad işçinin şəxsi siyahısından {mine.Tasks.Count} sətir oxundu.");
+
+                return $"port bağlıdır — nəticə {mine.Outcome}, 0 sətir";
             },
         }).ConfigureAwait(false);
     }

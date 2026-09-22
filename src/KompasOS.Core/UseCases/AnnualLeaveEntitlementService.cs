@@ -2,6 +2,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using System.Linq;
 using KompasOS.Core.Domain.AnnualLeave;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Policies;
@@ -288,6 +289,114 @@ public sealed class AnnualLeaveEntitlementService
             if (a.IsOffDay) offDays.Add(a.ShiftDate);
 
         return AnnualLeavePolicy.CountLeaveDays(startDate, endDate, mode, holidays, offDays);
+    }
+
+    /// <summary>
+    /// ÇOX SƏTİR ÜÇÜN çıxılacaq gün sayı — BİR bayram + BİR matris sorğusu ilə.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (QA düymə auditi ilə ölçüldü, 2026-09-22).</b> «İllik Məzuniyyət
+    /// Təsdiqi» ekranının «Yenilə» düyməsi <b>6 saniyəyə bitmirdi</b>. Səbəb tək sətirlik
+    /// <see cref="CountDeductibleDaysAsync"/>-in DÖNGÜDƏ çağırılması idi: hər sorğu sətri
+    /// üçün ayrıca bayram təqvimi VƏ ayrıca növbə matrisi oxunurdu, üstəgəl balans —
+    /// yəni sətir başına ÜÇ gediş-gəliş.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə bu, adi «yavaşlıq» deyil.</b> Supabase pooler-i SESSİYA rejimindədir və
+    /// <c>pool_size = 15</c> (CLAUDE.md §7). Bir ekranın açılışı sətir sayı qədər bağlantı
+    /// tsikli yaradırsa, çox-mağazalı şəbəkədə növbə gözləyən istifadəçilər
+    /// <c>XX000 (EMAXCONNSESSION)</c> alır — yəni yavaşlıq bir yerdə, sınma başqa yerdə
+    /// görünür. Eyni mülahizə ilə trend ekranında da tək <c>GROUP BY</c> seçilmişdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Sorğu sayı:</b> sətir sayından ASILI DEYİL — bayram təqvimi bütün sətirlərin
+    /// BİRLƏŞMİŞ tarix aralığı üçün bir dəfə, növbə matrisi isə bütün işçi ID-ləri ilə
+    /// bir dəfə oxunur (<c>ListRangeAsync</c> onsuz da massiv qəbul edir). Təqvim
+    /// rejimində heç bir sorğu getmir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Nəticə tək sətirlik metodla EYNİDİR:</b> hesablama yenə
+    /// <see cref="AnnualLeavePolicy.CountLeaveDays"/>-dədir, dəyişən yalnız faktların
+    /// TOPLANMA üsuludur. Matris oxunuşunun istisnası burada da UDULMUR.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, decimal>> CountDeductibleDaysBatchAsync(
+        TenantScope scope,
+        IReadOnlyList<(Guid EmployeeId, DateOnly StartDate, DateOnly EndDate)> spans,
+        CancellationToken ct = default)
+    {
+        if (scope is null) throw new ArgumentNullException(nameof(scope));
+        if (spans is null) throw new ArgumentNullException(nameof(spans));
+
+        var result = new Dictionary<Guid, decimal>(spans.Count);
+        if (spans.Count == 0) return result;
+
+        var raw = await _limits.GetStringAsync(scope, SystemLimitKey.AnnualLeaveDayCountMode, ct)
+            .ConfigureAwait(false);
+        var mode = AnnualLeavePolicy.ParseDayCountMode(raw);
+
+        // Təqvim rejimi: hər gün sayılır, yəni nə bayram, nə matris lazımdır — SIFIR sorğu.
+        if (mode == LeaveDayCountMode.CalendarDays)
+        {
+            foreach (var s in spans)
+                result[s.EmployeeId] = AnnualLeavePolicy.CountLeaveDays(
+                    s.StartDate, s.EndDate, mode, null, EmptyDays);
+            return result;
+        }
+
+        DateOnly from = spans[0].StartDate, to = spans[0].EndDate;
+        foreach (var s in spans)
+        {
+            if (s.StartDate < from) from = s.StartDate;
+            if (s.EndDate > to) to = s.EndDate;
+        }
+
+        var employeeIds = new HashSet<Guid>();
+        foreach (var s in spans) employeeIds.Add(s.EmployeeId);
+
+        IReadOnlySet<DateOnly>? holidays = null;
+        if (_holidays is not null)
+        {
+            try
+            {
+                holidays = await _holidays.HolidaysBetweenAsync(scope, from, to, ct).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Tək sətirlik metodla EYNİ qərar: təqvim oxunmasa hesablama dayanmır.
+                holidays = null;
+            }
+        }
+
+        // Matris oxunuşu UDULMUR — «boş dəst» fərz etsək hər gün iş günü sayılar və
+        // işçinin balansından səssizcə artıq gün silinərdi.
+        var assignments = await _shifts
+            .ListRangeAsync(scope, from, to, null, employeeIds.ToArray(), ct: ct)
+            .ConfigureAwait(false);
+
+        var offByEmployee = new Dictionary<Guid, HashSet<DateOnly>>();
+        foreach (var a in assignments)
+        {
+            if (!a.IsOffDay) continue;
+            if (!offByEmployee.TryGetValue(a.EmployeeId, out var set))
+                offByEmployee[a.EmployeeId] = set = new HashSet<DateOnly>();
+            set.Add(a.ShiftDate);
+        }
+
+        foreach (var s in spans)
+        {
+            var offDays = offByEmployee.TryGetValue(s.EmployeeId, out var set)
+                ? (IReadOnlySet<DateOnly>)set
+                : EmptyDays;
+
+            result[s.EmployeeId] = AnnualLeavePolicy.CountLeaveDays(
+                s.StartDate, s.EndDate, mode, holidays, offDays);
+        }
+
+        return result;
     }
 
     /// <summary>Təqvim rejimi üçün boş dəst — istirahət anlayışı orada yoxdur.</summary>

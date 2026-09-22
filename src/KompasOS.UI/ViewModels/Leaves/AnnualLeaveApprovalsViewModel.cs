@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -106,12 +106,26 @@ public partial class AnnualLeaveApprovalsViewModel : ObservableObject
             // və ekran Python versiyasındakı kimi donardı.
             var people = await LoadDirectoryAsync(scope).ConfigureAwait(true);
 
+            // Çıxılacaq günlər və balanslar DƏSTƏ ilə oxunur, sətir-sətir YOX.
+            //
+            // Əvvəl bu döngü hər sətir üçün üç gediş-gəliş edirdi (bayram təqvimi, növbə
+            // matrisi, balans). QA düymə auditi (2026-09-22) «Yenilə» düyməsini 6 saniyəyə
+            // sığmayan YEGANƏ düymə kimi ölçdü. Pooler SESSİYA rejimindədir
+            // (`pool_size = 15`, CLAUDE.md §7), ona görə sətir sayı ilə artan sorğu axını
+            // yavaşlıqdan başqa qonşu istifadəçidə bağlantı tükənməsi kimi də görünə bilir.
+            var computedDays = await _entitlements
+                .CountDeductibleDaysBatchAsync(
+                    scope,
+                    requests.Select(r => (r.EmployeeId, r.StartDate, r.EndDate)).ToList())
+                .ConfigureAwait(true);
+
+            var balances = await SafeBalancesAsync(tenantId, requests).ConfigureAwait(true);
+
             var rows = new List<AnnualLeaveApprovalRow>(requests.Count);
             foreach (var r in requests)
             {
-                var computed = await _entitlements
-                    .CountDeductibleDaysAsync(scope, r.EmployeeId, r.StartDate, r.EndDate).ConfigureAwait(true);
-                var balance = await SafeBalanceAsync(tenantId, r).ConfigureAwait(true);
+                var computed = computedDays.TryGetValue(r.EmployeeId, out var days) ? days : 0m;
+                balances.TryGetValue((r.EmployeeId, r.StartDate.Year), out var balance);
 
                 people.TryGetValue(r.EmployeeId, out var person);
                 rows.Add(new AnnualLeaveApprovalRow(
@@ -165,18 +179,42 @@ public partial class AnnualLeaveApprovalsViewModel : ObservableObject
         }
     }
 
-    private async Task<AnnualLeaveBalance?> SafeBalanceAsync(Guid tenantId, AnnualLeaveRequest r)
+    /// <summary>
+    /// Balanslar BİR sorğuda — açar <c>(işçi, il)</c>.
+    ///
+    /// <para>
+    /// <b>Niyə il də açardadır:</b> təsdiq növbəsində dekabr/yanvar sərhədini keçən
+    /// sorğular eyni anda ola bilər və onların balans SƏTRİ FƏRQLİDİR. Yalnız işçi ID-si
+    /// ilə keşləsək, yanvar sorğusuna dekabrın qalığı göstərilərdi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>İstisna UDULUR</b> (əvvəlki tək sətirlik `SafeBalanceAsync` ilə eyni qərar):
+    /// balans göstərilə bilməsə sətir yenə görünməlidir — qalıq köməkçi məlumatdır,
+    /// sorğunun özü isə təsdiq gözləyir. Balanssız sətri gizlətsək işçinin sorğusu
+    /// izsiz itərdi.
+    /// </para>
+    /// </summary>
+    private async Task<Dictionary<(Guid, int), AnnualLeaveBalance>> SafeBalancesAsync(
+        Guid tenantId, IReadOnlyList<AnnualLeaveRequest> requests)
     {
-        try
+        var result = new Dictionary<(Guid, int), AnnualLeaveBalance>();
+
+        foreach (var group in requests.GroupBy(r => r.StartDate.Year))
         {
-            return await _repo.GetBalanceAsync(tenantId, r.EmployeeId, r.StartDate.Year)
-                .ConfigureAwait(true);
+            var ids = group.Select(r => r.EmployeeId).Distinct().ToArray();
+            try
+            {
+                var map = await _repo.ListBalancesAsync(tenantId, ids, group.Key).ConfigureAwait(true);
+                foreach (var kv in map) result[(kv.Key, group.Key)] = kv.Value;
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "ANNUAL_LEAVE_BALANCE_BATCH_FAILED {Year}", group.Key);
+            }
         }
-        catch (Exception ex)
-        {
-            _log.LogWarning(ex, "ANNUAL_LEAVE_BALANCE_READ_FAILED emp={Emp}", r.EmployeeId);
-            return null;
-        }
+
+        return result;
     }
 
     [RelayCommand]

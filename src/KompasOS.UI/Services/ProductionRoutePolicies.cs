@@ -147,6 +147,10 @@ public static class ProductionRoutePolicies
             RouteAccessPolicy.AnyOf(Permission.CanManageLeaveBalances)),
         // Y-10 — üz qeydiyyatı. Bənd 1: qeydiyyat `can_manage_employees` tələb edir; use case
         // eyni flag-i RUNTIME-də yenidən yoxlayır və ÖZÜNƏ qeydiyyatı ayrıca bloklayır.
+        // BACKLOG-1 — kamera nəzarətçisinin filial əhatəsi. Menyu qapısı ilə EYNİ flag
+        // (`ShellViewModel.RefreshNavItems`); use-case onu RUNTIME-də yenidən yoxlayır.
+        new("camera-operator-stores", typeof(Views.Employees.CameraOperatorStoresView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageEmployees)),
         new("face-enrollment", typeof(Views.FaceControl.FaceEnrollmentView),
             RouteAccessPolicy.AnyOf(Permission.CanManageEmployees)),
 

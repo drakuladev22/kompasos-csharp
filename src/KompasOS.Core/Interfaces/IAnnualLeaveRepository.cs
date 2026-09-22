@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -168,4 +168,40 @@ public interface IAnnualLeaveRepository
         => throw new NotSupportedException(
             $"{GetType().Name} `IAnnualLeaveRepository.GetBalanceAsync` portunu implement etmir — " +
             "illik məzuniyyət balansı oxuna bilmir.");
+
+    /// <summary>
+    /// ÇOX İŞÇİNİN balansı BİR sorğuda — təsdiq ekranı üçün.
+    ///
+    /// <para>
+    /// <b>Niyə var (QA ilə ölçüldü, 2026-09-22).</b> «İllik Məzuniyyət Təsdiqi» ekranı
+    /// balansı sətir-sətir oxuyurdu. Supabase pooler-i SESSİYA rejimindədir
+    /// (<c>pool_size = 15</c>, CLAUDE.md §7), yəni sətir sayı ilə artan sorğu axını
+    /// yavaşlıqdan başqa, qonşu istifadəçidə <c>XX000 (EMAXCONNSESSION)</c> kimi də
+    /// görünə bilir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Default impl DÖNGÜ ilə tək-tək oxuyur, istisna ATMIR və boş siyahı da
+    /// QAYTARMIR.</b> Səbəb: bu, davranış deyil, YALNIZ sorğu sayı optimallaşdırmasıdır —
+    /// override etməyən adapter üçün nəticə eynidir, sadəcə sorğu sayı çoxdur. Boş siyahı
+    /// qaytarsaydıq, batch-i implement etməyən adapterdə bütün balanslar «yoxdur»
+    /// görünərdi və HR sıfır qalıqla təsdiq qərarı verərdi.
+    /// </para>
+    /// </summary>
+    /// <param name="year">Balans ili — sorğunun BAŞLANĞIC ilinə görə seçilir.</param>
+    async Task<IReadOnlyDictionary<Guid, AnnualLeaveBalance>> ListBalancesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> employeeIds, int year,
+        CancellationToken ct = default)
+    {
+        var map = new Dictionary<Guid, AnnualLeaveBalance>();
+        if (employeeIds is null) return map;
+
+        foreach (var id in employeeIds)
+        {
+            var balance = await GetBalanceAsync(tenantId, id, year, ct).ConfigureAwait(false);
+            if (balance is not null) map[id] = balance;
+        }
+
+        return map;
+    }
 }

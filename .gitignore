@@ -146,3 +146,10 @@ src/KompasOS.UI/Assets/models/*.onnx
 # 2026-09-21: `git add -A` `prompt/` altındakı 315 MB-lıq .exe-ni commit-ə saldı və
 # push GitHub-un 100 MB həddinə ilişdi. Bunlar mənbə deyil, yerli yükləmələrdir.
 prompt/*.exe
+
+# QA qacis ciхislari (--scenario / --capture-screens). Regenerasiya olunur:
+# hesabat + PNG-ler repoya deyil, `docs/QA_REAL_SCENARIO_FINDINGS.md`-e yigilir.
+qa-out*/
+qa-shots*/
+qa-final*/
+qa-fix*/

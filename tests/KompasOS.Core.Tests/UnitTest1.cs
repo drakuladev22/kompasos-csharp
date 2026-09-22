@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using KompasOS.Core.Domain.Auth;
 using Xunit;
@@ -212,16 +212,29 @@ public class PermissionGuardTests
     [Fact]
     public void SellerDefaults_ContainOnlyOne()
     {
-        // İKİ flag: hadisə bildirişi + filiallar arası söhbət.
+        // ÜÇ flag: hadisə bildirişi + filiallar arası söhbət + texniki dəstək.
         //
         // Satıcının defolt dəsti QƏSDƏN dardır (SPEC «İCAD ETMƏ» qırmızı xətti), ona görə
         // hər əlavə burada AÇIQ sadalanır. `can_use_branch_chat` filialların bir-biri ilə
         // yazışması üçündür — satıcı olmadan funksiyanın mənası qalmır; anti-fraud vəzifə
         // ayrılığına toxunmur, çünki yazışma nə cərimə yaradır, nə qayıdış təsdiqləyir.
+        //
+        // `can_contact_support` (əlavə olundu 2026-09-22, real iş günü ssenarisindən sonra):
+        // kanalın öz tərifi «İşçi → hazırlayıcı»dır, lakin defolt rollar yalnız
+        // Root/CEO/Admin/HR idi — yəni nasazlığı GÖRƏN yeganə adam, kiosk terminalında
+        // dayanan satıcı, onu bildirə bilmirdi. Ölçüldü: `SendAsync` → `Denied`.
+        // Bu flag anti-fraud DEYİL və hardlock daşımır. Dəstək NÖVBƏSİNƏ baxmaq isə AYRI
+        // flag-dir (`can_view_technical_support`, hardlock 3, defolt yalnız Root) və ona
+        // TOXUNULMADI — yazmaq ilə oxumaq fərqli səlahiyyətlərdir.
+        // DB cütlüyü: `installer/migrations/024-store-tier-can-contact-support.sql`.
         var sellerDefaults = PermissionCatalog.DefaultsByRole[SystemRole.Seller];
-        Assert.Equal(2, sellerDefaults.Count);
+        Assert.Equal(3, sellerDefaults.Count);
         Assert.Contains(Permission.CanReportIncident, sellerDefaults);
         Assert.Contains(Permission.CanUseBranchChat, sellerDefaults);
+        Assert.Contains(Permission.CanContactSupport, sellerDefaults);
+
+        // Dəstək NÖVBƏSİ hələ də bağlıdır — yazan oxuyan deyil.
+        Assert.DoesNotContain(Permission.CanViewTechnicalSupport, sellerDefaults);
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -221,6 +221,17 @@ public enum StoreScopeCategory
     /// <summary>Store Manager — 1 və ya çox mağaza cluster-i.</summary>
     ForStores = 1,
 
-    /// <summary>Camera Operator, Satıcı — kioskun bağlı olduğu tək mağaza.</summary>
+    /// <summary>
+    /// Satıcı — kioskun bağlı olduğu tək mağaza.
+    ///
+    /// <para>
+    /// <b>Kamera Nəzarətçisi BURAYA AİD DEYİL</b> (şərh düzəldildi 2026-09-22). Əvvəl bu
+    /// sətir nəzarətçini də «tək mağaza» kimi təsvir edirdi, halbuki SPEC §4 onu
+    /// ÇOX-MAĞAZALI təyin edir: <c>camera_operator_store_assignment</c> çox-çoxa cədvəldir
+    /// və <see cref="Employee.CanSeeStore"/> nəzarətçi üçün məhz təyinat dəstinə baxır,
+    /// <c>StoreId</c>-yə YOX. Səhv şərh oxuyanı «nəzarətçi bir filial görür» nəticəsinə
+    /// gətirirdi.
+    /// </para>
+    /// </summary>
     SingleStore = 2
 }

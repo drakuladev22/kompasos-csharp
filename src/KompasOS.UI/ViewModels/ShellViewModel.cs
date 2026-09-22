@@ -604,6 +604,13 @@ public partial class ShellViewModel : ObservableObject
         if (Has(Permission.CanManageEmployees))
             org.Add(new NavItem("face-enrollment", "Üz Qeydiyyatı", "FaceRecognition"));
 
+        // BACKLOG-1 — kamera nəzarətçisinin filial əhatəsi. Bu ekran olmadan təyinat
+        // YAZILA BİLMİRDİ və `CanSeeStore` fail-closed olduğuna görə hər nəzarətçi boş
+        // ekran görürdü. Menyu qapısı marşrut qapısı ilə EYNİ flag-dədir
+        // (`ProductionRoutePolicies`); ayrılsa `MenuRouteParityTests` sınar.
+        if (Has(Permission.CanManageEmployees))
+            org.Add(new NavItem("camera-operator-stores", "Kamera Nəzarəti — Filiallar", "Cctv"));
+
         // İnteqrasiya / Konfiqurasiya
         // #62 — marşrut `AnyOf(CanManageErpConnections, CanManageErpServers)` qəbul edir.
         if (Has(Permission.CanManageErpServers) || Has(Permission.CanManageErpConnections))

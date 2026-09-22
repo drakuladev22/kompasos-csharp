@@ -84,6 +84,10 @@ public sealed class QaDatasetSeeder
         var stores = await EnsureStoresAsync(scope, ceoId, targetStores, ct).ConfigureAwait(false);
         Say(string.Empty);
         await EnsureEmployeesAsync(scope, ceo, stores, targetEmployees, ct).ConfigureAwait(false);
+        Say(string.Empty);
+        await EnrollFacesAsync(scope, ct).ConfigureAwait(false);
+        Say(string.Empty);
+        await AssignCameraOperatorStoresAsync(scope, ceoId, stores, ct).ConfigureAwait(false);
     }
 
     // ─────────────────────────────── FİLİALLAR ───────────────────────────────
@@ -137,25 +141,53 @@ public sealed class QaDatasetSeeder
     // ─────────────────────────────── İŞÇİLƏR ───────────────────────────────
 
     /// <summary>
-    /// Yaradılacaq işçilərin şablonu. Rol paylanması QƏSDƏN qeyri-bərabərdir: real
-    /// şəbəkədə satıcı çox, menecer az olur — bərabər paylanma filial izolyasiyası
-    /// testlərini asanlaşdırar və qüsuru gizlədərdi.
+    /// HƏR FİLİAL ÜÇÜN tam rol dəsti qurur.
+    ///
+    /// <para>
+    /// <b>Niyə düz siyahı deyil (dəyişdirildi 2026-09-22).</b> Əvvəl sabit 12 sətirlik
+    /// siyahı filiallara NÖVBƏ ilə paylanırdı. 3 filialda bu, cəmi BİR kamera
+    /// nəzarətçisi verirdi — yəni «kamera nəzarətçisi təsdiqləyir» axını yalnız bir
+    /// filialda sınana bilirdi, qalan ikisində addım «bu filialda belə rol yoxdur» deyə
+    /// ATLANIRDI. Atlanan addım hesabatda uğursuzluq kimi görünmür, yəni qüsur yaşıl
+    /// nəticənin altında gizlənirdi. İndi dəst filial BAŞINA qurulur.
+    /// </para>
     /// </summary>
-    private static readonly (string Code, string First, string Last, string User)[] Plan =
+    private static List<(string Code, string User, string First, string Last, int StoreIndex)>
+        BuildPlan(int storeCount, int target)
     {
-        ("MAGAZA_MENECERI",    "Qa", "Menecer2",  "qa.menecer2"),
-        ("MAGAZA_MENECERI",    "Qa", "Menecer3",  "qa.menecer3"),
-        ("KAMERA_NEZARETCISI", "Qa", "Kamera2",   "qa.kamera2"),
-        ("SATICI",             "Qa", "Satici2",   "qa.satici2"),
-        ("SATICI",             "Qa", "Satici3",   "qa.satici3"),
-        ("SATICI",             "Qa", "Satici4",   "qa.satici4"),
-        ("SATICI",             "Qa", "Satici5",   "qa.satici5"),
-        ("SATICI",             "Qa", "Satici6",   "qa.satici6"),
-        ("SATICI",             "Qa", "Satici7",   "qa.satici7"),
-        ("SATICI",             "Qa", "Satici8",   "qa.satici8"),
-        ("SATICI",             "Qa", "Satici9",   "qa.satici9"),
-        ("HR_ADMIN",           "Qa", "Hr2",       "qa.hr2"),
-    };
+        var plan = new List<(string, string, string, string, int)>();
+
+        for (var s = 0; s < storeCount; s++)
+        {
+            var n = s + 1;
+            plan.Add(("MAGAZA_MENECERI",    $"qa.menecer{n}", "Qa", $"Menecer{n}", s));
+            plan.Add(("KAMERA_NEZARETCISI", $"qa.kamera{n}",  "Qa", $"Kamera{n}",  s));
+
+            // Filial başına ÜÇ satıcı: növbə dəyişikliyi, fasilə növbələşməsi və
+            // «menecer bir satıcıya tapşırıq verir, digəri GÖRMÜR» yoxlaması üçün minimum.
+            for (var i = 1; i <= 3; i++)
+                plan.Add(("SATICI", $"qa.satici{n}{i}", "Qa", $"Satici{n}{i}", s));
+        }
+
+        // MƏRKƏZİ rollar — filiala bağlı deyil, lakin `store_id` sxem tələbidir, ona görə
+        // BİRİNCİ filiala bağlanır. Səlahiyyət filialdan deyil, VƏZİFƏDƏN gəlir, yəni bu
+        // bağlama HR-ın bütün filialları görməsinə mane olmamalıdır — mane olursa, bu
+        // özü tapıntıdır və ssenari onu göstərəcək.
+        plan.Add(("HR_ADMIN", "qa.hr1",    "Qa", "Hr1",    0));
+        plan.Add(("ADMIN",    "qa.admin1", "Qa", "Admin1", 0));
+
+        // Hədəf say rol dəstindən BÖYÜKdürsə qalanı satıcı ilə doldurulur. Rol dəsti
+        // HƏMİŞƏ tamdır — hədəf onu KƏSMİR, çünki natamam dəst yuxarıdakı gizli-atlama
+        // problemini geri gətirərdi.
+        var extra = 1;
+        while (plan.Count < target && storeCount > 0)
+        {
+            plan.Add(("SATICI", $"qa.elave{extra}", "Qa", $"Elave{extra}", extra % storeCount));
+            extra++;
+        }
+
+        return plan;
+    }
 
     private async Task EnsureEmployeesAsync(
         TenantScope scope, Employee ceo,
@@ -175,27 +207,46 @@ public sealed class QaDatasetSeeder
             return;
         }
 
-        var storeCursor = 0;
-        foreach (var person in Plan)
+        foreach (var person in BuildPlan(stores.Count, target))
         {
-            if (current >= target) break;
-
             if (!positions.TryGetValue(person.Code, out var position))
             {
                 Say($"    ATLANDI «{person.User}»: «{person.Code}» vəzifəsi kataloqda yoxdur.");
                 continue;
             }
 
-            var already = await employees.GetByUsernameAsync(_tenantId, person.User, ct).ConfigureAwait(false);
+            var store = stores[person.StoreIndex % stores.Count];
+            var username = person.User;
+
+            var already = await employees.GetByUsernameAsync(_tenantId, username, ct).ConfigureAwait(false);
             if (already is not null)
             {
-                Say($"    var: {person.User}");
-                continue;
-            }
+                // MƏRKƏZİ rollar (HR, Admin) filiala BAĞLI DEYİL — onlar üçün yer
+                // uyğunsuzluğu qüsur deyil, ona görə yoxlama yalnız filial-səviyyəli
+                // rollara tətbiq olunur.
+                if (IsCentral(person.Code) || already.StoreId == store.Id)
+                {
+                    Say($"    var: {username}");
+                    continue;
+                }
 
-            // Filiallar NÖVBƏ ilə paylanır — bütün yeni işçi bir filiala düşsəydi,
-            // filial izolyasiyası testi (ADDIM 3) boş yerə yaşıl olardı.
-            var store = stores[storeCursor++ % stores.Count];
+                // YER YOXLAMASI — yalnız adın mövcudluğuna baxmaq AZDIR.
+                //
+                // Köhnə seeder sxemində `qa.kamera2` «ikinci kamera nəzarətçisi» demək idi;
+                // yeni sxemdə eyni ad «ikinci FİLİALIN nəzarətçisi» deməkdir. Ad üst-üstə
+                // düşdüyü üçün slot DOLU sayılırdı, halbuki hesab BAŞQA filialdadır —
+                // nəticədə həmin filial o rolsuz qalırdı və ssenari addımı «bu filialda
+                // belə rol yoxdur» deyə SÜKUTLA atlanırdı. Ölçüldü 2026-09-22: `qa.kamera2`
+                // «QA İkinci Mağaza» yerinə «QA Mərkəz»də idi.
+                Say($"    YERİ SƏHV «{username}» — başqa filialdadır, bu filiala məxsus hesab yaradılır.");
+                username = $"{person.User}.f{person.StoreIndex + 1}";
+
+                if (await employees.GetByUsernameAsync(_tenantId, username, ct).ConfigureAwait(false) is not null)
+                {
+                    Say($"    var: {username}");
+                    continue;
+                }
+            }
 
             try
             {
@@ -203,8 +254,8 @@ public sealed class QaDatasetSeeder
                     Guid.NewGuid(), position,
                     new EmployeeName(person.First, person.Last),
                     StoreId: store.Id,
-                    Username: person.User,
-                    NotificationEmail: person.User + "@kompasos.test",
+                    Username: username,
+                    NotificationEmail: username + "@kompasos.test",
                     HireDate: DateOnly.FromDateTime(DateTime.UtcNow));
 
                 var created = await users.CreateEmployeeAsync(
@@ -217,15 +268,194 @@ public sealed class QaDatasetSeeder
             }
             catch (Exception ex)
             {
-                Say($"    ALINMADI «{person.User}»: {Short(ex)}");
+                Say($"    ALINMADI «{username}»: {Short(ex)}");
             }
         }
 
         var final = await CountEmployeesAsync(scope, ct).ConfigureAwait(false);
         Say(string.Empty);
         Say($"NƏTİCƏ: {stores.Count} filial, {final} işçi.");
-        if (final < target)
-            Say($"XƏBƏRDARLIQ: hədəf {target} işçiyə çatılmadı — səbəblər yuxarıdadır.");
+    }
+
+    /// <summary>
+    /// MƏRKƏZİ rol — filiala bağlı deyil, ona görə yer uyğunsuzluğu onlarda qüsur sayılmır.
+    /// </summary>
+    private static bool IsCentral(string code) =>
+        code is "HR_ADMIN" or "ADMIN" or "CEO" or "ROOT";
+
+    // ──────────────────── KAMERA NƏZARƏTÇİSİ → FİLİALLAR ────────────────────
+
+    /// <summary>
+    /// Kamera nəzarətçilərinə filial təyin edir — MƏHSULUN ÖZ use-case-i ilə.
+    ///
+    /// <para>
+    /// <b>Əvvəl burada xam <c>INSERT</c> var idi</b> və o, sinifin öz qaydasından
+    /// (bax sinif başlığı) qəsdli istisna kimi işarələnmişdi: məhsulda yazı yolu
+    /// ÜMUMİYYƏTLƏ yox idi. <see cref="CameraOperatorAssignmentUseCase"/> əlavə olunandan
+    /// sonra istisnanın səbəbi qalmadı — indi seeder də hamı kimi məhsulun qapısından
+    /// keçir, yəni doldurma özü həm də RBAC və audit yolunun testidir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Paylanma:</b> hər nəzarətçi filialların ardıcıl ÜÇÜNÜ alır (sahibin tələbi:
+    /// «hər kamera nəzarətçisi 3-4 filialın işçilərinə baxacaq»). Başlanğıc nöqtəsi
+    /// nəzarətçiyə görə sürüşür, yəni 4 filialda hər nəzarətçi üçün MÜTLƏQ bir görünməyən
+    /// filial qalır — «təyin olunanı görür, olunmayanı GÖRMÜR» ikisi də sınana bilsin.
+    /// </para>
+    /// </summary>
+    private async Task AssignCameraOperatorStoresAsync(
+        TenantScope scope, Guid ceoId,
+        IReadOnlyList<(Guid Id, string Name)> stores, CancellationToken ct)
+    {
+        if (stores.Count == 0)
+        {
+            Say("KAMERA TƏYİNATI: filial yoxdur — ATLANDI.");
+            return;
+        }
+
+        var directory = _sp.GetService<IEmployeeDirectory>();
+        var assignment = _sp.GetService<CameraOperatorAssignmentUseCase>();
+
+        if (directory is null || assignment is null)
+        {
+            Say("KAMERA TƏYİNATI: port qeydiyyatdan keçməyib — ATLANDI.");
+            return;
+        }
+
+        var operators = (await directory.ListActiveAsync(scope, ct).ConfigureAwait(false))
+            .Where(e => e.Role == SystemRole.CameraOperator)
+            .OrderBy(e => e.Id)          // sabit sıra — təkrar qaçışda eyni paylanma
+            .ToList();
+
+        if (operators.Count == 0)
+        {
+            Say("KAMERA TƏYİNATI: nəzarətçi yoxdur — ATLANDI.");
+            return;
+        }
+
+        var perOperator = Math.Min(3, stores.Count);
+
+        for (var k = 0; k < operators.Count; k++)
+        {
+            var op = operators[k];
+            var chosen = new List<(Guid Id, string Name)>();
+
+            for (var i = 0; i < perOperator; i++)
+                chosen.Add(stores[(k + i) % stores.Count]);
+
+            try
+            {
+                var result = await assignment.ReplaceAsync(
+                    scope, ceoId, op.Id, chosen.Select(s => s.Id).ToArray(), ct)
+                    .ConfigureAwait(false);
+
+                if (result.Outcome != CameraAssignmentOutcome.Ok)
+                {
+                    Say($"    ALINMADI (kamera) {op.FullName}: {result.Outcome}");
+                    continue;
+                }
+
+                var unseen = stores.Count - chosen.Count;
+                Say($"    {op.FullName}: {string.Join(", ", chosen.Select(s => s.Name))} "
+                    + $"({unseen} filial GÖRÜNMÜR)");
+            }
+            catch (Exception ex)
+            {
+                Say($"    ALINMADI (kamera) {op.FullName}: {Short(ex)}");
+            }
+        }
+
+        Say($"KAMERA TƏYİNATI: {operators.Count} nəzarətçi, hər birinə {perOperator} filial.");
+    }
+
+    // ─────────────────────────── ÜZ QEYDİYYATI ───────────────────────────
+
+    /// <summary>
+    /// ÜZ QEYDİYYATINI SİMULYASİYA EDİR — real kamera və ONNX modeli olmadan.
+    ///
+    /// <para>
+    /// <b>Niyə sintetik vektor qəbul ediləndir.</b> <c>FaceEncoder</c> model faylları
+    /// olmadıqda <c>IsReady=false</c> qaytarır (CLAUDE.md §4 «möhtəşəm deqradasiya»),
+    /// yəni REAL embedding çıxarıla bilmir. Lakin qeydiyyatın SAXLANMA yolu — AES-256-GCM
+    /// şifrələmə, AAD bağlaması, <c>face_enrolled_at</c> ilə eyni anda yazılma, RLS
+    /// süzgəci — modeldən ASILI DEYİL və məhz o yol sınanmalıdır. Model gələndə dəyişən
+    /// yalnız vektorun MƏNBƏYİ olacaq, saxlanma yolu yox.
+    /// </para>
+    /// </summary>
+    private async Task EnrollFacesAsync(TenantScope scope, CancellationToken ct)
+    {
+        var writer = _sp.GetService<IFaceEnrollmentWriter>();
+        var directory = _sp.GetService<IEmployeeDirectory>();
+
+        if (writer is null || directory is null)
+        {
+            Say("ÜZ QEYDİYYATI: port qeydiyyatdan keçməyib — ATLANDI.");
+            return;
+        }
+
+        var rows = await directory.ListActiveAsync(scope, ct).ConfigureAwait(false);
+        int created = 0, existed = 0, failed = 0;
+
+        foreach (var row in rows)
+        {
+            try
+            {
+                // Mövcud qeydiyyat ƏZİLMİR: təkrar qaçış real enrollment-i silsəydi,
+                // seeder «idempotent» olmaqdan çıxar və data itkisi mənbəyi olardı.
+                if (await writer.GetEnrolledAtAsync(scope, row.Id, ct).ConfigureAwait(false) is not null)
+                {
+                    existed++;
+                    continue;
+                }
+
+                await writer
+                    .SaveAsync(scope, row.Id, SyntheticEmbedding(row.Id), DateTimeOffset.UtcNow, ct)
+                    .ConfigureAwait(false);
+                created++;
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                Say($"    ALINMADI (üz) {row.Id}: {Short(ex)}");
+            }
+        }
+
+        Say($"ÜZ QEYDİYYATI: yeni {created}, əvvəldən var {existed}, alınmadı {failed}.");
+    }
+
+    /// <summary>
+    /// İşçi ID-sindən DETERMİNİSTİK 512-ölçülü vahid vektor.
+    ///
+    /// <para>
+    /// Determinizm zəruridir: təkrar qaçışda eyni işçi eyni vektoru alır, yəni «üz uyğun
+    /// gəldi» nəticəsi qaçışdan-qaçışa dəyişmir. Fərqli işçilər fərqli toxum alır, yəni
+    /// iki işçinin vektoru üst-üstə düşmür və «başqasının üzü ilə giriş» testi mənalı olur.
+    /// </para>
+    /// </summary>
+    private static float[] SyntheticEmbedding(Guid employeeId)
+    {
+        var bytes = employeeId.ToByteArray();
+        var rng = new Random(BitConverter.ToInt32(bytes, 0) ^ BitConverter.ToInt32(bytes, 8));
+
+        var vector = new float[512];   // ArcFace ölçüsü — bax `FaceEncoder` başlığı
+        double sumOfSquares = 0;
+
+        for (var i = 0; i < vector.Length; i++)
+        {
+            var value = rng.NextDouble() * 2 - 1;
+            vector[i] = (float)value;
+            sumOfSquares += value * value;
+        }
+
+        // L2 normallaşdırma: ArcFace vektorları VAHİD uzunluqdadır və kosinus oxşarlığı
+        // məhz bunu fərz edir. Normallaşdırmasaq hədd müqayisəsi sürüşərdi və sintetik
+        // data real davranışdan fərqli nəticə verərdi.
+        var norm = Math.Sqrt(sumOfSquares);
+        if (norm > 1e-9)
+            for (var i = 0; i < vector.Length; i++)
+                vector[i] = (float)(vector[i] / norm);
+
+        return vector;
     }
 
     private async Task<int> CountEmployeesAsync(TenantScope scope, CancellationToken ct)
