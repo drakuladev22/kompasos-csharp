@@ -128,7 +128,7 @@ public partial class MyDayViewModel : ObservableObject
 
     /// <summary>PIN soruşan dialoq (başlıq, mətn) → PIN və ya ləğvdə <c>null</c>.</summary>
     internal Func<string, string, string?> PinPrompt { get; set; } =
-        (title, message) => SecretInputWindow.PromptPin(title, message);
+        (title, message) => SecretInputWindow.PromptExistingPin(title, message);
 
     /// <summary>Fasilə növü seçimi → növ id-si və ya ləğvdə <c>null</c>.</summary>
     internal Func<string, string, IReadOnlyList<(Guid? Key, string Label)>, Guid?> ChoicePrompt { get; set; } =

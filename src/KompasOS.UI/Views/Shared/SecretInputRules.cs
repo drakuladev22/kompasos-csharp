@@ -11,6 +11,17 @@ public enum SecretKind
 
     /// <summary>Admin-tier müvəqqəti şifrə — <see cref="PasswordPolicy"/> tələbləri.</summary>
     Password,
+
+    /// <summary>
+    /// MÖVCUD PIN-in yoxlanması (məs. fasiləyə çıxış) — tək sahə, təkrar YOXDUR.
+    /// <para>
+    /// Əvvəl bu yolda <see cref="Pin"/> işlədilirdi və işçi «Yeni PIN» + «Təkrar daxil edin»
+    /// görürdü (canlı QA, 2026-09-26) — sanki PIN-ini dəyişirdi. Uzunluq qaydası da burada
+    /// tətbiq EDİLMİR: yeni PIN siyasəti mövcud PIN-in doğruluğunu təyin etmir, onu domen
+    /// hash ilə yoxlayır; burada yalnız «rəqəmdir və boş deyil».
+    /// </para>
+    /// </summary>
+    PinCheck,
 }
 
 /// <summary>
@@ -40,47 +51,68 @@ public static class SecretInputRules
     public static bool IsAcceptableInput(SecretKind kind, string? text)
     {
         if (string.IsNullOrEmpty(text)) return false;
-        return kind != SecretKind.Pin || DigitsOnly.IsMatch(text);
+        return !IsPin(kind) || DigitsOnly.IsMatch(text);
     }
 
     /// <summary>Sahənin maksimum uzunluğu; <c>0</c> = limitsiz.</summary>
-    public static int MaxLength(SecretKind kind)
-        => kind == SecretKind.Pin ? PinPolicy.Default.MaxPinLength : 0;
+    /// <remarks><paramref name="policy"/> — şirkətin CANLI PIN siyasəti; verilməsə kod fallback-ı
+    /// (<see cref="PinPolicy.Default"/>). Fallback «4–8» göstərirdi, canlı siyasət isə «4–4»
+    /// ola bilər (canlı QA, 2026-09-26) — çağıran bacarırsa canlı siyasəti ötürməlidir.</remarks>
+    public static int MaxLength(SecretKind kind, PinPolicy? policy = null)
+        => IsPin(kind) ? (policy ?? PinPolicy.Default).MaxPinLength : 0;
+
+    /// <summary>Tək sahəlidirmi — təkrar sahəsi gizlədilir və tələb olunmur.</summary>
+    public static bool IsSingleField(SecretKind kind) => kind == SecretKind.PinCheck;
+
+    private static bool IsPin(SecretKind kind) => kind is SecretKind.Pin or SecretKind.PinCheck;
 
     /// <summary>Sahənin altında daim görünən qayda mətni.</summary>
-    public static string RuleHint(SecretKind kind) => kind switch
+    public static string RuleHint(SecretKind kind, PinPolicy? policy = null) => kind switch
     {
         SecretKind.Pin =>
-            $"PIN yalnız rəqəmlərdən ibarətdir ({PinPolicy.Default.MinPinLength}–" +
-            $"{PinPolicy.Default.MaxPinLength} rəqəm). Kiosk PIN-pad-ı hərf göndərə bilmir.",
+            $"PIN yalnız rəqəmlərdən ibarətdir ({LengthText(policy ?? PinPolicy.Default)}). " +
+            "Kiosk PIN-pad-ı hərf göndərə bilmir.",
+        SecretKind.PinCheck => "Giriş üçün istifadə etdiyiniz PIN.",
         _ =>
             $"Şifrə ən azı {PasswordPolicy.Default.MinLength} simvol olmalı, böyük və kiçik " +
             "hərf, rəqəm və xüsusi simvol daşımalıdır.",
     };
 
     /// <summary>Sahə etiketi.</summary>
-    public static string PrimaryLabel(SecretKind kind)
-        => kind == SecretKind.Pin ? "Yeni PIN" : "Yeni müvəqqəti şifrə";
+    public static string PrimaryLabel(SecretKind kind) => kind switch
+    {
+        SecretKind.Pin => "Yeni PIN",
+        SecretKind.PinCheck => "PIN",
+        _ => "Yeni müvəqqəti şifrə",
+    };
 
     /// <summary>
     /// Problemi istifadəçi dilində qaytarır; <c>null</c> = qəbul edilir.
     /// Boş sahə üçün mətn qaytarılmır (hələ yazılmayıb — səhv deyil), lakin
     /// <see cref="IsAcceptable"/> onu da rədd edir.
     /// </summary>
-    public static string? Describe(SecretKind kind, string? secret, string? confirm)
+    private static string LengthText(PinPolicy p) =>
+        p.MinPinLength == p.MaxPinLength
+            ? $"{p.MinPinLength} rəqəm"
+            : $"{p.MinPinLength}–{p.MaxPinLength} rəqəm";
+
+    public static string? Describe(SecretKind kind, string? secret, string? confirm, PinPolicy? pinPolicy = null)
     {
         var value = secret ?? string.Empty;
         var repeat = confirm ?? string.Empty;
 
         if (value.Length == 0) return null;
 
+        if (kind == SecretKind.PinCheck)
+            return DigitsOnly.IsMatch(value) ? null : "PIN yalnız rəqəmlərdən ibarət ola bilər.";
+
         if (kind == SecretKind.Pin)
         {
-            var policy = PinPolicy.Default;
+            var policy = pinPolicy ?? PinPolicy.Default;
             if (!DigitsOnly.IsMatch(value))
                 return "PIN yalnız rəqəmlərdən ibarət ola bilər.";
             if (value.Length < policy.MinPinLength || value.Length > policy.MaxPinLength)
-                return $"PIN {policy.MinPinLength}–{policy.MaxPinLength} rəqəm olmalıdır.";
+                return $"PIN {LengthText(policy)} olmalıdır.";
         }
         else
         {
@@ -95,11 +127,12 @@ public static class SecretInputRules
     }
 
     /// <summary>«Təsdiqlə» düyməsinin açıq olub-olmaması.</summary>
-    public static bool IsAcceptable(SecretKind kind, string? secret, string? confirm)
+    public static bool IsAcceptable(SecretKind kind, string? secret, string? confirm, PinPolicy? pinPolicy = null)
     {
         var value = secret ?? string.Empty;
         if (value.Length == 0) return false;
-        if (!string.Equals(value, confirm ?? string.Empty, System.StringComparison.Ordinal)) return false;
-        return Describe(kind, value, confirm) is null;
+        if (!IsSingleField(kind)
+            && !string.Equals(value, confirm ?? string.Empty, System.StringComparison.Ordinal)) return false;
+        return Describe(kind, value, confirm, pinPolicy) is null;
     }
 }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Windows;
 using System.Windows.Input;
+using KompasOS.Core.Domain.Auth;
 
 namespace KompasOS.UI.Views.Shared;
 
@@ -35,10 +36,13 @@ public partial class SecretInputWindow : Window
     private readonly SecretKind _kind;
     private string? _secret;
 
-    private SecretInputWindow(SecretKind kind, string title, string message)
+    private readonly PinPolicy? _pinPolicy;
+
+    private SecretInputWindow(SecretKind kind, string title, string message, PinPolicy? pinPolicy = null)
     {
         InitializeComponent();
         _kind = kind;
+        _pinPolicy = pinPolicy;
 
         // `Window.Title` görünmür (WindowStyle=None), amma Alt+Tab / avtomatlaşdırma
         // ağacı üçün doğru qalmalıdır.
@@ -50,9 +54,15 @@ public partial class SecretInputWindow : Window
             : Visibility.Visible;
 
         PrimaryLabel.Text = SecretInputRules.PrimaryLabel(kind);
-        RuleText.Text = SecretInputRules.RuleHint(kind);
+        RuleText.Text = SecretInputRules.RuleHint(kind, pinPolicy);
 
-        var max = SecretInputRules.MaxLength(kind);
+        if (SecretInputRules.IsSingleField(kind))
+        {
+            ConfirmLabel.Visibility = Visibility.Collapsed;
+            ConfirmBox.Visibility = Visibility.Collapsed;
+        }
+
+        var max = SecretInputRules.MaxLength(kind, pinPolicy);
         if (max > 0)
         {
             PrimaryBox.MaxLength = max;
@@ -101,16 +111,16 @@ public partial class SecretInputWindow : Window
         var value = PrimaryBox.Password;
         var repeat = ConfirmBox.Password;
 
-        var problem = SecretInputRules.Describe(_kind, value, repeat);
+        var problem = SecretInputRules.Describe(_kind, value, repeat, _pinPolicy);
         ErrorText.Text = problem ?? string.Empty;
         ErrorText.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
 
-        OkButton.IsEnabled = SecretInputRules.IsAcceptable(_kind, value, repeat);
+        OkButton.IsEnabled = SecretInputRules.IsAcceptable(_kind, value, repeat, _pinPolicy);
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
-        if (!SecretInputRules.IsAcceptable(_kind, PrimaryBox.Password, ConfirmBox.Password)) return;
+        if (!SecretInputRules.IsAcceptable(_kind, PrimaryBox.Password, ConfirmBox.Password, _pinPolicy)) return;
         _secret = PrimaryBox.Password;
         DialogResult = true;
     }
@@ -118,16 +128,20 @@ public partial class SecretInputWindow : Window
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
 
     /// <summary>Yeni kiosk PIN-i soruşur; ləğv edilərsə <c>null</c>.</summary>
-    public static string? PromptPin(string title, string message)
-        => Prompt(SecretKind.Pin, title, message);
+    public static string? PromptPin(string title, string message, PinPolicy? policy = null)
+        => Prompt(SecretKind.Pin, title, message, policy);
+
+    /// <summary>MÖVCUD PIN-i soruşur (tək sahə); ləğv edilərsə <c>null</c>.</summary>
+    public static string? PromptExistingPin(string title, string message)
+        => Prompt(SecretKind.PinCheck, title, message);
 
     /// <summary>Yeni müvəqqəti şifrə soruşur; ləğv edilərsə <c>null</c>.</summary>
     public static string? PromptPassword(string title, string message)
         => Prompt(SecretKind.Password, title, message);
 
-    private static string? Prompt(SecretKind kind, string title, string message)
+    private static string? Prompt(SecretKind kind, string title, string message, PinPolicy? policy = null)
     {
-        var win = new SecretInputWindow(kind, title, message);
+        var win = new SecretInputWindow(kind, title, message, policy);
         return win.ShowDialog() == true ? win.TakeSecret() : null;
     }
 
