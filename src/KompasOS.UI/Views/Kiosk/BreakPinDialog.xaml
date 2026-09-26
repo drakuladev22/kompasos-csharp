@@ -46,6 +46,24 @@
                            Foreground="{DynamicResource Text.Secondary}"
                            HorizontalAlignment="Center" Margin="0,0,0,20" />
 
+                <!-- Fasilənin geri sayımı — YALNIZ qayıdış kilidində (BreakEnd) və icazə
+                     sətri açılıbsa görünür (`ShowCountdown`). Başqa rejimlərdə Collapsed
+                     qalır, yəni dialoqun köhnə görünüşü dəyişmir. -->
+                <StackPanel x:Name="CountdownPanel" Visibility="Collapsed"
+                            HorizontalAlignment="Center" Margin="0,0,0,20">
+                    <TextBlock x:Name="CountdownText"
+                               FontSize="{DynamicResource Font.Size.KioskClock}"
+                               FontFamily="{StaticResource Font.Mono}"
+                               FontWeight="SemiBold"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource Text.Primary}"
+                               AutomationProperties.Name="Fasilədən qalan vaxt" />
+                    <TextBlock x:Name="CountdownCaption"
+                               FontSize="{DynamicResource Font.Size.Sm}"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource Text.Secondary}" />
+                </StackPanel>
+
                 <!-- PIN göstərici — 4 nöqtə -->
                 <Border Height="48" Width="200"
                         HorizontalAlignment="Center"

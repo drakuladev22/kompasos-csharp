@@ -107,11 +107,29 @@ public partial class KioskShellViewModel : ObservableObject
         _config = config;
         _log = log;
         ShowPinPrompt = (mode, title, subtitle, allowCancel) =>
-            new BreakPinDialog(mode, title, subtitle, allowCancel)
+        {
+            var dialog = new BreakPinDialog(mode, title, subtitle, allowCancel)
             {
                 VerifyPin = VerifySessionPin,
-            }.ShowDialog() == true;
+            };
+            // Qayıdış kilidində geri sayım — yalnız icazə sətri AÇILIBSA (başlanğıc və
+            // güzəşt yalnız onda bəllidir). Açılmayıbsa kilid əvvəlki kimi sayğacsızdır.
+            if (mode == BreakPinDialogMode.BreakEnd && CurrentBreakCountdown is { } c)
+                dialog.ShowCountdown(c.StartedAt, c.AllowanceMinutes, () => DateTimeOffset.UtcNow + c.ServerOffset);
+            return dialog.ShowDialog() == true;
+        };
     }
+
+    /// <summary>
+    /// Gedən fasilənin geri sayım məlumatı — qayıdış kilidi açıq olduğu müddətdə dolu.
+    /// <c>internal</c>-dır ki, test kilidin HANSI fasilə ilə açıldığını yoxlaya bilsin.
+    /// </summary>
+    internal BreakCountdown? CurrentBreakCountdown { get; private set; }
+
+    /// <param name="StartedAt">İcazənin SERVER vaxtı ilə açılış anı.</param>
+    /// <param name="AllowanceMinutes">Serverin həll etdiyi güzəşt.</param>
+    /// <param name="ServerOffset">Server − yerli saat fərqi (yalnız görüntü üçün).</param>
+    internal sealed record BreakCountdown(DateTimeOffset StartedAt, int AllowanceMinutes, TimeSpan ServerOffset);
 
     /// <summary>
     /// Kiosk-ı PIN pad ekranından başladır. Sinxron çağırış nöqtəsi
@@ -565,9 +583,17 @@ public partial class KioskShellViewModel : ObservableObject
             // olaraq çıxır; bloklamaq onu kioskda qıfılda saxlayardı. Səbəb loglanır və
             // kilid ekranında GÖRÜNÜR (sükutla udulmur).
             // ─────────────────────────────────────────────────────────────────────
-            var leaveNotice = await TryOpenLeaveAsync(_session);
+            var (leaveNotice, openedLeave) = await TryOpenLeaveAsync(_session);
             if (startNotice is not null)
                 leaveNotice += "\n\nFasilənin başlanğıcı qeydə alınmadı: " + startNotice;
+
+            // Geri sayım — «Şəxsi kabinet» fasilə ekranı ilə eyni qayda (sahibin tələbi,
+            // 2026-09-26). İcazə açılmayıbsa (soyuma, saat) sayğac göstərilmir: başlanğıc
+            // və güzəşt bəlli deyil, uydurma rəqəm göstərmək olmaz.
+            CurrentBreakCountdown = openedLeave is null
+                ? null
+                : new BreakCountdown(openedLeave.RequestedTime, openedLeave.AllowanceMinutes,
+                    await ServerClockOffsetAsync());
 
             // Lock overlay — Alt+F4 və s. bağlansa da retry loop işə salır (senior #2 fix).
             // Təkrar SƏRHƏDLİDİR: `while(true)` dialoq dərhal bağlananda terminalı
@@ -623,12 +649,37 @@ public partial class KioskShellViewModel : ObservableObject
             if (_homeVm is not null)
                 _homeVm.FinesStatus = UserFacingError.Describe(ex, "Fasilə axını tamamlanmadı");
         }
-        finally { _sessionGate.Release(); }
+        finally
+        {
+            CurrentBreakCountdown = null;
+            _sessionGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Server − yerli saat fərqi, yalnız geri sayımın GÖRÜNTÜSÜ üçün. Oxunmasa sıfır —
+    /// qərarlar (qayıdış anı, cərimə) onsuz da server vaxtı ilə möhürlənir.
+    /// </summary>
+    private async Task<TimeSpan> ServerClockOffsetAsync()
+    {
+        try
+        {
+            var clock = _sp.GetService<KompasOS.Core.UseCases.IServerClock>();
+            if (clock is null) return TimeSpan.Zero;
+            var (now, _) = await clock.NowAsync().ConfigureAwait(true);
+            return now.ToUniversalTime() - DateTimeOffset.UtcNow;
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "KIOSK_SERVER_OFFSET_FAILED");
+            return TimeSpan.Zero;
+        }
     }
 
     /// <summary>
     /// ADDIM 1 — icazə növünü seçdirir və <c>OpenLeaveAsync</c> çağırır.
-    /// Kilid ekranında göstəriləcək əlavə mətn qaytarır (uğurda boş sətir).
+    /// Kilid ekranında göstəriləcək əlavə mətni və AÇILMIŞ icazə sətrini qaytarır — sətir
+    /// qayıdış kilidinin geri sayımı üçündür (açılmayıbsa <c>null</c>).
     ///
     /// <para>
     /// <b>Niyə istisna atmır:</b> fasilə fiziki hadisədir — işçi onsuz da çıxır. İcazə
@@ -636,13 +687,14 @@ public partial class KioskShellViewModel : ObservableObject
     /// artırır. Ona görə səbəb loglanır və kilid ekranında GÖRÜNÜR; sükutla udulmur.
     /// </para>
     /// </summary>
-    private async Task<string> TryOpenLeaveAsync(ActiveSession session)
+    private async Task<(string Notice, KompasOS.Core.Domain.Leaves.LeaveRequest? Leave)> TryOpenLeaveAsync(
+        ActiveSession session)
     {
         var leaves = _sp.GetService<KompasOS.Core.Application.Leaves.LeaveVerificationUseCase>();
         if (leaves is null)
         {
             _log.LogError("KIOSK_LEAVE_USECASE_MISSING — LeaveVerificationUseCase DI-də yoxdur.");
-            return "\n\n⚠️ İcazə sorğusu yaradılmadı (sistem konfiqurasiyası) — rəhbərə bildirin.";
+            return ("\n\n⚠️ İcazə sorğusu yaradılmadı (sistem konfiqurasiyası) — rəhbərə bildirin.", null);
         }
 
         // Mağaza MƏCBURİDİR: icazə sorğusu mağaza sərhədinə bağlıdır (StoreScope assertion)
@@ -651,7 +703,7 @@ public partial class KioskShellViewModel : ObservableObject
         if (session.StoreId is not Guid storeId)
         {
             _log.LogError("KIOSK_LEAVE_NO_STORE emp={Emp} — sessiyada store_id yoxdur.", session.EmployeeId);
-            return "\n\nIcaze sorgusu yaradilmadi: sessiyada magaza teyin edilmeyib. Rehbere bildirin.";
+            return ("\n\nIcaze sorgusu yaradilmadi: sessiyada magaza teyin edilmeyib. Rehbere bildirin.", null);
         }
 
         try
@@ -667,7 +719,7 @@ public partial class KioskShellViewModel : ObservableObject
             // faktiki yazılan dəyər olmalıdır, PickLeaveTypeAsync-in təxmini yox.
             allowance = opened.Request?.AllowanceMinutes ?? allowance;
 
-            return opened.Outcome switch
+            var notice = opened.Outcome switch
             {
                 // Hədd aşılması BLOKLAMIR (SPEC) — sətir yaradılır, xəbərdarlıq GÖRÜNÜR.
                 LeaveVerificationOutcome.Ok =>
@@ -703,11 +755,17 @@ public partial class KioskShellViewModel : ObservableObject
 
                 _ => $"\n\n⚠️ İcazə sorğusu yaradılmadı ({opened.Outcome}).",
             };
+
+            // `AlreadyOpen` da sayğac alır: qayıdış MƏHZ həmin açıq sətri bağlayacaq.
+            var leave = opened.Outcome is LeaveVerificationOutcome.Ok or LeaveVerificationOutcome.AlreadyOpen
+                ? opened.Request
+                : null;
+            return (notice, leave);
         }
         catch (Exception ex)
         {
             _log.LogError(ex, "KIOSK_LEAVE_OPEN_FAILED emp={Emp}", session.EmployeeId);
-            return UserFacingError.Describe(ex, "\n\n⚠️ İcazə sorğusu yaradılmadı");
+            return (UserFacingError.Describe(ex, "\n\n⚠️ İcazə sorğusu yaradılmadı"), null);
         }
     }
 

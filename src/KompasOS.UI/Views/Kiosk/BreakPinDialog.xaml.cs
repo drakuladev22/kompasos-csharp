@@ -72,6 +72,50 @@ public partial class BreakPinDialog : Window
         KompasOS.UI.Services.WindowOwnerHelper.SetOwnerToMainWindow(this);
     }
 
+    private System.Windows.Threading.DispatcherTimer? _countdownTimer;
+
+    /// <summary>
+    /// Qayıdış kilidində fasilənin geri sayımını göstərir (sahibin tələbi, 2026-09-26).
+    ///
+    /// <para>
+    /// <b>Hesab «Şəxsi kabinet» fasilə ekranı ilə EYNİ funksiyadır</b>
+    /// (<see cref="KompasOS.UI.ViewModels.MyDay.BreakLockViewModel.Describe"/>): kiosk və
+    /// kabinet eyni fasiləni fərqli rəqəmlə göstərməməlidir. Başlanğıc və güzəşt SERVERİN
+    /// yazdığı icazə sətrindəndir — cərimə də məhz onlardan hesablanır.
+    /// </para>
+    /// </summary>
+    /// <param name="now">Server vaxtına yaxınlaşdırılmış «indi» — yalnız görüntü üçün.</param>
+    public void ShowCountdown(DateTimeOffset startedAt, int allowanceMinutes, Func<DateTimeOffset> now)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        var start = startedAt.ToUniversalTime();
+        var allowance = Math.Max(0, allowanceMinutes);
+
+        void Refresh()
+        {
+            var (text, overdue) = KompasOS.UI.ViewModels.MyDay.BreakLockViewModel.Describe(start, allowance, now());
+            CountdownText.Text = text;
+            CountdownText.SetResourceReference(
+                System.Windows.Controls.TextBlock.ForegroundProperty, overdue ? "State.Danger" : "Text.Primary");
+            CountdownCaption.Text = overdue
+                ? "gecikmə — cərimə hesablanır"
+                : $"qalıb · qayıdış {start.AddMinutes(allowance).ToLocalTime():HH:mm}";
+        }
+
+        Refresh();
+        CountdownPanel.Visibility = Visibility.Visible;
+
+        _countdownTimer?.Stop();
+        _countdownTimer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _countdownTimer.Tick += (_, _) => Refresh();
+        _countdownTimer.Start();
+        Closed += (_, _) => _countdownTimer?.Stop();
+    }
+
     private void Digit_Click(object sender, RoutedEventArgs e)
     {
         if (_pin.Length >= _policy.MaxPinLength) return;
