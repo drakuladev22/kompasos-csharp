@@ -182,7 +182,7 @@ public partial class TaskBoardViewModel : ObservableObject
             // «tapşırıq yoxdur» kimi gizlədərdi.
             var boardOk = !CanViewBoard || await LoadBoardAsync(now);
             if (boardOk)
-                StatusMessage = notice is null ? SummaryText() : $"{notice} {SummaryText()}";
+                StatusMessage = string.Join(" ", new[] { notice, SummaryText() }.Where(s => !string.IsNullOrEmpty(s)));
         }
         catch (NotSupportedException ex)
         {
@@ -193,7 +193,8 @@ public partial class TaskBoardViewModel : ObservableObject
         }
         catch (StoreScopeViolationException ex)
         {
-            StatusMessage = $"Bu filialın tapşırıqlarına baxmaq səlahiyyətiniz yoxdur ({ex.Operation}).";
+            _log.LogWarning(ex, "TASK_BOARD_SCOPE_DENIED op={Op}", ex.Operation);
+            StatusMessage = "Bu filialın tapşırıqlarına baxmaq səlahiyyətiniz yoxdur.";
         }
         catch (Exception ex)
         {
@@ -250,10 +251,16 @@ public partial class TaskBoardViewModel : ObservableObject
         // Yalnız aktiv filiallar tapşırıq hədəfi ola bilər — bağlanmış filiala iş yazmaq
         // heç kimin görməyəcəyi bir göstərişdir.
         var stores = await _stores.ListAsync(scope, includeInactive: false);
+        var storeScope = ActingStoreScope;
         foreach (var store in stores.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
         {
-            Stores.Add(new TaskStoreOption(store.Id, store.Name));
             _storeNames[store.Id] = store.Name;
+            // Seçim siyahısına YALNIZ aktorun sahəsindəki filiallar düşür. Əvvəl menecer
+            // başqa filialı (və onun işçilərini) görürdü, saxlayanda isə «səlahiyyətiniz
+            // yoxdur (task.assign)» alırdı — görmək = səlahiyyət (canlı QA, 2026-09-26).
+            // Ad xəritəsi isə bütün filialları saxlayır: lövhədəki köhnə sətir adla görünsün.
+            if (storeScope.CoversStore(store.Id))
+                Stores.Add(new TaskStoreOption(store.Id, store.Name));
         }
 
         // Ad xəritəsi: sətirdə GUID görünməsin. Ad tapılmasa UYDURULMUR (bax `NameOf`).
@@ -300,18 +307,22 @@ public partial class TaskBoardViewModel : ObservableObject
     private string StoreNameOf(Guid storeId) =>
         _storeNames.TryGetValue(storeId, out var name) ? name : "Filial #" + storeId.ToString()[..8];
 
+    /// <summary>
+    /// Alt sətir. Siyahı boşdursa BOŞ qalır — boş vəziyyət kartı eyni şeyi onsuz da deyir;
+    /// əvvəl eyni cümlə ekranda iki-üç dəfə görünürdü (canlı QA, 2026-09-26).
+    /// </summary>
     private string SummaryText()
     {
         if (!CanViewBoard)
         {
             return MyItems.Count > 0
                 ? $"Sizə {MyItems.Count} açıq tapşırıq təyin olunub."
-                : "Sizə təyin olunmuş açıq tapşırıq yoxdur.";
+                : string.Empty;
         }
 
         var overdue = BoardItems.Count(r => r.IsOverdue);
         return BoardItems.Count == 0
-            ? "Filialda bağlanmamış tapşırıq yoxdur."
+            ? string.Empty
             : overdue > 0
                 ? $"{BoardItems.Count} tapşırıq — bunlardan {overdue}-i vaxtı keçib."
                 : $"{BoardItems.Count} tapşırıq.";
@@ -391,7 +402,9 @@ public partial class TaskBoardViewModel : ObservableObject
         }
         catch (StoreScopeViolationException ex)
         {
-            StatusMessage = $"Bu filiala tapşırıq yazmaq səlahiyyətiniz yoxdur ({ex.Operation}).";
+            // Əməliyyat kodu («task.assign») jurnala gedir — əvvəl ekranda görünürdü (canlı QA).
+            _log.LogWarning(ex, "TASK_ASSIGN_SCOPE_DENIED op={Op}", ex.Operation);
+            StatusMessage = "Bu filiala tapşırıq yazmaq səlahiyyətiniz yoxdur.";
         }
         catch (NotSupportedException ex)
         {
@@ -418,10 +431,10 @@ public partial class TaskBoardViewModel : ObservableObject
     internal async Task<IReadOnlyList<TaskAssigneeOption>> LoadAssigneesAsync(Guid storeId)
     {
         var scope = _actor.ActingScope;
+        IReadOnlyList<EmployeeSummary> source;
         try
         {
-            var staff = await _directory.ListActiveByStoreAsync(scope, storeId);
-            return staff.Select(p => new TaskAssigneeOption(p.Id, p.FullName)).ToList();
+            source = await _directory.ListActiveByStoreAsync(scope, storeId);
         }
         catch (NotSupportedException ex)
         {
@@ -429,8 +442,26 @@ public partial class TaskBoardViewModel : ObservableObject
 
             var all = await _directory.ListActiveAsync(scope);
             var scoped = all.Where(p => p.StoreId == storeId).ToList();
-            var source = scoped.Count > 0 ? scoped : all;
-            return source.Select(p => new TaskAssigneeOption(p.Id, p.FullName)).ToList();
+            source = scoped.Count > 0 ? scoped : all;
         }
+
+        var options = new List<TaskAssigneeOption>();
+        if (OffersStoreManagerRouting) options.Add(TaskAssigneeOption.StoreManager);
+
+        // Yalnız aktordan CİDDİ aşağı pillə və özü xaric. Əvvəl menecerin siyahısında HR və
+        // kamera nəzarətçisi (eyni pillə) də var idi (canlı QA, 2026-09-26). Özünə tapşırıq
+        // yazmaq isə onu təsdiqləyə biləcək adam qoymur — icraçı öz sübutunu təsdiqləyə bilmir.
+        options.AddRange(source
+            .Where(p => p.Id != _actor.ActorId && RoleGuard.CanActOn(_actor.ActorRole, p.Role))
+            .Select(p => new TaskAssigneeOption(p.Id, p.FullName)));
+        return options;
     }
+
+    /// <summary>
+    /// «Filialın meneceri (avtomatik)» seçimi mağaza meneceri üçün TƏKLİF EDİLMİR: öz filialı
+    /// üçün o, tapşırığı ÖZÜNƏ yazır (canlı QA: menecer «avtomatik» seçdi, tapşırıq özünə
+    /// düşdü və filialda onu təsdiqləyə biləcək adam qalmadı); başqa filial üçün isə eyni
+    /// pillədəki həmkarına iş vermiş olur.
+    /// </summary>
+    private bool OffersStoreManagerRouting => _actor.ActorRole != SystemRole.StoreManager;
 }

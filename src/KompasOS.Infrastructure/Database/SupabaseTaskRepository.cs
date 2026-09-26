@@ -292,10 +292,14 @@ public sealed class SupabaseTaskRepository : TenantScopedRepositoryBase, ITaskRe
     /// verildiyi anın faktıdır — sonradan dəyişməsi «mənə başqa şey tapşırılmışdı» mübahisəsini
     /// mümkün edərdi və gecikmə hesablaması geriyə dönüb dəyişərdi.
     /// <para>
-    /// <b>Sübut URL-ləri BURADA yazılmır:</b> <c>task_evidence</c> ayrıca cədvəldir və hər sətir
-    /// <c>uploaded_by</c>/<c>uploaded_at</c> daşıyır — aqreqat isə yalnız URL siyahısını bilir.
-    /// Sətri natamam (uydurma yükləyici ilə) yazmaqdansa yazılmır; sübut yükləmə axını C#-a
-    /// köçürüləndə öz portunu alacaq. Bax hesabat.
+    /// <b>Sübutlar EYNİ tranzaksiyada <c>task_evidence</c>-ə yazılır</b> (2026-09-26). Əvvəl
+    /// burada «yazılmır, sonra öz portunu alacaq» qərarı vardı — nəticədə canlı QA-da işçi
+    /// sübut göndərdi, status «Təsdiq gözləyir»ə keçdi, yoxlayan isə «Sübut əlavə edilməyib»
+    /// gördü və KOR-KORANƏ təsdiqlədi. Yükləyici uydurma deyil: sübutu yalnız icraçı göndərə
+    /// bilir (<c>TaskWorkflowUseCase.SubmitEvidenceAsync</c> assignee yoxlaması), yəni
+    /// <c>uploaded_by = assignee_id</c> faktdır; <c>uploaded_at</c> isə DB defoltu
+    /// <c>now()</c>-dur — client vaxtı qəbul edilmir (TIME-1). Ətraflı:
+    /// <see cref="SyncEvidenceAsync"/>.
     /// </para>
     /// </summary>
     public async Task SaveAsync(TaskItem task, CancellationToken ct = default)
@@ -311,6 +315,9 @@ public sealed class SupabaseTaskRepository : TenantScopedRepositoryBase, ITaskRe
                 "Postgres bağlantısı konfiqurasiya olunmayıb — tapşırıq yazıla bilmədi.");
 
         await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
+        // Tapşırıq sətri və sübutlar BİR tranzaksiyada: status «sübut göndərildi» olub
+        // sübut sətri yazılmasa, yoxlayan yenə boş siyahıya baxıb təsdiqləyərdi.
+        await using var tx = await session.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(@"
             INSERT INTO kompasos.tasks
                 (id, tenant_id, store_id, title, description, assignee_id, assigned_by,
@@ -333,7 +340,7 @@ public sealed class SupabaseTaskRepository : TenantScopedRepositoryBase, ITaskRe
                 cancelled_at      = EXCLUDED.cancelled_at,
                 priority          = EXCLUDED.priority,
                 requires_evidence = EXCLUDED.requires_evidence,
-                updated_at        = now()", session.Connection);
+                updated_at        = now()", session.Connection, tx);
 
         cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = task.Id;
         cmd.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = task.TenantId;
@@ -357,6 +364,58 @@ public sealed class SupabaseTaskRepository : TenantScopedRepositoryBase, ITaskRe
         cmd.Parameters.Add("@cancelledAt", NpgsqlDbType.TimestampTz).Value = (object?)task.CancelledAt ?? DBNull.Value;
 
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await SyncEvidenceAsync(session.Connection, tx, task, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Cari cəhdin dəstində OLMAYAN sübutlar silinir (rədddən sonra yeni cəhd
+    /// dəsti əvəz edir — aqreqatın <c>SubmitEvidence</c> semantikası).</summary>
+    internal const string DeleteStaleEvidenceSql = @"
+            DELETE FROM kompasos.task_evidence ev
+             WHERE ev.task_id = @taskId
+               AND NOT (ev.file_url = ANY(@urls))";
+
+    /// <summary>Yeni sübutlar əlavə olunur; artıq yazılmış eyni sətir təkrarlanmır.
+    /// <c>uploaded_at</c> yazılmır — DB defoltu <c>now()</c> (server vaxtı).</summary>
+    internal const string InsertNewEvidenceSql = @"
+            INSERT INTO kompasos.task_evidence (task_id, file_url, uploaded_by)
+            SELECT @taskId, u.url, @uploadedBy
+              FROM unnest(@urls) WITH ORDINALITY AS u(url, ord)
+             WHERE NOT EXISTS (SELECT 1 FROM kompasos.task_evidence ev
+                                WHERE ev.task_id = @taskId AND ev.file_url = u.url)
+             ORDER BY u.ord";
+
+    /// <summary>
+    /// Sübut dəstini bazaya köçürür — YALNIZ <see cref="TaskStatus.EvidenceSubmitted"/>
+    /// vəziyyətində.
+    /// <para>
+    /// <b>Niyə yalnız o an:</b> sübut dəsti yalnız göndəriş anında dəyişir. Digər
+    /// vəziyyətlərdə (təsdiq, rədd, eskalasiya) sinxronlaşdırma heç nə qazandırmır, amma
+    /// aqreqatı sübutsuz oxuyan hansısa gələcək yol boş siyahı ilə saxlasaydı, DELETE
+    /// göndərilmiş sübutu SİLƏRDİ. Pəncərəni daraltmaq həmin riski bağlayır.
+    /// </para>
+    /// </summary>
+    private static async Task SyncEvidenceAsync(
+        NpgsqlConnection conn, NpgsqlTransaction tx, TaskItem task, CancellationToken ct)
+    {
+        if (task.Status != TaskStatus.EvidenceSubmitted) return;
+
+        var urls = task.EvidenceUrls.ToArray();
+
+        await using (var del = new NpgsqlCommand(DeleteStaleEvidenceSql, conn, tx))
+        {
+            del.Parameters.Add("@taskId", NpgsqlDbType.Uuid).Value = task.Id;
+            del.Parameters.Add("@urls", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = urls;
+            await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        if (urls.Length == 0) return;
+
+        await using var ins = new NpgsqlCommand(InsertNewEvidenceSql, conn, tx);
+        ins.Parameters.Add("@taskId", NpgsqlDbType.Uuid).Value = task.Id;
+        ins.Parameters.Add("@uploadedBy", NpgsqlDbType.Uuid).Value = task.AssigneeId;
+        ins.Parameters.Add("@urls", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = urls;
+        await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     private static void AddTenant(NpgsqlCommand cmd, TenantScope scope) =>

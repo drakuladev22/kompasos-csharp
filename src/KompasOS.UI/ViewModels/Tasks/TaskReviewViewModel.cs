@@ -159,13 +159,21 @@ public partial class TaskReviewViewModel : ObservableObject
             }
 
             // Ən çox gözləyən sətir yuxarıda: sübut göndərilmə anına görə sıralanır.
-            foreach (var task in result.Tasks.OrderBy(t => t.SubmittedAt ?? t.Deadline))
+            // Aktorun ÖZ tapşırığı növbədə göstərilmir: onu təsdiqləyə bilməz (domen:
+            // «icraçı öz sübutunu özü təsdiqləyə bilməz»), yəni «Təsdiqlə» düyməsi yalnız
+            // xəta verərdi — görmək = səlahiyyət (canlı QA, 2026-09-26). Tapşırıq onun
+            // «Mənim tapşırıqlarım» siyahısında qalır.
+            foreach (var task in result.Tasks
+                         .Where(t => t.AssigneeId != _actor.ActorId)
+                         .OrderBy(t => t.SubmittedAt ?? t.Deadline))
                 Items.Add(new TaskRow(task, NameOf, StoreNameOf, now));
 
+            // Boş halda alt sətir SUSUR — boş vəziyyət kartı eyni şeyi onsuz da deyir; əvvəl
+            // eyni cümlə ekranda iki dəfə görünürdü (canlı QA, 2026-09-26).
             var summary = Items.Count == 0
-                ? "Təsdiq gözləyən sübut yoxdur."
+                ? string.Empty
                 : $"{Items.Count} sübut sizin qərarınızı gözləyir.";
-            StatusMessage = notice is null ? summary : $"{notice} {summary}";
+            StatusMessage = string.Join(" ", new[] { notice, summary }.Where(s => !string.IsNullOrEmpty(s)));
         }
         catch (NotSupportedException ex)
         {
@@ -175,7 +183,9 @@ public partial class TaskReviewViewModel : ObservableObject
         }
         catch (StoreScopeViolationException ex)
         {
-            StatusMessage = $"Bu filialın sübutlarına baxmaq səlahiyyətiniz yoxdur ({ex.Operation}).";
+            // Əməliyyat kodu («task.review…») jurnala gedir, ekrana yox.
+            _log.LogWarning(ex, "TASK_REVIEW_SCOPE_DENIED op={Op}", ex.Operation);
+            StatusMessage = "Bu filialın sübutlarına baxmaq səlahiyyətiniz yoxdur.";
         }
         catch (Exception ex)
         {
@@ -202,7 +212,7 @@ public partial class TaskReviewViewModel : ObservableObject
 
         if (!ConfirmDialog(
                 $"«{row.Title}» tapşırığının sübutu təsdiqlənsin?\n\n" +
-                $"İcraçı: {row.AssigneeName}\nSübut: {row.EvidenceLabel}",
+                $"İcraçı: {row.AssigneeName}\nSübut: {row.EvidenceSummary}",
                 "Sübutu təsdiqlə"))
             return;
 
@@ -248,7 +258,8 @@ public partial class TaskReviewViewModel : ObservableObject
         }
         catch (StoreScopeViolationException ex)
         {
-            StatusMessage = $"Bu tapşırıq üzrə qərar vermək səlahiyyətiniz yoxdur ({ex.Operation}).";
+            _log.LogWarning(ex, "TASK_DECISION_SCOPE_DENIED op={Op}", ex.Operation);
+            StatusMessage = "Bu tapşırıq üzrə qərar vermək səlahiyyətiniz yoxdur.";
         }
         catch (Exception ex)
         {

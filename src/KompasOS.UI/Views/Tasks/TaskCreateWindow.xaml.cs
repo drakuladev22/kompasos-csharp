@@ -100,7 +100,9 @@ public partial class TaskCreateWindow : Window
 
             AssigneePicker.IsEnabled = false;
             AssigneeNotice.Visibility = Visibility.Collapsed;
-            var options = new List<TaskAssigneeOption> { TaskAssigneeOption.StoreManager };
+            // Seçim siyahısını çağıran qurur — «filialın meneceri (avtomatik)» variantı da daxil
+            // (menecer aktor üçün təklif olunmur, bax TaskBoardViewModel.OffersStoreManagerRouting).
+            var options = new List<TaskAssigneeOption>();
 
             try
             {
@@ -108,10 +110,18 @@ public partial class TaskCreateWindow : Window
             }
             catch (Exception ex)
             {
+                options.Add(TaskAssigneeOption.StoreManager);
                 // Siyahı gəlmədisə axın DAYANMIR: filiala təyinat yolu açıq qalır, çünki məsul
                 // şəxsi domen özü tapır. Səbəb isə gizlədilmir.
                 AssigneeNotice.Text = "Filialın işçi siyahısı yüklənmədi — tapşırığı yalnız filialın " +
                                       "menecerinə yaza bilərsiniz. Səbəb: " + ex.Message;
+                AssigneeNotice.Visibility = Visibility.Visible;
+            }
+
+            if (options.Count == 0)
+            {
+                // Boş açılan siyahı səbəbsiz sönük düymə deməkdir — səbəb yazılır.
+                AssigneeNotice.Text = "Bu filialda sizə tabe aktiv işçi yoxdur.";
                 AssigneeNotice.Visibility = Visibility.Visible;
             }
 

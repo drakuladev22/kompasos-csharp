@@ -110,7 +110,9 @@ public class TaskAssignmentScreenTests
         await vm.LoadAsync();
 
         Assert.False(vm.HasBoardItems);
-        Assert.Contains("yoxdur", vm.StatusMessage!, StringComparison.OrdinalIgnoreCase);
+        // Səbəbi boş vəziyyət kartı deyir (HasBoardItems=false) — alt sətir onu TƏKRARLAMIR
+        // (canlı QA, 2026-09-26: eyni cümlə ekranda iki-üç dəfə görünürdü).
+        Assert.True(string.IsNullOrEmpty(vm.StatusMessage), vm.StatusMessage);
     }
 
     // ═══════════════════════ YARATMA ═══════════════════════
@@ -190,6 +192,52 @@ public class TaskAssignmentScreenTests
         var saved = Assert.Single(repo.All.Values);
         Assert.Equal(Seller, saved.AssigneeId);
         Assert.Equal(Store, saved.StoreId);
+    }
+
+    /// <summary>
+    /// F14 (canlı QA, 2026-09-26): menecer «Yeni tapşırıq»da başqa filialı və onun işçisini
+    /// görürdü (saxlayanda «səlahiyyətiniz yoxdur (task.assign)»), «Kimə» siyahısında isə
+    /// HR və kamera nəzarətçisi (eyni pillə) də var idi. «Avtomatik» seçim isə tapşırığı
+    /// menecerin ÖZÜNƏ yazırdı.
+    /// </summary>
+    [Fact]
+    public async Task Menecer_Yalniz_Oz_Filialini_Ve_Ozunden_Asagi_Iscileri_Gorur()
+    {
+        var repo = new Repo();
+        var actor = new FakeActor(new[] { Permission.CanAssignTasks }, rootWithoutTenant: false)
+        {
+            ActorId = Manager,
+            ActorRole = SystemRole.StoreManager,
+            StoreScopeOverride = StoreScope.SingleStore(TenantScope.ForTests(Tenant), Store),
+        };
+        var directory = new StaffDirectory(withManager: true, storeStaffPort: true);
+        var uc = MakeUseCase(repo, directory, new[] { Permission.CanAssignTasks });
+        var other = new StoreRecord(Guid.NewGuid(), Tenant, "S2", "Gənclik filialı", "Kompas", null, "UTC", true);
+        var vm = new TaskBoardViewModel(uc, new Stores(other), directory, new Clock(), actor,
+            NullLogger<TaskBoardViewModel>.Instance);
+
+        await vm.LoadAsync();
+        Assert.Equal(new[] { Store }, vm.Stores.Select(s => s.Id));
+
+        var options = await vm.LoadAssigneesAsync(Store);
+        Assert.DoesNotContain(options, o => o.Id is null);     // «avtomatik» özünə düşərdi
+        Assert.DoesNotContain(options, o => o.Id == Manager);  // özü
+        Assert.DoesNotContain(options, o => o.Id == Actor);    // HR — eyni pillə
+        Assert.Contains(options, o => o.Id == Seller);
+    }
+
+    [Fact]
+    public async Task HR_Ucun_Avtomatik_Secim_Qalir_Ozu_Ise_Siyahida_Yoxdur()
+    {
+        var vm = BuildBoard(out _, new[] { Permission.CanAssignTasks });
+        await vm.LoadAsync();
+
+        var options = await vm.LoadAssigneesAsync(Store);
+
+        Assert.Equal(TaskAssigneeOption.StoreManager, options[0]);
+        Assert.DoesNotContain(options, o => o.Id == Actor);    // HR özü
+        Assert.DoesNotContain(options, o => o.Id == Manager);  // menecer HR ilə eyni pillədədir
+        Assert.Contains(options, o => o.Id == Seller);
     }
 
     [Fact]
@@ -342,15 +390,19 @@ public class TaskAssignmentScreenTests
     [Fact]
     public async Task Icraci_Oz_Sübutunu_Ozu_Tesdiqleye_Bilmir()
     {
-        // Aqreqatın self-review qadağası — use case `InvalidState` qaytarır və ekran həmin
-        // mətni olduğu kimi göstərir.
+        // 1) Görmək = səlahiyyət (canlı QA, 2026-09-26): aktorun ÖZ tapşırığı təsdiq
+        //    növbəsində GÖSTƏRİLMİR — əvvəl «Təsdiqlə» düyməsi görünür, basanda xəta verirdi.
+        // 2) Aqreqatın self-review qadağası ikinci qat olaraq qalır — əmr birbaşa çağırılsa
+        //    use case `InvalidState` qaytarır və ekran həmin mətni olduğu kimi göstərir.
         var vm = BuildReview(out var repo, new[] { Permission.CanApproveTaskEvidence });
         var task = SubmittedTaskFor(Actor);
         repo.Seed(task);
         vm.ConfirmDialog = (_, _) => true;
 
         await vm.LoadAsync();
-        await vm.ApproveCommand.ExecuteAsync(Assert.Single(vm.Items));
+        Assert.Empty(vm.Items);
+
+        await vm.ApproveCommand.ExecuteAsync(new TaskRow(task, _ => "Özüm", _ => "Filial", null));
 
         Assert.Equal(DomainTaskStatus.EvidenceSubmitted, repo.All[task.Id].Status);
         Assert.Equal(
@@ -366,7 +418,8 @@ public class TaskAssignmentScreenTests
         await vm.LoadAsync();
 
         Assert.False(vm.HasItems);
-        Assert.Contains("yoxdur", vm.StatusMessage!, StringComparison.OrdinalIgnoreCase);
+        // Səbəbi boş vəziyyət kartı deyir (HasItems=false) — alt sətir onu TƏKRARLAMIR.
+        Assert.True(string.IsNullOrEmpty(vm.StatusMessage), vm.StatusMessage);
     }
 
     // ═══════════════════════ XAML: DEAKTİV DEYİL, YOX ═══════════════════════
@@ -562,12 +615,15 @@ public class TaskAssignmentScreenTests
 
     private sealed class Stores : IStoreRepository
     {
+        private readonly StoreRecord[] _extra;
+        public Stores(params StoreRecord[] extra) => _extra = extra;
+
         public Task<IReadOnlyList<StoreRecord>> ListAsync(
             TenantScope scope, bool includeInactive, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StoreRecord>>(new[]
             {
                 new StoreRecord(Store, Tenant, "S1", "28 May filialı", "Kompas", null, "UTC", true),
-            });
+            }.Concat(_extra).ToList());
 
         public Task<StoreRecord?> GetByIdAsync(TenantScope s, Guid id, CancellationToken ct = default) =>
             Task.FromResult<StoreRecord?>(null);
@@ -620,7 +676,9 @@ public class TaskAssignmentScreenTests
         /// <summary>Vendor Root sessiyasında şirkət seçilməyibsə Root qalır (fail-closed).</summary>
         public TenantScope ActingScope => CurrentScope;
 
-        public StoreScope CurrentStoreScope => StoreScope.AllStores(CurrentScope);
+        /// <summary>Filial səviyyəli aktor (menecer) üçün — defolt «bütün filiallar».</summary>
+        public StoreScope? StoreScopeOverride { get; set; }
+        public StoreScope CurrentStoreScope => StoreScopeOverride ?? StoreScope.AllStores(CurrentScope);
         public bool IsAuthenticated => true;
 
         public event EventHandler? AuthChanged { add { } remove { } }

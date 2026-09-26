@@ -449,7 +449,8 @@ public sealed class EmployeeSelfServiceActions : IEmployeeSelfServiceActions
 
     private static string DescribeTask(TaskWorkflowOutcome outcome) => outcome switch
     {
-        TaskWorkflowOutcome.Ok => "Sübut göndərildi — menecerin təsdiqini gözləyir.",
+        // «menecerin» deyilmir: tapşırığı CEO və ya HR da verə bilər (canlı QA, 2026-09-26).
+        TaskWorkflowOutcome.Ok => "Sübut göndərildi — tapşırığı verənin təsdiqini gözləyir.",
         TaskWorkflowOutcome.NotFound => "Tapşırıq tapılmadı — siyahını yeniləyin.",
         TaskWorkflowOutcome.InvalidInput => "Sübut mətni boş ola bilməz.",
         TaskWorkflowOutcome.InvalidState => "Bu tapşırıq sübut qəbul edən mərhələdə deyil.",

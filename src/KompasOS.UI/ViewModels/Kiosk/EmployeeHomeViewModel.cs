@@ -194,7 +194,22 @@ public partial class EmployeeHomeViewModel : ObservableObject
 
     /// <summary>Mətn soruşan dialoq (səbəb, sübut). Testdə əvəz olunur.</summary>
     public Func<string, string, int, string?> TextPrompt { get; set; } =
-        (title, message, minLength) => Views.Shared.ReasonInputWindow.Prompt(title, message, minLength);
+        (title, message, minLength) => Views.Shared.ReasonInputWindow.Prompt(title, message, minLength, HintFor(title));
+
+    private const string EvidencePromptTitle = "Tapşırıq sübutu";
+    private const string HandoffPromptTitle = "Növbə təhvili qeydi";
+
+    /// <summary>
+    /// Sahənin etiketi dialoqun MÖVZUSUNA uyğundur. Əvvəl hər dialoqda pəncərənin defoltu
+    /// «Səbəb» görünürdü — sübut və təhvil qeydi dialoqunda da (canlı QA, 2026-09-26),
+    /// işçi «nəyin səbəbini yazım?» deyə çaşırdı.
+    /// </summary>
+    private static string HintFor(string title) => title switch
+    {
+        EvidencePromptTitle => "Sübut (görülən işin izahı və ya şəkil linki)",
+        HandoffPromptTitle => "Qeyd",
+        _ => "Səbəb",
+    };
 
     /// <summary>
     /// Siyahıdan seçim soruşan dialoq (hədəf filial). Testdə əvəz olunur.
@@ -258,7 +273,7 @@ public partial class EmployeeHomeViewModel : ObservableObject
         if (task is null) return null;
 
         var evidence = TextPrompt(
-            "Tapşırıq sübutu",
+            EvidencePromptTitle,
             $"«{task.Title}» üçün sübut (şəkil linki və ya izah).", 3);
         if (evidence is null) return null;
 
@@ -296,7 +311,7 @@ public partial class EmployeeHomeViewModel : ObservableObject
     private Task LeaveHandoffNote() => RunActionAsync(async (actions, ctx, storeId) =>
     {
         var note = TextPrompt(
-            "Növbə təhvili qeydi",
+            HandoffPromptTitle,
             "Növbəti işçiyə çatdırılacaq qeyd (açıq tapşırıqlar, kassa vəziyyəti).",
             KompasOS.Core.Domain.ShiftHandoff.ShiftHandoffNote.MinNoteLength);
         if (note is null) return null;

@@ -70,9 +70,13 @@ public sealed class TaskRow
 
         EvidenceUrls = task.EvidenceUrls;
         HasEvidence = EvidenceUrls.Count > 0;
+        // Sübut mətn (izah) və ya link ola bilər — «fayl» sözü mətn sübutunu yanlış təsvir edirdi.
         EvidenceLabel = HasEvidence
-            ? $"{EvidenceUrls.Count} sübut faylı"
+            ? (EvidenceUrls.Count == 1 ? "Sübut" : $"Sübut ({EvidenceUrls.Count})")
             : "Sübut əlavə edilməyib";
+        // Təsdiq dialoqunda sübutun ÖZÜ göstərilir: yoxlayan nəyi təsdiqlədiyini görməlidir
+        // (canlı QA, 2026-09-26: dialoq «Sübut: Sübut əlavə edilməyib» deyirdi).
+        EvidenceSummary = HasEvidence ? string.Join("; ", EvidenceUrls) : EvidenceLabel;
 
         RejectionReason = task.RejectionReason ?? string.Empty;
         HasRejectionReason = RejectionReason.Length > 0;
@@ -109,6 +113,7 @@ public sealed class TaskRow
     public IReadOnlyList<string> EvidenceUrls { get; }
     public bool HasEvidence { get; }
     public string EvidenceLabel { get; }
+    public string EvidenceSummary { get; }
 
     public string RejectionReason { get; }
     public bool HasRejectionReason { get; }
