@@ -2355,6 +2355,12 @@ public partial class App : Application
         _uiWatchdog?.Dispose();
         _uiWatchdog = null;
 
+        // Açıq sessiya SERVERDƏ bitirilir — host dayanmazdan ƏVVƏL, çünki ləğv bazaya yazır
+        // və kirayəçi kontekstini (daxil olmuş aktor) tələb edir. Əvvəl pəncərəni bağlamaq
+        // sessiyanı «Açıq sessiyalar»da 15 dəqiqə açıq qoyurdu (bax `SessionOnExit`).
+        SessionOnExit.End(
+            _host?.Services.GetService<ISessionLifecycle>(), _logger);
+
         // BUG FIX: əvvəl yalnız `_host?.Dispose()` çağırılırdı. `IHost.Dispose()` hosted
         // servislərin `StopAsync`-ini İCRA ETMİR — yəni `EvidenceUploadDrainService` və
         // `OfflineBufferDrainService` dayandırma siqnalını HEÇ VAXT almırdı: dövrələri

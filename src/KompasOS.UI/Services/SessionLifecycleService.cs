@@ -20,6 +20,12 @@ public enum SessionEndReason
 
     /// <summary>Sessiya serverdə ləğv edildi (uzaqdan çıxarılma, admin müdaxiləsi).</summary>
     RevokedRemotely = 3,
+
+    /// <summary>
+    /// Proqram pəncərəsi bağlandı. Bazada <c>revocation_reason</c> kimi yazılır ki, «Açıq
+    /// sessiyalar» tarixçəsində bağlanma istifadəçinin öz çıxışından ayrılsın.
+    /// </summary>
+    AppClosed = 4,
 }
 
 public sealed class SessionEndedEventArgs : EventArgs
