@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain;
@@ -32,6 +33,8 @@ public class ManualFineIssueViewModelTests
 {
     private static readonly Guid Store = Guid.Parse("cccccccc-0000-0000-0000-000000000003");
     private static readonly Guid Employee = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
+    private static readonly Guid OtherCamera = Guid.Parse("dddddddd-0000-0000-0000-000000000004");
+    private static readonly Guid HrAdmin = Guid.Parse("eeeeeeee-0000-0000-0000-000000000005");
 
     private sealed class Fixture : IDisposable
     {
@@ -58,17 +61,18 @@ public class ManualFineIssueViewModelTests
 #pragma warning disable CS0618 // test scope-u
             var tenant = TenantScope.ForTests(Guid.NewGuid());
 #pragma warning restore CS0618
+            var operatorId = Guid.NewGuid();
             Actor.SetAuthenticatedActor(
-                Guid.NewGuid(), SystemRole.CameraOperator, tenant, StoreScope.SingleStore(tenant, Store));
+                operatorId, SystemRole.CameraOperator, tenant, StoreScope.SingleStore(tenant, Store));
 
             var clock = new FixedClock();
             var fines = new FineIssuanceUseCase(
                 Fines, new NoopDispatcher(), clock, new NoopAudit(),
-                permissions ?? new AllowAllPermissions(), Catalog);
+                permissions ?? new AllowAllPermissions(), Catalog, new OperatorOverSellers(operatorId));
 
             Vm = new ManualFineIssueViewModel(
                 fines,
-                new StubDirectory(),
+                new StubDirectory(() => Actor.ActorId),
                 new CatalogManagementUseCase(Catalog, new AllowAllPermissions(), new NoopAudit()),
                 new StubDriveScopeFactory(Queue),
                 clock, Actor, NullLogger<ManualFineIssueViewModel>.Instance)
@@ -242,6 +246,73 @@ public class ManualFineIssueViewModelTests
     }
 
     /// <summary>
+    /// F12 (canlı QA, 2026-09-26): əvvəl növ seçili qalır, məbləğ isə boşaldılırdı — eyni
+    /// növü yenidən seçmək dəyişiklik sayılmadığı üçün məbləğ dolmurdu və düymə səbəbsiz
+    /// sönük qalırdı. İndi növ də təmizlənir; nəticə mətni isə xam ID yox, adı daşıyır.
+    /// </summary>
+    [Fact]
+    public async Task After_an_issue_the_type_is_cleared_and_the_result_names_the_employee()
+    {
+        using var f = new Fixture();
+        FillValidForm(f);
+
+        await f.Vm.IssueCommand.ExecuteAsync(null);
+
+        Assert.Null(f.Vm.SelectedFineType);
+        Assert.Contains("Test İşçi", f.Vm.StatusMessage ?? string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain(f.Fines.Saved.Single().Id.ToString("N"), f.Vm.StatusMessage ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase);
+
+        // Növbəti cərimə: növ yenidən seçilən kimi məbləğ dolur və forma hazır olur.
+        FillValidForm(f);
+        Assert.True(f.Vm.CanIssue);
+    }
+
+    /// <summary>
+    /// F11 (canlı QA, 2026-09-26): kamera nəzarətçisi siyahıda ÖZÜNÜ, HR-ı və digər
+    /// nəzarətçini görürdü və özünə cərimə yaza bilmişdi. Görmək = səlahiyyət: siyahıda
+    /// yalnız ondan CİDDİ aşağı pillə qalır.
+    /// </summary>
+    [Fact]
+    public async Task The_list_shows_only_people_strictly_below_the_operator()
+    {
+        using var f = new Fixture();
+
+        await f.Vm.LoadAsync();
+
+        var ids = f.Vm.Employees.Select(e => e.Id).ToList();
+        Assert.Equal(new[] { Employee }, ids);
+    }
+
+    /// <summary>Domen qatı: UI siyahısı yan keçilsə də özünə cərimə RƏDD olunur.</summary>
+    [Fact]
+    public async Task Fining_yourself_is_refused_by_the_domain()
+    {
+        using var f = new Fixture();
+        FillValidForm(f);
+        f.Vm.SelectedEmployee = new EmployeeSummary(f.Actor.ActorId, "Özüm", SystemRole.CameraOperator, "Kamera", Store);
+
+        await f.Vm.IssueCommand.ExecuteAsync(null);
+
+        Assert.Empty(f.Fines.Saved);
+        Assert.Contains("Özünüzə cərimə yaza bilməzsiniz", f.Vm.StatusMessage ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    /// <summary>Domen qatı: eyni pillədəki nəzarətçiyə cərimə RƏDD olunur (strict hierarchy).</summary>
+    [Fact]
+    public async Task Fining_a_peer_is_refused_by_the_domain()
+    {
+        using var f = new Fixture();
+        FillValidForm(f);
+        f.Vm.SelectedEmployee = new EmployeeSummary(OtherCamera, "Digər Kamera", SystemRole.CameraOperator, "Kamera", Store);
+
+        await f.Vm.IssueCommand.ExecuteAsync(null);
+
+        Assert.Empty(f.Fines.Saved);
+        Assert.Contains("aşağı vəzifədəki", f.Vm.StatusMessage ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Y-31 runtime qapısı: fərdi DENY override-ı olan aktor ekranı açsa da cərimə YAZA
     /// BİLMİR və səbəbi GÖRÜR (sükutlu uğursuzluq yoxdur).
     /// </summary>
@@ -380,8 +451,13 @@ public class ManualFineIssueViewModelTests
             => Task.FromResult<IReadOnlyDictionary<UploadStatus, int>>(new Dictionary<UploadStatus, int>());
     }
 
+    /// <summary>Filialda satıcı, operatorun ÖZÜ, digər nəzarətçi və HR var — siyahı süzgəci
+    /// üçün (canlı QA-dakı tərkib).</summary>
     private sealed class StubDirectory : IEmployeeDirectory
     {
+        private readonly Func<Guid> _self;
+        public StubDirectory(Func<Guid> self) => _self = self;
+
         public Task<IReadOnlyList<EmployeeSummary>> ListActiveAsync(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<EmployeeSummary>>(Array.Empty<EmployeeSummary>());
 
@@ -390,7 +466,24 @@ public class ManualFineIssueViewModelTests
             => Task.FromResult<IReadOnlyList<EmployeeSummary>>(new[]
             {
                 new EmployeeSummary(Employee, "Test İşçi", SystemRole.Seller, "Satıcı", storeId),
+                new EmployeeSummary(_self(), "QA Kamera", SystemRole.CameraOperator, "Kamera", storeId),
+                new EmployeeSummary(OtherCamera, "Digər Kamera", SystemRole.CameraOperator, "Kamera", storeId),
+                new EmployeeSummary(HrAdmin, "QA HR", SystemRole.HrAdmin, "HR", storeId),
             });
+    }
+
+    /// <summary>Rol cədvəli: operator kamera nəzarətçisidir, <see cref="OtherCamera"/> da;
+    /// <see cref="HrAdmin"/> HR-dır; qalan hər kəs satıcıdır.</summary>
+    private sealed class OperatorOverSellers : IPosThresholdRoleLookup
+    {
+        private readonly Guid _operator;
+        public OperatorOverSellers(Guid operatorId) => _operator = operatorId;
+
+        public Task<SystemRole?> GetRoleAsync(Guid employeeId, CancellationToken ct = default) =>
+            Task.FromResult<SystemRole?>(
+                employeeId == _operator || employeeId == OtherCamera ? SystemRole.CameraOperator
+                : employeeId == HrAdmin ? SystemRole.HrAdmin
+                : SystemRole.Seller);
     }
 
     private sealed class RecordingFineRepo : IFineRepository

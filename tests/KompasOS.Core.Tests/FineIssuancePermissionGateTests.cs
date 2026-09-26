@@ -47,7 +47,7 @@ public class FineIssuancePermissionGateTests
     // `IssueManual`-ın göndərdiyi dəyərlə eyni olmalıdır, əks halda use case rədd edir.
     private static FineIssuanceUseCase Make(IPermissionService perms, RecordingAudit audit, InMemoryFineRepo repo) =>
         new(repo, new NoopDispatcher(), new FakeClock(), audit, perms,
-            new StubFineTypeCatalog().With(FineType, TenantId, 10m));
+            new StubFineTypeCatalog().With(FineType, TenantId, 10m), FixedRoles.OperatorOver(Operator));
 
     private static Task<Fine> IssueManual(FineIssuanceUseCase uc) =>
         uc.IssueManualAsync(
@@ -94,6 +94,72 @@ public class FineIssuancePermissionGateTests
 
         Assert.Empty(repo.Saved);
         Assert.Contains(audit.Actions, a => a.Contains("fine.issue.manual.permission_unavailable", StringComparison.Ordinal));
+    }
+
+    // ─── Self + Strict Hierarchy (canlı QA, 2026-09-26) ───
+    //
+    // Kamera nəzarətçisi ÖZÜNƏ cərimə yaza bilmişdi, siyahısında HR və digər nəzarətçilər
+    // də var idi. Qayda UI-da süzülür, lakin qapı DOMENDƏDİR — ikisi də lazımdır.
+
+    private static FineIssuanceUseCase MakeWithRoles(RecordingAudit audit, InMemoryFineRepo repo, IPosThresholdRoleLookup? roles) =>
+        new(repo, new NoopDispatcher(), new FakeClock(), audit, TestPermissions.Only(Permission.CanIssueFines),
+            new StubFineTypeCatalog().With(FineType, TenantId, 10m), roles);
+
+    private static Task<Fine> IssueManualTo(FineIssuanceUseCase uc, Guid target) =>
+        uc.IssueManualAsync(
+            Scope(), TenantId, target, Store, Operator, FineType,
+            new Money(10m), "https://drive/evidence.jpg", Guid.NewGuid());
+
+    [Fact]
+    public async Task Operator_Cannot_Fine_Themself()
+    {
+        var repo = new InMemoryFineRepo();
+        var audit = new RecordingAudit();
+        var uc = MakeWithRoles(audit, repo, FixedRoles.OperatorOver(Operator));
+
+        await Assert.ThrowsAsync<UnauthorizedFineIssuanceException>(() => IssueManualTo(uc, Operator));
+
+        Assert.Empty(repo.Saved);
+        Assert.Contains(audit.Actions, a => a.Contains("fine.issue.manual.self_denied", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(SystemRole.CameraOperator)]   // eyni pillə — qarşılıqlı təzyiq aləti olmasın
+    [InlineData(SystemRole.HrAdmin)]          // eyni pillə — HR öz etiraz qərarına tərəf olmasın
+    [InlineData(SystemRole.Ceo)]              // yuxarı pillə
+    public async Task Operator_Cannot_Fine_A_Peer_Or_A_Superior(SystemRole targetRole)
+    {
+        var repo = new InMemoryFineRepo();
+        var audit = new RecordingAudit();
+        var uc = MakeWithRoles(audit, repo, FixedRoles.OperatorOver(Operator).With(Emp, targetRole));
+
+        await Assert.ThrowsAsync<UnauthorizedFineIssuanceException>(() => IssueManualTo(uc, Emp));
+
+        Assert.Empty(repo.Saved);
+        Assert.Contains(audit.Actions, a => a.Contains("fine.issue.manual.hierarchy_denied", StringComparison.Ordinal));
+    }
+
+    /// <summary>İşçinin rolu oxunmursa (tapılmadı) da rədd — «bilinmir» icazə demək deyil.</summary>
+    [Fact]
+    public async Task Unknown_Target_Role_Is_Refused()
+    {
+        var repo = new InMemoryFineRepo();
+        var uc = MakeWithRoles(new RecordingAudit(), repo,
+            new FixedRoles(defaultRole: null).With(Operator, SystemRole.CameraOperator));
+
+        await Assert.ThrowsAsync<UnauthorizedFineIssuanceException>(() => IssueManualTo(uc, Emp));
+        Assert.Empty(repo.Saved);
+    }
+
+    /// <summary>Rol portu unudulsa qapı AÇIQ qalmır — kataloq qapısı ilə eyni fail-closed qayda.</summary>
+    [Fact]
+    public async Task Missing_Role_Port_Fails_Closed()
+    {
+        var repo = new InMemoryFineRepo();
+        var uc = MakeWithRoles(new RecordingAudit(), repo, roles: null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => IssueManualTo(uc, Emp));
+        Assert.Empty(repo.Saved);
     }
 
     /// <summary>Avtomatik (3-STEP) gecikmə cəriməsi operator səlahiyyətindən ASILI DEYİL.</summary>

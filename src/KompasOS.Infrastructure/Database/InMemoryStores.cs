@@ -259,6 +259,23 @@ public sealed class InMemoryFineRepository : IFineRepository
         return Task.FromResult<IReadOnlyList<Fine>>(list);
     }
 
+    /// <summary>Supabase adapteri ilə eyni semantika: AllStores → filial süzgəci yox,
+    /// Root → tenant süzgəci yox.</summary>
+    public Task<IReadOnlyList<Fine>> ListPendingReviewInScopeAsync(
+        StoreScope storeScope, CancellationToken cancellationToken = default)
+    {
+        if (storeScope is null) throw new ArgumentNullException(nameof(storeScope));
+        var all = storeScope.Category == StoreScopeCategory.AllStores;
+        var list = new List<Fine>();
+        foreach (var f in _byId.Values)
+            if (f.Status == FineStatus.PendingReview
+                && (storeScope.Tenant.IsRoot || f.TenantId == storeScope.Tenant.TenantId)
+                && (all || storeScope.StoreIds.Contains(f.StoreId)))
+                list.Add(f);
+        list.Sort((a, b) => a.IssuedAt.CompareTo(b.IssuedAt));
+        return Task.FromResult<IReadOnlyList<Fine>>(list);
+    }
+
     /// <summary>
     /// İşçiyə görünən cərimələr — <see cref="Fine.IsVisibleToEmployee"/> ilə süzülür
     /// (PENDING_REVIEW xaricdə qalır). Tenant süzgəci Root scope halında atılır,

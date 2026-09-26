@@ -51,7 +51,7 @@ public class DataIntegrityRegressionTests
         var repo = new InMemoryFineRepo();
         var audit = new RecordingAudit();
         var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(),
-            new FakeClock(T0, TimeTrustLevel.Untrusted), audit, AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m));
+            new FakeClock(T0, TimeTrustLevel.Untrusted), audit, AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m), FixedRoles.OperatorOver(Op));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             uc.IssueAutoDelayAsync(Tenant, Emp, Store, LeaveId, new Money(15m), Idem));
@@ -66,7 +66,7 @@ public class DataIntegrityRegressionTests
         var repo = new InMemoryFineRepo();
         var audit = new RecordingAudit();
         var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(),
-            new FakeClock(T0, TimeTrustLevel.Untrusted), audit, AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m));
+            new FakeClock(T0, TimeTrustLevel.Untrusted), audit, AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m), FixedRoles.OperatorOver(Op));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => uc.IssueManualAsync(
             Tenant, Emp, Store, Op, FineType, new Money(50m), "https://evidence/x.jpg", Idem));
@@ -81,7 +81,7 @@ public class DataIntegrityRegressionTests
         // 3-STEP axını `issuedAt` ötürür — saat etibarsızsa bu, yoxlamanı YAN KEÇMƏMƏLİDİR.
         var repo = new InMemoryFineRepo();
         var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(),
-            new FakeClock(T0, TimeTrustLevel.Untrusted), new RecordingAudit(), AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m));
+            new FakeClock(T0, TimeTrustLevel.Untrusted), new RecordingAudit(), AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m), FixedRoles.OperatorOver(Op));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => uc.IssueAutoDelayAsync(
             StoreScope.AllStores(TenantScope.Root), Tenant, Emp, Store, LeaveId,
@@ -95,7 +95,7 @@ public class DataIntegrityRegressionTests
     {
         var repo = new InMemoryFineRepo();
         var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(),
-            new FakeClock(T0, TimeTrustLevel.ServerVerified), new RecordingAudit(), AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m));
+            new FakeClock(T0, TimeTrustLevel.ServerVerified), new RecordingAudit(), AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m), FixedRoles.OperatorOver(Op));
 
         var fine = await uc.IssueAutoDelayAsync(Tenant, Emp, Store, LeaveId, new Money(15m), Idem);
         Assert.Equal(T0, fine.IssuedAt);
@@ -112,7 +112,7 @@ public class DataIntegrityRegressionTests
         var repo = new InMemoryFineRepo();
         var audit = new RecordingAudit();
         var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(),
-            new FakeClock(T0, TimeTrustLevel.ServerVerified), audit, AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m));
+            new FakeClock(T0, TimeTrustLevel.ServerVerified), audit, AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m), FixedRoles.OperatorOver(Op));
 
         // Birinci klik normal keçir.
         var first = await uc.IssueManualAsync(
@@ -135,7 +135,7 @@ public class DataIntegrityRegressionTests
         // Saga kompensasiya edə bilsin deyə sərbəst yuxarı sızmalıdır.
         var repo = new InMemoryFineRepo { ThrowConcurrentConflict = true };
         var uc = new FineIssuanceUseCase(repo, new CapturingDispatcher(),
-            new FakeClock(T0, TimeTrustLevel.ServerVerified), new RecordingAudit(), AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m));
+            new FakeClock(T0, TimeTrustLevel.ServerVerified), new RecordingAudit(), AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, Tenant, 50m), FixedRoles.OperatorOver(Op));
 
         await Assert.ThrowsAsync<ConcurrentVerificationConflictException>(() =>
             uc.IssueAutoDelayAsync(Tenant, Emp, Store, LeaveId, new Money(15m), Idem));

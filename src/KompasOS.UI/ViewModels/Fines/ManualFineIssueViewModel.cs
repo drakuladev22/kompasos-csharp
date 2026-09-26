@@ -180,8 +180,14 @@ public partial class ManualFineIssueViewModel : ObservableObject
                 ? await _employees.ListActiveByStoreAsync(scope, sid).ConfigureAwait(true)
                 : Array.Empty<EmployeeSummary>();
 
+            // Görmək = səlahiyyət: operator özünü və özündən aşağı OLMAYAN pillələri (HR,
+            // digər nəzarətçilər) siyahıda görmür — domen onlara cəriməni onsuz da rədd edir
+            // (FineIssuanceUseCase: self + strict hierarchy). Canlı QA-da nəzarətçi özünə
+            // cərimə yaza bilmişdi (2026-09-26).
             Employees.Clear();
-            foreach (var e in list) Employees.Add(e);
+            foreach (var e in list)
+                if (e.Id != _actor.ActorId && RoleGuard.CanActOn(_actor.ActorRole, e.Role))
+                    Employees.Add(e);
 
             var types = await _catalog.ListFineTypesForSelectionAsync(scope.TenantId).ConfigureAwait(true);
             FineTypes.Clear();
@@ -263,7 +269,12 @@ public partial class ManualFineIssueViewModel : ObservableObject
                 photoEvidenceUrl: evidenceKey,
                 idempotencyKey: _submissionKey).ConfigureAwait(true);
 
-            StatusMessage = $"Cərimə yazıldı (№ {fine.Id:N}). Foto yükləmə növbəsindədir.";
+            // Nəticə İNSAN dilində: əvvəl «№ c13652b6…» xam ID göstərilirdi — operator kimə nə
+            // yazdığını mətndən oxuya bilmirdi (canlı QA, 2026-09-26). «İcmala düşdü» də
+            // deyilir: işçi cəriməni yalnız nəşrdən sonra görür, operator bunu bilməlidir.
+            StatusMessage = $"Cərimə yazıldı: {SelectedEmployee.FullName} — {fine.Amount} " +
+                            $"(«{SelectedFineType.Name}»). İcmala düşdü; nəşr olunanda işçi görəcək. " +
+                            "Foto yükləmə növbəsindədir.";
             ResetForm();
         }
         catch (UnauthorizedFineIssuanceException ex)
@@ -287,9 +298,18 @@ public partial class ManualFineIssueViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Forma TAM təmizlənir — növ də daxil.
+    /// <para>
+    /// Əvvəl növ seçili qalır, məbləğ isə boşaldılırdı. Məbləğ yalnız növ DƏYİŞƏNDƏ
+    /// kataloqdan dolur, eyni növü yenidən seçmək isə dəyişiklik sayılmır — nəticədə düymə
+    /// səbəbsiz sönük qalırdı və operator ekrandan çıxıb qayıtmalı olurdu (canlı QA, F12).
+    /// </para>
+    /// </summary>
     private void ResetForm()
     {
         SelectedEmployee = null;
+        SelectedFineType = null;
         AmountText = string.Empty;
         EvidenceFilePath = null;
 

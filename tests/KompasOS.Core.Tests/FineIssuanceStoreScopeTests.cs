@@ -109,7 +109,7 @@ public class FineIssuanceStoreScopeTests
     private static (FineIssuanceUseCase Uc, InMemoryFineRepo Repo) MakeUc()
     {
         var repo = new InMemoryFineRepo();
-        var uc = new FineIssuanceUseCase(repo, new NoopDispatcher(), new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, TenantId, 50m));
+        var uc = new FineIssuanceUseCase(repo, new NoopDispatcher(), new FakeClock(), new NoopAudit(), AlwaysAllowPermissions.Instance, new StubFineTypeCatalog().With(FineType, TenantId, 50m), FixedRoles.OperatorOver(Op));
         return (uc, repo);
     }
 

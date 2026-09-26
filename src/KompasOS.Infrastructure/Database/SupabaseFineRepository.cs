@@ -448,6 +448,48 @@ public sealed class SupabaseFineRepository : TenantScopedRepositoryBase, IFineRe
     }
 
     /// <summary>
+    /// Aktorun filial dəstindəki bütün icmal gözləyən cərimələr — TƏK sorğu.
+    /// <para>
+    /// Filial başına ayrı sorğu (defolt interfeys yolu) seçilmədi: pooler sessiya rejimində
+    /// 15 bağlantı ilə məhdudlaşır və çox-filiallı şəbəkədə icmal ekranı hər açılışda N
+    /// gediş-gəliş edərdi (CLAUDE.md §7 «Ekran daxilində paralel sorğu SEÇİLMİR»).
+    /// <c>@allStores</c> bayrağı <see cref="StoreScopeCategory.AllStores"/> üçündür — filial
+    /// süzgəci atılır, tenant süzgəci isə qalır.
+    /// </para>
+    /// </summary>
+    /// <summary>Forması testlə kilidlənir: tenant süzgəci (Root xaric) və filial süzgəci
+    /// (AllStores xaric) HEÇ VAXT düşməməlidir.</summary>
+    internal const string PendingReviewInScopeFilter = @" WHERE f.status = 'PENDING_REVIEW'
+                                 AND (@allStores OR f.store_id = ANY(@storeIds))
+                                 AND (@tenantId::uuid IS NULL OR f.tenant_id = @tenantId)
+                               ORDER BY f.created_at";
+
+    public async Task<IReadOnlyList<Fine>> ListPendingReviewInScopeAsync(
+        StoreScope storeScope, CancellationToken cancellationToken = default)
+    {
+        if (storeScope is null) throw new ArgumentNullException(nameof(storeScope));
+        var tenantScope = storeScope.Tenant;
+        AssertTenantScope(tenantScope);
+        var list = new List<Fine>();
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) return list;
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+        var hasAttendanceColumn = await EnsureSchemaAsync(session.Connection, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            SelectColumnsFor(hasAttendanceColumn) + PendingReviewInScopeFilter, session.Connection);
+        cmd.Parameters.Add("@allStores", NpgsqlDbType.Boolean).Value =
+            storeScope.Category == StoreScopeCategory.AllStores;
+        cmd.Parameters.Add("@storeIds", NpgsqlDbType.Array | NpgsqlDbType.Uuid).Value =
+            storeScope.StoreIds.ToArray();
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+            list.Add(ReadFine(r));
+        return list;
+    }
+
+    /// <summary>
     /// İşçiyə GÖRÜNƏN cərimələr (kiosk «Cərimələr» kartı). <c>f.status &lt;&gt; 'PENDING_REVIEW'</c>
     /// literal şərt kimi yazılıb — <see cref="ListPendingReviewAsync(TenantScope, Guid, CancellationToken)"/>
     /// ilə eyni səbəb (planlaşdırıcı literal predikatı indekslə uyğunlaşdıra bilir) və şərt

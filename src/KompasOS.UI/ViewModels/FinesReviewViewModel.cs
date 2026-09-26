@@ -23,10 +23,10 @@ namespace KompasOS.UI.ViewModels;
 /// bax <see cref="PermissionCatalog.IsCameraOnly"/>) — sidebar-da bu ekran onlara görünmür.
 /// Təsdiq/rədd <see cref="FineReviewUseCase"/>-ə həvalə olunur (icazə+audit domen tərəfindədir).
 /// <para>
-/// <b>SPEC:</b> real <c>ICurrentActorContext.TenantId</c>/<c>StoreId</c> gələnədək
-/// <see cref="ScopeTenantId"/>/<see cref="ScopeStoreId"/> MÜVƏQQƏTİ DEBUG SCOPE-dur — bu qərar
-/// team-lead tərəfindən verilib (Store aqreqatı/<c>IStoreDirectory</c> + real login-dən doldurma
-/// arch-b2 planının Batch #4-ündə, ayrıca cross-cutting dalğa kimi gələcək).
+/// <b>Filial sahəsi = aktorun <see cref="StoreScope"/>-u</b> (2026-09-26). Əvvəl
+/// «müvəqqəti debug» <c>ScopeStoreId = Guid.Empty</c> vardı və heç vaxt doldurulmurdu —
+/// gözləyən cərimə siyahısı HƏMİŞƏ boş idi, kameranın yazdığı cərimə nəşr oluna bilmirdi
+/// (canlı QA: iki cərimə yazıldı, icmal «yoxdur» dedi).
 /// </para>
 /// <para>
 /// <b>EKRAN İKİ NÖVBƏ SAXLAYIR — ONLAR EYNİ ŞEY DEYİL:</b>
@@ -56,6 +56,7 @@ public partial class FinesReviewViewModel : ObservableObject
     private readonly FineAppealUseCase _appeals;
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<FinesReviewViewModel> _log;
+    private readonly IStoreRepository? _stores;
 
     public ObservableCollection<FineRowViewModel> PendingFines { get; } = new();
 
@@ -95,9 +96,6 @@ public partial class FinesReviewViewModel : ObservableObject
         set => _scopeTenantIdOverride = value;
     }
 
-    /// <summary>SPEC: real ICurrentActorContext.TenantId gələnədək müvəqqəti debug scope (bax sinif başlığı).</summary>
-    public Guid ScopeStoreId { get; set; } = Guid.Empty;
-
     private readonly ISystemLimits? _limits;
 
     /// <summary>
@@ -115,8 +113,10 @@ public partial class FinesReviewViewModel : ObservableObject
         FineAppealUseCase appeals,
         ICurrentActorContext actor,
         ILogger<FinesReviewViewModel> log,
-        ISystemLimits? limits = null)
+        ISystemLimits? limits = null,
+        IStoreRepository? stores = null)
     {
+        _stores = stores;
         _fines = fines;
         _employees = employees;
         _review = review;
@@ -155,20 +155,7 @@ public partial class FinesReviewViewModel : ObservableObject
                 .ToDictionary(e => e.Id, e => e.FullName);
 
             PendingFines.Clear();
-            var fineNote = string.Empty;
-            if (CanReviewFines)
-            {
-                var list = await _fines.ListPendingReviewAsync(_actor.CurrentScope, ScopeStoreId);
-                foreach (var f in list.OrderBy(f => f.IssuedAt))
-                {
-                    var name = employeesById.TryGetValue(f.EmployeeId, out var n) ? n : f.EmployeeId.ToString();
-                    PendingFines.Add(new FineRowViewModel(f, name));
-                }
-
-                fineNote = list.Count > 0
-                    ? $"{list.Count} cərimə icmal gözləyir."
-                    : "Gözləyən cərimə yoxdur (mağaza siyahısı hələ qurulmayıbsa nəticə boş qala bilər).";
-            }
+            var fineNote = CanReviewFines ? await LoadPendingFinesAsync(employeesById) : string.Empty;
 
             var appealNote = await LoadAppealsAsync(employeesById);
 
@@ -181,6 +168,53 @@ public partial class FinesReviewViewModel : ObservableObject
             StatusMessage = "Xəta: log-a baxın.";
         }
         finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Nəşr gözləyən cərimələr — aktorun bütün filial sahəsi üzrə. AYRICA try/catch-lidir:
+    /// cərimə sorğusu sınsa da etiraz növbəsi yüklənməlidir (işçinin etirazı gözləyir), səbəb
+    /// isə ekranda görünür.
+    /// </summary>
+    private async Task<string> LoadPendingFinesAsync(System.Collections.Generic.Dictionary<Guid, string> employeesById)
+    {
+        try
+        {
+            var storeNames = await StoreNamesAsync();
+            var list = await _fines.ListPendingReviewInScopeAsync(_actor.CurrentStoreScope);
+            foreach (var f in list.OrderBy(f => f.IssuedAt))
+            {
+                var name = employeesById.TryGetValue(f.EmployeeId, out var n) ? n : "İşçi #" + f.EmployeeId.ToString()[..8];
+                var store = storeNames.TryGetValue(f.StoreId, out var s) ? s : "Filial #" + f.StoreId.ToString()[..8];
+                PendingFines.Add(new FineRowViewModel(f, name, store));
+            }
+
+            // Boş halda boş sətir — «Gözləyən cərimə yoxdur» kartı onsuz da görünür.
+            return list.Count > 0
+                ? $"{list.Count} cərimə icmal gözləyir."
+                : string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Gözləyən cərimə siyahısı yüklənmədi");
+            return UserFacingError.Describe(ex, "Gözləyən cərimələr yüklənmədi");
+        }
+    }
+
+    /// <summary>Filial adları — icmal bütün filialları əhatə edir, sətirdə filial görünməlidir.
+    /// Oxunmasa siyahı YENƏ göstərilir (qısa ID ilə).</summary>
+    private async Task<System.Collections.Generic.Dictionary<Guid, string>> StoreNamesAsync()
+    {
+        if (_stores is null || _actor.CurrentScope.IsRoot) return new();
+        try
+        {
+            var list = await _stores.ListAsync(_actor.CurrentScope, includeInactive: true);
+            return list.ToDictionary(s => s.Id, s => s.Name);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "FINE_REVIEW_STORE_NAMES_FAILED");
+            return new();
+        }
     }
 
     /// <summary>
@@ -273,8 +307,9 @@ public partial class FinesReviewViewModel : ObservableObject
         {
             IsBusy = true;
             await _review.ApproveAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, row.Fine.Id);
-            StatusMessage = $"Cərimə nəşr olundu: {row.EmployeeName}.";
             await LoadAsync();
+            // Nəticə yükləmədən SONRA — əks halda LoadAsync onu sayla əvəz edərdi.
+            StatusMessage = $"Cərimə nəşr olundu: {row.EmployeeName} — işçi artıq görür.";
         }
         catch (Exception ex)
         {
@@ -298,8 +333,8 @@ public partial class FinesReviewViewModel : ObservableObject
         {
             IsBusy = true;
             await _review.RejectAsync(_actor.CurrentStoreScope, ScopeTenantId, _actor.ActorId, row.Fine.Id, reason);
-            StatusMessage = $"Cərimə rədd edildi: {row.EmployeeName}.";
             await LoadAsync();
+            StatusMessage = $"Cərimə rədd edildi: {row.EmployeeName} — işçiyə görünməyəcək.";
         }
         catch (Exception ex)
         {
@@ -498,14 +533,16 @@ public sealed class FineAppealRowViewModel
 /// <summary>Bir gözləyən cərimə sətrinin göstərim modeli.</summary>
 public sealed class FineRowViewModel
 {
-    public FineRowViewModel(Fine fine, string employeeName)
+    public FineRowViewModel(Fine fine, string employeeName, string storeName = "")
     {
         Fine = fine;
         EmployeeName = employeeName;
+        StoreName = storeName;
     }
 
     public Fine Fine { get; }
     public string EmployeeName { get; }
+    public string StoreName { get; }
 
     /// <summary>Cərimə növü kataloqu (FineTypeId → ad) Core-da hələ yoxdur — mənbə göstərilir.</summary>
     public string SourceDescription => Fine.Source == FineSource.ManualCamera

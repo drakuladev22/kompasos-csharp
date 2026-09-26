@@ -47,6 +47,7 @@ public sealed class FineIssuanceUseCase
     private readonly IAuditLog _audit;
     private readonly IPermissionService _permissions;
     private readonly ICatalogRepository? _catalog;
+    private readonly IPosThresholdRoleLookup? _roles;
 
     /// <param name="permissions">
     /// Y-31 — MƏCBURİ asılılıq (nullable defolt DEYİL). Nullable defolt qoysaydıq,
@@ -70,7 +71,8 @@ public sealed class FineIssuanceUseCase
         IServerClock clock,
         IAuditLog audit,
         IPermissionService permissions,
-        ICatalogRepository? catalog = null)
+        ICatalogRepository? catalog = null,
+        IPosThresholdRoleLookup? roles = null)
     {
         _repo = repo;
         _events = events;
@@ -78,6 +80,7 @@ public sealed class FineIssuanceUseCase
         _audit = audit;
         _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
         _catalog = catalog;
+        _roles = roles;
     }
 
     /// <summary>
@@ -352,6 +355,17 @@ public sealed class FineIssuanceUseCase
 
         var scope = TenantScope.Create(tenantId);
 
+        // SELF GUARD — operator ÖZÜNƏ cərimə yaza bilməz (canlı QA, 2026-09-26: kamera
+        // nəzarətçisi öz adına cərimə yazdı və o, icmala düşdü). Cəriməni yazan onun
+        // sübutunu da seçir — özünə yazılan cərimə nə nəzarət, nə cəza deyil, yalnız
+        // audit izini çirkləndirir. Port tələb etmir, ona görə HƏR ŞEYDƏN ƏVVƏL yoxlanılır.
+        if (employeeId == operatorId)
+        {
+            await _audit.WriteAsync("fine.issue.manual.self_denied", operatorId, scope, ct).ConfigureAwait(false);
+            throw new UnauthorizedFineIssuanceException(
+                "Özünüzə cərimə yaza bilməzsiniz — bunu başqa nəzarətçi etməlidir.");
+        }
+
         // Y-31 — RUNTIME icazə qapısı. `PermissionCatalog`-da `can_issue_fines` yalnız
         // CameraOperator-un defolt flag-idir (IsAntiFraud + IsCameraOnly), lakin KATALOQ
         // yalnız DEFOLTU təsvir edir: fərdi GRANT/DENY override-ları və rol dəyişiklikləri
@@ -400,6 +414,8 @@ public sealed class FineIssuanceUseCase
         // Bundan sonra kataloq dəyəri işlədilir — parametr yalnız uyğunluq yoxlaması üçündür.
         amount = catalogAmount;
 
+        await RequireOutranksAsync(scope, operatorId, employeeId, ct).ConfigureAwait(false);
+
         var existing = await _repo.FindByIdempotencyKeyAsync(scope, idempotencyKey, ct).ConfigureAwait(false);
         if (existing is not null) return existing;
 
@@ -446,6 +462,40 @@ public sealed class FineIssuanceUseCase
     /// siqnalıdır — «kim icazəsiz cərimə yazmağa çalışdı» sualı sonradan verilir.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// STRICT HIERARCHY GUARD — operator yalnız özündən CİDDİ ŞƏKİLDƏ aşağı pillədəki işçiyə
+    /// cərimə yaza bilər (<see cref="RoleGuard.CanActOn"/>, bərabər pillə DEYİL).
+    ///
+    /// <para>
+    /// <b>Niyə (canlı QA, 2026-09-26):</b> kamera nəzarətçisinin siyahısında HR adminləri və
+    /// digər nəzarətçilər də var idi və onlara cərimə yazmaq mümkün idi. Eyni pillədəki
+    /// nəzarətçilərin bir-birinə cərimə yazması qarşılıqlı təzyiq alətinə çevrilir; HR-a
+    /// cərimə isə onun öz etiraz qərarını mübahisəli edir.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Port yoxdursa fail-closed</b> — kataloq qapısı ilə eyni qayda: «unudulmuş
+    /// asılılıq» qapını açıq qoymur, bağlayır. Rol oxunmasa (işçi tapılmadı) da rədd edilir.
+    /// Port adı POS-dandır, lakin məzmunu ümumidir (işçinin sistem rolu) — ikinci eyni port
+    /// yaratmaq iki mənbə demək olardı.
+    /// </para>
+    /// </summary>
+    private async Task RequireOutranksAsync(TenantScope scope, Guid operatorId, Guid employeeId, CancellationToken ct)
+    {
+        if (_roles is null)
+            throw new InvalidOperationException(
+                "Rol portu inject edilməyib — iyerarxiya yoxlanıla bilməz (fail-closed).");
+
+        var operatorRole = await _roles.GetRoleAsync(scope, operatorId, ct).ConfigureAwait(false);
+        var targetRole = await _roles.GetRoleAsync(scope, employeeId, ct).ConfigureAwait(false);
+        if (operatorRole is SystemRole op && targetRole is SystemRole target && RoleGuard.CanActOn(op, target))
+            return;
+
+        await _audit.WriteAsync("fine.issue.manual.hierarchy_denied", operatorId, scope, ct).ConfigureAwait(false);
+        throw new UnauthorizedFineIssuanceException(
+            "Bu işçiyə cərimə yaza bilməzsiniz — cərimə yalnız sizdən aşağı vəzifədəki işçiyə yazılır.");
+    }
+
     private async Task RequireIssuePermissionAsync(TenantScope scope, Guid operatorId, CancellationToken ct)
     {
         bool allowed;

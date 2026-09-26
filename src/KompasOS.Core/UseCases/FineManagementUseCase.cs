@@ -129,6 +129,57 @@ public sealed class FineManagementUseCase
         return new BatchResult(batchId, applied);
     }
 
+    /// <summary>
+    /// «Bütün Filiallara Göndər» — aktorun GÖRDÜYÜ bütün filialların gözləyən icmalını
+    /// BİR batch ilə nəşr edir.
+    ///
+    /// <para>
+    /// <b>Niyə tək-filial variantından ayrıca metod:</b> düymənin adı «bütün filiallara»dır,
+    /// ekranda isə filial seçimi heç vaxt olmayıb — tək-filial yolu <c>Guid.Empty</c> ilə
+    /// çağırılırdı və HEÇ NƏ nəşr etmirdi (canlı QA, 2026-09-26). Bir batch: icmal bir
+    /// qərardır və «hansı toplu qərarda bağlandı?» sualının cavabı bir ID olmalıdır (SEC-8).
+    /// </para>
+    ///
+    /// <para>
+    /// Hər cərimənin filialı AYRICA yoxlanılır (<see cref="StoreScope.Assert(Guid, string)"/>):
+    /// sorğu artıq scope ilə süzülüb, lakin repozitoriya adapteri səhv etsə başqa filialın
+    /// cəriməsi sükutla nəşr olunmamalıdır — fail-fast.
+    /// </para>
+    /// </summary>
+    public async Task<BatchResult> PublishAllInScopeAsync(
+        StoreScope actorStoreScope,
+        Guid tenantId, Guid actorId,
+        int? appealWindowHours = null,
+        CancellationToken ct = default)
+    {
+        if (actorStoreScope is null) throw new ArgumentNullException(nameof(actorStoreScope));
+
+        var scope = TenantScope.Create(tenantId);
+        await RequirePublishAsync(scope, actorId, "fine.publish_all", ct).ConfigureAwait(false);
+        var now = await RequireTrustedNowAsync(scope, actorId, "fine.publish_all", ct).ConfigureAwait(false);
+        var batchId = Guid.NewGuid();
+
+        var resolvedWindow = appealWindowHours is int explicitHours && explicitHours > 0
+            ? explicitHours
+            : await ResolveAppealWindowHoursAsync(scope, ct).ConfigureAwait(false);
+
+        var pending = await _repo.ListPendingReviewInScopeAsync(actorStoreScope, ct).ConfigureAwait(false);
+        foreach (var fine in pending)
+            if (fine.TenantId == tenantId) actorStoreScope.Assert(fine.StoreId, "fine.publish_all");
+
+        var applied = new List<Guid>();
+        foreach (var fine in pending)
+        {
+            if (fine.TenantId != tenantId) continue;
+            fine.Publish(actorId, now, resolvedWindow, batchId);
+            await _repo.SaveAsync(scope, fine, ct).ConfigureAwait(false);
+            await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
+            applied.Add(fine.Id);
+        }
+        await _audit.WriteAsync($"fine.batch.published:{batchId}:{applied.Count}", actorId, scope, ct).ConfigureAwait(false);
+        return new BatchResult(batchId, applied);
+    }
+
     /// <summary>İcmalda toplu «Sil» — cərimə heç vaxt işçiyə görünmür.
     /// <para>Batch D Wave 9: hər cərimə üçün AYRICA per-fine <see cref="StoreScope"/> yoxlaması —
     /// batch fərqli mağazalardan ID daşıya bilər, hər birini fine.StoreId ilə tutuşdururuq.</para></summary>

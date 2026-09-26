@@ -88,6 +88,43 @@ public interface IFineRepository
     }
 
     /// <summary>
+    /// Aktorun GÖRDÜYÜ BÜTÜN filiallarda icmal gözləyən cərimələr — «Cərimə İcmalı» və
+    /// «Aylıq İcmal» ekranlarının mənbəyi.
+    ///
+    /// <para>
+    /// <b>Niyə tək-filial sorğusu yetmir (canlı QA, 2026-09-26):</b> hər iki ekran
+    /// <see cref="ListPendingReviewAsync(TenantScope, Guid, CancellationToken)"/>-u
+    /// <c>Guid.Empty</c> filialı ilə çağırırdı — filial seçimi heç vaxt qurulmamışdı. Nəticə:
+    /// kamera iki cərimə yazdı, icmal isə «gözləyən cərimə yoxdur» dedi; cərimə nəşr oluna,
+    /// işçi onu görə, etiraz edə bilmədi. Səhv «məlumat yoxdur» kimi göründüyü üçün aylarla
+    /// gözdən qaçdı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Defolt implementasiya:</b> sayılı filial dəsti (<see cref="StoreScopeCategory.ForStores"/>,
+    /// <see cref="StoreScopeCategory.SingleStore"/>) üçün hər filial ayrıca soruşulur.
+    /// <see cref="StoreScopeCategory.AllStores"/> üçün isə filial siyahısı repozitoriyaya
+    /// məlum deyil — adapter bunu tək sorğu ilə öz implementasiya etməlidir; etməyibsə
+    /// AÇIQ <see cref="NotSupportedException"/> atılır. Boş siyahı qaytarmaq olmazdı: məhz
+    /// həmin «sükutlu boşluq» bu qüsurun özü idi.
+    /// </para>
+    /// </summary>
+    async Task<IReadOnlyList<Fine>> ListPendingReviewInScopeAsync(
+        StoreScope storeScope, CancellationToken cancellationToken = default)
+    {
+        if (storeScope is null) throw new ArgumentNullException(nameof(storeScope));
+        if (storeScope.Category == StoreScopeCategory.AllStores)
+            throw new NotSupportedException(
+                "Bu cərimə adapteri bütün filialların icmalını oxumağı dəstəkləmir.");
+
+        var all = new List<Fine>();
+        foreach (var storeId in storeScope.StoreIds)
+            all.AddRange(await ListPendingReviewAsync(storeScope.Tenant, storeId, cancellationToken)
+                .ConfigureAwait(false));
+        return all;
+    }
+
+    /// <summary>
     /// İşçinin ÖZÜNƏ GÖRÜNƏN cərimələri — kiosk «Cərimələr» kartı və işçi profili üçün.
     /// <para>
     /// <b>NƏŞR OLUNMAMIŞ SƏTİRLƏR QAYTARILMIR</b> (<see cref="Fine.IsVisibleToEmployee"/>,

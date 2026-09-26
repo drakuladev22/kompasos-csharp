@@ -82,6 +82,7 @@
                       Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="İşçi" Binding="{Binding EmployeeName}" Width="2*" />
+                    <DataGridTextColumn Header="Filial" Binding="{Binding StoreName}" Width="*" />
                     <DataGridTextColumn Header="Mənbə" Binding="{Binding SourceAz}" Width="*" />
                                         <DataGridTextColumn Header="Məbləğ" Binding="{Binding AmountText}" Width="110">
                         <DataGridTextColumn.ElementStyle>
@@ -143,7 +144,7 @@
 
             <shared:EmptyState IconKind="CashSync"
                                Title="Aylıq icmalda cərimə yoxdur"
-                               Message="Bu mağaza üçün nəşr gözləyən cərimə yoxdur. Yeni cərimə daxil olduqda burada görünəcək."
+                               Message="Filiallarınızda nəşr gözləyən cərimə yoxdur. Yeni cərimə yazılanda burada görünəcək."
                                Visibility="{Binding Rows.Count, Converter={StaticResource ZeroToVisibility}}" />
         </Grid>
 
