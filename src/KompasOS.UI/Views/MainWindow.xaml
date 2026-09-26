@@ -48,7 +48,6 @@
         <haulix:AppHeader Grid.Row="0"
                           x:Name="AppHeader"
                           LogoSource="{DynamicResource Brand.Logo.Source.Small}"
-                          UnreadCount="0"
                           UserInitials="{Binding ActorInitials}"
                           UserPhoto="{Binding ActorPhoto}"
                           UserName="{Binding ActorDisplayName}"

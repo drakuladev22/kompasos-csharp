@@ -289,6 +289,12 @@ public sealed class Fine : AggregateRoot
         AppealWindowClosesAt = publishedAt.AddHours(AppealWindowHours);
         if (reviewBatchId is Guid batch)
             ReviewBatchId = batch;
+
+        // İşçi cəriməni MƏHZ bu anda görür və etiraz saatı bu andan işləyir — bildiriş
+        // buradan getməlidir (FineIssuedEvent-dən YOX: o an cərimə hələ icmaldadır və
+        // işçiyə demək «təsdiqlənməmiş cəriməni» göstərmək olardı).
+        RecordEvent(new FinePublishedEvent(
+            Id, EmployeeId, TenantId, Amount, AppealWindowHours, AppealWindowClosesAt.Value, publishedAt));
     }
 
     /// <summary>İcmalda «Sil» seçimi — qeyd FİZİKİ SİLİNMİR, <see cref="FineStatus.Reversed"/> olur.
@@ -412,6 +418,16 @@ public sealed record FineIssuedEvent(
     Money Amount,
     Guid TenantId,
     Guid? IssuedBy,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+/// <summary>Cərimə nəşr olundu — işçi onu indi görür, etiraz pəncərəsi açıldı.</summary>
+public sealed record FinePublishedEvent(
+    Guid FineId,
+    Guid EmployeeId,
+    Guid TenantId,
+    Money Amount,
+    int AppealWindowHours,
+    DateTimeOffset AppealWindowClosesAt,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 /// <summary>Cərimə ləğv/azaldıldı — audit və bildiriş üçün.</summary>

@@ -483,6 +483,13 @@ public partial class AppHeader : UserControl
     /// </summary>
     public Func<CancellationToken, Task<IReadOnlyList<object>>>? NotificationSource { get; set; }
 
+    /// <summary>
+    /// Qutu uğurla göstəriləndən SONRA çağırılır — bağlayan tərəf burada şəxsi bildirişləri
+    /// «oxundu» işarələyir və sayğacı sıfırlayır. Əvvəl belə bir yol yox idi: sayğac heç vaxt
+    /// azalmazdı (daha doğrusu, heç vaxt artmırdı — sabit 0 idi).
+    /// </summary>
+    public Func<CancellationToken, Task>? InboxShown { get; set; }
+
     /// <summary>Eyni anda iki yükləmə getməsin (istifadəçi zəngə tez-tez basa bilər).</summary>
     private bool _inboxLoading;
 
@@ -527,6 +534,10 @@ public partial class AppHeader : UserControl
 
             var items = await NotificationSource(CancellationToken.None).ConfigureAwait(true);
             ShowInbox(items);
+
+            // «Oxundu» YALNIZ siyahı həqiqətən göstəriləndən sonra — yükləmə sınsa, istifadəçi
+            // görmədiyi bildirişi oxunmuş saymamalıdır.
+            if (InboxShown is not null) await InboxShown(CancellationToken.None).ConfigureAwait(true);
         }
         catch (System.Exception ex)
         {

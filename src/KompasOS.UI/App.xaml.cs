@@ -1259,6 +1259,24 @@ public partial class App : Application
                 // Domain event dispatcher (in-process)
                 services.AddSingleton<KompasOS.Core.Interfaces.IDomainEventDispatcher, KompasOS.Infrastructure.Database.InProcessDomainEventDispatcher>();
 
+                // «Bildirişlər» — hadisə emalçıları (2026-09-26). Əvvəl HEÇ BİR emalçı qeydiyyatda
+                // deyildi: elan, tapşırıq, qərar və cərimə hadisələri `DOMAIN_EVENT_NO_HANDLER`
+                // kimi itirdi, zəng boş qalırdı. Bir sinif bir neçə hadisəni tutur — hər interfeys
+                // eyni tək nüsxəyə yönəldilir (dispatcher `IEnumerable<IDomainEventHandler<T>>` soruşur).
+                services.AddSingleton<KompasOS.Core.Interfaces.INotificationWriter,
+                    KompasOS.Infrastructure.Database.SupabaseNotificationWriter>();
+                services.AddSingleton<KompasOS.Infrastructure.Notifications.DomainEventNotifications>();
+                AddNotificationHandler<KompasOS.Core.Domain.Announcements.AnnouncementBroadcastEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Tasks.TaskAssignedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Tasks.TaskEvidenceSubmittedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Tasks.TaskEvidenceReviewedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Tasks.TaskDeadlineEscalatedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.AnnualLeave.AnnualLeaveDecidedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Shifts.ShiftSwapDecidedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Employees.TransferDecidedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Fines.FinePublishedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Fines.FineReversedEvent>(services);
+
                 // CSHARP-6: Root Control (sistema_limits)
                 services.AddSingleton<IRootControlService, KompasOS.Infrastructure.Database.SupabaseRootControlService>();
                 // Root Control şirkət seçicisi: `system_limits` per-tenant olduğu üçün ekran
@@ -3527,7 +3545,70 @@ public partial class App : Application
                 .ConfigureAwait(false);
             return rows.Cast<object>().ToList();
         };
+
+        // Açılan qutu = oxunmuş şəxsi bildirişlər. Sayğac dərhal sıfırlanır.
+        header.InboxShown = async ct =>
+        {
+            if (!actor.IsAuthenticated || actor.CurrentScope.IsRoot) return;
+            try
+            {
+                await inbox.MarkPersonalAsReadAsync(actor.CurrentScope, actor.ActorId, ct).ConfigureAwait(true);
+                header.UnreadCount = 0;
+            }
+            catch (Exception ex)
+            {
+                // Oxundu işarəsi yazılmadısa sayğac olduğu kimi qalır — növbəti açılışda yenə cəhd.
+                _logger?.LogWarning(ex, "NOTIFICATION_MARK_READ_FAILED");
+            }
+        };
+
+        // SAYĞAC. Əvvəl XAML-də sabit `0` idi — bildiriş gəlsə də zəngdə heç nə görünmürdü.
+        // Hər dəqiqə bir sorğu: sessiya yoxlaması ilə eyni tempdə (pooler limitinə yük
+        // gətirməsin), girişdə isə dərhal.
+        async Task RefreshBadgeAsync()
+        {
+            try
+            {
+                if (!actor.IsAuthenticated || actor.CurrentScope.IsRoot)
+                {
+                    header.UnreadCount = 0;
+                    return;
+                }
+                var rows = await inbox.ListRecentAsync(actor.CurrentScope, actor.ActorId, NotificationInboxLimit)
+                    .ConfigureAwait(true);
+                header.UnreadCount = rows.Count(r => r.IsUnread && !r.IsBroadcast);
+            }
+            catch (Exception ex)
+            {
+                // Sayğac bəzəkdir — oxunmasa proqram işləməyə davam edir, səbəb jurnaldadır.
+                _logger?.LogDebug(ex, "NOTIFICATION_BADGE_REFRESH_FAILED");
+            }
+        }
+
+        var badgeTimer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background, main.Dispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(NotificationBadgePollSeconds),
+        };
+        badgeTimer.Tick += async (_, _) => await RefreshBadgeAsync().ConfigureAwait(true);
+        badgeTimer.Start();
+        actor.AuthChanged += (_, _) =>
+            main.Dispatcher.InvokeAsync(async () => await RefreshBadgeAsync().ConfigureAwait(true));
     }
+
+    /// <summary>Zəng sayğacının yenilənmə tempi — sessiya yoxlaması ilə eyni (60 s).</summary>
+    private const int NotificationBadgePollSeconds = 60;
+
+    /// <summary>
+    /// Bir emalçı sinfi bir neçə hadisəni tutur; dispatcher isə hər hadisə üçün
+    /// <c>IEnumerable&lt;IDomainEventHandler&lt;T&gt;&gt;</c> soruşur — hər interfeys eyni tək
+    /// nüsxəyə yönəldilir ki, iki nüsxə yaranmasın.
+    /// </summary>
+    private static void AddNotificationHandler<TEvent>(IServiceCollection services)
+        where TEvent : KompasOS.Core.Domain.IDomainEvent =>
+        services.AddSingleton<KompasOS.Infrastructure.Database.IDomainEventHandler<TEvent>>(
+            sp => (KompasOS.Infrastructure.Database.IDomainEventHandler<TEvent>)(object)
+                sp.GetRequiredService<KompasOS.Infrastructure.Notifications.DomainEventNotifications>());
 
     /// <summary>
     /// Başlıqdakı ŞİRKƏT seçicisini vendor tenant reyestrinə bağlayır.
