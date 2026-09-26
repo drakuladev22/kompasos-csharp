@@ -41,14 +41,24 @@ public static class AssignablePositions
     }
 
     /// <summary>
-    /// Açılan siyahıdakı ad. Xüsusi vəzifənin öz adı göstərilir; sistem rolundan fərqlənirsə
-    /// pillə mötərizədə yazılır ki, «Kassir»in hansı səlahiyyət pilləsində olduğu görünsün.
+    /// Açılan siyahıdakı ad.
+    ///
+    /// <para>
+    /// <b>Sistem vəzifəsi</b> — <see cref="RoleDisplayName"/>-dən (işçi cədvəli ilə EYNİ ad).
+    /// Bazadakı <c>name_az</c> sistem sətirlərində kod kimidir: real hesabla sınaqda siyahı
+    /// «HR_Admin» göstərirdi, yanındakı cədvəl isə «HR Admini» — eyni vəzifə iki adla.
+    /// </para>
+    /// <para>
+    /// <b>Xüsusi vəzifə</b> — öz adı; sistem rolundan fərqlənirsə pillə mötərizədə yazılır ki,
+    /// «Kassir»in hansı səlahiyyət pilləsində olduğu görünsün.
+    /// </para>
     /// </summary>
     public static string Label(Position p)
     {
         ArgumentNullException.ThrowIfNull(p);
         var tier = RoleDisplayName.For(p.EffectiveSystemRole);
-        return p.IsSystem || string.Equals(p.NameAz, tier, StringComparison.CurrentCultureIgnoreCase)
+        if (p.IsSystem) return tier;
+        return string.Equals(p.NameAz, tier, StringComparison.CurrentCultureIgnoreCase)
             ? p.NameAz
             : $"{p.NameAz} ({tier})";
     }

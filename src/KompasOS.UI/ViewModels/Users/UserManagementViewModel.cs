@@ -97,7 +97,20 @@ public partial class UserManagementViewModel : ObservableObject
         _log = log;
     }
 
-    public async Task LoadAsync()
+    public Task LoadAsync() => ReloadAsync(resultMessage: null);
+
+    /// <summary>
+    /// Siyahını yenidən oxuyur. <paramref name="resultMessage"/> verilibsə status sətrində
+    /// SAXLANILIR — sayğac mətninin ÖNÜNDƏ.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (2026-09-26 real hesabla sınaqda görüldü):</b> əməliyyatlar nəticəni
+    /// («Vəzifə dəyişdirildi», «Deaktiv edildi» …) yazıb DƏRHAL siyahını yeniləyirdi, yeniləmə
+    /// isə status sətrini «N aktiv işçi» ilə ƏVƏZ edirdi. Uğurlu əməliyyat ekranda heç bir iz
+    /// buraxmırdı — «Şəxsi kabinet»dəki fasilə qüsuru ilə eyni sinif.
+    /// </para>
+    /// </summary>
+    private async Task ReloadAsync(string? resultMessage)
     {
         var load = _loads.Begin();
         try
@@ -122,7 +135,8 @@ public partial class UserManagementViewModel : ObservableObject
                     continue;
                 Employees.Add(new EmployeeRow(s));
             }
-            StatusMessage = $"{Employees.Count} aktiv işçi.";
+            var summary = $"{Employees.Count} aktiv işçi.";
+            StatusMessage = resultMessage is null ? summary : resultMessage + " " + summary;
         }
         catch (Exception ex)
         {
@@ -213,8 +227,7 @@ public partial class UserManagementViewModel : ObservableObject
             IsBusy = true;
             var actor = SynthActor();
             await _users.DeactivateAsync(ScopeTenantId, actor, row.Id, reason);
-            StatusMessage = $"Deaktiv edildi: {row.FullName}.";
-            await LoadAsync();
+            await ReloadAsync($"Deaktiv edildi: {row.FullName}.");
         }
         catch (Exception ex) { Warn(ex, "Deaktivasiya uğursuz oldu"); }
         finally { IsBusy = false; }
@@ -236,8 +249,7 @@ public partial class UserManagementViewModel : ObservableObject
             IsBusy = true;
             var actor = SynthActor();
             await _users.ReactivateAsync(ScopeTenantId, actor, row.Id, reason);
-            StatusMessage = $"Bərpa edildi: {row.FullName}.";
-            await LoadAsync();
+            await ReloadAsync($"Bərpa edildi: {row.FullName}.");
         }
         catch (Exception ex) { Warn(ex, "Bərpa uğursuz oldu"); }
         finally { IsBusy = false; }
@@ -305,8 +317,8 @@ public partial class UserManagementViewModel : ObservableObject
             IsBusy = true;
             var actor = SynthActor();
             await _users.ChangePositionAsync(ScopeTenantId, actor, row.Id, newPosition);
-            StatusMessage = $"Vəzifə dəyişdirildi: {row.FullName} → {newPosition.NameAz}.";
-            await LoadAsync();
+            await ReloadAsync(
+                $"Vəzifə dəyişdirildi: {row.FullName} → {Services.Employees.AssignablePositions.Label(newPosition)}.");
         }
         catch (Exception ex) { Warn(ex, "Vəzifə dəyişikliyi uğursuz oldu"); }
         finally { IsBusy = false; }
@@ -323,8 +335,7 @@ public partial class UserManagementViewModel : ObservableObject
                 _users, _hasher, _positions, _directory, ScopeTenantId, actor);
             if (created is null) return;
 
-            StatusMessage = $"Yaradıldı: {created.FullName} (PIN yalnız bir dəfə göstərildi).";
-            await LoadAsync();
+            await ReloadAsync($"Yaradıldı: {created.FullName} (PIN yalnız bir dəfə göstərildi).");
         }
         catch (Exception ex) { Warn(ex, "Yeni işçi yaradıla bilmədi"); }
         finally { IsBusy = false; }

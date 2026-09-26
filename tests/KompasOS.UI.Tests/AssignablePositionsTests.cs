@@ -74,6 +74,20 @@ public class AssignablePositionsTests
         Assert.DoesNotContain(offered, p => p.Id == retired.Id);
     }
 
+    /// <summary>
+    /// Sistem vəzifəsi bazadakı xam adla («HR_Admin») DEYİL, işçi cədvəli ilə eyni adla
+    /// göstərilir — real hesabla sınaqda (2026-09-26) siyahı «HR_Admin», yanındakı cədvəl
+    /// isə «HR Admini» yazırdı.
+    /// </summary>
+    [Fact]
+    public void A_system_position_uses_the_shared_role_name()
+    {
+        var hrRow = new Position(
+            Guid.NewGuid(), "HR_ADMIN", "HR_Admin", SystemRole.HrAdmin, isSystem: true);
+
+        Assert.Equal(RoleDisplayName.For(SystemRole.HrAdmin), AssignablePositions.Label(hrRow));
+    }
+
     /// <summary>Şirkətin xüsusi vəzifəsi də təklif olunur, adında pilləsi görünür.</summary>
     [Fact]
     public void A_custom_position_is_offered_with_its_tier_in_the_label()
