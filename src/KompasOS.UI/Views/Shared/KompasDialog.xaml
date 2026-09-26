@@ -1,16 +1,18 @@
 ﻿<Window x:Class="KompasOS.UI.Views.Shared.KompasDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctl="clr-namespace:KompasOS.UI.Controls"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         WindowStartupLocation="CenterOwner"
         SizeToContent="WidthAndHeight"
         WindowStyle="None"
+        ctl:RoundedDialogWindow.Enable="True"
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
-        Background="{DynamicResource Bg.Content}"
+        Background="{DynamicResource Bg.Elevated}"
         Foreground="{DynamicResource Text.Primary}">
     <!--
       GlassPanel QƏSDƏN İSTİFADƏ OLUNMUR. Şüşə effekti ARXASINDAKI pikselləri götürür;
@@ -29,21 +31,23 @@
       nəticə simmetrik olmayan qara çərçivə idi. Üstəlik `Shadow.Xl` kölgəsinə yer
       qalmırdı və kölgə kəsilirdi, bu da asimmetriyanı artırırdı.
 
-      İndi: scrim YOXDUR, pəncərə məzmuna görə ÖLÇÜLÜR (`SizeToContent="WidthAndHeight"`)
-      və kartın ətrafında HƏR TƏRƏFDƏN bərabər 28px şəffaf boşluq var — kölgə həmin
-      boşluqda tam açılır.
+      İndi: scrim YOXDUR, pəncərə məzmuna görə ÖLÇÜLÜR (`SizeToContent="WidthAndHeight"`).
+
+      2026-09-26 — «bərabər 28px şəffaf boşluq» da götürüldü: pəncərə opaq olduğu üçün
+      həmin boşluq şəffaf DEYİLDİ, kartın ətrafında tünd düzbucaqlı kimi görünürdü
+      (sahibin şikayəti: «qırağındakı qara background box-ları yığışdır»). İndi kart
+      pəncərəni TAM doldurur, fonu pəncərənin öz fonudur (`Bg.Elevated`), küncləri və 1px
+      haşiyəni DWM çəkir (`RoundedDialogWindow`) — kartın öz radiusu/haşiyəsi olsaydı, iki
+      radius üst-üstə düşmədiyi üçün küncdə yenə fon zolağı qalardı.
 
       Qeyd: həqiqi qaraltma (bütün pəncərəni örtən scrim) dialoqun öz pəncərəsindən
       mümkün deyil — o, SAHİB pəncərədə overlay tələb edir. Mövcud 20px zolaq həmin
       işi görmürdü, yalnız görünüşü pozurdu.
     -->
-    <Grid Margin="28">
+    <Grid>
         <Border HorizontalAlignment="Center" VerticalAlignment="Center"
                 MaxWidth="520" MinWidth="400"
                 Background="{DynamicResource Bg.Elevated}"
-                BorderBrush="{DynamicResource Border.Card}"
-                BorderThickness="1"
-                CornerRadius="{DynamicResource Radius.Modal}"
                >
             <Grid Margin="24">
                 <Grid.RowDefinitions>

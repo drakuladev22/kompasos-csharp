@@ -1,34 +1,36 @@
 ﻿<Window x:Class="KompasOS.UI.Views.Shared.DateInputWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
+        xmlns:ctl="clr-namespace:KompasOS.UI.Controls"
         WindowStartupLocation="CenterOwner"
         SizeToContent="WidthAndHeight"
         WindowStyle="None"
+        ctl:RoundedDialogWindow.Enable="True"
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
-        Background="{DynamicResource Bg.Content}"
+        Background="{DynamicResource Glass.Bg}"
         Foreground="{DynamicResource Text.Primary}">
     <!--
-      `DateRangeInputWindow` ilə EYNİ Liquid Glass naxışı: GlassPanel WRAPPER deyil,
-      QARDAŞ fon qatıdır — əks halda onun Body ContentPresenter-i iç-içə NameScope
-      yaradır və `x:Name`-li uşaqlar code-behind-dan görünmür.
+      Kartın fonu PƏNCƏRƏNİN ÖZÜDÜR (`Glass.Bg`), küncləri DWM yuvarlaqlaşdırır
+      (`RoundedDialogWindow`). Əvvəl burada ayrıca GlassPanel fon qatı vardı: onun 20px
+      radiusu düzbucaqlı opaq pəncərənin içində qalırdı və dörd küncdə tünd fon kvadratı
+      görünürdü (sahibin şikayəti, 2026-09-26). Ayrı fon qatı olmadığı üçün `x:Name`-li
+      uşaqlar da birbaşa Window NameScope-undadır.
     -->
     <Grid>
     <!-- 2026-09-21: bu pencere QESDEN opaqdir. `AllowsTransparency="True"` WPF-de
          ClearType-i TAMAMILE sondurur (subpiksel yerine boz antialias) ve metn
          «yayilmis» gorunur — istifadecinin «hersey piksel pikseldir, net olmalidir»
          qeydinin olculmus sebebi mehz bu idi (14 pencereden 14-u seffaf idi).
-         Eveze: native cercive + DWM kolgesi/yuvarlaq kunc. Kenara klikleyib baglamaq
+         Eveze: DWM yuvarlaq kunc (RoundedDialogWindow). Kenara klikleyib baglamaq
          ARADAN QALXDI — pencere artiq kart olcusundedir, «kenar» yoxdur; Esc ve
          «Legv et» qalir (modal dialoqda tesadufi klikle data itkisi de azalir). -->
         <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
               MaxWidth="440" MinWidth="380"
              >
-            <glass:GlassPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="0" />
             <StackPanel Margin="24">
                 <TextBlock x:Name="TitleText"
                            FontSize="{DynamicResource Font.Size.StateTitle}" FontWeight="SemiBold"

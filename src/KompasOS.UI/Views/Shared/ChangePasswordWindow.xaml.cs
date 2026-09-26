@@ -20,8 +20,8 @@ namespace KompasOS.UI.Views.Shared;
 /// göstərib dayanırdı.
 /// </para>
 /// <para>
-/// Dizayn: <c>ReasonInputWindow</c> ilə eyni Liquid Glass modal naxışı —
-/// GlassPanel qardaş fon qatı, adlandırılmış uşaqlar Window NameScope-unda.
+/// Dizayn: <c>ReasonInputWindow</c> ilə eyni naxış — kartın fonu pəncərənin özüdür,
+/// küncləri DWM yuvarlaqlaşdırır (<c>RoundedDialogWindow</c>).
 /// </para>
 /// </summary>
 public partial class ChangePasswordWindow : Window

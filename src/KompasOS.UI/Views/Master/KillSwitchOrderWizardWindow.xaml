@@ -5,6 +5,7 @@
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
         WindowStyle="None"
+        ctl:RoundedDialogWindow.Enable="True"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
         ctl:InAppDialogChrome.Enable="True"

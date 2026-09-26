@@ -14,8 +14,9 @@
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
         ctl:InAppDialogChrome.Enable="True"
+        ctl:RoundedDialogWindow.Enable="True"
         Title="1C server konfiqurasiya"
-        Background="{DynamicResource Bg.Content}"
+        Background="{DynamicResource Glass.Bg}"
         Foreground="{DynamicResource Text.Primary}">
         <!--
           2026-09-21 — NATİV WINDOWS ÇƏRÇİVƏSİ GÖTÜRÜLDÜ.
@@ -25,14 +26,15 @@
           o, WPF-də ClearType-ı söndürür və mətni yayğınlaşdırır.
         -->
     <!--
-        Faza 9 (Group D) — GlassModal-tərzi glass panel. Group B pattern-i:
-        Window chrome + daxildə Border Glass.Modal stilində, sonra üstündə StackPanel.
-        GlassModal UserControl-un öz scrim-i Window modality ilə ikiqat scrim yaradardı.
+        2026-09-26 — KARTIN ƏTRAFINDAKI TÜND ÇƏRÇİVƏ GÖTÜRÜLDÜ.
+        Burada `Grid Margin="16"` + kölgəli `Glass.Modal` Border vardı. Pəncərə opaq olduğu
+        üçün həmin 16px «şəffaf» boşluq şəffaf DEYİLDİ — kartın ətrafında tünd düzbucaqlı
+        kimi görünürdü, kölgə isə pəncərə kənarında kəsilirdi (sahibin şikayəti: «alert
+        box-ların qırağındakı qara background box-ları yığışdır»). İndi kartın fonu
+        pəncərənin ÖZÜDÜR (`Glass.Bg`), küncləri və 1px haşiyəni DWM çəkir
+        (`RoundedDialogWindow`).
     -->
-    <Grid Margin="16" Background="Transparent">
-        <Border Effect="{DynamicResource Shadow.Xl}">
-            <Border Style="{DynamicResource Glass.Modal}" />
-        </Border>
+    <Grid>
     <StackPanel Margin="{StaticResource Padding.Lg}">
         <TextBlock x:Name="HeaderText" Style="{StaticResource Text.CardTitle}"
                    Foreground="{DynamicResource Text.Primary}"

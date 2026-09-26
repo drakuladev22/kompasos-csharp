@@ -14,8 +14,9 @@
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
         ctl:InAppDialogChrome.Enable="True"
+        ctl:RoundedDialogWindow.Enable="True"
         Title="Webhook qeydiyyat"
-        Background="{DynamicResource Bg.Content}"
+        Background="{DynamicResource Glass.Bg}"
         Foreground="{DynamicResource Text.Primary}">
         <!--
           2026-09-21 — NATİV WINDOWS ÇƏRÇİVƏSİ GÖTÜRÜLDÜ.
@@ -24,11 +25,16 @@
           davranışdadır (`InAppDialogChrome`), `AllowsTransparency` isə TƏYİN EDİLMİR —
           o, WPF-də ClearType-ı söndürür və mətni yayğınlaşdırır.
         -->
-    <!-- Faza 9 (Group D) — Glass modal Border wrap (Group B pattern; qoşa scrim-dən qaç). -->
-    <Grid Margin="16" Background="Transparent">
-        <Border Effect="{DynamicResource Shadow.Xl}">
-            <Border Style="{DynamicResource Glass.Modal}" />
-        </Border>
+    <!--
+        2026-09-26 — KARTIN ƏTRAFINDAKI TÜND ÇƏRÇİVƏ GÖTÜRÜLDÜ.
+        Burada `Grid Margin="16"` + kölgəli `Glass.Modal` Border vardı. Pəncərə opaq olduğu
+        üçün həmin 16px «şəffaf» boşluq şəffaf DEYİLDİ — kartın ətrafında tünd düzbucaqlı
+        kimi görünürdü, kölgə isə pəncərə kənarında kəsilirdi (sahibin şikayəti: «alert
+        box-ların qırağındakı qara background box-ları yığışdır»). İndi kartın fonu
+        pəncərənin ÖZÜDÜR (`Glass.Bg`), küncləri və 1px haşiyəni DWM çəkir
+        (`RoundedDialogWindow`).
+    -->
+    <Grid>
     <StackPanel Margin="{StaticResource Padding.Lg}">
         <TextBlock x:Name="HeaderText" Style="{StaticResource Text.CardTitle}"
                    Foreground="{DynamicResource Text.Primary}"

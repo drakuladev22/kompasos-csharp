@@ -151,6 +151,83 @@ public class EveryDialogIsAnInAppPopupTests
     }
 
     /// <summary>
+    /// DİALOQ «QUTUDAN-QUTUYA»DIR: pəncərənin özü kartdır, ətrafında heç nə daşmır.
+    ///
+    /// <para>
+    /// <b>Qüsur (sahibin şikayəti, 2026-09-26):</b> «alert box-ların qırağındakı qara
+    /// background box-ları yığışdır; bəzilərində kvadrat qalıb — oval-dırsa qıraqlar oval».
+    /// Dialoq pəncərəsi opaqdır (yuxarıdakı şəffaflıq qadağası), ona görə kartın ətrafındakı
+    /// hər «şəffaf» boşluq əslində tünd düzbucaqlı kimi görünürdü, kartın öz radiusu isə
+    /// düzbucaqlı pəncərənin küncündə tünd kvadrat qoyurdu. Düzəliş bir-bir edilmişdi və
+    /// hər dəfə bir neçə dialoq qalmışdı — qayda burada BİR yerdə yoxlanılır.
+    /// </para>
+    ///
+    /// <para>
+    /// Yoxlanan: (1) künc yuvarlaqlığını pəncərənin özü daşıyır
+    /// (<c>RoundedDialogWindow.Enable</c>); (2) kök elementin <c>Margin</c>-i yoxdur;
+    /// (3) kök və onun ilk uşağı öz <c>CornerRadius</c>/<c>Effect</c>-ini daşımır;
+    /// (4) ayrıca kart fon qatı (<c>GlassPanel</c>, <c>Glass.Modal</c>) yoxdur — kartın fonu
+    /// pəncərənin fonudur. Tam ekranı örtən kilid pəncərələri (<c>Maximized</c>) kənardadır:
+    /// orada kart ekranın ortasındakı elementdir, pəncərə deyil.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Every_dialog_is_box_to_box_with_nothing_around_the_card()
+    {
+        var offenders = new List<string>();
+        var checkedCount = 0;
+
+        foreach (var xaml in Directory.EnumerateFiles(ViewsRoot(), "*.xaml", SearchOption.AllDirectories))
+        {
+            var name = Path.GetFileName(xaml);
+            if (TopLevelWindows.Contains(name)) continue;
+
+            var text = StripComments(File.ReadAllText(xaml, Encoding.UTF8));
+            if (!IsWindow(text) || !text.Contains("WindowStyle=\"None\"", StringComparison.Ordinal)) continue;
+            if (text.Contains("WindowState=\"Maximized\"", StringComparison.Ordinal)) continue;
+
+            checkedCount++;
+            if (!text.Contains("RoundedDialogWindow.Enable=\"True\"", StringComparison.Ordinal))
+                offenders.Add($"{name} — `RoundedDialogWindow.Enable` yoxdur (pəncərə düzbucaqlı qalır).");
+
+            if (text.Contains("Glass.Modal}", StringComparison.Ordinal))
+                offenders.Add($"{name} — ayrıca kart fon qatı `Glass.Modal` (fon pəncərənin özü olmalıdır).");
+
+            var root = System.Xml.Linq.XDocument.Parse(text).Root!;
+            var content = ContentChildren(root).FirstOrDefault();
+            if (content is null) continue;
+
+            if (content.Attribute("Margin") is not null)
+                offenders.Add($"{name} — kök `{content.Name.LocalName}` elementində Margin var (kartın ətrafında tünd zolaq).");
+
+            // Kart fonu qatı = MƏZMUNSUZ GlassPanel (kartın arxasına qoyulan boş qardaş qat).
+            // Məzmunlu GlassPanel isə bölmə kartıdır (məs. lisenziya panelindəki tab qrupu) —
+            // pəncərə fonu deyil, qadağan deyil.
+            var cardLevel = new[] { content }.Concat(ContentChildren(content).Take(1)).ToList();
+            foreach (var el in cardLevel.Concat(cardLevel.SelectMany(ContentChildren)))
+                if (el.Name.LocalName == "GlassPanel" && !ContentChildren(el).Any())
+                    offenders.Add($"{name} — kart fonu ayrıca `GlassPanel` qatıdır (fon pəncərənin özü olmalıdır).");
+
+            foreach (var el in cardLevel)
+            {
+                if (el.Attribute("CornerRadius") is not null)
+                    offenders.Add($"{name} — `{el.Name.LocalName}` öz CornerRadius-unu daşıyır (küncdə fon kvadratı).");
+                if (el.Attribute("Effect") is not null)
+                    offenders.Add($"{name} — `{el.Name.LocalName}` kölgəsi pəncərə kənarında kəsilir.");
+            }
+        }
+
+        Assert.True(offenders.Count == 0,
+            "Dialoq kartın ətrafında pəncərə fonu göstərir:" + Environment.NewLine
+            + string.Join(Environment.NewLine, offenders));
+        Assert.True(checkedCount >= 15, $"Yalnız {checkedCount} dialoq tapıldı — axtarış sınmış ola bilər.");
+    }
+
+    /// <summary>Xassə elementləri (<c>Window.Resources</c>, <c>Grid.RowDefinitions</c>) məzmun deyil.</summary>
+    private static IEnumerable<System.Xml.Linq.XElement> ContentChildren(System.Xml.Linq.XElement parent) =>
+        parent.Elements().Where(e => !e.Name.LocalName.Contains('.', StringComparison.Ordinal));
+
+    /// <summary>
     /// XML şərhlərini atır. Skan qaydanı KODDA axtarmalıdır; qaydanın İZAHI şərhdədir və
     /// orada eyni sətirlər hərfi keçir.
     /// </summary>

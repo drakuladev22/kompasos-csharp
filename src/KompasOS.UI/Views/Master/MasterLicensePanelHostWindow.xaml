@@ -8,6 +8,7 @@
         xmlns:glass="clr-namespace:KompasOS.UI.Controls.LiquidGlass"
         mc:Ignorable="d"
         WindowStyle="None"
+        ctl:RoundedDialogWindow.Enable="True"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
         ctl:InAppDialogChrome.Enable="True"
