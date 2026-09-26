@@ -143,7 +143,7 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         {
             // Normalda bura çatılmır (route policy qapını bağlayır) — səlahiyyəti sonradan
             // geri alınmış açıq sessiya üçün fail-closed davranış.
-            StatusMessage = "«can_manage_positions» səlahiyyəti yoxdur.";
+            StatusMessage = "«Rol/vəzifə yarat» səlahiyyəti yoxdur.";
             return;
         }
 
@@ -169,6 +169,9 @@ public sealed partial class StoreManagementViewModel : ObservableObject
     /// Qurşaq siyahısı BİR dəfə yüklənir — 1000+ sətirlik sistem kataloqudur və hər
     /// yeniləmədə təkrar oxunması mənasız yükdür.
     /// </summary>
+    /// <summary>Cədvəlin öz DEFAULT-u (<c>stores.timezone</c>) — Root parametri deyil, sxemin güzgüsü.</summary>
+    private const string DefaultTimezone = "Asia/Baku";
+
     private async Task LoadTimezonesAsync()
     {
         if (Timezones.Count > 0) return;
@@ -234,8 +237,12 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         FormName = string.Empty;
         FormBrand = string.Empty;
         FormAddress = string.Empty;
-        // Defolt qurşaq cədvəlin öz DEFAULT-u ilə eynidir; siyahıda yoxdursa boş qalır.
-        FormTimezone = Timezones.Contains("Asia/Baku") ? "Asia/Baku" : Timezones.FirstOrDefault();
+        // Defolt qurşaq cədvəlin öz DEFAULT-u ilə eynidir (Asia/Baku). Siyahı hələ
+        // yüklənməyibsə də BOŞ qoyulmur: əvvəl bu halda sahə boş gəlirdi və saxlama
+        // «Saat qurşağı boş ola bilməz» ilə rədd olunurdu (canlı QA, 2026-09-26).
+        FormTimezone = Timezones.Count == 0 || Timezones.Contains(DefaultTimezone)
+            ? DefaultTimezone
+            : Timezones[0];
         // Yeni filialda BOŞ qalır: uydurma defolt («2 nəfər») yanlış xəbərdarlıq mənbəyi
         // olardı və istifadəçi onu heç vaxt nəzərdən keçirməzdi.
         FormRequiredStaff = string.Empty;
@@ -337,13 +344,14 @@ public sealed partial class StoreManagementViewModel : ObservableObject
         await RunAsync(async () =>
         {
             Guid targetId;
+            string done;
             if (_editingStoreId is Guid id)
             {
                 await _stores.UpdateAsync(
                     _actor.CurrentScope, _actor.ActorId, id,
                     FormName, FormBrand, FormAddress, FormTimezone ?? string.Empty);
                 targetId = id;
-                StatusMessage = "Filial yeniləndi.";
+                done = "Filial yeniləndi.";
             }
             else
             {
@@ -351,19 +359,36 @@ public sealed partial class StoreManagementViewModel : ObservableObject
                     _actor.CurrentScope, _actor.ActorId,
                     FormCode, FormName, FormBrand, FormAddress, FormTimezone ?? string.Empty);
                 targetId = created.Id;
-                StatusMessage = $"«{created.Name}» yaradıldı.";
+                done = $"«{created.Name}» yaradıldı.";
             }
+
+            // Filial ARTIQ yazılıb — forma bağlanır və cədvəl yenilənir, işçi sayı addımı
+            // uğursuz olsa belə. Əvvəl həmin addım sınanda forma açıq qalır, yeni filial isə
+            // cədvəldə görünmürdü — istifadəçi «yaradılmadı» sanıb təkrar basırdı (canlı QA).
+            IsEditorOpen = false;
+            _editingStoreId = null;
 
             // Boş qoyulubsa TOXUNULMUR: sahəni təmizləmək «tələbi sil» demək deyil —
             // belə şərh edilsəydi, adı düzəltmək üçün açılan forma işçi sayını sükutla
             // silərdi. Sıfırlamaq üçün açıq şəkildə «0» yazılır.
+            string? staffNote = null;
             if (requiredStaff is int count)
-                await _stores.SetRequiredStaffAsync(
-                    _actor.CurrentScope, _actor.ActorId, targetId, count);
+            {
+                try
+                {
+                    await _stores.SetRequiredStaffAsync(
+                        _actor.CurrentScope, _actor.ActorId, targetId, count);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _log.LogWarning(ex, "STORE_REQUIRED_STAFF_SAVE_FAILED store={Store}", targetId);
+                    staffNote = " İşçi sayı yazılmadı: " + UserFacingError.Describe(ex);
+                }
+            }
 
-            IsEditorOpen = false;
-            _editingStoreId = null;
             await ReloadAsync();
+            // Nəticə yenidən yükləmədən SONRA — ReloadAsync status sətrini təmizləyir.
+            StatusMessage = done + staffNote;
         });
     }
 
@@ -409,6 +434,11 @@ public sealed partial class StoreManagementViewModel : ObservableObject
     /// <see cref="InvalidOperationException"/> və <see cref="ArgumentException"/> mətnləri
     /// OLDUĞU KİMİ göstərilir — onlar istifadəçi üçün Azərbaycan dilində yazılmış izahlardır.
     /// </summary>
+    internal static string WithoutParameterName(ArgumentException ex) =>
+        ex.ParamName is null
+            ? ex.Message
+            : ex.Message.Replace($" (Parameter '{ex.ParamName}')", string.Empty, StringComparison.Ordinal);
+
     private async Task RunAsync(Func<Task> action)
     {
         try
@@ -417,7 +447,9 @@ public sealed partial class StoreManagementViewModel : ObservableObject
             await action();
         }
         catch (UnauthorizedAccessException ex) { StatusMessage = ex.Message; }
-        catch (ArgumentException ex) { StatusMessage = ex.Message; }
+        // `ArgumentException.Message` .NET-in «(Parameter 'timezone')» əlavəsini daşıyır —
+        // istifadəçi mətnində texniki parametr adı görünməməlidir.
+        catch (ArgumentException ex) { StatusMessage = WithoutParameterName(ex); }
         catch (InvalidOperationException ex) { StatusMessage = ex.Message; }
         catch (Exception ex)
         {

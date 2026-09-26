@@ -126,8 +126,11 @@
                         <TextBlock Text="Saat qurşağı"
                                    Style="{StaticResource Text.Caption}"
                                    Foreground="{DynamicResource Text.Secondary}" />
+                        <!-- `Text`, `SelectedItem` DEYİL: redaktə olunan ComboBox-da SelectedItem
+                             dəyər siyahıda tapılana qədər BOŞ görünür (siyahı gec yüklənirsə
+                             defolt Asia/Baku itirdi — canlı QA, 2026-09-26). -->
                         <ComboBox ItemsSource="{Binding Timezones}"
-                                  SelectedItem="{Binding FormTimezone}"
+                                  Text="{Binding FormTimezone, UpdateSourceTrigger=PropertyChanged}"
                                   IsEditable="True"
                                   IsTextSearchEnabled="True"
                                   Margin="0,4,0,0"

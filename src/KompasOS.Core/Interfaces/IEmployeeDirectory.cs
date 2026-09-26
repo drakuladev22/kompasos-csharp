@@ -67,6 +67,21 @@ public interface IEmployeeDirectory
             $"{GetType().Name} `IEmployeeDirectory.ListActiveByStoreAsync` portunu implement etmir — " +
             "filialın işçiləri oxuna bilmir. Boş siyahı QAYTARILMIR: o, «filiala menecer təyin " +
             "edilməyib» kimi oxunardı və istifadəçi olmayan nasazlığı düzəltməyə çalışardı.");
+
+    /// <summary>
+    /// DEAKTİV (anonimləşdirilməmiş) işçilər — «İstifadəçi İdarəetməsi»ndə «Bərpa» üçün.
+    /// <para>
+    /// <b>Niyə (canlı QA, 2026-09-26):</b> ekran yalnız aktiv işçiləri göstərirdi, «Bərpa»
+    /// düyməsi isə hər sətirdə var idi — yəni deaktiv edilmiş işçini geri qaytarmağın yolu
+    /// ümumiyyətlə yox idi. Anonimləşdirilmiş keçmiş işçi siyahıya düşmür: onun şəxsi
+    /// məlumatı silinib, bərpa ediləcək hesab qalmayıb.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<EmployeeSummary>> ListInactiveAsync(
+        TenantScope tenantScope, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} `IEmployeeDirectory.ListInactiveAsync` portunu implement etmir — " +
+            "deaktiv işçilər oxuna bilmir.");
 }
 
 /// <summary>

@@ -41,7 +41,17 @@ public partial class CameraOperatorStoresViewModel : ObservableObject
     private readonly CameraOperatorAssignmentUseCase _useCase;
     private readonly IEmployeeRepository _employees;
     private readonly IEmployeeDirectory _directory;
-    private readonly StoreManagementUseCase _stores;
+    /// <summary>
+    /// Filial siyahısı OXU portundan gəlir, <c>StoreManagementUseCase</c>-dən YOX.
+    /// <para>
+    /// O use case filial REYESTRİNİ idarə etmək üçündür və <c>can_manage_positions</c> tələb
+    /// edir; bu ekran isə <c>can_manage_employees</c> ilə açılır. Nəticə: HR ekranı görürdü,
+    /// açanda isə «Siyahı oxunmadı — … «can_manage_positions» səlahiyyəti tələb olunur»
+    /// alırdı (canlı QA, 2026-09-26). Filial adlarını oxumaq reyestri idarə etmək deyil;
+    /// təyinatın özünü <c>CameraOperatorAssignmentUseCase</c> öz qapısı ilə yoxlayır.
+    /// </para>
+    /// </summary>
+    private readonly IStoreRepository _stores;
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<CameraOperatorStoresViewModel> _log;
 
@@ -55,7 +65,7 @@ public partial class CameraOperatorStoresViewModel : ObservableObject
         CameraOperatorAssignmentUseCase useCase,
         IEmployeeRepository employees,
         IEmployeeDirectory directory,
-        StoreManagementUseCase stores,
+        IStoreRepository stores,
         ICurrentActorContext actor,
         ILogger<CameraOperatorStoresViewModel> log)
     {
@@ -97,7 +107,7 @@ public partial class CameraOperatorStoresViewModel : ObservableObject
             var scope = _actor.ActingScope;
 
             var storeRows = await _stores
-                .ListAsync(scope, _actor.ActorId, includeInactive: false).ConfigureAwait(true);
+                .ListAsync(scope, includeInactive: false).ConfigureAwait(true);
 
             Stores.Clear();
             foreach (var s in storeRows) Stores.Add(new StoreCheck(s.Id, s.Name));
@@ -170,7 +180,7 @@ public partial class CameraOperatorStoresViewModel : ObservableObject
                 CameraAssignmentOutcome.Ok =>
                     $"«{Selected.FullName}» {chosen.Length} filiala baxır.",
                 CameraAssignmentOutcome.PermissionDenied =>
-                    "İcazə yoxdur: `can_manage_employees` tələb olunur.",
+                    "İcazə yoxdur: «İşçiləri idarə et» tələb olunur.",
                 CameraAssignmentOutcome.NotCameraOperator =>
                     "Seçilmiş işçi kamera nəzarətçisi deyil — filial təyinatı yalnız o rol üçündür.",
                 CameraAssignmentOutcome.NotFound =>

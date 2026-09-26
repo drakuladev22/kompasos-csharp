@@ -279,6 +279,78 @@ public sealed class SupabaseEmployeeDirectory : TenantScopedRepositoryBase, IEmp
         return list;
     }
 
+    /// <summary>
+    /// Deaktiv işçilər — forması testlə kilidlənir. Sütun ifadələri <see cref="PositionSchemaResolver"/>-in
+    /// kəşf etdiyi SABİT siyahıdandır, dəyərlər (kirayəçi) parametrdir. <c>LIMIT 200</c> —
+    /// ekran siyahısının sığdırma həddi (aktiv siyahı ilə eyni, CLAUDE.md §5).
+    /// </summary>
+    internal static string BuildListInactiveSql(string roleExpr, string positionNameExpr) => $@"
+        SELECT e.id,
+               COALESCE(NULLIF(TRIM(COALESCE(e.first_name, '') || ' ' || COALESCE(e.last_name, '')), ''), e.id::text),
+               {roleExpr},
+               {positionNameExpr},
+               e.store_id,
+               COALESCE(p.priority, 4)           AS role_priority,
+               COALESCE(p.is_camera_type, FALSE) AS role_is_camera,
+               COALESCE(p.is_store_tier, FALSE)  AS role_is_store_tier
+          FROM kompasos.employees e
+          LEFT JOIN kompasos.positions p ON p.id = e.position_id
+         WHERE e.tenant_id = @tenantId
+           AND e.is_active = FALSE
+           AND e.data_anonymized_at IS NULL
+         ORDER BY e.last_name, e.first_name
+         LIMIT 200";
+
+    public async Task<IReadOnlyList<EmployeeSummary>> ListInactiveAsync(
+        TenantScope tenantScope, CancellationToken cancellationToken = default)
+    {
+        AssertTenantScope(tenantScope);
+        if (tenantScope.IsRoot)
+            throw new InvalidOperationException(
+                "Root (cross-tenant) scope ilə deaktiv işçilər oxuna bilməz — əvvəlcə şirkət seçilməlidir.");
+
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException(
+                "Postgres bağlantısı konfiqurasiya olunmayıb — deaktiv işçilər oxuna bilmədi.");
+        await using var session = await src.OpenScopedAsync(tenantScope, cancellationToken).ConfigureAwait(false);
+
+        var schema = await PositionSchemaResolver
+            .GetSchemaAsync(session.Connection, cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            BuildListInactiveSql(schema.RoleColumnExpr, schema.PositionNameExpr), session.Connection);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantScope.TenantId;
+
+        var list = new List<EmployeeSummary>();
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var id = r.GetGuid(0);
+            var rawRole = r.IsDBNull(2) ? null : r.GetString(2);
+            SystemRole role;
+            try
+            {
+                role = SupabasePositionRepository.ResolveRole(
+                    rawRole ?? string.Empty,
+                    r.IsDBNull(5) ? (short)4 : r.GetInt16(5),
+                    !r.IsDBNull(6) && r.GetBoolean(6),
+                    !r.IsDBNull(7) && r.GetBoolean(7));
+            }
+            catch (NotSupportedException ex)
+            {
+                // Aktiv siyahı ilə eyni: rolu tanınmayan sətir səhv rolla göstərilmir.
+                _log.LogCritical(ex, "UNKNOWN_ROLE '{Code}' employee={Emp} — deaktiv siyahıdan çıxarıldı.", rawRole, id);
+                continue;
+            }
+            list.Add(new EmployeeSummary(
+                id,
+                r.IsDBNull(1) ? id.ToString() : r.GetString(1),
+                role,
+                r.IsDBNull(3) ? null : r.GetString(3),
+                r.IsDBNull(4) ? (Guid?)null : r.GetGuid(4)));
+        }
+        return list;
+    }
+
     private async Task EnsureSqlCacheAsync(NpgsqlConnection conn, CancellationToken ct)
     {
         if (_cachedSqlWithTenant is not null && _cachedSqlNoTenant is not null) return;

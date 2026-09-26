@@ -43,6 +43,8 @@ public partial class UserManagementViewModel : ObservableObject
     private readonly IPositionRepository _positions;
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<UserManagementViewModel> _log;
+    private readonly IStoreRepository? _stores;
+    private readonly KompasOS.Core.Domain.Policies.ISystemLimits? _limits;
 
     public ObservableCollection<EmployeeRow> Employees { get; } = new();
 
@@ -57,6 +59,14 @@ public partial class UserManagementViewModel : ObservableObject
     [ObservableProperty] private EmployeeRow? _selectedEmployee;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string? _statusMessage;
+
+    /// <summary>
+    /// Deaktiv işçilər siyahısı. Əvvəl ekran yalnız aktivləri göstərirdi, «Bərpa» isə hər
+    /// sətirdə idi — deaktiv işçini geri qaytarmağın yolu yox idi (canlı QA, 2026-09-26).
+    /// </summary>
+    [ObservableProperty] private bool _showInactive;
+
+    partial void OnShowInactiveChanged(bool value) => _ = LoadAsync();
 
     private Guid? _scopeTenantIdOverride;
 
@@ -87,8 +97,12 @@ public partial class UserManagementViewModel : ObservableObject
         IPinHasher hasher,
         IPositionRepository positions,
         ICurrentActorContext actor,
-        ILogger<UserManagementViewModel> log)
+        ILogger<UserManagementViewModel> log,
+        IStoreRepository? stores = null,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
     {
+        _stores = stores;
+        _limits = limits;
         _directory = directory;
         _users = users;
         _hasher = hasher;
@@ -120,7 +134,20 @@ public partial class UserManagementViewModel : ObservableObject
             // Süzgəc mətni SORĞUDAN ƏVVƏL götürülür — gözləmə müddətində dəyişsə, nəticəni
             // onsuz da köhnəlmiş sayacağıq, amma sətirləri qarışıq meyarla süzməyək.
             var search = SearchText?.Trim();
-            var list = await _directory.ListActiveAsync(_actor.CurrentScope);
+            var inactive = ShowInactive;
+            IReadOnlyList<EmployeeSummary> list;
+            try
+            {
+                list = inactive
+                    ? await _directory.ListInactiveAsync(_actor.CurrentScope)
+                    : await _directory.ListActiveAsync(_actor.CurrentScope);
+            }
+            catch (NotSupportedException ex) when (inactive)
+            {
+                _log.LogWarning(ex, "INACTIVE_EMPLOYEES_UNSUPPORTED");
+                if (!load.IsStale) StatusMessage = "Deaktiv işçilər bu quraşdırmada oxuna bilmir.";
+                return;
+            }
 
             // Y-18: bütün `await`-lərdən SONRA, kolleksiyaya toxunmazdan ƏVVƏL.
             // `Clear()`-i yuxarı qaldırsaydıq, iki yükləmə növbə ilə təmizləyib növbə ilə
@@ -133,9 +160,9 @@ public partial class UserManagementViewModel : ObservableObject
                 if (!string.IsNullOrEmpty(search)
                     && s.FullName.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
-                Employees.Add(new EmployeeRow(s));
+                Employees.Add(new EmployeeRow(s, isActive: !inactive, canAct: CanActOn(s)));
             }
-            var summary = $"{Employees.Count} aktiv işçi.";
+            var summary = inactive ? $"{Employees.Count} deaktiv işçi." : $"{Employees.Count} aktiv işçi.";
             StatusMessage = resultMessage is null ? summary : resultMessage + " " + summary;
         }
         catch (Exception ex)
@@ -151,6 +178,15 @@ public partial class UserManagementViewModel : ObservableObject
 
     [RelayCommand]
     private Task RefreshAsync() => LoadAsync();
+
+    /// <summary>
+    /// Sətirdə əməliyyat düymələri göstərilirmi. Aktorun ÖZ sətri və ondan aşağı OLMAYAN
+    /// pillələr üçün heç bir düymə yoxdur — use case onları onsuz da rədd edir
+    /// (Self-Escalation + Strict Hierarchy), düymə isə yalnız xəta verərdi. Əvvəl CEO öz
+    /// sətrində «Deaktiv/Şifrə/Rol» görürdü (canlı QA, 2026-09-26) — görmək = səlahiyyət.
+    /// </summary>
+    private bool CanActOn(EmployeeSummary s) =>
+        s.Id != _actor.ActorId && RoleGuard.CanActOn(_actor.ActorRole, s.Role);
 
     /// <summary>Defence-in-depth: sidebar süzgəci pozulsa belə düymələr işlənmir.</summary>
     private bool CanManage() =>
@@ -169,7 +205,8 @@ public partial class UserManagementViewModel : ObservableObject
         if (row is null) return;
         var pin = SecretInputWindow.PromptPin(
             "PIN sıfırla",
-            $"«{row.FullName}» üçün yeni kiosk PIN-i. İşçi ilk girişdə dəyişməli olacaq.");
+            $"«{row.FullName}» üçün yeni kiosk PIN-i. İşçi ilk girişdə dəyişməli olacaq.",
+            await LivePinPolicyAsync());
         if (pin is null) return;
 
         try
@@ -331,14 +368,36 @@ public partial class UserManagementViewModel : ObservableObject
         {
             IsBusy = true;
             var actor = SynthActor();
+            if (_stores is null)
+            {
+                KompasDialog.Show("Filial reyestri qoşulmayıb — yeni işçi yaradıla bilməz.", "Yeni işçi",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             var (created, pin) = await NewEmployeeWindow.PromptAsync(
-                _users, _hasher, _positions, _directory, ScopeTenantId, actor);
+                _users, _hasher, _positions, _stores, ScopeTenantId, actor);
             if (created is null) return;
 
             await ReloadAsync($"Yaradıldı: {created.FullName} (PIN yalnız bir dəfə göstərildi).");
         }
         catch (Exception ex) { Warn(ex, "Yeni işçi yaradıla bilmədi"); }
         finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Şirkətin canlı PIN siyasəti — dialoq etiketini və yoxlamasını domenlə eyniləşdirir.
+    /// Əvvəl dialoq «4–8 rəqəm» deyirdi, domen isə canlı «4–4» ilə rədd edirdi (canlı QA).
+    /// Oxunmasa fallback — domen onsuz da canlı siyasəti tətbiq edir.
+    /// </summary>
+    private async Task<PinPolicy?> LivePinPolicyAsync()
+    {
+        if (_limits is null || _actor.CurrentScope.IsRoot) return null;
+        try { return await PinPolicy.LoadAsync(_limits, _actor.CurrentScope); }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "PIN_POLICY_LOAD_FAILED");
+            return null;
+        }
     }
 
     private Employee SynthActor()
@@ -356,8 +415,10 @@ public partial class UserManagementViewModel : ObservableObject
 
 public sealed class EmployeeRow
 {
-    public EmployeeRow(EmployeeSummary summary)
+    public EmployeeRow(EmployeeSummary summary, bool isActive = true, bool canAct = true)
     {
+        IsActive = isActive;
+        CanAct = canAct;
         Id = summary.Id;
         FullName = summary.FullName;
         // Ekranda C# enum adı («HrAdmin», «StoreManager») deyil, azərbaycanca ad görünür.
@@ -369,4 +430,12 @@ public sealed class EmployeeRow
     public string FullName { get; }
     public string RoleName { get; }
     public string Position { get; }
+
+    public bool IsActive { get; }
+    /// <summary>Aktor bu sətrə təsir edə bilərmi (özü deyil, ondan aşağı pillədir).</summary>
+    public bool CanAct { get; }
+    /// <summary>PIN / Şifrə / Rol / Deaktiv — yalnız aktiv və təsir edilə bilən sətirdə.</summary>
+    public bool ShowActiveActions => IsActive && CanAct;
+    /// <summary>Bərpa — yalnız deaktiv və təsir edilə bilən sətirdə.</summary>
+    public bool ShowReactivate => !IsActive && CanAct;
 }

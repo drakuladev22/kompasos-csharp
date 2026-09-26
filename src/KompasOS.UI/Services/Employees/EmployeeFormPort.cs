@@ -29,8 +29,10 @@ public sealed class EmployeeFormPort : IEmployeeFormPort
         IPositionRepository positionRepository,
         IBenchmarkMetricProvider stores,
         IEmployeeDirectory directory,
-        ICurrentActorContext actor)
+        ICurrentActorContext actor,
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
     {
+        _limits = limits;
         _users = users;
         _positions = positions;
         _positionRepository = positionRepository;
@@ -38,6 +40,14 @@ public sealed class EmployeeFormPort : IEmployeeFormPort
         _directory = directory;
         _actor = actor;
     }
+
+    private readonly KompasOS.Core.Domain.Policies.ISystemLimits? _limits;
+
+    /// <summary>Limit portu yoxdursa fallback — forma yenə açılır, domen canlı siyasəti tətbiq edir.</summary>
+    public async Task<PinPolicy> GetPinPolicyAsync(CancellationToken ct = default) =>
+        _limits is null
+            ? PinPolicy.Default
+            : await PinPolicy.LoadAsync(_limits, _actor.ActingScope, ct).ConfigureAwait(false);
 
     /// <summary>
     /// Vəzifə kataloqu.

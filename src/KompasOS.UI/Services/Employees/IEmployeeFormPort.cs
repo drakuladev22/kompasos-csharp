@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.UseCases;
 
@@ -38,6 +39,16 @@ public interface IEmployeeFormPort
 
     /// <summary>«Kim dəvət edib» sahəsi üçün mövcud aktiv işçilər (opsional sahə).</summary>
     Task<IReadOnlyList<EmployeeOption>> ListReferrersAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Şirkətin CANLI PIN siyasəti (Root parametrləri <c>PIN_MIN_LENGTH</c>/<c>PIN_MAX_LENGTH</c>).
+    /// <para>
+    /// Forma əvvəl kod fallback-ını (<see cref="PinPolicy.Default"/>, 4–8) göstərirdi və onunla
+    /// yoxlayırdı, domen isə canlı siyasətlə (4–4) rədd edirdi: etiket «4–8», xəta «4–4»
+    /// (canlı QA, 2026-09-26). Defolt implementasiya fallback-dır — yalnız test adapterləri üçün.
+    /// </para>
+    /// </summary>
+    Task<PinPolicy> GetPinPolicyAsync(CancellationToken ct = default) => Task.FromResult(PinPolicy.Default);
 
     /// <summary>
     /// İşçini yaradır və yaradılan işçinin tam adını qaytarır.

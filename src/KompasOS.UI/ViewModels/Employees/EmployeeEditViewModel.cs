@@ -93,6 +93,36 @@ public partial class EmployeeEditViewModel : ObservableObject
     /// <summary>Dialoqun bağlanma tələbi — <c>true</c> = işçi yaradıldı.</summary>
     public event EventHandler<bool>? CloseRequested;
 
+    /// <summary>Canlı PIN siyasəti — yükləmədə oxunur, oxunmasa fallback qalır.</summary>
+    private PinPolicy _pinPolicy = PinPolicy.Default;
+
+    /// <summary>PIN sahəsinin ipucu — CANLI siyasətdən (əvvəl XAML-də sabit «4–8» idi).</summary>
+    [ObservableProperty] private string _pinHint = DescribePin(PinPolicy.Default);
+
+    /// <summary>PIN sahəsinin maksimal uzunluğu — canlı siyasətdən.</summary>
+    [ObservableProperty] private int _pinMaxLength = PinPolicy.Default.MaxPinLength;
+
+    internal static string DescribePin(PinPolicy p) =>
+        p.MinPinLength == p.MaxPinLength
+            ? $"Kiosk PIN-i ({p.MinPinLength} rəqəm)"
+            : $"Kiosk PIN-i ({p.MinPinLength}–{p.MaxPinLength} rəqəm)";
+
+    private async Task LoadPinPolicyAsync()
+    {
+        try
+        {
+            _pinPolicy = await _port.GetPinPolicyAsync();
+        }
+        catch (Exception ex)
+        {
+            // Siyasət oxunmasa forma bloklanmır — domen onsuz da canlı siyasəti tətbiq edir.
+            _log.LogWarning(ex, "PIN_POLICY_LOAD_FAILED");
+            _pinPolicy = PinPolicy.Default;
+        }
+        PinHint = DescribePin(_pinPolicy);
+        PinMaxLength = _pinPolicy.MaxPinLength;
+    }
+
     public EmployeeEditViewModel(
         IEmployeeFormPort port,
         IPinHasher hasher,
@@ -113,6 +143,8 @@ public partial class EmployeeEditViewModel : ObservableObject
         {
             IsBusy = true;
             StatusMessage = "Kataloqlar yüklənir…";
+
+            await LoadPinPolicyAsync();
 
             var positions = await _port.ListAssignablePositionsAsync();
             Positions.Clear();
@@ -203,7 +235,7 @@ public partial class EmployeeEditViewModel : ObservableObject
 
         if (pin.Length > 0)
         {
-            var policy = PinPolicy.Default;
+            var policy = _pinPolicy;
             if (!DigitsOnlyRegex.IsMatch(pin)
                 || pin.Length < policy.MinPinLength
                 || pin.Length > policy.MaxPinLength)

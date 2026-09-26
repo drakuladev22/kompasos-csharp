@@ -28,6 +28,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <TextBox Grid.Column="0"
@@ -36,7 +37,14 @@
                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                      Margin="0,0,12,0" />
 
-            <Button Grid.Column="1"
+            <!-- Deaktiv işçilər ayrıca siyahıdır — «Bərpa» yalnız orada mənalıdır. -->
+            <CheckBox Grid.Column="1"
+                      Content="Deaktivləri göstər"
+                      IsChecked="{Binding ShowInactive}"
+                      VerticalAlignment="Center"
+                      Margin="0,0,12,0" />
+
+            <Button Grid.Column="2"
                     Style="{StaticResource MaterialDesignOutlinedButton}"
                     Foreground="{DynamicResource Text.Primary}"
                     Command="{Binding RefreshCommand}"
@@ -49,7 +57,7 @@
                 </StackPanel>
             </Button>
 
-            <Button Grid.Column="2"
+            <Button Grid.Column="3"
                     Style="{StaticResource Button.Primary}"
                     Command="{Binding CreateEmployeeCommand}"
                     ToolTip="Yeni işçi əlavə et">
@@ -85,6 +93,15 @@
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel Orientation="Horizontal">
+                                    <!-- Görmək = səlahiyyət: aktorun öz sətri və ondan aşağı olmayan
+                                         pillələr üçün düymə YOXDUR (EmployeeRow.CanAct). -->
+                                    <TextBlock Text="—"
+                                               Foreground="{DynamicResource Text.Secondary}"
+                                               VerticalAlignment="Center"
+                                               ToolTip="Bu işçi üzərində əməliyyat səlahiyyətiniz yoxdur."
+                                               Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                                    <StackPanel Orientation="Horizontal"
+                                                Visibility="{Binding ShowActiveActions, Converter={StaticResource BoolToVisibility}}">
                                     <Button Style="{StaticResource Button.Ghost}"
                                             Command="{Binding DataContext.ResetPinCommand,
                                                 RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -118,20 +135,21 @@
                                             <TextBlock Text="Rol" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
-                                            Command="{Binding DataContext.ReactivateCommand,
-                                                RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}"
-                                            Margin="0,0,4,0"
-                                            ToolTip="Bərpa et">
-                                        <TextBlock Text="Bərpa" />
-                                    </Button>
                                     <Button Style="{StaticResource Button.Danger}"
                                             Command="{Binding DataContext.DeactivateCommand,
                                                 RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
                                             ToolTip="Deaktiv et">
                                         <TextBlock Text="Deaktiv" />
+                                    </Button>
+                                    </StackPanel>
+                                    <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                            Command="{Binding DataContext.ReactivateCommand,
+                                                RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Visibility="{Binding ShowReactivate, Converter={StaticResource BoolToVisibility}}"
+                                            ToolTip="Bərpa et">
+                                        <TextBlock Text="Bərpa" />
                                     </Button>
                                 </StackPanel>
                             </DataTemplate>

@@ -42,7 +42,9 @@ public class StoreManagementViewModelTests
 
         Assert.Empty(f.ViewModel.Stores);
         Assert.Empty(f.ViewModel.BrandSuggestions);
-        Assert.Contains("can_manage_positions", f.ViewModel.StatusMessage, StringComparison.Ordinal);
+        // Texniki bayraq kodu deyil, oxunaqlı ad (canlı QA, 2026-09-26).
+        Assert.DoesNotContain("can_manage_positions", f.ViewModel.StatusMessage, StringComparison.Ordinal);
+        Assert.Contains("səlahiyyəti yoxdur", f.ViewModel.StatusMessage, StringComparison.Ordinal);
     }
 
     // ─────────────────────────── brend təklifləri ───────────────────────────

@@ -51,7 +51,9 @@ public partial class NewEmployeeWindow : Window
         foreach (var p in positions.OrderBy(p => p.Priority).ThenBy(p => p.NameAz))
         {
             if (actorRole != SystemRole.Root && !actor.Position.Outranks(p)) continue;
-            PositionBox.Items.Add(p);
+            // Ad bazadakı xam dəyər deyil («HR_Admin»), oxunaqlı etiketdir — «Vəzifə dəyişdir»
+            // ilə eyni mənbə (canlı QA, 2026-09-26).
+            PositionBox.Items.Add(new PositionChoice(p, KompasOS.UI.Services.Employees.AssignablePositions.Label(p)));
         }
         foreach (var s in stores) StoreBox.Items.Add(s);
         HirePicker.SelectedDate = DateTime.Today;
@@ -77,7 +79,7 @@ public partial class NewEmployeeWindow : Window
         if (!string.IsNullOrEmpty(email) && !EmailRegex.IsMatch(email))
             return (false, "E-poçt formatı yanlışdır.");
 
-        if (PositionBox.SelectedItem is not Position)
+        if (PositionBox.SelectedItem is not PositionChoice)
             return (false, "Vəzifə seçilməlidir.");
 
         return (true, null);
@@ -118,7 +120,7 @@ public partial class NewEmployeeWindow : Window
         CreateButton.IsEnabled = false;
         try
         {
-            var position = (Position)PositionBox.SelectedItem!;
+            var position = ((PositionChoice)PositionBox.SelectedItem!).Position;
             var storeId = (StoreBox.SelectedItem as StoreChoice)?.Id;
             var name = new EmployeeName(FirstNameBox.Text!.Trim(), LastNameBox.Text!.Trim());
             var pin = GenerateSecurePin();
@@ -183,18 +185,19 @@ public partial class NewEmployeeWindow : Window
         UserManagementUseCase users,
         IPinHasher hasher,
         IPositionRepository positions,
-        IEmployeeDirectory directory,
+        IStoreRepository storeRepository,
         Guid tenantId,
         Employee actor)
     {
-        var positionList = await positions.ListForTenantAsync(KompasOS.Core.Domain.Auth.TenantScope.Create(tenantId));
-        var employees = await directory.ListActiveAsync(KompasOS.Core.Domain.Auth.TenantScope.Create(tenantId));
-        var stores = employees
-            .Where(x => x.StoreId is not null)
-            .Select(x => x.StoreId!.Value)
-            .Distinct()
-            .Select(id => new StoreChoice(id, $"{id:N}"[..8].ToUpperInvariant()))
-            .OrderBy(s => s.Label)
+        var scope = KompasOS.Core.Domain.Auth.TenantScope.Create(tenantId);
+        var positionList = await positions.ListForTenantAsync(scope);
+        // Filiallar REYESTRDƏN, adları ilə. Əvvəl siyahı mövcud işçilərin store_id-lərindən
+        // qurulurdu: GUID parçası görünür («DFE1B31D»), işçisi olmayan yeni filial isə
+        // ümumiyyətlə seçilə bilmirdi — yəni yeni filiala ilk işçini yazmaq mümkün deyildi
+        // (canlı QA, 2026-09-26). Yalnız aktiv filiallar: bağlanmış filiala işçi yazılmır.
+        var stores = (await storeRepository.ListAsync(scope, includeInactive: false))
+            .Select(s => new StoreChoice(s.Id, s.Name))
+            .OrderBy(s => s.Label, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
         var win = new NewEmployeeWindow(users, hasher, tenantId, actor, positionList, stores);
@@ -204,9 +207,14 @@ public partial class NewEmployeeWindow : Window
     }
 }
 
-/// <summary>Mağaza seçimi — mərkəzi <c>IStoreDirectory</c> portu yaranana qədər
-/// mövcud işçilərin <c>StoreId</c> dəstindən qurulur.</summary>
+/// <summary>Mağaza seçimi — filial reyestrindən (<see cref="IStoreRepository"/>), adı ilə.</summary>
 public sealed record StoreChoice(Guid Id, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>Vəzifə seçimi — oxunaqlı etiketlə (<c>AssignablePositions.Label</c>).</summary>
+public sealed record PositionChoice(Position Position, string Label)
 {
     public override string ToString() => Label;
 }
