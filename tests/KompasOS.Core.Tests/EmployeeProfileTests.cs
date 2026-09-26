@@ -62,4 +62,69 @@ public class EmployeeProfileTests
         var uc = new EmployeeProfileUseCase(new FixedClock(T0));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => uc.BuildViewAsync(seller, other));
     }
+
+    // ─────────── Hesab adı (login) — «İşçilər» panelində (2026-09-26) ───────────
+
+    [Fact]
+    public async Task Account_Managers_See_The_Login_Name()
+    {
+        // HR defolt olaraq həm profilə baxır, həm hesabları idarə edir.
+        var hr = MakeEmployee(SystemRole.HrAdmin);
+        var seller = MakeEmployee(SystemRole.Seller, store: StoreA);
+        var uc = new EmployeeProfileUseCase(new FixedClock(T0));
+
+        var view = await uc.BuildViewAsync(hr, seller);
+
+        Assert.True(view.CanSeeAccount);
+        Assert.Equal("u.seller", view.Username);
+        Assert.Equal("u.seller", view.AccountText);
+    }
+
+    [Fact]
+    public async Task Profile_Viewers_Without_Account_Rights_Do_Not_See_The_Login_Name()
+    {
+        // Mağaza meneceri öz filialının profilini GÖRÜR (can_view_employee_reports), lakin
+        // hesabları idarə etmir — login girişin yarısıdır, ona çatmamalıdır.
+        var mgr = MakeEmployee(SystemRole.StoreManager, store: StoreA);
+        var seller = MakeEmployee(SystemRole.Seller, store: StoreA);
+        var uc = new EmployeeProfileUseCase(new FixedClock(T0));
+
+        var view = await uc.BuildViewAsync(mgr, seller);
+
+        Assert.False(view.CanSeeAccount);
+        Assert.Null(view.Username);
+        // «Hesab yoxdur» da YAZILMIR — o da məlumatdır.
+        Assert.Null(view.AccountText);
+    }
+
+    [Fact]
+    public async Task Everyone_Sees_Their_Own_Login_Name()
+    {
+        var seller = MakeEmployee(SystemRole.Seller, store: StoreA);
+        var uc = new EmployeeProfileUseCase(new FixedClock(T0));
+
+        var view = await uc.BuildViewAsync(seller, seller);
+
+        Assert.Equal("u.seller", view.AccountText);
+    }
+
+    [Fact]
+    public async Task A_Pin_Only_Employee_Is_Described_As_Having_No_Account()
+    {
+        var hr = MakeEmployee(SystemRole.HrAdmin);
+        var pinOnly = new Employee(
+            employeeId: Guid.NewGuid(),
+            tenantId: new Guid("11111111-1111-1111-1111-111111111111"),
+            position: Position.CreateSystemRole(SystemRole.Seller),
+            name: new EmployeeName("Yalnız", "PIN"),
+            storeId: StoreA,
+            username: null,
+            hasPassword: false,
+            hasPin: true);
+        var uc = new EmployeeProfileUseCase(new FixedClock(T0));
+
+        var view = await uc.BuildViewAsync(hr, pinOnly);
+
+        Assert.StartsWith("Hesab yoxdur", view.AccountText, StringComparison.Ordinal);
+    }
 }

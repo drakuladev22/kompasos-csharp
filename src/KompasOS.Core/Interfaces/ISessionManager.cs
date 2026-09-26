@@ -25,6 +25,29 @@ public interface ISessionManager
     /// <summary>Token yoxlayır; expired/revoked halda null.</summary>
     Task<SessionSnapshot?> ValidateAsync(string token, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Sessiyanın vəziyyəti — <see cref="ValidateAsync"/>-dən FƏRQİ: «qəti bitib» ilə
+    /// «yoxlaya bilmədim» AYRILIR.
+    ///
+    /// <para>
+    /// <b>Niyə lazım oldu (2026-09-26):</b> «Açıq sessiyalar» ekranından dayandırılan sessiya
+    /// bitmirdi. Baza sətri ləğv edirdi (jurnal: <c>SESSION_EXPIRED … revoked=true</c>), lakin
+    /// klient <see cref="ValidateAsync"/>-in <c>null</c>-unu şəbəkə xətası ilə EYNİ sayırdı və
+    /// ardıcıl 3 uğursuz yoxlama (≈3–4 dəqiqə) gözləyirdi — istifadəçi bu müddətdə içəridə
+    /// qalırdı. 3-cəhd qaydası şəbəkə qırılması üçündür; bazanın «ləğv olunub» cavabı isə
+    /// qəti faktdır və gözləmə tələb etmir.
+    /// </para>
+    ///
+    /// <para>
+    /// Defolt implementasiya fərqi BİLMİR (<c>null</c> → <see cref="SessionCheck.Unknown"/>),
+    /// yəni köhnə davranışı saxlayır; qəti cavabı verə bilən anbar onu əvəz edir.
+    /// </para>
+    /// </summary>
+    async Task<SessionCheck> CheckAsync(string token, CancellationToken cancellationToken = default)
+        => await ValidateAsync(token, cancellationToken).ConfigureAwait(false) is null
+            ? SessionCheck.Unknown
+            : SessionCheck.Valid;
+
     /// <summary>Idle timeout-u sıfırlayır (activity ping). Session tapılmasa səssiz keçir.</summary>
     Task TouchAsync(string token, CancellationToken cancellationToken = default);
 
@@ -42,6 +65,25 @@ public sealed record IssuedSession(
     DateTimeOffset IssuedAtUtc,
     DateTimeOffset AbsoluteExpiryUtc,
     TimeSpan IdleTimeout);
+
+/// <summary>Sessiya yoxlamasının nəticəsi — bax <see cref="ISessionManager.CheckAsync"/>.</summary>
+public enum SessionCheck
+{
+    /// <summary>Sessiya etibarlıdır.</summary>
+    Valid = 0,
+
+    /// <summary>
+    /// Yoxlamaq mümkün olmadı (kirayəçi konteksti yoxdur, server saatı təsdiqlənməyib, sətir
+    /// oxunmadı). Tək belə cavab çıxış üçün səbəb DEYİL — ardıcıl cəhd sayılır.
+    /// </summary>
+    Unknown = 1,
+
+    /// <summary>Sətir ləğv olunub (istifadəçinin öz çıxışı və ya «Sessiyanı dayandır»). Qəti.</summary>
+    Revoked = 2,
+
+    /// <summary>Server tərəfində müddəti bitib (hərəkətsizlik və ya mütləq tavan). Qəti.</summary>
+    Expired = 3,
+}
 
 /// <summary>Validasiya nəticəsi — active sessiyanın metadata-sı.</summary>
 public sealed record SessionSnapshot(

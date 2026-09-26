@@ -19,7 +19,7 @@ Proqramın işə düşməsi üçün BEŞ şey lazımdır. Biri əskik olarsa pro
 amma heç kim daxil ola bilmir:
 
   1. Windows maşın            → Setup.exe quraşdırılır
-  2. Postgres/Supabase bazası → sxem + miqrasiyalar tətbiq olunur
+  2. Postgres/Supabase bazası → sxem DSN verilən kimi avtomatik qurulur
   3. kompasos.config          → DSN + TenantId + HashPepper
   4. Ən azı bir CEO hesabı    → First-Run Wizard və ya provision-tenant.ps1
   5. (Vendor üçün) Root       → --seed-root, wizard bunu YARATMIR
@@ -27,8 +27,9 @@ amma heç kim daxil ola bilmir:
 Sıra ilə:
 
   ADDIM 1 → KompasOS-Setup-1.0.0.exe işə salınır (admin hüququ ilə)
-  ADDIM 2 → Supabase-də sxem qurulur + miqrasiyalar (Bölmə 3)
-  ADDIM 3 → --onboard-config ilə kompasos.config yazılır (Bölmə 4)
+  ADDIM 2 → DSN verilir: --onboard-config VƏ YA Bərpa ekranı (Ctrl+Shift+K)
+            → kompasos.config yazılır (Bölmə 4)
+  ADDIM 3 → Sxem + miqrasiyalar AVTOMATİK qurulur — DSN yazılan kimi (Bölmə 3)
   ADDIM 4 → Proqram açılır → First-Run Wizard özü açılır (Bölmə 6)
   ADDIM 5 → Wizard CEO + mağaza yaradır
   ADDIM 6 → (lazımdırsa) Root əlavə olunur — `--seed-root` (Bölmə 7.3)
@@ -109,45 +110,88 @@ QEYD: `installer\FIRST_RUN_GUIDE.md` 2026-09-05-də bu sənədə uyğun düzəld
 
 
 ╔══════════════════════════════════════════════════════════════════════════════╗
-║ 3. VERİLƏNLƏR BAZASI — MİQRASİYA SIRASI                                      ║
+║ 3. VERİLƏNLƏR BAZASI — SXEM VƏ MİQRASİYALAR                                  ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 
-Supabase Dashboard → SQL Editor. SIRA MƏCBURİDİR:
+YENİLƏNİB 2026-09-26. Bu bölmənin əvvəlki mətni 05.09 tarixli idi: yalnız
+000–003 fayllarını sadalayır və «Supabase SQL Editor-a sıra ilə əl ilə
+yapışdır» deyirdi. O vaxt sxemin ƏSASI (employees, stores, positions və s.)
+repoda ümumiyyətlə yox idi. İndi belə deyil — aşağıdakı mətn koda uyğundur.
 
-  ┌────┬──────────────────────────────────┬──────────────────────────────────┐
-  │ №  │ Fayl                             │ Nə gətirir                       │
-  ├────┼──────────────────────────────────┼──────────────────────────────────┤
-  │ 0  │ 000-rls-helpers.sql              │ current_tenant_id() +            │
-  │    │                                  │ current_is_master() — BÜTÜN      │
-  │    │                                  │ RLS-in TƏMƏLİ. Bunsuz 003 dayanır│
-  │ 1  │ 001-late-arrival-fine.sql        │ İşə gecikmə cəriməsi             │
-  │ 2  │ 002-announcement-date-range.sql  │ Elan tarix aralığı               │
-  │ 3  │ 003-db-switch-and-reminders.sql  │ db_endpoints, read_only_flags,   │
-  │    │                                  │ offline_buffer,                  │
-  │    │                                  │ payment_reminders_log,           │
-  │    │                                  │ public_holidays                  │
-  └────┴──────────────────────────────────┴──────────────────────────────────┘
+3.1 SXEM NƏYƏ ƏSASƏN QURULUR
+  Mənbə qovluq : installer\migrations\
+  Quraşdırmada : C:\Program Files\KompasOS\migrations\   (Setup.exe qoyur)
 
-3.1 001 — İKİ HİSSƏ, AYRI-AYRI İCRA
-  PostgreSQL yeni enum dəyərini onu əlavə edən transaksiyada işlətməyə imkan
-  vermir. Fayl iki hissədir, hər biri AYRICA icra olunur.
-  ⚠ HİSSƏ 1 GERİ QAYTARILMIR — `ALTER TYPE … ADD VALUE` geri alına bilmir.
+  00-base-schema.sql   BÜTÜN sxem — kompasos + vendor cədvəlləri, funksiyalar,
+                       trigger-lər, RLS siyasətləri, görünüşlər, sistem seed-i
+                       (7 sistem rolu, 64 icazə flag-i) və rol/qrant matrisi.
+                       ƏL İLƏ YAZILMAYIB: canlı dev bazasının pg_catalog-undan
+                       generatorla çıxarılıb (installer\migrations\tools\ —
+                       gen-*.sql + assemble.py). Sxem dəyişəndə fayl əl ilə
+                       redaktə edilmir, generatorla YENİDƏN qurulur.
+  000-… 024-*.sql      Sonrakı artımlı dəyişikliklər. Hər faylın başlığında
+                       nəyi və NİYƏ dəyişdiyi yazılıb.
+  003-diagnose.sql     Miqrasiya DEYİL (diaqnostika) — avtomatik atlanır.
 
-3.2 003 — ÖN ŞƏRT YOXLAMASI VAR
-  000 tətbiq olunmayıbsa 003 fail-closed dayanır və BÜTÜN transaksiya geri
-  qayıdır (5 cədvəlin heç biri yaranmır). Bu, qəsdəndir: RLS-siz yaradılan
-  tenant cədvəli bütün şirkətlərə açıq qalardı.
+  Sıra: fayl adına görə (ordinal). `00-` faylı `000-`-dan ƏVVƏL gəlir
+  ('-' < '0'): cədvəllər RLS köməkçilərindən əvvəl yaranmalıdır. Fayllar
+  idempotentdir — təkrar icra məlumat silmir.
+  (SqlMigrationRunner.DiscoverFiles, BaseSchemaMigrationContractTests)
 
-3.3 HƏR MİQRASİYADAN SONRA PROQRAMI YENİDƏN BAŞLADIN
+3.2 AVTOMATİK YOL — adi quraşdırmada əlavə heç nə etmək lazım deyil
+  DSN ilk dəfə yazılan kimi proqram config-i saxlayır və DƏRHAL bütün
+  miqrasiyaları sıra ilə tətbiq edir. DSN-i vermək üçün iki yol var, ikisi də
+  eyni koddan keçir (OnboardingConfigService → SqlMigrationRunner):
+    • `--onboard-config` (Bölmə 4)
+    • proqramın içində: Bərpa ekranı → «Bağlantı quraşdırması» (Ctrl+Shift+K)
+
+  Qaydalar:
+    • 00-base-schema.sql YALNIZ BOŞ bazada işləyir (kompasos sxemində cədvəl
+      yoxdursa). Doldurulmuş bazada atlanır — mövcud funksiya və siyasətləri
+      sükutla sıfırlamasın deyə. Yoxlama sınsa «boş deyil» qəbul edilir.
+    • Tətbiq olunan hər fayl kompasos.schema_migrations reyestrinə yazılır və
+      bir daha icra olunmur.
+    • Tətbiqdən SONRA dəyişdirilmiş fayl təkrar icra OLUNMUR — jurnalda
+      xəbərdarlıq çıxır, fərqə əl ilə baxılmalıdır.
+    • Sxem qurulmasa config YENƏ saxlanılır, səbəb ekranda və jurnalda
+      göstərilir. DSN-i təkrar yazmaq lazım DEYİL — problem sxemdədir.
+
+3.3 ƏL İLƏ YOL — yeniləmədən sonra yeni miqrasiya gələndə və ya yoxlama üçün
+
+    & "C:\Program Files\KompasOS\KompasOS.UI.exe" --apply-migrations
+
+  Qovluq verilməsə .exe-nin yanındakı migrations\ işlədilir. Başqa qovluq:
+
+    & "C:\Program Files\KompasOS\KompasOS.UI.exe" --apply-migrations --migrations-dir "D:\yol\migrations"
+
+  DSN-i şifrəli config-dən özü oxuyur — parolu əmrə yazmırsınız.
+  Pəncərə AÇILMIR (WinExe). Nəticəni HƏMİŞƏ jurnaldan oxuyun:
+    %ProgramData%\KompasOS\apply-migrations.log
+
+      TƏTBİQ OLUNDU  023-position-update-is-not-silently-discarded.sql
+      artıq var      022-app-role-grants.sql
+      NƏTİCƏ: OK — 1 yeni miqrasiya tətbiq olundu, 23 artıq mövcud idi.
+
+  Avtomatik yolla EYNİ qapılar işləyir (00-base yalnız boş bazada, reyestr
+  təkrarı atlayır). Yəni əmri istənilən sayda işlətmək təhlükəsizdir.
+
+3.4 psql / Supabase SQL Editor — yalnız xüsusi hal
+  Proqram olmadan sxemi əvvəlcədən qurmaq lazımdırsa: installer\migrations\
+  README.md (psql əmrləri + «işlədimi?» yoxlama sorğuları). 00-base-schema.sql
+  böyükdür (~640 KB), SQL Editor-dan çox psql etibarlıdır. Əl ilə icrada
+  reyestr doldurulmur — sonradan --apply-migrations işlədilsə 00-base atlanır
+  (baza boş deyil), 000+ fayllar isə təkrar icra olunur (idempotentdir).
+
+3.5 MİQRASİYADAN SONRA PROQRAMI YENİDƏN BAŞLADIN
   Sxem yoxlaması proses ömrü boyu BİR DƏFƏ aparılıb yaddaşda saxlanılır.
-  SQL-i proqram açıq ikən icra etsəniz, funksiya yenidən başladana qədər
-  aktivləşməyəcək.
+  SQL-i proqram açıq ikən icra etsəniz, yeni funksiya yenidən başladana
+  qədər aktivləşməyəcək.
 
-3.4 003-DƏN SONRA (developer tərəfi)
-  KompasOS.UI.exe --dump-schema
+3.6 SXEM DƏYİŞƏNDƏ (developer tərəfi)
+  KompasOS.UI.exe --dump-schema           → schema-snapshot.json
   pwsh installer\refresh-schema-contract.ps1
-  → sonra LiveSchemaTableContractTests.cs → DocumentedMissingTables
-    siyahısından skriptin sadaladığı sətirləri SİLİN, yoxsa test qırmızı olur.
+  00-base-schema.sql → installer\migrations\tools\ generatorları ilə yenidən.
+  Qapılar: BaseSchemaMigrationContractTests, LiveSchemaTableContractTests.
 
 
 ╔══════════════════════════════════════════════════════════════════════════════╗

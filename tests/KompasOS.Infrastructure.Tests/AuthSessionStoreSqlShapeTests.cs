@@ -74,6 +74,22 @@ public class AuthSessionStoreSqlShapeTests
     }
 
     /// <summary>
+    /// Ləğv birtərəflidir: fon «toxunma» yazısı ləğvdən əvvəl oxunmuş sətri sonra yazsa
+    /// belə <c>revoked_at</c> NULL-a QAYITMAMALIDIR — əks halda «Sessiyanı dayandır»
+    /// qərarı sükutla silinərdi (2026-09-26).
+    /// </summary>
+    [Fact]
+    public void Upsert_never_un_revokes_a_session()
+    {
+        var sql = SupabaseAuthSessionStore.UpsertSql;
+        var doUpdate = sql[sql.IndexOf("DO UPDATE", StringComparison.Ordinal)..];
+
+        Assert.Contains("COALESCE(cur.revoked_at, EXCLUDED.revoked_at)", doUpdate, StringComparison.Ordinal);
+        Assert.Contains("COALESCE(cur.revoked_by, EXCLUDED.revoked_by)", doUpdate, StringComparison.Ordinal);
+        Assert.DoesNotContain("revoked_at        = EXCLUDED.revoked_at", doUpdate, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// <c>ip_address</c> canlı sxemdə <c>inet</c>-dir. Açıq cast olmasa parametr <c>text</c>
     /// kimi gedər və hər sessiya yazısı <c>42804</c> ilə sınardı.
     /// </summary>

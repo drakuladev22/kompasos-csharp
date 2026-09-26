@@ -257,7 +257,8 @@ public partial class KioskShellViewModel : ObservableObject
                         StoreId: r.StoreId,
                         FullName: r.FullName ?? "—",
                         PositionName: r.PositionName ?? "—",
-                        StoreLabel: ShortDeviceLabel(deviceUuid) ?? "Kiosk Terminal");
+                        StoreLabel: ShortDeviceLabel(deviceUuid) ?? "Kiosk Terminal",
+                        Role: r.Role);
                     _session = session;
                     // BreakDialog verify üçün Argon2 hash yaddaşa saxla (plaintext PIN yox)
                     _sessionPinHashForBreak = Isopoh.Cryptography.Argon2.Argon2.Hash(
@@ -500,7 +501,8 @@ public partial class KioskShellViewModel : ObservableObject
                 // Scope PIN doğrulamasından gələn HƏQİQİ tenant-dır — uydurma scope qurulmur.
                 TenantScope.Create(session.TenantId),
                 session.EmployeeId,
-                session.StoreId);
+                session.StoreId,
+                EarnsSalesPoints: KompasOS.Core.Domain.SalesPoints.SalesPointsEligibility.Applies(session.Role));
 
             // K-17: ekran indi yalnız OXUMUR, həm də YAZIR (məzuniyyət sorğusu, açıq növbə
             // götürmə/buraxma, tapşırıq sübutu). Əməliyyat körpüsü loader ilə EYNİ naxışla
@@ -866,7 +868,9 @@ public partial class KioskShellViewModel : ObservableObject
     [RelayCommand]
     private void ExitKiosk() => ExitRequested?.Invoke(this, EventArgs.Empty);
 
+    /// <param name="Role">PIN-in sahibinin rolu — «Xallar» kartı yalnız satış edənlərə göstərilir.</param>
     private sealed record ActiveSession(
         Guid EmployeeId, Guid TenantId, Guid? StoreId,
-        string FullName, string PositionName, string StoreLabel);
+        string FullName, string PositionName, string StoreLabel,
+        SystemRole Role);
 }

@@ -58,6 +58,19 @@ public interface ISessionLifecycle
 
     /// <summary>Sessiya bitdi (müddət və ya uzaqdan ləğv). UI bunu tutub çıxış etməlidir.</summary>
     event EventHandler<SessionEndedEventArgs>? SessionEnded;
+
+    /// <summary>
+    /// Bu proqramın AKTİV sessiyasının bazadakı ID-si (<c>auth_sessions.id</c>). «Açıq
+    /// sessiyalar» ekranı öz sətrini «siz» kimi işarələyir. Sessiya yoxdursa <c>null</c>.
+    /// </summary>
+    Guid? CurrentSessionId => null;
+
+    /// <summary>
+    /// Növbəti taymer addımını GÖZLƏMƏDƏN server yoxlaması. «Sessiyanı dayandır»dan sonra
+    /// çağırılır: dayandırılan sətir BU proqramındırsa çıxış dərhal baş verir, 60 saniyə
+    /// sonra yox. Defolt heç nə etmir (test qoşquları üçün).
+    /// </summary>
+    Task CheckNowAsync() => Task.CompletedTask;
 }
 
 /// <summary>
@@ -74,11 +87,15 @@ public interface ISessionLifecycle
 ///
 /// <para>
 /// <b>Server yoxlaması nəyə lazımdır:</b> UZAQDAN ləğvi tutmaq (işdən çıxarılan işçinin
-/// açıq qalmış paneli). Ona görə dövri <c>ValidateAsync</c> də var — LAKİN bir dəfə
-/// «tapılmadı» cavabı ilə istifadəçini çıxarmırıq: eyni cavab keçici şəbəkə kəsintisində
-/// də gəlir. <see cref="ConsecutiveFailuresBeforeSignOut"/> ardıcıl uğursuzluqdan sonra
-/// çıxarılır — yəni uzaqdan ləğv ~3 dəqiqəyə tətbiq olunur, keçici kəsinti isə heç kimi
-/// çıxarmır.
+/// açıq qalmış paneli). Dövri <c>CheckAsync</c> iki növ cavabı AYIRIR:
+/// <list type="bullet">
+///   <item><b>Qəti</b> (sətir ləğv olunub / server müddəti bitib) — çıxış DƏRHAL, ilk
+///         yoxlamada.</item>
+///   <item><b>Naməlum</b> (sətir oxunmadı, saat təsdiqlənmədi) — keçici şəbəkə halı ola bilər,
+///         ona görə <see cref="ConsecutiveFailuresBeforeSignOut"/> ardıcıl cəhddən sonra.</item>
+/// </list>
+/// Əvvəl ikisi eyni sayılırdı və «Sessiyanı dayandır» ~3–4 dəqiqə sonra işə düşürdü —
+/// operator isə «sessiya bitmir» görürdü (2026-09-26, jurnal: <c>revoked=true … attempt=1/3</c>).
 /// </para>
 ///
 /// <para>
@@ -112,6 +129,10 @@ public sealed class SessionLifecycleService : ISessionLifecycle, IDisposable
     private int _disposed;
 
     private volatile string? _token;
+    // Qutulanmış Guid: UI thread-i oxuyur, taymer/login thread-i yazır. `Guid?` 17 baytlıq
+    // struktur olduğundan oxu-yazı ATOMİK deyil (yarımçıq dəyər görünə bilərdi); istinad
+    // isə atomik oxunur.
+    private volatile object? _sessionId;
     private long _startedAtMs;
     private long _lastActivityMs;
     private long _lastTouchMs;
@@ -134,6 +155,10 @@ public sealed class SessionLifecycleService : ISessionLifecycle, IDisposable
 
     public bool HasActiveSession => _token is not null;
 
+    public Guid? CurrentSessionId => _token is null ? null : _sessionId as Guid?;
+
+    public Task CheckNowAsync() => TickAsync();
+
     public async Task StartAsync(
         Guid tenantId, Guid employeeId, SessionProfile profile, CancellationToken ct = default)
     {
@@ -145,6 +170,7 @@ public sealed class SessionLifecycleService : ISessionLifecycle, IDisposable
         {
             var now = _monotonicMs();
             _token = issued.Token;
+            _sessionId = issued.SessionId;
             _startedAtMs = now;
             _lastActivityMs = now;
             _lastTouchMs = now;
@@ -180,6 +206,7 @@ public sealed class SessionLifecycleService : ISessionLifecycle, IDisposable
         {
             token = _token;
             _token = null;
+            _sessionId = null;
             _timer?.Dispose();
             _timer = null;
         }
@@ -249,10 +276,26 @@ public sealed class SessionLifecycleService : ISessionLifecycle, IDisposable
             }
 
             // 4) UZAQDAN ləğv yoxlaması.
-            var snapshot = await _sessions.ValidateAsync(token).ConfigureAwait(false);
-            if (snapshot is not null)
+            var check = await _sessions.CheckAsync(token).ConfigureAwait(false);
+            if (check == SessionCheck.Valid)
             {
                 Interlocked.Exchange(ref _consecutiveFailures, 0);
+                return;
+            }
+
+            // QƏTİ cavab — gözləmə yoxdur. «Ləğv olunub» şəbəkə xətası deyil: baza sətri
+            // oxudu və onun dayandırıldığını gördü. 3-cəhd qaydası burada yalnız operatorun
+            // qərarını dəqiqələrlə gecikdirərdi.
+            if (check == SessionCheck.Revoked)
+            {
+                await EndAndNotifyAsync(SessionEndReason.RevokedRemotely,
+                    "Sessiyanız dayandırıldı — yenidən daxil olun.").ConfigureAwait(false);
+                return;
+            }
+            if (check == SessionCheck.Expired)
+            {
+                await EndAndNotifyAsync(SessionEndReason.RevokedRemotely,
+                    "Sessiyanın müddəti bitdi — yenidən daxil olun.").ConfigureAwait(false);
                 return;
             }
 

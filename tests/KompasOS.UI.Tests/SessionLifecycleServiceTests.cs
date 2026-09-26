@@ -224,6 +224,84 @@ public class SessionLifecycleServiceTests
         Assert.Single(f.Ended);
     }
 
+    // ─────────── «Sessiyanı dayandır» — qəti cavab gözləmədən (2026-09-26) ─────────── //
+
+    /// <summary>
+    /// Baza sətrin LƏĞV olunduğunu deyirsə çıxış İLK yoxlamada olur. Əvvəl bu cavab şəbəkə
+    /// xətası ilə eyni sayılırdı və 3 ardıcıl yoxlama (≈3–4 dəq) gözlənilirdi — jurnalda
+    /// <c>revoked=true … attempt=1/3</c> görünür, istifadəçi isə içəridə qalırdı.
+    /// </summary>
+    [Fact]
+    public async Task A_revoked_session_ends_on_the_first_check()
+    {
+        using var f = new Fixture(TimeSpan.FromMinutes(30), TimeSpan.FromHours(8));
+        await f.Service.StartAsync(Tenant, Employee, SessionProfile.AdminPanel);
+
+        f.Sessions.ForcedCheck = SessionCheck.Revoked;
+        await f.Service.TickAsync();
+
+        var ended = Assert.Single(f.Ended);
+        Assert.Equal(SessionEndReason.RevokedRemotely, ended.Reason);
+        Assert.False(f.Service.HasActiveSession);
+    }
+
+    [Fact]
+    public async Task A_server_side_expiry_ends_on_the_first_check()
+    {
+        using var f = new Fixture(TimeSpan.FromMinutes(30), TimeSpan.FromHours(8));
+        await f.Service.StartAsync(Tenant, Employee, SessionProfile.AdminPanel);
+
+        f.Sessions.ForcedCheck = SessionCheck.Expired;
+        await f.Service.TickAsync();
+
+        Assert.Single(f.Ended);
+    }
+
+    /// <summary>«Yoxlaya bilmədim» isə HƏLƏ də qəti deyil — keçici kəsinti heç kimi çıxarmır.</summary>
+    [Fact]
+    public async Task An_unknown_answer_still_needs_consecutive_failures()
+    {
+        using var f = new Fixture(TimeSpan.FromMinutes(30), TimeSpan.FromHours(8));
+        await f.Service.StartAsync(Tenant, Employee, SessionProfile.AdminPanel);
+
+        f.Sessions.ForcedCheck = SessionCheck.Unknown;
+        await f.Service.TickAsync();
+        await f.Service.TickAsync();
+        Assert.Empty(f.Ended);
+
+        await f.Service.TickAsync();
+        Assert.Single(f.Ended);
+    }
+
+    /// <summary>
+    /// Öz sessiyasını dayandıran operator taymeri gözləmir: <c>CheckNowAsync</c> yoxlamanı
+    /// DƏRHAL aparır.
+    /// </summary>
+    [Fact]
+    public async Task Check_now_ends_a_revoked_session_without_waiting_for_the_timer()
+    {
+        using var f = new Fixture(TimeSpan.FromMinutes(30), TimeSpan.FromHours(8));
+        await f.Service.StartAsync(Tenant, Employee, SessionProfile.AdminPanel);
+
+        f.Sessions.ForcedCheck = SessionCheck.Revoked;
+        await f.Service.CheckNowAsync();
+
+        Assert.Single(f.Ended);
+    }
+
+    [Fact]
+    public async Task The_current_session_id_is_known_while_signed_in_only()
+    {
+        using var f = new Fixture(TimeSpan.FromMinutes(30), TimeSpan.FromHours(8));
+        Assert.Null(f.Service.CurrentSessionId);
+
+        await f.Service.StartAsync(Tenant, Employee, SessionProfile.AdminPanel);
+        Assert.Equal(f.Sessions.LastIssuedSessionId, f.Service.CurrentSessionId);
+
+        await f.Service.EndAsync(SessionEndReason.UserSignOut);
+        Assert.Null(f.Service.CurrentSessionId);
+    }
+
     // ─────────────────────────── qoşqu ─────────────────────────── //
 
     private sealed class FakeSessionManager : ISessionManager
@@ -231,6 +309,17 @@ public class SessionLifecycleServiceTests
         public TimeSpan Idle { get; set; } = TimeSpan.FromMinutes(30);
         public TimeSpan Absolute { get; set; } = TimeSpan.FromHours(8);
         public bool ValidationReturnsNull { get; set; }
+
+        /// <summary>Verilibsə <c>CheckAsync</c> bunu qaytarır; yoxsa portun defolt xəritəsi.</summary>
+        public SessionCheck? ForcedCheck { get; set; }
+
+        public Guid? LastIssuedSessionId { get; private set; }
+
+        public async Task<SessionCheck> CheckAsync(string token, CancellationToken ct = default)
+        {
+            if (ForcedCheck is SessionCheck forced) return forced;
+            return await ValidateAsync(token, ct) is null ? SessionCheck.Unknown : SessionCheck.Valid;
+        }
         public bool RevokeThrows { get; set; }
         public int IssueCount { get; private set; }
         public int RevokeCount { get; private set; }
@@ -243,9 +332,10 @@ public class SessionLifecycleServiceTests
             string? ipAddress = null, string? deviceUuid = null, CancellationToken ct = default)
         {
             IssueCount++;
+            LastIssuedSessionId = Guid.NewGuid();
             return Task.FromResult(new IssuedSession(
                 Token: Guid.NewGuid().ToString("N"),
-                SessionId: Guid.NewGuid(),
+                SessionId: LastIssuedSessionId.Value,
                 EmployeeId: employeeId,
                 TenantId: tenantId,
                 Profile: profile,

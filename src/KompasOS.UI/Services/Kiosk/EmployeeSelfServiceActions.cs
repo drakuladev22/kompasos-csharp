@@ -256,11 +256,17 @@ public sealed class EmployeeSelfServiceActions : IEmployeeSelfServiceActions
         TenantScope tenant, Guid currentStoreId, CancellationToken ct = default)
     {
         var all = await _stores.ActiveStoresAsync(tenant, ct).ConfigureAwait(false);
-        return all
+        var destinations = all
             .Where(kv => kv.Key != currentStoreId)
             .OrderBy(kv => kv.Value, StringComparer.CurrentCulture)
             .Select(kv => (kv.Key, kv.Value))
             .ToList();
+
+        // Say JURNALA yazılır: «köçürmə işləmir» şikayətinin ən adi səbəbi şirkətdə başqa
+        // aktiv filialın olmamasıdır və əvvəl bu, heç bir izi olmayan ekran mətni idi.
+        _log.LogInformation("SELF_SERVICE_TRANSFER_DESTINATIONS from={From} active={Active} offered={Offered}",
+            currentStoreId, all.Count, destinations.Count);
+        return destinations;
     }
 
     /// <summary>

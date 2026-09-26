@@ -46,12 +46,19 @@ public class RolePickersAreDropdownsTests
     /// <summary>
     /// Siyahı aktordan AŞAĞI pillələrlə məhdudlaşır. Bu, <c>RoleGuard.CanActOn</c>-un UI
     /// güzgüsüdür: «görmək = səlahiyyətin olması» — rədd ediləcək seçim heç görünməməlidir.
+    ///
+    /// <para>
+    /// 2026-09-26: süzgəc TƏK mənbəyə köçdü (<c>AssignablePositions.For</c>) — əvvəl hər ekran
+    /// enum-dan öz nüsxəsini qururdu (<c>(int)r &gt; (int)_actor.ActorRole</c>) və seçilən rol
+    /// üçün yaddaşda təsadüfi ID-li vəzifə yaradırdı. Süzgəcin DAVRANIŞI
+    /// <c>AssignablePositionsTests</c>-dədir; burada iki ekranın ona bağlı olduğu yoxlanılır.
+    /// </para>
     /// </summary>
     [Fact]
     public void The_position_dropdown_only_offers_roles_below_the_actor()
     {
         var src = Read("ViewModels", "Users", "UserManagementViewModel.cs");
-        Assert.Contains("(int)r > (int)_actor.ActorRole", src, StringComparison.Ordinal);
+        Assert.Contains("AssignablePositions.For(_actor.ActorRole", src, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -63,7 +70,25 @@ public class RolePickersAreDropdownsTests
     public void The_bulk_role_dropdown_is_filtered_by_the_actor_tier()
     {
         var src = Read("ViewModels", "Employees", "BulkOperationsViewModel.cs");
-        Assert.Contains("(int)r > (int)_actor.ActorRole", src, StringComparison.Ordinal);
+        Assert.Contains("AssignablePositions.For(_actor.ActorRole", src, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Yazıya gedən vəzifə YADDAŞDA uydurulmur. <c>Position.CreateSystemRole</c> təsadüfi
+    /// ID verir və baza onu <c>employees_position_id_fkey</c> ilə rədd edir — 2026-09-25-də
+    /// vəzifə dəyişikliyi məhz buna görə heç vaxt baş tutmurdu. Fabrik yalnız sintetik İCAZƏ
+    /// aktoru üçün qalır (<c>SynthActor</c>).
+    /// </summary>
+    [Theory]
+    [InlineData("ViewModels/Users/UserManagementViewModel.cs", "CreateSystemRole(picked)")]
+    [InlineData("ViewModels/Employees/BulkOperationsViewModel.cs", "NewPosition: Position.CreateSystemRole")]
+    public void A_position_change_never_writes_a_synthetic_position(string relativePath, string forbidden)
+    {
+        // Şərhlər ÇIXARILIR: düzəlişin izahı köhnə çağırışı hərfi xatırladır və skan onu
+        // «pozuntu» sanardı — qapı yalnız KODA baxmalıdır.
+        var code = System.Text.RegularExpressions.Regex.Replace(
+            Read(relativePath.Split('/')), @"//[^\n]*", string.Empty);
+        Assert.DoesNotContain(forbidden, code, StringComparison.Ordinal);
     }
 
     /// <summary>Yeni rolun baza pilləsi seçilir — artıq Satıcıya hardcode deyil.</summary>
@@ -95,7 +120,9 @@ public class RolePickersAreDropdownsTests
     /// </summary>
     [Theory]
     [InlineData("ViewModels/Users/UserManagementViewModel.cs")]
-    [InlineData("ViewModels/Employees/BulkOperationsViewModel.cs")]
+    // Toplu əməliyyat ekranı vəzifə etiketini `AssignablePositions.Label`-dan alır; o da
+    // həmin tək mənbəyə bağlıdır (aşağıdakı sətir).
+    [InlineData("Services/Employees/AssignablePositions.cs")]
     [InlineData("ViewModels/WhatsNew/WhatsNewViewModel.cs")]
     [InlineData("ViewModels/Positions/PositionManagementViewModel.cs")]
     [InlineData("ViewModels/Digest/ExecutiveDigestConfigViewModel.cs")]

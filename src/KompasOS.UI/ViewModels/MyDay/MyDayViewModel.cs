@@ -1,7 +1,8 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Application.Leaves;
@@ -29,10 +30,12 @@ namespace KompasOS.UI.ViewModels.MyDay;
 /// </para>
 ///
 /// <para>
-/// <b>Kiosk qabığından fərqi — pəncərə KİLİDLƏNMİR.</b> Ortaq terminalda fasilə boyu
-/// ekranı qıfıllamaq məntiqlidir (kassaya başqası oturmasın). Şəxsi iş kompüterində
-/// eyni davranış zərərlidir: işçi 1C-yə keçə bilməz. Ona görə burada iki sadə əməliyyat
-/// var — «Fasiləyə çıx» və «Fasilədən qayıt».
+/// <b>Fasilə boyu KompasOS kilidlənir (sahibin qərarı, 2026-09-26).</b> Əvvəl burada
+/// kilid yox idi və «Fasiləyə çıx» sətri yazıb eyni ekrana qayıdırdı — işçi fasilədə
+/// olduğunu və qalan vaxtını görmürdü. İndi kiosk terminalındakı kimi tam ekran fasilə
+/// ekranı açılır (<see cref="BreakLockViewModel"/>): geri sayım + qayıdış yalnız PIN və
+/// üz təsdiqi ilə. Kilid yalnız KompasOS pəncərəsinə aiddir — `Topmost` yoxdur, yəni
+/// digər proqramlar (1C) əlçatan qalır; iş günü boyu isə heç nə kilidlənmir.
 /// </para>
 ///
 /// <para>
@@ -113,10 +116,64 @@ public partial class MyDayViewModel : ObservableObject
         Home.ShowLogoutInFooter = false;
 
         Home.BreakRequested += (_, _) => _ = StartBreakAsync();
+
+        FaceGate = VerifyFaceAsync;
     }
+
+    // ═════════════════════ TEST QAPILARI ═════════════════════
+    //
+    // Prodda WPF modallarıdır. Fasilə axını PIN → üz → növ → soyuma → kilid ardıcıllığıdır
+    // və sıranın özü qaydadır (məs. soyuma rədd edəndə davamiyyət hadisəsi YAZILMAMALIDIR).
+    // Bunu yalnız modallar əvəz olunanda davranış testi ilə sübut etmək mümkündür.
+
+    /// <summary>PIN soruşan dialoq (başlıq, mətn) → PIN və ya ləğvdə <c>null</c>.</summary>
+    internal Func<string, string, string?> PinPrompt { get; set; } =
+        (title, message) => SecretInputWindow.PromptPin(title, message);
+
+    /// <summary>Fasilə növü seçimi → növ id-si və ya ləğvdə <c>null</c>.</summary>
+    internal Func<string, string, IReadOnlyList<(Guid? Key, string Label)>, Guid?> ChoicePrompt { get; set; } =
+        (title, message, options) => ChoiceInputWindow.Prompt(title, message, options.ToList());
+
+    /// <summary>Üz qapısı → rədd səbəbi və ya keçiddə <c>null</c>.</summary>
+    internal Func<TenantScope, FaceGatePoint, Task<string?>> FaceGate { get; set; }
+
+    /// <summary>
+    /// Fasilə ekranını MODAL göstərir — qayıdış və ya sessiyanın bitməsi ilə bağlanana
+    /// qədər qayıtmır.
+    /// </summary>
+    internal Action<BreakLockViewModel, Func<DateTimeOffset>> ShowBreakLock { get; set; } =
+        (vm, now) => new KompasOS.UI.Views.MyDay.BreakLockWindow(vm, now).ShowDialog();
+
+    /// <summary>
+    /// Fasilə axını gedirmi (kilid açıqdır və ya açılır). Eyni anda iki axın olmamalıdır:
+    /// kartların yenilənməsi (`LoadAsync`) açıq fasiləni bərpa etməyə çalışır, «Fasiləyə
+    /// çıx» isə yenisini açır — ikisi toqquşsa ekran iki dəfə açılardı.
+    /// </summary>
+    private int _breakFlowActive;
 
     [RelayCommand]
     public async Task LoadAsync()
+    {
+        // Əl ilə yeniləmə köhnə nəticə mətnini təmizləyir. Əməliyyatların öz yeniləməsi
+        // isə `RefreshAsync`-dən keçir və mətni SAXLAYIR (bax həmin metodun izahı).
+        StatusMessage = null;
+        if (!await RefreshAsync().ConfigureAwait(true)) return;
+
+        await ResumeOpenBreakAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Kartları və kimliyi yenidən yükləyir. <c>false</c> — ekranın məzmunu yoxdur (Root).
+    ///
+    /// <para>
+    /// <b>Nəticə mətnini SİLMİR (2026-09-26 düzəlişi).</b> Əvvəl bu kod <c>LoadAsync</c>-in
+    /// içində idi və sonunda <c>StatusMessage</c>-i şərtsiz yenidən yazırdı: filialı olan
+    /// işçi üçün <c>null</c>. Fasilə əməliyyatı isə nəticəsini yazıb DƏRHAL bu metodu
+    /// çağırırdı — yəni «icazə açıldı», «soyuma müddəti: 40 dəq» kimi hər cavab bir anda
+    /// silinirdi. İstifadəçi növü seçib «eyni ekrana qayıdırdı» və heç nə görmürdü.
+    /// </para>
+    /// </summary>
+    private async Task<bool> RefreshAsync()
     {
         var scope = _actor.ActingScope;
         if (scope.IsRoot)
@@ -124,7 +181,7 @@ public partial class MyDayViewModel : ObservableObject
             // Root vendor pilləsidir — onun davamiyyəti yoxdur. Boş kartlar əvəzinə
             // səbəb yazılır, çünki «heç nə yoxdur» burada yanlış cavabdır.
             StatusMessage = "Bu bölmə işçinin öz günüdür — vendor Root sessiyasında məzmunu yoxdur.";
-            return;
+            return false;
         }
 
         try
@@ -134,7 +191,10 @@ public partial class MyDayViewModel : ObservableObject
 
             await ResolveOwnStoreAsync(scope).ConfigureAwait(true);
             await ApplyIdentityAsync(scope).ConfigureAwait(true);
-            var ctx = new KioskHomeContext(scope, _actor.ActorId, OwnStoreId);
+            var ctx = new KioskHomeContext(
+                scope, _actor.ActorId, OwnStoreId,
+                EarnsSalesPoints: KompasOS.Core.Domain.SalesPoints.SalesPointsEligibility.Applies(
+                    _actor.ActorRole, _me?.Position?.IsStoreTier ?? false));
 
             Home.Context = ctx;
             Home.Actions = _sp.GetService<IEmployeeSelfServiceActions>();
@@ -147,10 +207,10 @@ public partial class MyDayViewModel : ObservableObject
 
             // Mağazasız rol (CEO/HR) burada şəxsi əməliyyat apara bilməz — səbəb
             // ƏVVƏLCƏDƏN deyilir, düyməni basandan sonra yox.
-            StatusMessage = OwnStoreId is null
-                ? "Hesabınız heç bir filiala bağlı deyil — fasilə, köçürmə və növbə "
-                  + "əməliyyatları filial tələb edir. HR-dan filial təyin etməsini xahiş edin."
-                : null;
+            if (OwnStoreId is null)
+                StatusMessage = "Hesabınız heç bir filiala bağlı deyil — fasilə, köçürmə və növbə "
+                    + "əməliyyatları filial tələb edir. HR-dan filial təyin etməsini xahiş edin.";
+            return true;
         }
         catch (Exception ex)
         {
@@ -158,25 +218,302 @@ public partial class MyDayViewModel : ObservableObject
             // kontekst qurulmasının xətası düşə bilər.
             _log.LogWarning(ex, "MYDAY_LOAD_FAILED emp={Emp}", _actor.ActorId);
             StatusMessage = UserFacingError.Describe(ex, "Məlumat yüklənmədi");
+            return false;
         }
         finally { IsBusy = false; }
     }
 
     /// <summary>
-    /// «Fasiləyə çıx» — PIN təsdiqi, davamiyyət hadisəsi və icazə sorğusu (ADDIM 1).
+    /// «Fasiləyə çıx» — ADDIM 1. Sıra: PIN → üz → növ → icazə (soyuma/hədd) → davamiyyət
+    /// hadisəsi → fasilə ekranı.
     ///
     /// <para>
-    /// <b>İcazə sorğusu uğursuz olsa fasilə BLOKLANMIR:</b> işçi onsuz da fiziki olaraq
-    /// çıxır, onu proqramda saxlamaq problemi həll etmir. Səbəb AÇIQ göstərilir —
-    /// sükutla udulmur (soyuma qapısı, aylıq hədd və s. burada görünür).
+    /// <b>Sıra niyə belədir.</b> Əvvəl davamiyyət hadisəsi (<c>BREAK_START</c>) növ
+    /// seçilməmişdən və soyuma yoxlanmamışdan ƏVVƏL yazılırdı: soyuma icazəni rədd etsə
+    /// belə jurnalda «fasiləyə çıxdı» qalırdı, ekran isə heç nə demirdi. İndi icazə
+    /// AÇILMAYIBSA heç nə yazılmır və səbəb göstərilir — işçi hələ yerindədir, fiziki
+    /// olaraq heç nə baş verməyib.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Açıq fasilə varsa YENİSİ açılmır</b> — mövcud olanın ekranı bərpa olunur. Bu,
+    /// proqram fasilə vaxtı bağlanıb açılanda da işləyir (bax <see cref="ResumeOpenBreakAsync"/>).
     /// </para>
     /// </summary>
     [RelayCommand]
-    public async Task StartBreakAsync() => await RunBreakStepAsync(isStart: true).ConfigureAwait(true);
+    public async Task StartBreakAsync()
+    {
+        var scope = _actor.ActingScope;
+        if (scope.IsRoot)
+        {
+            StatusMessage = "Vendor Root sessiyasında fasilə əməliyyatı yoxdur.";
+            return;
+        }
 
-    /// <summary>«Fasilədən qayıt» — ADDIM 2. Sətir kamera operatorunun təsdiq növbəsinə düşür.</summary>
-    [RelayCommand]
-    public async Task EndBreakAsync() => await RunBreakStepAsync(isStart: false).ConfigureAwait(true);
+        if (OwnStoreId is not Guid store)
+        {
+            // Mağaza MƏCBURİDİR: icazə sorğusu mağaza sərhədinə bağlıdır və cərimə hansı
+            // mağazaya yazılacağını bilməlidir. Sahibsiz sətir yaratmaqdansa açıq imtina.
+            StatusMessage = "Hesabınız heç bir filiala bağlı deyil — fasilə qeydə alına bilməz. "
+                + "HR-dan filial təyin etməsini xahiş edin.";
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _breakFlowActive, 1, 0) != 0) return;
+        try
+        {
+            StatusMessage = null;
+
+            var leaves = _sp.GetService<LeaveVerificationUseCase>();
+            if (leaves is null)
+            {
+                StatusMessage = "Fasilə açıla bilmir — icazə modulu bu quraşdırmada qoşulmayıb.";
+                return;
+            }
+
+            IsBusy = true;
+            var existing = await leaves.GetOwnOpenLeaveAsync(scope.TenantId, _actor.ActorId).ConfigureAwait(true);
+            IsBusy = false;
+            if (existing is not null)
+            {
+                await ContinueExistingBreakAsync(scope, existing).ConfigureAwait(true);
+                return;
+            }
+
+            var pin = PinPrompt("Fasiləyə çıxış", "Təsdiqləmək üçün PIN-inizi daxil edin.");
+            if (pin is null) return;
+
+            IsBusy = true;
+            var pinError = await VerifyOwnPinAsync(pin).ConfigureAwait(true);
+            if (pinError is not null) { StatusMessage = pinError; return; }
+
+            // ÜZ QAPISI — PIN-dən SONRA, əməliyyatdan ƏVVƏL.
+            //
+            // PIN «nə bildiyini», üz «kim olduğunu» yoxlayır. Təkcə PIN kifayət etmir:
+            // paylaşılan mağaza kompüterində dörd rəqəmi yanındakı adam da görür, yəni
+            // başqasının adına fasilə açmaq mümkün olardı — həmin adamın cəriməsi isə
+            // VERİFİKASİYA olunmuş vaxta görə hesablanır.
+            var faceRefusal = await FaceGate(scope, FaceGatePoint.Step1).ConfigureAwait(true);
+            if (faceRefusal is not null) { StatusMessage = faceRefusal; return; }
+            IsBusy = false;
+
+            var picked = await PickLeaveTypeAsync(scope.TenantId).ConfigureAwait(true);
+            if (picked is null)
+            {
+                // Kataloq boşdursa səbəbi `PickLeaveTypeAsync` onsuz da yazıb.
+                StatusMessage ??= "Fasilə növü seçilmədi — heç nə qeydə alınmadı.";
+                return;
+            }
+
+            IsBusy = true;
+            var opened = await leaves.OpenLeaveAsync(
+                scope.TenantId, _actor.ActorId, store,
+                employeeIsInStore: true,
+                leaveTypeId: picked.Value.TypeId).ConfigureAwait(true);
+
+            if (opened.Outcome is not (LeaveVerificationOutcome.Ok or LeaveVerificationOutcome.AlreadyOpen)
+                || opened.Request is null)
+            {
+                _log.LogInformation("MYDAY_BREAK_REFUSED emp={Emp} outcome={Outcome}", _actor.ActorId, opened.Outcome);
+                StatusMessage = DescribeRefusal(opened);
+                return;
+            }
+
+            // Davamiyyət jurnalı XAM qeyddir; icazə sətri isə təsdiq + cərimə axınıdır.
+            // Jurnal yazısı sınsa fasilə DAYANDIRILMIR — icazə artıq açılıb və cərimə ondan
+            // hesablanır. Səbəb fasilə ekranında görünür.
+            var journalNotice = await TryLogAttendanceAsync(
+                scope.TenantId, store, AttendanceEventType.BreakStart).ConfigureAwait(true);
+
+            _log.LogInformation("MYDAY_BREAK_STARTED emp={Emp} leave={Leave} allowance={Allowance}",
+                _actor.ActorId, opened.Request.Id, opened.Request.AllowanceMinutes);
+
+            IsBusy = false;
+            await ShowLockAsync(
+                scope, opened.Request, picked.Value.Label,
+                JoinNotices(DescribeWarning(opened.Warning), journalNotice)).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "MYDAY_BREAK_FAILED emp={Emp}", _actor.ActorId);
+            StatusMessage = UserFacingError.Describe(ex, "Fasilə əməliyyatı tamamlanmadı");
+        }
+        finally
+        {
+            IsBusy = false;
+            Interlocked.Exchange(ref _breakFlowActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// Ekran açılanda açıq fasilə varsa fasilə ekranını bərpa edir.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır:</b> fasilə ekranı yaddaşda yaşayır. Proqram fasilə vaxtı bağlansa
+    /// və ya sessiya hərəkətsizlikdən bitsə (nahar fasiləsi idle həddindən uzundur),
+    /// işçi yenidən girəndə ekran olmazdı, icazə isə 🔵 qalardı — qayıdışı qeyd etməyin
+    /// yolu itərdi. Burada PIN SORUŞULMUR: fasilə artıq açılıb; qayıdış isə ekranın
+    /// özündə PIN + üz tələb edir.
+    /// </para>
+    ///
+    /// <para>
+    /// Oxu xətası UDULUR (loglanır): kartlar onsuz da yüklənib, bərpa isə növbəti
+    /// yeniləmədə və ya «Fasiləyə çıx» basılanda yenidən yoxlanılır.
+    /// </para>
+    /// </summary>
+    private async Task ResumeOpenBreakAsync()
+    {
+        var scope = _actor.ActingScope;
+        if (scope.IsRoot || OwnStoreId is null) return;
+
+        var leaves = _sp.GetService<LeaveVerificationUseCase>();
+        if (leaves is null) return;
+
+        if (Interlocked.CompareExchange(ref _breakFlowActive, 1, 0) != 0) return;
+        try
+        {
+            var open = await leaves.GetOwnOpenLeaveAsync(scope.TenantId, _actor.ActorId).ConfigureAwait(true);
+            if (open is null || open.Status != KompasOS.Core.Domain.Leaves.LeaveStatus.Outside) return;
+
+            _log.LogInformation("MYDAY_BREAK_RESUMED emp={Emp} leave={Leave}", _actor.ActorId, open.Id);
+            var label = await ResolveLeaveTypeLabelAsync(scope.TenantId, open.LeaveTypeId).ConfigureAwait(true);
+            await ShowLockAsync(scope, open, label, notice: null).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "MYDAY_BREAK_RESUME_FAILED emp={Emp}", _actor.ActorId);
+        }
+        finally { Interlocked.Exchange(ref _breakFlowActive, 0); }
+    }
+
+    /// <summary>
+    /// «Fasiləyə çıx» basılıb, lakin açıq icazə artıq var.
+    /// 🔵 — ekran bərpa olunur; 🟡/⚠️ — qayıdış artıq qeydə alınıb, təsdiq gözlənilir.
+    /// </summary>
+    private async Task ContinueExistingBreakAsync(TenantScope scope, KompasOS.Core.Domain.Leaves.LeaveRequest open)
+    {
+        if (open.Status == KompasOS.Core.Domain.Leaves.LeaveStatus.Outside)
+        {
+            var label = await ResolveLeaveTypeLabelAsync(scope.TenantId, open.LeaveTypeId).ConfigureAwait(true);
+            await ShowLockAsync(scope, open, label, notice: null).ConfigureAwait(true);
+            return;
+        }
+
+        // Yeni fasilə təsdiqdən SONRA açıla bilər (use-case də eyni qaydanı tətbiq edir —
+        // `AlreadyOpen`). Səbəbi ƏVVƏLCƏDƏN demək PIN və üz yoxlamasını boşa çıxarmır.
+        StatusMessage = "Əvvəlki fasilənizin qayıdışı kamera operatorunun təsdiqini gözləyir — "
+            + "yeni fasilə təsdiqdən sonra açıla bilər.";
+    }
+
+    /// <summary>
+    /// Fasilə ekranını açır və bağlanana qədər gözləyir.
+    ///
+    /// <para>
+    /// <b>Sessiya fasilə vaxtı bitərsə</b> (hərəkətsizlik həddi nahar fasiləsindən qısadır)
+    /// ekran QAYIDIŞSIZ bağlanır: proqram giriş ekranına keçir, icazə isə 🔵 qalır və
+    /// yenidən girişdən sonra <see cref="ResumeOpenBreakAsync"/> ekranı bərpa edir.
+    /// Alternativ — fasilə boyu sessiyanı süni «aktiv» saxlamaq — Root-un hərəkətsizlik
+    /// parametrini sükutla ləğv edərdi.
+    /// </para>
+    /// </summary>
+    private async Task ShowLockAsync(
+        TenantScope scope, KompasOS.Core.Domain.Leaves.LeaveRequest leave, string label, string? notice)
+    {
+        var offset = await ServerClockOffsetAsync().ConfigureAwait(true);
+        var policy = await LoadPinPolicyAsync(scope).ConfigureAwait(true);
+
+        var lockVm = new BreakLockViewModel(
+            Home.EmployeeName, label, leave.RequestedTime, leave.AllowanceMinutes, policy,
+            pin => TryReturnAsync(pin), notice);
+
+        var lifecycle = _sp.GetService<ISessionLifecycle>();
+        var ui = SynchronizationContext.Current;
+        void OnSessionEnded(object? sender, SessionEndedEventArgs e)
+        {
+            const string reason = "Sessiya bitdi — fasiləniz açıq qalır. Yenidən daxil olanda "
+                + "fasilə ekranı bərpa olunacaq.";
+            if (ui is null) lockVm.Abort(reason);
+            else ui.Post(_ => lockVm.Abort(reason), null);
+        }
+
+        if (lifecycle is not null) lifecycle.SessionEnded += OnSessionEnded;
+        try
+        {
+            ShowBreakLock(lockVm, () => DateTimeOffset.UtcNow + offset);
+        }
+        finally
+        {
+            if (lifecycle is not null) lifecycle.SessionEnded -= OnSessionEnded;
+        }
+
+        StatusMessage = lockVm.ResultMessage;
+        if (lockVm.IsCompleted) await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Fasilə ekranındakı PIN — ADDIM 2 (qayıdış). Sıra: PIN → üz → qayıdış qeydi →
+    /// davamiyyət hadisəsi.
+    ///
+    /// <para>
+    /// <b>Ekran nə vaxt AÇIQ qalır:</b> PIN səhvdir, üz tanınmadı, server saatı
+    /// təsdiqlənməyib və ya qayıdış yazılmadı — işçi yenidən cəhd edir. Kimlik təsdiqlənmədən
+    /// ekranı bağlamaq fasiləni başqasının bitirməsinə yol açardı.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Ekran nə vaxt BAĞLANIR:</b> qayıdış yazıldı; VƏ YA qayıdılacaq açıq fasilə artıq
+    /// yoxdur (rəhbər ləğv edib, başqa terminaldan qeyd olunub). İkinci halda saxlamaq
+    /// işçini heç vaxt bitməyəcək kilidə salardı.
+    /// </para>
+    /// </summary>
+    private async Task<BreakReturnAttempt> TryReturnAsync(string pin)
+    {
+        var scope = _actor.ActingScope;
+
+        var pinError = await VerifyOwnPinAsync(pin).ConfigureAwait(true);
+        if (pinError is not null) return BreakReturnAttempt.Stay(pinError);
+
+        var faceRefusal = await FaceGate(scope, FaceGatePoint.Step2).ConfigureAwait(true);
+        if (faceRefusal is not null) return BreakReturnAttempt.Stay(faceRefusal);
+
+        var leaves = _sp.GetService<LeaveVerificationUseCase>();
+        if (leaves is null)
+            return BreakReturnAttempt.Release(
+                "Qayıdış qeyd olunmadı — icazə modulu qoşulmayıb. Kamera operatoruna bildirin.");
+
+        try
+        {
+            var claimed = await leaves.ClaimReturnAsync(scope.TenantId, _actor.ActorId).ConfigureAwait(true);
+            _log.LogInformation("MYDAY_BREAK_RETURN emp={Emp} outcome={Outcome}", _actor.ActorId, claimed.Outcome);
+
+            switch (claimed.Outcome)
+            {
+                case LeaveVerificationOutcome.Ok:
+                    var journalNotice = OwnStoreId is Guid store
+                        ? await TryLogAttendanceAsync(scope.TenantId, store, AttendanceEventType.BreakEnd).ConfigureAwait(true)
+                        : null;
+                    const string returned = "Qayıdışınız qeyd olundu — kamera operatorunun təsdiqi gözlənilir.";
+                    return BreakReturnAttempt.Release(JoinNotices(returned, journalNotice) ?? returned);
+
+                case LeaveVerificationOutcome.NotFound:
+                case LeaveVerificationOutcome.InvalidState:
+                    return BreakReturnAttempt.Release(
+                        "Açıq fasilə tapılmadı — qayıdış artıq qeydə alınıb və ya fasilə ləğv edilib.");
+
+                case LeaveVerificationOutcome.UntrustedClock:
+                    return BreakReturnAttempt.Stay(
+                        "Server saatı təsdiqlənməyib — qayıdış qeydə alına bilmədi. Bir az sonra yenidən cəhd edin.");
+
+                default:
+                    return BreakReturnAttempt.Stay($"Qayıdış qeydə alınmadı ({claimed.Outcome}) — yenidən cəhd edin.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "MYDAY_BREAK_RETURN_FAILED emp={Emp}", _actor.ActorId);
+            return BreakReturnAttempt.Stay(UserFacingError.Describe(ex, "Qayıdış qeydə alınmadı — yenidən cəhd edin"));
+        }
+    }
 
     // ÇIXIŞ BU EKRANDA YOXDUR — sahibin qərarı (2026-09-22).
     //
@@ -192,97 +529,30 @@ public partial class MyDayViewModel : ObservableObject
     // (`ShellViewModel.SignOutAsync`) — o, `EndAsync`-dən SONRA aktoru özü təmizləyir
     // və login ekranına keçir, yəni hadisədən asılı deyil.
 
-    private async Task RunBreakStepAsync(bool isStart)
-    {
-        var scope = _actor.ActingScope;
-        if (scope.IsRoot)
-        {
-            StatusMessage = "Vendor Root sessiyasında fasilə əməliyyatı yoxdur.";
-            return;
-        }
-
-        var storeId = OwnStoreId;
-        if (storeId is not Guid store)
-        {
-            // Mağaza MƏCBURİDİR: icazə sorğusu mağaza sərhədinə bağlıdır və cərimə hansı
-            // mağazaya yazılacağını bilməlidir. Sahibsiz sətir yaratmaqdansa açıq imtina.
-            StatusMessage = "Hesabınız heç bir filiala bağlı deyil — fasilə qeydə alına bilməz. "
-                + "HR-dan filial təyin etməsini xahiş edin.";
-            return;
-        }
-
-        var title = isStart ? "Fasiləyə çıxış" : "İşə qayıdış";
-        var pin = SecretInputWindow.PromptPin(title, "Təsdiqləmək üçün PIN-inizi daxil edin.");
-        if (pin is null) return;
-
-        try
-        {
-            IsBusy = true;
-
-            if (!await VerifyOwnPinAsync(pin).ConfigureAwait(true)) return;
-
-            // ÜZ QAPISI — PIN-dən SONRA, əməliyyatdan ƏVVƏL.
-            //
-            // PIN «nə bildiyini», üz «kim olduğunu» yoxlayır. Təkcə PIN kifayət etmir:
-            // paylaşılan mağaza kompüterində dörd rəqəmi yanındakı adam da görür, yəni
-            // başqasının adına fasilə açmaq mümkün olardı — həmin adamın cəriməsi isə
-            // VERİFİKASİYA olunmuş vaxta görə hesablanır.
-            //
-            // Nöqtə fərqlidir: çıxış ADDIM 1 (`Step1`), qayıdış ADDIM 2 (`Step2`) —
-            // SPEC-dəki üç-pilləli icazə yoxlaması ilə eyni adlar.
-            var faceRefusal = await VerifyFaceAsync(
-                scope, isStart ? FaceGatePoint.Step1 : FaceGatePoint.Step2).ConfigureAwait(true);
-            if (faceRefusal is not null) { StatusMessage = faceRefusal; return; }
-
-            await _attendance.LogAsync(new AttendanceEvent(
-                scope.TenantId, _actor.ActorId, store,
-                isStart ? AttendanceEventType.BreakStart : AttendanceEventType.BreakEnd,
-                DateTimeOffset.UtcNow)).ConfigureAwait(true);
-
-            StatusMessage = isStart
-                ? await OpenLeaveAsync(scope.TenantId, store).ConfigureAwait(true)
-                : await ClaimReturnAsync(scope.TenantId).ConfigureAwait(true);
-
-            await LoadAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            _log.LogError(ex, "MYDAY_BREAK_FAILED start={Start} emp={Emp}", isStart, _actor.ActorId);
-            StatusMessage = UserFacingError.Describe(ex, "Fasilə əməliyyatı tamamlanmadı");
-        }
-        finally { IsBusy = false; }
-    }
-
     /// <summary>
-    /// PIN aktorun ÖZÜNÜNKÜDÜRMÜ. Doğru PIN, lakin başqa işçinin PIN-i — RƏDD edilir:
-    /// davamiyyət və cərimə yazıları həmin adamın adına düşərdi.
+    /// PIN aktorun ÖZÜNÜNKÜDÜRMÜ. Rədd səbəbini qaytarır; keçid halında <c>null</c>.
+    /// Doğru PIN, lakin başqa işçinin PIN-i — RƏDD edilir: davamiyyət və cərimə yazıları
+    /// həmin adamın adına düşərdi.
     /// </summary>
-    private async Task<bool> VerifyOwnPinAsync(string pin)
+    private async Task<string?> VerifyOwnPinAsync(string pin)
     {
         var cfg = await _config.LoadAsync().ConfigureAwait(true);
         if (cfg?.TenantId is not Guid tenantId)
-        {
-            StatusMessage = "Konfiqurasiyada şirkət kimliyi yoxdur — PIN yoxlanıla bilmədi.";
-            return false;
-        }
+            return "Konfiqurasiyada şirkət kimliyi yoxdur — PIN yoxlanıla bilmədi.";
 
         var result = await _pinAuth.AuthenticateAsync(tenantId, storeId: null, pin).ConfigureAwait(true);
         if (result.Outcome != KioskAuthOutcome.Success)
-        {
-            StatusMessage = result.DiagnosticMessage ?? "PIN qəbul edilmədi.";
-            return false;
-        }
+            return result.DiagnosticMessage ?? "PIN qəbul edilmədi.";
 
         if (result.EmployeeId != _actor.ActorId)
         {
             _log.LogWarning(
                 "MYDAY_PIN_MISMATCH session={Session} pinOwner={Owner} — rədd edildi.",
                 _actor.ActorId, result.EmployeeId);
-            StatusMessage = "Bu PIN başqa işçiyə aiddir — yalnız öz PIN-inizlə təsdiqləyə bilərsiniz.";
-            return false;
+            return "Bu PIN başqa işçiyə aiddir — yalnız öz PIN-inizlə təsdiqləyə bilərsiniz.";
         }
 
-        return true;
+        return null;
     }
 
     /// <summary>
@@ -296,7 +566,7 @@ public partial class MyDayViewModel : ObservableObject
     ///
     /// <para>
     /// <b>Servis DI-da yoxdursa qapı işləmir</b> (test qoşqusu). Xəta halında isə
-    /// FAIL-CLOSED: kameranı söndürüb fasilə açmaq mümkün olmamalıdır.
+    /// FAIL-CLOSED: kameranı söndürüb fasilə açmaq/bağlamaq mümkün olmamalıdır.
     /// </para>
     /// </summary>
     private async Task<string?> VerifyFaceAsync(TenantScope scope, FaceGatePoint point)
@@ -334,54 +604,123 @@ public partial class MyDayViewModel : ObservableObject
         }
     }
 
-    private async Task<string> OpenLeaveAsync(Guid tenantId, Guid storeId)
+    /// <summary>
+    /// Davamiyyət jurnalına yazır. Uğursuzluqda istisna ATMIR, görünən mətn qaytarır —
+    /// jurnal xam qeyddir, onun xətası fasiləni (icazə sətrini) geri almamalıdır.
+    /// </summary>
+    private async Task<string?> TryLogAttendanceAsync(Guid tenantId, Guid storeId, AttendanceEventType type)
     {
-        var leaves = _sp.GetService<LeaveVerificationUseCase>();
-        if (leaves is null) return "İcazə sorğusu yaradılmadı (sistem konfiqurasiyası).";
-
-        var picked = await PickLeaveTypeAsync(tenantId).ConfigureAwait(true);
-        if (picked is null) return "Fasilə növü seçilmədi — icazə sorğusu yaradılmadı.";
-
-        var opened = await leaves.OpenLeaveAsync(
-            tenantId, _actor.ActorId, storeId,
-            employeeIsInStore: true,
-            leaveTypeId: picked.Value.TypeId).ConfigureAwait(true);
-
-        var allowance = opened.Request?.AllowanceMinutes ?? picked.Value.Minutes;
-
-        return opened.Outcome switch
+        try
         {
-            LeaveVerificationOutcome.Ok =>
-                $"«{picked.Value.Label}» icazəsi açıldı ({allowance} dəq). "
-                + "Qayıdanda «Fasilədən qayıt» düyməsini basın.",
-            LeaveVerificationOutcome.AlreadyOpen =>
-                "Əvvəlki icazəniz hələ açıqdır — qayıdış onu bağlayacaq.",
-            LeaveVerificationOutcome.CooldownActive =>
-                $"Soyuma müddəti: ən azı {opened.CooldownRemainingMinutes} dəqiqə ara olmalıdır — "
-                + "icazə sətri yaradılmadı.",
-            LeaveVerificationOutcome.UntrustedClock =>
-                "Server saatı təsdiqlənməyib — icazə sorğusu yaradılmadı.",
-            LeaveVerificationOutcome.NotInStore =>
-                "Sistem sizi mağazada görmür — icazə sorğusu yaradılmadı.",
-            _ => $"İcazə sorğusu yaradılmadı ({opened.Outcome}).",
-        };
+            await _attendance.LogAsync(new AttendanceEvent(
+                tenantId, _actor.ActorId, storeId, type, DateTimeOffset.UtcNow)).ConfigureAwait(true);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "MYDAY_ATTENDANCE_LOG_FAILED type={Type} emp={Emp}", type, _actor.ActorId);
+            return UserFacingError.Describe(ex, "Davamiyyət jurnalına yazılmadı");
+        }
     }
 
-    private async Task<string> ClaimReturnAsync(Guid tenantId)
+    /// <summary>İcazə AÇILMAYANDA işçiyə görünən səbəb.</summary>
+    private static string DescribeRefusal(LeaveOpenResult opened) => opened.Outcome switch
     {
-        var leaves = _sp.GetService<LeaveVerificationUseCase>();
-        if (leaves is null) return "Qayıdış qeyd olunmadı (sistem konfiqurasiyası).";
+        LeaveVerificationOutcome.CooldownActive =>
+            $"{CooldownRuleLabel(opened.CooldownRule)} ən azı {opened.CooldownRemainingMinutes} dəqiqə "
+            + "ara olmalıdır — fasilə açılmadı. Bu müddət bitəndən sonra yenidən cəhd edin.",
+        LeaveVerificationOutcome.UntrustedClock =>
+            "Server saatı təsdiqlənməyib — fasilə açılmadı (gecikmə hesablana bilməzdi).",
+        LeaveVerificationOutcome.NotInStore =>
+            "Sistem sizi mağazada görmür — fasilə açılmadı. Rəhbərinizə bildirin.",
+        LeaveVerificationOutcome.QuotaUnavailable =>
+            "Fasilə limitləri oxunmadı — fasilə açılmadı. Bir az sonra yenidən cəhd edin.",
+        _ => $"Fasilə açılmadı ({opened.Outcome}).",
+    };
 
-        var claimed = await leaves.ClaimReturnAsync(tenantId, _actor.ActorId).ConfigureAwait(true);
-        return claimed.Outcome == LeaveVerificationOutcome.Ok
-            ? "Qayıdışınız qeyd olundu — kamera operatorunun təsdiqi gözlənilir."
-            : $"Qayıdış qeyd olunmadı ({claimed.Outcome}).";
+    /// <summary>
+    /// Bloklayan soyuma qaydasının işçiyə görünən adı — kiosk ekranı ilə EYNİ mətn.
+    /// <c>None</c> növ deyil, ümumi qaydadır (bütün icazələr arasındakı döşəmə).
+    /// </summary>
+    private static string CooldownRuleLabel(KompasOS.Core.Domain.Leaves.BreakKind rule) => rule switch
+    {
+        KompasOS.Core.Domain.Leaves.BreakKind.Lunch => "İki nahar fasiləsi arasında",
+        KompasOS.Core.Domain.Leaves.BreakKind.Tea => "İki çay fasiləsi arasında",
+        _ => "İki fasilə arasında",
+    };
+
+    /// <summary>Hədd aşılması BLOKLAMIR (SPEC) — sətir açılır, xəbərdarlıq ekranda görünür.</summary>
+    private static string? DescribeWarning(LeaveQuotaWarning warning) => warning switch
+    {
+        LeaveQuotaWarning.BreakLimitExceeded => "Bu gün üçün fasilə sayı həddi aşıldı — rəhbərinizə bildirilir.",
+        LeaveQuotaWarning.MonthlyLimitExceeded => "Aylıq icazə həddiniz aşıldı — rəhbərinizə bildirilir.",
+        _ => null,
+    };
+
+    private static string? JoinNotices(string? first, string? second)
+    {
+        if (string.IsNullOrWhiteSpace(first)) return string.IsNullOrWhiteSpace(second) ? null : second;
+        return string.IsNullOrWhiteSpace(second) ? first : first + "\n" + second;
     }
 
     /// <summary>
-    /// Fasilə növünü seçdirir. Kioskdan FƏRQLİ olaraq ləğv YOL VERİLİR: orada işçi artıq
-    /// PIN verib fiziki çıxmışdı, burada isə hələ heç nə baş verməyib.
+    /// Server saatı ilə yerli saatın fərqi — yalnız geri sayımın GÖRÜNTÜSÜ üçün.
+    /// Oxunmasa sıfır: ekran yerli saatla işləyir, qərarlar isə onsuz da serverdədir.
     /// </summary>
+    private async Task<TimeSpan> ServerClockOffsetAsync()
+    {
+        try
+        {
+            var clock = _sp.GetService<IServerClock>();
+            if (clock is null) return TimeSpan.Zero;
+            var (now, _) = await clock.NowAsync().ConfigureAwait(true);
+            return now.ToUniversalTime() - DateTimeOffset.UtcNow;
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "MYDAY_SERVER_OFFSET_FAILED");
+            return TimeSpan.Zero;
+        }
+    }
+
+    /// <summary>
+    /// PIN uzunluğu — Root parametri (<c>PIN_MIN_LENGTH</c>/<c>PIN_MAX_LENGTH</c>). Oxunmasa
+    /// defolt aralıq: pad açılmamış qalmaqdansa defoltla işləsin (kiosk ilə eyni qərar).
+    /// </summary>
+    private async Task<PinPolicy> LoadPinPolicyAsync(TenantScope scope)
+    {
+        try
+        {
+            var limits = _sp.GetService<KompasOS.Core.Domain.Policies.ISystemLimits>();
+            return limits is null
+                ? PinPolicy.Default
+                : await PinPolicy.LoadAsync(limits, scope).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "MYDAY_PIN_POLICY_LOAD_FAILED — defolt uzunluq aralığı işlədilir.");
+            return PinPolicy.Default;
+        }
+    }
+
+    /// <summary>Bərpa olunan fasilənin adı — kataloqdan; tapılmasa «Fasilə».</summary>
+    private async Task<string> ResolveLeaveTypeLabelAsync(Guid tenantId, Guid? leaveTypeId)
+    {
+        if (leaveTypeId is not Guid id) return "Fasilə";
+        try
+        {
+            var catalog = _sp.GetService<CatalogManagementUseCase>();
+            if (catalog is null) return "Fasilə";
+            var types = await catalog.ListLeaveTypesForSelectionAsync(tenantId).ConfigureAwait(true);
+            return types.FirstOrDefault(t => t.Id == id)?.Name ?? "Fasilə";
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "MYDAY_LEAVE_TYPE_LABEL_FAILED type={Type}", id);
+            return "Fasilə";
+        }
+    }
+
     /// <summary>
     /// Bu ekranın işlədiyi filial — <b>İŞÇİNİN ÖZ filialı</b>.
     ///
@@ -497,6 +836,10 @@ public partial class MyDayViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Fasilə növünü seçdirir. Kioskdan FƏRQLİ olaraq ləğv YOL VERİLİR: orada işçi artıq
+    /// fiziki çıxmışdı, burada isə hələ heç nə yazılmayıb.
+    /// </summary>
     private async Task<(Guid? TypeId, int Minutes, string Label)?> PickLeaveTypeAsync(Guid tenantId)
     {
         var catalog = _sp.GetService<CatalogManagementUseCase>();
@@ -509,7 +852,7 @@ public partial class MyDayViewModel : ObservableObject
             return null;
         }
 
-        var chosen = ChoiceInputWindow.Prompt(
+        var chosen = ChoicePrompt(
             "Fasilə növü",
             "Fasilənin növünü seçin — icazə müddəti buna görə hesablanır.",
             types.Select(t => ((Guid?)t.Id, $"{t.Name} — {t.DefaultDurationMinutes} dəq")).ToList());

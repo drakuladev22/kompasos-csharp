@@ -61,6 +61,16 @@ public sealed class EmployeeProfileUseCase
                 $"İşçi profilinə giriş rədd edildi (viewer={viewer.Id}, subject={subject.Id}).");
 
         var isSelf = viewer.Id == subject.Id;
+
+        // HESAB ADI (login) — öz profilində VƏ hesabları idarə edən rola görünür.
+        //
+        // Niyə hər profil baxanına YOX: login girişin yarısıdır (parol/PIN ikinci yarı).
+        // Profilə baxmaq icazəsi (`can_view_employee_reports`, məs. mağaza meneceri)
+        // hesabları idarə etmək demək deyil — «görmək = səlahiyyət» qaydası. İdarə edən
+        // (`can_manage_employees`: HR, Admin, CEO) isə hesabı onsuz da yaradır/sıfırlayır;
+        // adı bilmədən şikayətə («daxil ola bilmirəm») baxa bilmir.
+        var canSeeAccount = isSelf || viewer.HasPermission(Permission.CanManageEmployees, now);
+
         return new EmployeeProfileView(
             EmployeeId: subject.Id,
             FullName: subject.FullName,
@@ -72,7 +82,9 @@ public sealed class EmployeeProfileUseCase
             HireDate: subject.HireDate,
             DateOfBirth: subject.DateOfBirth,
             NotificationEmail: isSelf ? subject.NotificationEmail : null,
-            IsSelf: isSelf);
+            IsSelf: isSelf,
+            Username: canSeeAccount ? subject.Username : null,
+            CanSeeAccount: canSeeAccount);
     }
 
     /// <summary>Siyahı görünüşlərində kliklənə bilən ID-lər (əvvəlcədən süzgəc).</summary>
@@ -125,6 +137,11 @@ public sealed class EmployeeProfileUseCase
 /// onu görmək profilə baxmaq icazəsi ilə eyni şey deyil. Redaktə qapısı da buna söykənir —
 /// işçi yalnız ÖZ ünvanını dəyişir (<c>UserManagementUseCase.UpdateOwnContactAsync</c>).
 /// </para>
+///
+/// <para>
+/// <see cref="Username"/> — eyni süzgəc: öz profilində və <c>can_manage_employees</c>
+/// daşıyana doldurulur, qalanlarına <c>null</c> (bax <see cref="EmployeeProfileUseCase.BuildViewAsync"/>).
+/// </para>
 /// </summary>
 public sealed record EmployeeProfileView(
     Guid EmployeeId,
@@ -137,4 +154,16 @@ public sealed record EmployeeProfileView(
     DateOnly? HireDate,
     DateOnly? DateOfBirth,
     string? NotificationEmail,
-    bool IsSelf);
+    bool IsSelf,
+    string? Username = null,
+    bool CanSeeAccount = false)
+{
+    /// <summary>
+    /// Hesab adı sətrinin mətni: login varsa özü, yoxdursa «yalnız PIN». <c>null</c> —
+    /// baxanın hesabı görmək səlahiyyəti yoxdur və sətir ÜMUMİYYƏTLƏ göstərilmir
+    /// («hesab yoxdur» yazmaq da məlumat sızdırardı).
+    /// </summary>
+    public string? AccountText => !CanSeeAccount
+        ? null
+        : string.IsNullOrWhiteSpace(Username) ? "Hesab yoxdur — yalnız PIN ilə daxil olur" : Username;
+}

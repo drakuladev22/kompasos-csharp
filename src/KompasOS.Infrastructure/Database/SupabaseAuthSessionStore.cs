@@ -91,9 +91,15 @@ public sealed class SupabaseAuthSessionStore : TenantScopedRepositoryBase, IAuth
     /// <b>Niyə <c>issued_at</c> da yenilənmir:</b> o, auditin «sessiya nə vaxt başladı»
     /// cavabıdır; <c>Touch</c> onu irəli sürsəydi mütləq müddətin başlanğıcı sürüşərdi.
     /// </para>
+    /// <para>
+    /// <b>Ləğv GERİ QAYTARILMIR (<c>COALESCE</c>):</b> hər yazı sətri əvvəl OXUYUR, sonra bütün
+    /// sahələri ilə yazır. Klientin fon «toxunması» sətri ləğvdən ƏVVƏL oxuyub ləğvdən SONRA
+    /// yazsaydı, <c>revoked_at = NULL</c> ilə operatorun «Sessiyanı dayandır» qərarını
+    /// sükutla silərdi. Ləğv birtərəflidir — bir dəfə yazılan dəyər qalır.
+    /// </para>
     /// </summary>
     public const string UpsertSql = @"
-        INSERT INTO kompasos.auth_sessions
+        INSERT INTO kompasos.auth_sessions AS cur
             (id, tenant_id, user_id, token_hash, context,
              issued_at, expires_at, last_seen_at, absolute_expiry,
              revoked_at, revoked_by, revocation_reason, machine_name, ip_address)
@@ -103,9 +109,9 @@ public sealed class SupabaseAuthSessionStore : TenantScopedRepositoryBase, IAuth
         ON CONFLICT (id) DO UPDATE SET
             expires_at        = EXCLUDED.expires_at,
             last_seen_at      = EXCLUDED.last_seen_at,
-            revoked_at        = EXCLUDED.revoked_at,
-            revoked_by        = EXCLUDED.revoked_by,
-            revocation_reason = EXCLUDED.revocation_reason";
+            revoked_at        = COALESCE(cur.revoked_at, EXCLUDED.revoked_at),
+            revoked_by        = COALESCE(cur.revoked_by, EXCLUDED.revoked_by),
+            revocation_reason = COALESCE(cur.revocation_reason, EXCLUDED.revocation_reason)";
 
     public async Task<AuthSession?> GetByTokenHashAsync(
         Guid tenantId, string tokenHash, CancellationToken cancellationToken = default)

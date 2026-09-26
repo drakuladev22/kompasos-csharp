@@ -41,6 +41,14 @@ public partial class EmployeeHomeViewModel : ObservableObject
     [ObservableProperty] private string _tasksStatus = "";
 
     // ============ 2) Xallar ============
+
+    /// <summary>
+    /// «Xallar» kartı görünsünmü — yalnız satış edənlərdə (Satıcı, Mağaza meneceri).
+    /// Loader kontekstdən qoyur (<c>KioskHomeContext.EarnsSalesPoints</c>). Defolt
+    /// <c>false</c>: kontekst gəlməmiş kart görünüb sonra yox olmasın.
+    /// </summary>
+    [ObservableProperty] private bool _showPointsCard;
+
     [ObservableProperty] private int _pointsTotal;
     [ObservableProperty] private int _monthlyDelta;
     [ObservableProperty] private int _toNextReward;
@@ -190,10 +198,18 @@ public partial class EmployeeHomeViewModel : ObservableObject
 
     /// <summary>
     /// Siyahıdan seçim soruşan dialoq (hədəf filial). Testdə əvəz olunur.
+    ///
+    /// <para>
+    /// <b>Açar NİYƏ <c>Guid?</c>-dir:</b> <c>ChoiceInputWindow.Prompt</c> ləğvdə
+    /// <c>default(TKey)</c> qaytarır. Açar <c>Guid</c> olanda bu <see cref="Guid.Empty"/> idi və
+    /// <c>Guid?</c>-yə çevriləndə «seçildi» kimi görünürdü — «Ləğv» basan işçidən yenə səbəb
+    /// soruşulur, sonra MÖVCUD OLMAYAN filiala sorğu göndərilməyə çalışılırdı. Nullable
+    /// açarda ləğv <c>null</c>-dur və iki hal ayrılır.
+    /// </para>
     /// </summary>
     public Func<string, string, IReadOnlyList<(Guid Id, string Name)>, Guid?> ChoicePrompt { get; set; } =
         (title, message, options) => Views.Shared.ChoiceInputWindow.Prompt(
-            title, message, options.Select(o => (o.Id, o.Name)).ToList());
+            title, message, options.Select(o => ((Guid?)o.Id, o.Name)).ToList());
 
     /// <summary>Tarix aralığı soruşan dialoq. Testdə əvəz olunur.</summary>
     public Func<(DateOnly Start, DateOnly End)?> DateRangePrompt { get; set; } =
@@ -322,6 +338,10 @@ public partial class EmployeeHomeViewModel : ObservableObject
     [RelayCommand]
     private Task TogglePointsDetail() => RunActionAsync(async (actions, ctx, _) =>
     {
+        // Kart gizlidirsə sətirlər də oxunmur — «görmək = səlahiyyət» (kart satış etməyən
+        // rolda ümumiyyətlə render olunmur, bu isə ikinci qat müdafiədir).
+        if (!ctx.EarnsSalesPoints) return null;
+
         if (IsPointsDetailOpen)
         {
             IsPointsDetailOpen = false;
@@ -355,7 +375,8 @@ public partial class EmployeeHomeViewModel : ObservableObject
 
         var destinations = await actions.ListTransferDestinationsAsync(ctx.Scope, storeId);
         if (destinations.Count == 0)
-            return "Köçürmə üçün başqa aktiv filial tapılmadı.";
+            return "Köçürmə üçün başqa aktiv filial tapılmadı — şirkətdə sizin filialınızdan başqa "
+                + "aktiv filial yoxdur. Yeni filial «Mağazalar» bölməsindən əlavə olunur.";
 
         var target = ChoicePrompt(
             "Filial köçürmə sorğusu",

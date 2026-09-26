@@ -41,6 +41,7 @@ public partial class BulkOperationsViewModel : ObservableObject
     private readonly IEmployeeDirectory _employees;
     private readonly IBenchmarkMetricProvider _stores;
     private readonly ICurrentActorContext _actor;
+    private readonly IPositionRepository _positions;
     private readonly ILogger<BulkOperationsViewModel> _log;
 
     public ObservableCollection<BulkCandidateViewModel> Candidates { get; } = new();
@@ -106,12 +107,14 @@ public partial class BulkOperationsViewModel : ObservableObject
         IEmployeeDirectory employees,
         IBenchmarkMetricProvider stores,
         ICurrentActorContext actor,
+        IPositionRepository positions,
         ILogger<BulkOperationsViewModel> log)
     {
         _bulk = bulk ?? throw new ArgumentNullException(nameof(bulk));
         _employees = employees ?? throw new ArgumentNullException(nameof(employees));
         _stores = stores ?? throw new ArgumentNullException(nameof(stores));
         _actor = actor ?? throw new ArgumentNullException(nameof(actor));
+        _positions = positions ?? throw new ArgumentNullException(nameof(positions));
         _log = log ?? throw new ArgumentNullException(nameof(log));
 
         // Seçim sayğacı CANLI qalmalıdır: həm siyahı dəyişəndə, həm də sətirdəki
@@ -132,19 +135,7 @@ public partial class BulkOperationsViewModel : ObservableObject
         SelectedOperation = Operations[0];
         NotifyOperationFields();
 
-        // Siyahıya yalnız aktordan AŞAĞI pillələr düşür.
-        //
-        // Əvvəl `Enum.GetValues<SystemRole>()` OLDUĞU KİMİ əlavə olunurdu — yəni açılan
-        // siyahıda `Root` da vardı və HR admini toplu əməliyyatla işçiləri təchizatçı
-        // pilləsinə qaldırmağa CƏHD edə bilirdi. Use-case onu rədd edərdi, amma
-        // «görmək = səlahiyyətin olması» qaydası belə seçimin ekranda ümumiyyətlə
-        // görünməməsini tələb edir (CLAUDE.md): rədd ediləcək seçim istifadəçiyə sistemin
-        // strukturunu açıqlayır və «niyə mən bunu edə bilmirəm?» sualını yaradır.
-        //
-        // Müqayisə STRICT-dir (`>`), `RoleGuard.CanActOn` ilə eyni: aktor öz pilləsinə də
-        // təyinat edə bilməz.
-        foreach (var role in Enum.GetValues<SystemRole>().Where(r => (int)r > (int)_actor.ActorRole))
-            RoleChoices.Add(new RoleChoice(role));
+        // Hədəf vəzifə siyahısı `LoadAsync`-də BAZADAN qurulur (bax `LoadPositionsAsync`).
     }
 
     [RelayCommand]
@@ -163,6 +154,7 @@ public partial class BulkOperationsViewModel : ObservableObject
             StatusMessage = "Yüklənir…";
 
             await LoadStoresAsync(scope).ConfigureAwait(true);
+            await LoadPositionsAsync(scope).ConfigureAwait(true);
             await LoadCandidatesAsync(scope).ConfigureAwait(true);
 
             StatusMessage = $"{Candidates.Count} işçi seçimə açıqdır.";
@@ -173,6 +165,28 @@ public partial class BulkOperationsViewModel : ObservableObject
             StatusMessage = "Siyahı yüklənmədi — jurnala baxın.";
         }
         finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Hədəf vəzifələr — BAZADAKI sətirlər, aktordan CİDDİ aşağı pillələr.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> siyahı <c>SystemRole</c> enum-undan qurulurdu və icra zamanı
+    /// hər sətir üçün <c>Position.CreateSystemRole(role)</c> ilə YADDAŞDA təsadüfi ID-li
+    /// vəzifə yaradılırdı. Baza həmin ID-ni tanımadığı üçün (<c>employees_position_id_fkey</c>)
+    /// toplu vəzifə dəyişikliyi HƏR sətirdə uğursuz olurdu. Süzgəc qaydası
+    /// <see cref="Services.Employees.AssignablePositions"/>-dadır — tək vəzifə dəyişikliyi
+    /// ilə EYNİ mənbə (əvvəl hər ekran öz nüsxəsini daşıyırdı).
+    /// </para>
+    /// </summary>
+    private async Task LoadPositionsAsync(TenantScope scope)
+    {
+        var previous = TargetRole?.Position.Id;
+        RoleChoices.Clear();
+        var all = await _positions.ListForTenantAsync(scope).ConfigureAwait(true);
+        foreach (var p in Services.Employees.AssignablePositions.For(_actor.ActorRole, all))
+            RoleChoices.Add(new RoleChoice(p));
+        TargetRole = RoleChoices.FirstOrDefault(c => c.Position.Id == previous);
     }
 
     private async Task LoadStoresAsync(TenantScope scope)
@@ -367,7 +381,7 @@ public partial class BulkOperationsViewModel : ObservableObject
                 if (TargetRole is null) { error = "Hədəf vəzifəni seçin."; return false; }
                 items = selected
                     .Select(c => new BulkOperationItem(
-                        c.Id, type, NewPosition: Position.CreateSystemRole(TargetRole.Role)))
+                        c.Id, type, NewPosition: TargetRole.Position))
                     .ToList();
                 return true;
 
@@ -430,13 +444,17 @@ public partial class BulkOperationsViewModel : ObservableObject
         public override string ToString() => LabelAz;
     }
 
-    public sealed record RoleChoice(SystemRole Role)
+    /// <summary>Hədəf vəzifə — bazadakı sətir (ID-si yazıya gedir).</summary>
+    public sealed record RoleChoice(Position Position)
     {
+        public SystemRole Role => Position.EffectiveSystemRole;
+
         /// <summary>
-        /// Ekranda azərbaycanca ad görünür. Əvvəl `Role.ToString()` idi və istifadəçi
-        /// açılan siyahıda C# enum adlarını («HrAdmin», «StoreManager») görürdü.
+        /// Ekranda azərbaycanca ad görünür — etiket tək mənbədən
+        /// (<see cref="Services.Employees.AssignablePositions.Label"/>). Əvvəl
+        /// `Role.ToString()` idi və istifadəçi C# enum adlarını («HrAdmin») görürdü.
         /// </summary>
-        public override string ToString() => RoleDisplayName.For(Role);
+        public override string ToString() => Services.Employees.AssignablePositions.Label(Position);
     }
 }
 

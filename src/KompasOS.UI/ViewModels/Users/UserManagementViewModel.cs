@@ -244,46 +244,54 @@ public partial class UserManagementViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Vəzifə dəyişikliyi — hədəf rol AÇILAN SİYAHIDAN seçilir.
+    /// Vəzifə dəyişikliyi — hədəf vəzifə AÇILAN SİYAHIDAN, BAZADAKI sətirlərdən seçilir.
+    ///
     /// <para>
-    /// Siyahıya yalnız aktordan AŞAĞI pillələr düşür (<c>(int)r &gt; (int)actorRole</c>,
-    /// STRICT). Bu, <c>RoleGuard.CanActOn</c>-un UI güzgüsüdür: həqiqi qapı use-case-dədir,
-    /// burada isə istifadəçi rədd ediləcək seçimi ümumiyyətlə görməməlidir
-    /// («görmək = səlahiyyətin olması»).
+    /// <b>Nə sınmışdı (jurnal 2026-09-25 18:10:54, <c>23503 employees_position_id_fkey</c>):</b>
+    /// siyahı <c>SystemRole</c> enum-undan qurulurdu və seçilən rol üçün
+    /// <c>Position.CreateSystemRole(picked)</c> ilə YADDAŞDA yeni vəzifə yaradılırdı — təsadüfi
+    /// ID ilə. Həmin ID bazada olmadığı üçün hər vəzifə dəyişikliyi xarici açarla rədd
+    /// olunurdu. İndi siyahı <see cref="IPositionRepository"/>-dən gəlir və seçilən sətrin
+    /// ÖZ ID-si yazılır; şirkətin xüsusi vəzifələri («Kassir» və s.) də seçilə bilir.
+    /// </para>
+    ///
+    /// <para>
+    /// Siyahıya yalnız aktordan CİDDİ aşağı pillələr düşür (<see cref="AssignablePositions"/>) —
+    /// <c>RoleGuard.CanActOn</c>-un UI güzgüsü; həqiqi qapı use-case-dədir.
     /// </para>
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ChangePosition(EmployeeRow row)
     {
         if (row is null) return;
-        // Sadə seçim: aktordan aşağı sistem rolları arasında birini gözlə.
-        var candidates = Enum.GetValues<SystemRole>()
-            .Where(r => (int)r > (int)_actor.ActorRole)
-            .ToList();
+
+        IReadOnlyList<Position> candidates;
+        try
+        {
+            IsBusy = true;
+            var all = await _positions.ListForTenantAsync(TenantScope.Create(ScopeTenantId)).ConfigureAwait(true);
+            candidates = Services.Employees.AssignablePositions.For(_actor.ActorRole, all);
+        }
+        catch (Exception ex) { Warn(ex, "Vəzifə siyahısı yüklənmədi"); return; }
+        finally { IsBusy = false; }
+
         if (candidates.Count == 0)
         {
-            KompasDialog.Show("Aşağı pilləli rol yoxdur.", "Vəzifə dəyişikliyi",
+            KompasDialog.Show("Təyin edə biləcəyiniz aktiv vəzifə yoxdur.", "Vəzifə dəyişikliyi",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        // AÇILAN SİYAHI. Əvvəl rol kodu ƏL İLƏ yazdırılırdı («Yol verilənlər: Admin,
-        // HrAdmin, …») — istifadəçi C# enum adını hərfi-hərfinə köçürməli idi və bir
-        // hərf səhvi «Rol tanınmadı» verirdi. Siyahıdan seçim həm səhvi mümkünsüz edir,
-        // həm də `Enum.TryParse` yoxlamasını artıq edir: seçim ONSUZ DA `candidates`-dəndir.
-        //
-        // Açar NİYƏ `string`, `SystemRole` DEYİL: `ChoiceInputWindow.Prompt` ləğv halında
-        // `default(TKey)` qaytarır. `SystemRole` üçün bu, `Root`-dur (0) — yəni «ləğv
-        // etdim» ilə «Root seçdim» eyni dəyərə düşərdi. Kanonik DB kodu sətirdir və onun
-        // default-u `null`, yəni iki hal AYRILIR.
+        // Açar `Guid?`-dir: `ChoiceInputWindow.Prompt` ləğvdə `default(TKey)` qaytarır və
+        // nullable açarda «ləğv etdim» (`null`) ilə «seçdim» ayrılır.
         var chosen = ChoiceInputWindow.Prompt(
             "Vəzifə dəyişdir",
             $"«{row.FullName}» üçün yeni vəzifə seçin.",
-            RoleDisplayName.OptionsFor(candidates)
-                .Select(o => (Key: RoleCodeParser.ToDbCode(o.Role), o.Label))
-                .ToList());
+            candidates.Select(p => ((Guid?)p.Id, Services.Employees.AssignablePositions.Label(p))).ToList());
         if (chosen is null) return;
-        if (!RoleCodeParser.TryParse(chosen, out var picked) || !candidates.Contains(picked))
+
+        var newPosition = candidates.FirstOrDefault(p => p.Id == chosen);
+        if (newPosition is null)
         {
             // Bura düşmək kod qüsurudur (siyahı `candidates`-dən qurulub), sükutla
             // buraxmırıq — yoxsa düymə heç nə etməzdi və səbəb görünməzdi.
@@ -296,9 +304,8 @@ public partial class UserManagementViewModel : ObservableObject
         {
             IsBusy = true;
             var actor = SynthActor();
-            var newPosition = Position.CreateSystemRole(picked);
             await _users.ChangePositionAsync(ScopeTenantId, actor, row.Id, newPosition);
-            StatusMessage = $"Vəzifə dəyişdirildi: {row.FullName} → {RoleDisplayName.For(picked)}.";
+            StatusMessage = $"Vəzifə dəyişdirildi: {row.FullName} → {newPosition.NameAz}.";
             await LoadAsync();
         }
         catch (Exception ex) { Warn(ex, "Vəzifə dəyişikliyi uğursuz oldu"); }

@@ -193,6 +193,42 @@ public sealed class PersistentSessionManager : ISessionManager
             AbsoluteExpiryUtc: found.AbsoluteExpiry);
     }
 
+    /// <summary>
+    /// <see cref="ValidateAsync"/> ilə EYNİ qaydalar, lakin «niyə etibarsız» cavabı ilə.
+    /// Sətir tapılmadısa və ya saat təsdiqlənmədisə — <see cref="SessionCheck.Unknown"/>:
+    /// hər ikisi ƏTRAF mühitin halıdır (RLS konteksti, NTP), sessiyanın özü haqqında qəti
+    /// fakt deyil. Qəti olan yalnız bazadakı sətrin öz vəziyyətidir.
+    /// </summary>
+    public async Task<SessionCheck> CheckAsync(string token, CancellationToken cancellationToken = default)
+    {
+        var found = await FindAsync(token, cancellationToken).ConfigureAwait(false);
+        if (found is null) return SessionCheck.Unknown;
+
+        if (found.IsRevoked)
+        {
+            _log.LogInformation("SESSION_REVOKED_DETECTED sid={Sid} reason={Reason}",
+                found.Id, found.RevocationReason);
+            return SessionCheck.Revoked;
+        }
+
+        var (now, trust) = await _clock.NowAsync(cancellationToken).ConfigureAwait(false);
+        if (trust == TimeTrustLevel.Untrusted)
+        {
+            _log.LogWarning("SESSION_CHECK_UNTRUSTED_CLOCK sid={Sid}", found.Id);
+            return SessionCheck.Unknown;
+        }
+
+        if (!found.IsValid(now.ToUniversalTime()))
+        {
+            _log.LogInformation(
+                "SESSION_EXPIRED sid={Sid} expires={Expires} absolute={Absolute}",
+                found.Id, found.ExpiresAt, found.AbsoluteExpiry);
+            return SessionCheck.Expired;
+        }
+
+        return SessionCheck.Valid;
+    }
+
     public async Task TouchAsync(string token, CancellationToken cancellationToken = default)
     {
         var found = await FindAsync(token, cancellationToken).ConfigureAwait(false);

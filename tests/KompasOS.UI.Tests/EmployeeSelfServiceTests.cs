@@ -26,8 +26,10 @@ public class EmployeeSelfServiceTests
     private static readonly Guid EmployeeId = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
 #pragma warning disable CS0618 // test scope-u
+    // Satıcı konteksti — xal detalı testləri kartın görünən halını sınayır (xal yalnız
+    // satış edənlərdədir, bax `PointsCardIsOnlyForSellersTests`).
     private static KioskHomeContext Context =>
-        new(TenantScope.ForTests(TenantId), EmployeeId, StoreId);
+        new(TenantScope.ForTests(TenantId), EmployeeId, StoreId, EarnsSalesPoints: true);
 #pragma warning restore CS0618
 
     // ─────────────── konfiqurasiya olunmamış hallar ───────────────

@@ -34,6 +34,7 @@ public partial class SessionManagementViewModel : ObservableObject
     private readonly SessionManagementUseCase _sessions;
     private readonly IEmployeeDirectory _employees;
     private readonly ICurrentActorContext _actor;
+    private readonly ISessionLifecycle? _lifecycle;
     private readonly ILogger<SessionManagementViewModel> _log;
 
     public ObservableCollection<SessionRowViewModel> Sessions { get; } = new();
@@ -47,16 +48,32 @@ public partial class SessionManagementViewModel : ObservableObject
         SessionManagementUseCase sessions,
         IEmployeeDirectory employees,
         ICurrentActorContext actor,
-        ILogger<SessionManagementViewModel> log)
+        ILogger<SessionManagementViewModel> log,
+        ISessionLifecycle? lifecycle = null)
     {
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _employees = employees ?? throw new ArgumentNullException(nameof(employees));
         _actor = actor ?? throw new ArgumentNullException(nameof(actor));
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        // Opsionaldır: yalnız «bu sessiya» işarəsi və öz sessiyanın DƏRHAL bitməsi üçün
+        // lazımdır. Yoxdursa ekran yenə işləyir — sadəcə öz sətri ayrılmır.
+        _lifecycle = lifecycle;
     }
 
     [RelayCommand]
-    public async Task LoadAsync()
+    public Task LoadAsync() => ReloadAsync(resultMessage: null);
+
+    /// <summary>
+    /// Siyahını yenidən oxuyur. <paramref name="resultMessage"/> verilibsə status sətrində
+    /// SAXLANILIR — sayğac mətninin ÖNÜNDƏ.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı:</b> «Sessiyanı dayandır» nəticəsini yazıb dərhal siyahını yeniləyirdi,
+    /// yeniləmə isə status sətrini «N açıq sessiya» ilə ƏVƏZ edirdi. Operator «dayandırıldı»
+    /// təsdiqini heç vaxt görmürdü və əməliyyatın işləmədiyini düşünürdü.
+    /// </para>
+    /// </summary>
+    private async Task ReloadAsync(string? resultMessage)
     {
         var scope = _actor.CurrentScope;
         if (scope.IsRoot)
@@ -72,14 +89,17 @@ public partial class SessionManagementViewModel : ObservableObject
 
             var names = await ResolveNamesAsync(scope).ConfigureAwait(true);
             var rows = await _sessions.ListActiveAsync(scope, _actor.ActorId).ConfigureAwait(true);
+            var current = _lifecycle?.CurrentSessionId;
 
             Sessions.Clear();
             foreach (var s in rows)
-                Sessions.Add(new SessionRowViewModel(s, names.TryGetValue(s.UserId, out var n) ? n : "—"));
+                Sessions.Add(new SessionRowViewModel(
+                    s, names.TryGetValue(s.UserId, out var n) ? n : "—", isCurrent: s.Id == current));
 
-            StatusMessage = Sessions.Count == 0
+            var summary = Sessions.Count == 0
                 ? "Açıq sessiya yoxdur."
                 : $"{Sessions.Count} açıq sessiya.";
+            StatusMessage = resultMessage is null ? summary : resultMessage + " " + summary;
         }
         catch (UnauthorizedAccessException)
         {
@@ -137,12 +157,25 @@ public partial class SessionManagementViewModel : ObservableObject
 
             // `false` sükutla uğur sayılmır: sessiya artıq bağlanmış ola bilər və operator
             // «dayandırdım» görüb yoxlamağı dayandırardı.
-            StatusMessage = ok
-                ? $"{row.UserName} sessiyası dayandırıldı."
+            var result = ok
+                ? $"{row.UserName} sessiyası dayandırıldı — həmin kompüterdə proqram ən geci bir "
+                  + "dəqiqəyə giriş ekranına qayıdacaq."
                 : "Sessiya dəyişmədi — artıq bağlanmış və ya tapılmamış ola bilər.";
 
+            _log.LogInformation("SESSION_REVOKE_REQUESTED sid={Sid} ok={Ok} own={Own}", row.Id, ok, row.IsCurrent);
             RevokeReason = string.Empty;
-            await LoadAsync().ConfigureAwait(true);
+
+            // ÖZ sessiyasını dayandıran operator DƏRHAL çıxır — 60 saniyəlik taymeri gözləmək
+            // «dayandırdım, amma hələ içəridəyəm» ziddiyyətini yaradardı. Yoxlama adi yolla
+            // gedir (`SessionEnded` → giriş ekranı), ayrıca çıxış kodu yazılmır.
+            if (ok && row.IsCurrent && _lifecycle is not null)
+            {
+                StatusMessage = result;
+                await _lifecycle.CheckNowAsync().ConfigureAwait(true);
+                return;
+            }
+
+            await ReloadAsync(result).ConfigureAwait(true);
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -169,10 +202,13 @@ public partial class SessionManagementViewModel : ObservableObject
 /// <summary>Bir açıq sessiyanın sətri.</summary>
 public sealed class SessionRowViewModel
 {
-    public SessionRowViewModel(AuthSession session, string userName)
+    public SessionRowViewModel(AuthSession session, string userName, bool isCurrent = false)
     {
         Id = session.Id;
-        UserName = userName;
+        IsCurrent = isCurrent;
+        // Öz sətri ayrılır: operator səhvən ÖZ sessiyasını dayandırıb «niyə çıxdım?» sualı
+        // ilə qalmasın.
+        UserName = isCurrent ? userName + " (siz — bu sessiya)" : userName;
         Context = session.Context;
         IssuedAt = session.IssuedAt;
         LastSeenAt = session.LastSeenAt;
@@ -183,6 +219,10 @@ public sealed class SessionRowViewModel
     }
 
     public Guid Id { get; }
+
+    /// <summary>Bu sətir ekranı açan proqramın ÖZ sessiyasıdır.</summary>
+    public bool IsCurrent { get; }
+
     public string UserName { get; }
     public SessionContext Context { get; }
     public DateTimeOffset IssuedAt { get; }

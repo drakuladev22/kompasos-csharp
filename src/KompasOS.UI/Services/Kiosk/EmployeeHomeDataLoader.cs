@@ -29,7 +29,14 @@ namespace KompasOS.UI.Services.Kiosk;
 /// <param name="StoreId">Terminalın mağazası. <c>null</c> ola bilər (tək-mağazalı quraşdırmada
 /// PIN axtarışı bütün mağazalara baxır) — mağazaya bağlı kartlar bunu SƏBƏB kimi göstərir,
 /// təsadüfi bir mağaza SEÇMİR.</param>
-public sealed record KioskHomeContext(TenantScope Scope, Guid EmployeeId, Guid? StoreId);
+/// <param name="EarnsSalesPoints">
+/// İşçinin satış xalı varmı (<see cref="KompasOS.Core.Domain.SalesPoints.SalesPointsEligibility"/>).
+/// <c>false</c> olduqda «Xallar» kartı ÜMUMİYYƏTLƏ göstərilmir və xal sorğusu atılmır.
+/// Defolt <c>false</c>-dur (fail-closed): konteksti quran yeni ekran bayrağı unutsa kart
+/// gizli qalır — «görmək = səlahiyyət» qaydası ilə eyni istiqamət.
+/// </param>
+public sealed record KioskHomeContext(
+    TenantScope Scope, Guid EmployeeId, Guid? StoreId, bool EarnsSalesPoints = false);
 
 /// <summary>
 /// Kiosk «İşçi ana ekranı» 8 kartını REAL məlumatla doldurur.
@@ -495,6 +502,12 @@ public sealed class EmployeeHomeDataLoader
     /// </summary>
     private async Task LoadPointsAsync(EmployeeHomeViewModel vm, KioskHomeContext ctx, CancellationToken ct)
     {
+        // Xal YALNIZ satış edənlərdədir (Satıcı, Mağaza meneceri). Digər rollar üçün kart
+        // gizlənir və sorğu ATILMIR — «0 xal» göstərmək onlardan xal gözlənildiyini deyərdi.
+        // Bayraq await-dən ƏVVƏL qoyulur ki, kart görünüb sonra yox olmasın.
+        await ApplyOnUiAsync(() => vm.ShowPointsCard = ctx.EarnsSalesPoints).ConfigureAwait(false);
+        if (!ctx.EarnsSalesPoints) return;
+
         try
         {
             var repo = Required<IPointsEntryRepository>("Xal");

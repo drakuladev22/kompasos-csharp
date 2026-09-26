@@ -62,6 +62,12 @@ public partial class EmployeeProfileViewModel : ObservableObject
     [ObservableProperty] private bool _canSeeDateOfBirth;
 
     /// <summary>
+    /// Hesab adı (login) sətri. <c>null</c> — baxanın görmək səlahiyyəti yoxdur və sətir
+    /// göstərilmir; qərar <see cref="EmployeeProfileUseCase.BuildViewAsync"/>-dədir.
+    /// </summary>
+    [ObservableProperty] private string? _accountText;
+
+    /// <summary>
     /// SAXLANILMIŞ ŞƏKLİ EKRANA ÇIXARIR.
     ///
     /// <para>
@@ -286,6 +292,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
             StatusText = view.IsActive ? "Aktiv" : "Deaktiv";
             PhotoUrl = view.ProfilePhotoUrl;
             IsSelf = view.IsSelf;
+            AccountText = view.AccountText;
             NotificationEmail = view.NotificationEmail;
             _savedNotificationEmail = view.NotificationEmail;
             OnPropertyChanged(nameof(CanSaveContact));
@@ -368,7 +375,7 @@ public partial class EmployeeProfileViewModel : ObservableObject
         FullName = null; RoleNameAz = null; StoreText = null;
         HireDateText = null; DateOfBirthText = null; StatusText = null;
         PhotoUrl = null; PhotoPreview = null; HasPhotoPreview = false;
-        IsSelf = false; CanSeeDateOfBirth = false;
+        IsSelf = false; CanSeeDateOfBirth = false; AccountText = null;
         NotificationEmail = null; _savedNotificationEmail = null;
     }
 

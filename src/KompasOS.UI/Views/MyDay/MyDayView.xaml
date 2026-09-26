@@ -11,8 +11,8 @@
 
       Kart şəbəkəsinin ÖZÜ təkrar yazılmır: `EmployeeHomeView` artıq 8 kartı real
       məlumatla göstərir və WPF-dən başqa heç nəyə bağlı deyil. Buradakı fərq yalnız
-      başlıq zolağı və iki əməliyyat düyməsidir — kioskdan fərqli olaraq pəncərə
-      KİLİDLƏNMİR, çünki işçi eyni kompüterdə 1C də işlədir.
+      başlıq zolağı və «Fasiləyə çıx» düyməsidir. İş günü boyu pəncərə KİLİDLƏNMİR
+      (işçi eyni kompüterdə 1C də işlədir); yalnız fasilə boyu `BreakLockWindow` açılır.
     -->
     <Grid>
         <Grid.RowDefinitions>
@@ -31,22 +31,16 @@
             <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                     Command="{Binding StartBreakCommand}"
                     IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
-                    ToolTip="Nahar və ya çay fasiləsi — PIN ilə təsdiqlənir">
+                    ToolTip="Nahar və ya çay fasiləsi — PIN və üz ilə təsdiqlənir, sonra fasilə ekranı açılır">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="CoffeeOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBlock Text="Fasiləyə çıx" />
                 </StackPanel>
             </Button>
 
-            <Button Style="{StaticResource MaterialDesignOutlinedButton}" Margin="0,0,8,8"
-                    Command="{Binding EndBreakCommand}"
-                    IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}"
-                    ToolTip="Qayıdışınız kamera operatorunun təsdiq növbəsinə düşür">
-                <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="ArrowLeftBoldOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBlock Text="Fasilədən qayıt" />
-                </StackPanel>
-            </Button>
+            <!-- «Fasilədən qayıt» düyməsi YOXDUR (2026-09-26): qayıdış fasilə ekranının
+                 özündədir (PIN + üz). Açıq fasilə varsa «Fasiləyə çıx» və ekranın açılması
+                 həmin fasilə ekranını bərpa edir — ikinci giriş nöqtəsi lazım deyil. -->
 
             <Button Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                     Command="{Binding LoadCommand}">

@@ -471,6 +471,25 @@ public sealed class LeaveVerificationUseCase
         int CooldownRemainingMinutes = 0,
         Domain.Leaves.BreakKind CooldownRule = Domain.Leaves.BreakKind.None);
 
+    /// <summary>
+    /// İşçinin ÖZ açıq icazəsi (varsa) — «Şəxsi kabinet» fasilə ekranını bərpa etmək üçün.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır:</b> fasilə ekranı yaddaşda yaşayır. Proqram fasilə vaxtı bağlanıb
+    /// açılsa və ya sessiya hərəkətsizlikdən bitsə, işçi yenidən girəndə ekran YOX olardı,
+    /// icazə isə bazada 🔵 qalardı — yəni qayıdışı qeyd etməyin yolu itərdi. Açıq sətir
+    /// buradan oxunur və ekran eyni geri sayımla yenidən açılır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>İcazə yoxlaması YOXDUR:</b> işçi yalnız ÖZ sətrini oxuyur (<paramref name="employeeId"/>
+    /// çağıranın aktorudur) — heç bir qərar və ya yazı yoxdur.
+    /// </para>
+    /// </summary>
+    public Task<KompasOS.Core.Domain.Leaves.LeaveRequest?> GetOwnOpenLeaveAsync(
+        Guid tenantId, Guid employeeId, CancellationToken ct = default)
+        => _repo.GetOpenForEmployeeAsync(tenantId, employeeId, ct);
+
     // ─────────────────────────── STEP 2 ─────────────────────────── //
 
     /// <summary>STEP 2 — [Mən Qayıtdım]. Yalnız 🔵 halından. NTP-yə qarşı yoxlanılmış vaxtla möhürlənir.</summary>

@@ -63,9 +63,11 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Xallar -->
+                <!-- Xallar — YALNIZ satış edənlərdə (Satıcı, Mağaza meneceri). Digər rollarda
+                     kart render olunmur (Collapsed), «Cərimələr» isə bütün eni tutur. -->
                 <materialDesign:Card Grid.Row="0" Grid.Column="0" Padding="20" Margin="0,0,10,10"
-                                     Background="{DynamicResource Bg.Surface}">
+                                     Background="{DynamicResource Bg.Surface}"
+                                     Visibility="{Binding ShowPointsCard, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
                         <TextBlock Text="Xallar" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" />
                         <TextBlock Text="{Binding PointsTotal}" FontSize="{DynamicResource Font.Size.Metric}" FontWeight="Bold"
@@ -118,9 +120,25 @@
                 </materialDesign:Card>
 
                 <!-- K-17: xal kartı yalnız üç rəqəm göstərirdi; sətirlər əlçatmaz idi. -->
-                <!-- Cərimələr -->
-                <materialDesign:Card Grid.Row="0" Grid.Column="1" Padding="20" Margin="10,0,0,10"
+                <!-- Cərimələr. Xal kartı yoxdursa sol boşluq qalmasın deyə hər iki sütunu tutur. -->
+                <materialDesign:Card Grid.Row="0" Padding="20"
                                      Background="{DynamicResource Bg.Surface}">
+                    <materialDesign:Card.Style>
+                        <!-- BasedOn YOXDUR: Card-ın şablonu tema stilindədir (generic.xaml) və açıq
+                             Style onu əvəz etmir; tətbiq lüğətlərində Card üçün tip-açarlı
+                             stil yoxdur, StaticResource isə orada tapılmasa çökərdi. -->
+                        <Style TargetType="materialDesign:Card">
+                            <Setter Property="Grid.Column" Value="1" />
+                            <Setter Property="Margin" Value="10,0,0,10" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ShowPointsCard}" Value="False">
+                                    <Setter Property="Grid.Column" Value="0" />
+                                    <Setter Property="Grid.ColumnSpan" Value="2" />
+                                    <Setter Property="Margin" Value="0,0,0,10" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </materialDesign:Card.Style>
                     <StackPanel>
                         <TextBlock Text="Cərimələr" FontSize="{DynamicResource Font.Size.Sm}" Foreground="{DynamicResource Text.Secondary}" />
                         <TextBlock Text="{Binding FinesTotalText}" FontSize="{DynamicResource Font.Size.Metric}" FontWeight="Bold"

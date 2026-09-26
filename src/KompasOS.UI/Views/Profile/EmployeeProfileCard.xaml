@@ -222,6 +222,21 @@
                         <TextBlock Text="{Binding HireDateText, TargetNullValue='—'}"
                                    Foreground="{DynamicResource Text.Primary}"
                                    Margin="0,2,0,0" />
+
+                        <!-- Hesab adı (login). YALNIZ öz profilində və hesabları idarə edən
+                             rolda (can_manage_employees) doldurulur — qalanlarında sətir
+                             ümumiyyətlə render olunmur («görmək = səlahiyyət»). Monospace:
+                             login hərf-hərf köçürülür, «l» ilə «1» qarışmamalıdır. -->
+                        <StackPanel Margin="0,16,0,0"
+                                    Visibility="{Binding AccountText, Converter={StaticResource StringNotEmptyToVisibility}}">
+                            <TextBlock Text="Hesab adı (login)" Style="{StaticResource Text.SectionLabel}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="{Binding AccountText, Mode=OneWay}"
+                                       FontFamily="{StaticResource Font.Mono}"
+                                       Foreground="{DynamicResource Text.Primary}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
             </Grid>
