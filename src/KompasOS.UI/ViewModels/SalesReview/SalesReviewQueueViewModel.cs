@@ -114,7 +114,7 @@ public partial class SalesReviewQueueViewModel : ObservableObject
             }
             else
             {
-                StatusMessage = "«can_manage_sales_points» səlahiyyəti yoxdur.";
+                StatusMessage = "«Xalları idarə et» səlahiyyəti yoxdur.";
             }
         }
         catch (Exception ex)

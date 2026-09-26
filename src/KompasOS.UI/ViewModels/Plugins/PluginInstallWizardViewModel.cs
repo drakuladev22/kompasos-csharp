@@ -379,7 +379,7 @@ public partial class PluginInstallWizardViewModel : ObservableObject
         StatusMessage = outcome switch
         {
             PluginOutcome.Ok => "Plugin quraşdırıldı — indi Plugin İdarəetməsi ekranından təsdiqləyin.",
-            PluginOutcome.NotAuthorized => "İcazə yoxdur — Root tələb olunur (can_manage_plugins, ROOT_ONLY).",
+            PluginOutcome.NotAuthorized => "İcazə yoxdur — Root tələb olunur («Plugin-ləri idarə et», ROOT_ONLY).",
             PluginOutcome.UntrustedClock => "Server saatı etibarsız — quraşdırma dayandırıldı.",
             PluginOutcome.SignatureRejected => "İmza rədd edildi — paket bazaya yazılmadı.",
             PluginOutcome.InvalidInput => "Manifest və ya paket yolu yanlışdır.",

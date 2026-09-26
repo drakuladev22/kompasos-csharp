@@ -94,7 +94,7 @@ public partial class TransferApprovalViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "Bu ekran üçün `can_approve_transfer_request` icazəsi tələb olunur.";
+            StatusMessage = "Bu ekran üçün «Filial köçürmə sorğusunu təsdiqlə» icazəsi tələb olunur.";
         }
         catch (NotSupportedException)
         {
@@ -291,7 +291,7 @@ public partial class TransferApprovalViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "Bu əməliyyat üçün `can_approve_transfer_request` icazəsi tələb olunur.";
+            StatusMessage = "Bu əməliyyat üçün «Filial köçürmə sorğusunu təsdiqlə» icazəsi tələb olunur.";
         }
         catch (Exception ex)
         {
@@ -402,7 +402,7 @@ public partial class TransferApprovalViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "Bu əməliyyat üçün `can_approve_transfer_request` icazəsi tələb olunur.";
+            StatusMessage = "Bu əməliyyat üçün «Filial köçürmə sorğusunu təsdiqlə» icazəsi tələb olunur.";
         }
         catch (Exception ex)
         {
@@ -422,7 +422,7 @@ public partial class TransferApprovalViewModel : ObservableObject
         TransferOutcome.InvalidState =>
             "Sorğu artıq qərara bağlanıb və ya öz sorğunuzu təsdiqləyə bilməzsiniz.",
         TransferOutcome.AlreadyOpen => "İşçinin artıq açıq köçürmə sorğusu var.",
-        TransferOutcome.Unauthorized => "İcazəniz yoxdur (`can_approve_transfer_request`).",
+        TransferOutcome.Unauthorized => "İcazəniz yoxdur («Filial köçürmə sorğusunu təsdiqlə»).",
         // Səbəb AÇIQ deyilir: təsdiq düyməsi «işləmədi» kimi görünməməlidir. Sorğu
         // gözləmədə qalır və qüvvəyə minmə günü eyni düymə ilə təsdiqlənir.
         TransferOutcome.NotYetEffective =>

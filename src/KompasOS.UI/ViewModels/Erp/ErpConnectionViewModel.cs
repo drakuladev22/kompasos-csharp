@@ -224,7 +224,7 @@ public partial class ErpConnectionViewModel : ObservableObject
                 break;
             case ErpOutcome.NotAuthorized:
                 KompasDialog.Show(
-                    "Bu əməliyyat üçün «can_manage_erp_servers» icazəniz yoxdur (Root/CEO tələb olunur).",
+                    "Bu əməliyyat üçün «ERP serverlərini idarə et» icazəniz yoxdur (Root/CEO tələb olunur).",
                     "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case ErpOutcome.UntrustedClock:

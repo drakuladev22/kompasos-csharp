@@ -97,7 +97,7 @@ public partial class FieldReportViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "Bu ekran üçün `can_conduct_store_audit` icazəsi tələb olunur.";
+            StatusMessage = "Bu ekran üçün «Mağaza auditi apar» icazəsi tələb olunur.";
         }
         catch (NotSupportedException)
         {

@@ -198,7 +198,7 @@ public partial class PluginManagementViewModel : ObservableObject
                 if (!string.IsNullOrEmpty(successMessage)) StatusMessage = successMessage;
                 break;
             case PluginOutcome.NotAuthorized:
-                KompasDialog.Show("Yalnız Root plugin idarə edə bilər (can_manage_plugins, ROOT_ONLY).",
+                KompasDialog.Show("Yalnız Root plugin idarə edə bilər («Plugin-ləri idarə et», ROOT_ONLY).",
                     "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case PluginOutcome.UntrustedClock:

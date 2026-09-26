@@ -186,7 +186,7 @@ public partial class MonthlyReportsViewModel : ObservableObject
         {
             // Bura normalda çatılmır (route policy qapını bağlayır) — səlahiyyəti sonradan
             // geri alınmış açıq sessiya üçün fail-closed davranış.
-            StatusMessage = "«can_export_reports» səlahiyyəti yoxdur.";
+            StatusMessage = "«Hesabatları export et» səlahiyyəti yoxdur.";
             return;
         }
 

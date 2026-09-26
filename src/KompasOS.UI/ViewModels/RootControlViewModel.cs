@@ -492,7 +492,7 @@ public partial class RootControlViewModel : ObservableObject
         var session = _actor.Snapshot;
         if (!session.IsAuthenticated || session.ActorRole != SystemRole.Root || session.ActorId == Guid.Empty)
         {
-            StatusMessage = "Yalnız Root dəyişə bilər. (can_manage_system_limits = ROOT_ONLY)";
+            StatusMessage = "Yalnız Root dəyişə bilər. («Sistem limitləri və Feature Toggle» = ROOT_ONLY)";
             _log.LogWarning("ROOT_CONTROL_SAVE_DENIED authenticated={Auth} role={Role} actorId={Id}",
                 session.IsAuthenticated, session.ActorRole, session.ActorId);
             return;

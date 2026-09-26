@@ -103,7 +103,7 @@ public partial class ShiftSwapApprovalViewModel : ObservableObject
         {
             // Fail-closed: səlahiyyət xətası boş siyahıya çevrilmir — «sorğu yoxdur» ilə
             // «icazən yoxdur» fərqli hallardır və qarışdırılsa təsdiq növbəsi görünməz qalardı.
-            StatusMessage = "Bu ekran üçün `can_approve_shift_swap` icazəsi tələb olunur.";
+            StatusMessage = "Bu ekran üçün «Növbə dəyişməni təsdiqlə» icazəsi tələb olunur.";
         }
         catch (Exception ex)
         {
@@ -278,7 +278,7 @@ public partial class ShiftSwapApprovalViewModel : ObservableObject
         ShiftSwapOutcome.PastDate => "Keçmiş tarixə sorğu qərara bağlana bilməz.",
         ShiftSwapOutcome.LeadWindowExceeded => "Tarix icazəli pəncərədən kənardadır.",
         ShiftSwapOutcome.DuplicateOpenRequest => "Həmin tarix üçün artıq açıq sorğu var.",
-        ShiftSwapOutcome.PermissionDenied => "İcazəniz yoxdur (`can_approve_shift_swap`).",
+        ShiftSwapOutcome.PermissionDenied => "İcazəniz yoxdur («Növbə dəyişməni təsdiqlə»).",
         // Naməlum dəyər GİZLƏDİLMİR: enum genişlənsə ekran susmamalı, xam adı göstərməlidir.
         _ => $"Nəticə: {outcome}",
     };

@@ -104,7 +104,7 @@ public partial class WhatsNewViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "Bu ekran üçün `can_view_whats_new` icazəsi tələb olunur.";
+            StatusMessage = "Bu ekran üçün «\"Nə Yeni?\" jurnalına bax» icazəsi tələb olunur.";
         }
         catch (NotSupportedException ex)
         {

@@ -98,7 +98,7 @@ public partial class BreakGlassViewModel : ObservableObject
         catch (UnauthorizedAccessException)
         {
             StatusMessage =
-                "Bu ekran üçün `can_manage_break_glass` və ya `can_approve_break_glass` icazəsi tələb olunur.";
+                "Bu ekran üçün «Fövqəladə giriş reyestrini idarə et» və ya «Fövqəladə girişi təsdiqlə» icazəsi tələb olunur.";
         }
         catch (NotSupportedException)
         {

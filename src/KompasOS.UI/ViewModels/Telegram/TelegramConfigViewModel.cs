@@ -163,7 +163,7 @@ public partial class TelegramConfigViewModel : ObservableObject
             case TelegramConfigOutcome.Ok: return;
             case TelegramConfigOutcome.NotAuthorized:
                 KompasDialog.Show(
-                    "Bu ekran yalnız Root üçündür (can_manage_telegram_config).",
+                    "Bu ekran yalnız Root üçündür («Telegram ayarlarını idarə et»).",
                     "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case TelegramConfigOutcome.UntrustedClock:

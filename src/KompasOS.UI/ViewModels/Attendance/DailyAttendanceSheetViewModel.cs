@@ -172,7 +172,7 @@ public sealed partial class DailyAttendanceSheetViewModel : ObservableObject
         {
             // Normalda bura çatılmır (route policy qapını bağlayır) — səlahiyyəti sonradan
             // geri alınmış açıq sessiya üçün fail-closed davranış.
-            StatusMessage = "«can_fill_daily_attendance» səlahiyyəti yoxdur.";
+            StatusMessage = "«Gündəlik tabeli doldur» səlahiyyəti yoxdur.";
             return;
         }
 

@@ -186,7 +186,7 @@ public partial class WebhookRegistryViewModel : ObservableObject
                 if (!string.IsNullOrEmpty(successMessage)) StatusMessage = successMessage;
                 break;
             case WebhookOutcome.NotAuthorized:
-                KompasDialog.Show("Bu ekran yalnız Root üçündür (can_manage_webhooks, ROOT_ONLY).",
+                KompasDialog.Show("Bu ekran yalnız Root üçündür («Webhook uc nöqtələrini idarə et», ROOT_ONLY).",
                     "İcazə yoxdur", MessageBoxButton.OK, MessageBoxImage.Warning);
                 break;
             case WebhookOutcome.UntrustedClock:

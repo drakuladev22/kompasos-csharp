@@ -112,11 +112,13 @@ public partial class ExceptionInboxViewModel : ObservableObject
             CriticalCount = Items.Count(i => i.Severity == ExceptionSeverity.Critical);
 
             // Use-case icazəsiz aktora BOŞ siyahı qaytarır (istisna atmır) — ona görə boş
-            // nəticə iki mənalıdır. Mesaj hər iki ehtimalı açıq yazır ki, operator səbəbi
-            // axtarmaqda çaşmasın.
-            StatusMessage = Items.Count == 0
-                ? "Açıq istisna yoxdur (və ya `can_view_exceptions` icazəniz yoxdur)."
-                : $"{Items.Count} açıq istisna — {CriticalCount} kritik.";
+            // nəticənin səbəbi icazədən AYRICA soruşulur. Əvvəl mətn hər iki ehtimalı birlikdə
+            // yazırdı və texniki bayraq adını göstərirdi (canlı QA, 2026-09-26).
+            StatusMessage = Items.Count > 0
+                ? $"{Items.Count} açıq istisna — {CriticalCount} kritik."
+                : _actor.HasPermission(Permission.CanViewExceptions)
+                    ? "Açıq istisna yoxdur."
+                    : "İstisnalara baxmaq səlahiyyətiniz yoxdur.";
         }
         catch (Exception ex)
         {

@@ -103,7 +103,7 @@ public partial class SessionManagementViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "Bu ekran üçün `can_revoke_sessions` icazəsi tələb olunur.";
+            StatusMessage = "Bu ekran üçün «Sessiyaları uzaqdan ləğv et» icazəsi tələb olunur.";
         }
         catch (NotSupportedException)
         {

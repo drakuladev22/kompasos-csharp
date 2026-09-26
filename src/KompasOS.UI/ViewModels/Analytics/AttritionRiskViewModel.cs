@@ -121,7 +121,7 @@ public partial class AttritionRiskViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "Bu ekran üçün `can_view_attrition_risk` icazəsi tələb olunur.";
+            StatusMessage = "Bu ekran üçün «İşdən çıxma riskinə bax» icazəsi tələb olunur.";
         }
         catch (Exception ex)
         {
@@ -158,7 +158,7 @@ public partial class AttritionRiskViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "Bu əməliyyat üçün `can_view_attrition_risk` icazəsi tələb olunur.";
+            StatusMessage = "Bu əməliyyat üçün «İşdən çıxma riskinə bax» icazəsi tələb olunur.";
         }
         catch (Exception ex)
         {

@@ -84,7 +84,7 @@ public partial class CampaignPeriodsViewModel : ObservableObject
 
             if (!CanManage)
             {
-                StatusMessage = "«can_manage_campaign_periods» səlahiyyəti yoxdur.";
+                StatusMessage = "«Kampaniya dövrlərini idarə et» səlahiyyəti yoxdur.";
                 return;
             }
 

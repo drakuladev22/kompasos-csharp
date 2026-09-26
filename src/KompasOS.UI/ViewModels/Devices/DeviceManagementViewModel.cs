@@ -97,7 +97,7 @@ public partial class DeviceManagementViewModel : ObservableObject
         {
             // Səlahiyyət xətası SÜKUTLA boş siyahıya çevrilmir: admin «cihaz yoxdur» ilə
             // «icazən yoxdur» arasındakı fərqi görməlidir.
-            StatusMessage = "Bu ekran üçün `can_manage_devices` icazəsi tələb olunur.";
+            StatusMessage = "Bu ekran üçün «Cihazları idarə et» icazəsi tələb olunur.";
         }
         catch (NotSupportedException)
         {
@@ -245,7 +245,7 @@ public partial class DeviceManagementViewModel : ObservableObject
         }
         catch (UnauthorizedAccessException)
         {
-            StatusMessage = "Bu əməliyyat üçün `can_manage_devices` icazəsi tələb olunur.";
+            StatusMessage = "Bu əməliyyat üçün «Cihazları idarə et» icazəsi tələb olunur.";
         }
         catch (ArgumentException ex)
         {

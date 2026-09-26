@@ -102,7 +102,7 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "audit jurnalına düşür.");
 
         Add("stores", "Filial (mağaza) reyestri",
-            "**Kim üçün:** Root, CEO (`can_manage_positions` hardlock: ROOT_CEO).\n\n" +
+            "**Kim üçün:** Root, CEO («Rol/vəzifə yarat» hardlock: ROOT_CEO).\n\n" +
             "Şirkətin filial siyahısı. Yeni filial açmaq, adı/brendi/ünvanı düzəltmək və " +
             "bağlanan filialı sıradan çıxarmaq burada aparılır.\n\n" +
             "**Kod dəyişmir:** filial kodu toplu idxal fayllarının işlətdiyi xarici açardır — " +
@@ -218,11 +218,11 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
         Add("fine-management", "Cərimə idarəetməsi",
             "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
             "Cərimə qaydaları, batch buraxılış və nəşr (publish). Cərimə buraxılışı " +
-            "(can_issue_fines) və nəşr (can_publish_fines) icazələri Camera Operator-a heç vaxt " +
+            "(«Cərimə ver») və nəşr («Cərimələri filiallara göndər») icazələri Camera Operator-a heç vaxt " +
             "verilmir — vəzifə ayrılığı.");
 
         Add("monthly-reports", "Aylıq hesabatlar",
-            "**Kim üçün:** `can_export_reports` səlahiyyəti olanlar (HR Admin, CEO, Root).\n\n" +
+            "**Kim üçün:** «Hesabatları export et» səlahiyyəti olanlar (HR Admin, CEO, Root).\n\n" +
             "İki AYRI Excel faylı çıxarılır: «Davamiyyət» (norma/faktiki gün, off-day, qayıb) və " +
             "«Premiya və Cərimə» (satış, xal, cərimə tutulması). Fayllar QƏSDƏN birləşdirilmir — " +
             "cərimə əsas maaşdan deyil, premiyadan tutulur və bir sənəddə qarışsaydı mühasib " +
@@ -241,7 +241,7 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "planlaşdırılır.");
 
         Add("manual-fine", "Manual cərimə",
-            "**Kim üçün:** `can_issue_fines` səlahiyyəti olanlar — defolt olaraq YALNIZ Kamera Operatoru.\n\n" +
+            "**Kim üçün:** «Cərimə ver» səlahiyyəti olanlar — defolt olaraq YALNIZ Kamera Operatoru.\n\n" +
             "**Foto sübutu məcburidir.** Şəkil dərhal Drive-a getmir: lokal yükləmə " +
             "növbəsinə düşür və arxa fonda göndərilir — şəbəkə qopuq olsa da pozuntu " +
             "HƏMİN AN qeyd olunur. Cərimə isə şəkil Drive-a çatmayana qədər DƏRC EDİLMİR " +
@@ -249,7 +249,7 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "Məbləğ müsbət olmalidir: sifir cərimə audit sətrini mənasiz, mənfi isə ödəniş edərdi.");
 
         Add("export-corrections", "Export düzəlişləri",
-            "**Kim üçün:** `can_manage_export_corrections` səlahiyyəti olanlar (defolt: Root, CEO, HR Admin).\n\n" +
+            "**Kim üçün:** «Export düzəlişini idarə et» səlahiyyəti olanlar (defolt: Root, CEO, HR Admin).\n\n" +
             "Aylıq tabeldəki bir səhvi düzəltmək üçün istifadə olunur. **Düzəliş davamiyyət " +
             "qeydinə YAZILMIR** — o, kamera-təsdiqli faktdır və bir kliklə dəyişdirilsə həmin " +
             "təsdiqin dəyəri sıfırlanardı. Düzəliş onun ÜSTÜNDƏ ayrıca sətirdir və yalnız " +
@@ -258,8 +258,8 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "Müəllif, vaxt və səbəb audit izinə düşür.");
 
         Add("tasks", "Tapşırıqlar",
-            "**Kim üçün:** filial lövhəsini `can_view_employee_reports`, tapşırıq yaratmağı isə " +
-            "`can_assign_tasks` səlahiyyəti olanlar görür. İkisi ayrıdır: lövhəni görən hər kəs " +
+            "**Kim üçün:** filial lövhəsini «İşçi hesabatlarına bax», tapşırıq yaratmağı isə " +
+            "«Tapşırıq təyin et» səlahiyyəti olanlar görür. İkisi ayrıdır: lövhəni görən hər kəs " +
             "iş verə bilməz.\n\n" +
             "«Yeni tapşırıq» filiala və ya konkret şəxsə iş yazır. Filial seçiləndə tapşırıq " +
             "həmin filialın MENECERİNƏ yazılır — sistem təxmini şəxs seçmir: menecer yoxdursa " +
@@ -267,10 +267,10 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "«Mənim tapşırıqlarım» bölməsi səlahiyyət tələb etmir — orada yalnız sizə təyin " +
             "olunmuş işlər görünür.\n\n" +
             "**Təhlükəsizlik:** tapşırığı verən öz sübutunu özü təsdiqləyə bilməz; təsdiq ayrıca " +
-            "səlahiyyətdir (`can_approve_task_evidence`).");
+            "səlahiyyətdir («Tapşırıq sübutunu təsdiqlə»).");
 
         Add("task-review", "Tapşırıq təsdiqi",
-            "**Kim üçün:** `can_approve_task_evidence` səlahiyyəti olanlar (Mağaza Meneceri, " +
+            "**Kim üçün:** «Tapşırıq sübutunu təsdiqlə» səlahiyyəti olanlar (Mağaza Meneceri, " +
             "HR Admin, CEO, Root).\n\n" +
             "Sübut göndərilmiş tapşırıqların növbəsi. Təsdiq tapşırığı bağlayır; rədd isə səbəb " +
             "tələb edir və icraçıya yenidən göndərmə imkanı açır — sübut silinmir, auditdə qalır.\n\n" +

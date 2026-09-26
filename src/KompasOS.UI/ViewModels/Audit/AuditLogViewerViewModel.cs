@@ -123,7 +123,7 @@ public partial class AuditLogViewerViewModel : ObservableObject
                     StatusMessage = $"{shown}/{TotalRows} sətir göstərilir.";
                     break;
                 case AuditQueryOutcome.Denied:
-                    StatusMessage = "İcazə yoxdur — «can_view_audit_logs» tələb olunur.";
+                    StatusMessage = "İcazə yoxdur — «Audit log-lara bax» tələb olunur.";
                     TotalRows = 0; HasNextPage = false; HasPrevPage = false;
                     break;
                 case AuditQueryOutcome.UntrustedClock:

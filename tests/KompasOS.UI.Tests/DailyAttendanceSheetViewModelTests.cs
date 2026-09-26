@@ -49,7 +49,9 @@ public class DailyAttendanceSheetViewModelTests
 
         Assert.Empty(f.ViewModel.Lines);
         Assert.Empty(f.ViewModel.Stores);
-        Assert.Contains("can_fill_daily_attendance", f.ViewModel.StatusMessage, StringComparison.Ordinal);
+        // Texniki bayraq kodu deyil, oxunaqlı ad (canlı QA, 2026-09-26).
+        Assert.DoesNotContain("can_fill_daily_attendance", f.ViewModel.StatusMessage, StringComparison.Ordinal);
+        Assert.Contains("səlahiyyəti yoxdur", f.ViewModel.StatusMessage, StringComparison.Ordinal);
     }
 
     [Fact]

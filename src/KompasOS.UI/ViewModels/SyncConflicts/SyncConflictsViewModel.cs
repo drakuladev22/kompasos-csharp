@@ -83,7 +83,7 @@ public partial class SyncConflictsViewModel : ObservableObject
 
             if (!CanResolve)
             {
-                StatusMessage = "«can_resolve_sync_conflicts» səlahiyyəti yoxdur.";
+                StatusMessage = "«Sinxronizasiya konfliktini həll et» səlahiyyəti yoxdur.";
                 return;
             }
 

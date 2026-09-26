@@ -147,7 +147,7 @@ public partial class LeaveVerificationQueueViewModel : ObservableObject
             // Bura normalda çatılmır (route policy qapını bağlayır) — səlahiyyəti sonradan
             // geri alınmış açıq sessiya üçün fail-closed davranış.
             StatusMessage =
-                "Bu ekran üçün «can_verify_returns» və ya «can_approve_dual_control_override» " +
+                "Bu ekran üçün «Qayıdışları təsdiqlə» və ya «Cüt nəzarət təsdiqi» " +
                 "səlahiyyəti tələb olunur — heç bir növbə göstərilmir.";
             Rows.Clear();
             PendingOverrides.Clear();
@@ -449,7 +449,7 @@ public partial class LeaveVerificationQueueViewModel : ObservableObject
             "Operator lazım gələrsə yeni düzəliş tətbiq edə bilər.",
 
         LeaveVerificationOutcome.PermissionDenied =>
-            "Seçilmiş şəxsdə «can_approve_dual_control_override» səlahiyyəti yoxdur — heç nə dəyişmədi. " +
+            "Seçilmiş şəxsdə «Cüt nəzarət təsdiqi» səlahiyyəti yoxdur — heç nə dəyişmədi. " +
             "Bu flag anti-fraud qaydasına görə Mağaza Menecerinə və Satıcıya verilmir.",
 
         LeaveVerificationOutcome.UntrustedClock =>
@@ -487,8 +487,8 @@ public partial class LeaveVerificationQueueViewModel : ObservableObject
                 $"«{row.EmployeeName}» vaxtında qayıtdı — təsdiqləndi, cərimə yoxdur.",
 
             LeaveVerificationOutcome.PermissionDenied =>
-                "Səlahiyyət yoxdur: bu əməliyyat üçün «can_verify_returns» " +
-                "(vaxt düzəlişi üçün «can_override_return_time») tələb olunur. Heç nə dəyişmədi.",
+                "Səlahiyyət yoxdur: bu əməliyyat üçün «Qayıdışları təsdiqlə» " +
+                "(vaxt düzəlişi üçün «Vaxtı əllə təyin et») tələb olunur. Heç nə dəyişmədi.",
 
             LeaveVerificationOutcome.UntrustedClock =>
                 "Server saatı təsdiqlənməyib — vaxt-kritik əməliyyat bloklandı. " +
