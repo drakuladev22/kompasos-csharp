@@ -87,9 +87,10 @@ public class SelfServiceHostsWireEveryCollaboratorTests
     {
         var hosts = HostFiles();
 
-        Assert.True(hosts.Count >= 2,
-            $"Yalnız {hosts.Count} sahib tapıldı — skan sınmış ola bilər (kiosk qabığı və "
-            + "Şəxsi kabinet ən azı ikisidir).");
+        // DÖŞƏMƏ 1: kiosk terminalı (ikinci sahib) 2026-09-27-də silindi — indi yeganə sahib
+        // «Şəxsi kabinet»dir. Sıfır tapılsa skan sınıb, yəni test heç nəyi yoxlamır.
+        Assert.True(hosts.Count >= 1,
+            $"Heç bir sahib tapılmadı — skan sınmış ola bilər (Şəxsi kabinet ən azı birdir).");
 
         var problems = new List<string>();
 

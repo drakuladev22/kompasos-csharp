@@ -23,7 +23,7 @@ namespace KompasOS.UI.Views.Support;
 /// <para>
 /// Bu, KompasOS-un Python-dan C#-a köçürülmə SƏBƏBİ olan «dayandırılmayan arxa-fon döngəsi»
 /// sinfinin eynisidir, ona görə qoşqu qardaş ekranlardakı hakim naxışla eynidir
-/// (<c>DashboardBuilderView</c>, <c>CameraPickerView</c>, <c>KioskMainView</c>).
+/// (<c>DashboardBuilderView</c>, <c>CameraPickerView</c>).
 /// <c>Dispose</c> həm təkrar <c>Unloaded</c> atəşinə, həm də sonrakı yenidən-qoşulmaya
 /// dözür (bax <see cref="InterBranchChatViewModel.Dispose"/>), ona görə burada əlavə
 /// bayraq saxlamağa ehtiyac yoxdur.

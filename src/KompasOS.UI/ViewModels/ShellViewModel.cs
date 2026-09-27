@@ -34,32 +34,6 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty] private bool _isSidebarExpanded;
 
     /// <summary>
-    /// Kiosk lockdown: sidebar/menu GİZLƏNİR — disabled deyil, tamam görünməz.
-    /// Kiosk view Shell-in mərkəzini doldurur.
-    ///
-    /// <para>
-    /// <b>K-13 düzəlişi — kamera operatoru artıq kilidlənmir.</b> Əvvəl bura
-    /// <c>Seller or CameraOperator</c> yazılmışdı və nəticədə kamera operatoru HANSI
-    /// kompüterdə olursa olsun yan menyunu görmürdü — yəni <c>can_verify_returns</c>
-    /// flag-inin yeganə sahibi öz iş ekranına («Qayıdış Təsdiqi») HEÇ VAXT çata bilmirdi.
-    /// 3 addımlı icazə axını bu səbəbdən heç vaxt tamamlanmırdı.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>Python ilə fərq (qəsdən saxlanılan):</b> Python-da kiosk ROL deyil, İŞƏ SALMA
-    /// REJİMİDİR — <c>presentation/app.py</c>: «Kiosk rejimi (<c>--kiosk</c>) ayrı bir
-    /// axındır… çünki kiosk PC-si paylaşılan cihazdır». Yəni kilidlənən MAŞINdır, adam yox;
-    /// naviqasiya isə tamamilə icazə-əsaslıdır (<c>navigation.py</c>-də heç bir rol bloku
-    /// yoxdur). C#-da belə bir işə salma rejimi ümumiyyətlə mövcud deyil, ona görə rol
-    /// yoxlaması hələlik saxlanılır — LAKİN yalnız <see cref="SystemRole.Seller"/> üçün:
-    /// satıcının kioskla təması giriş/çıxışdır və tam ekran ona uyğundur, kamera
-    /// operatorunun bütün işi isə növbəyə baxmaqdır.
-    /// Tam uyğunlaşma (maşın-səviyyəli kiosk rejimi) ayrıca işdir.
-    /// </para>
-    /// </summary>
-    [ObservableProperty] private bool _isKioskLocked;
-
-    /// <summary>
     /// UI Shell chrome-un görünmə şərti: yalnız istifadəçi authenticated olub kiosk-a
     /// bağlanmayıbsa header/sidebar/status bar göstərilir. Auth-dan əvvəl LoginView
     /// tam ekranı doldurur (Kompas "görmək = səlahiyyət" qaydası).
@@ -76,7 +50,7 @@ public partial class ShellViewModel : ObservableObject
     /// klaviaturanı bağlayır.
     /// </para>
     /// </summary>
-    public bool IsShellVisible => _actor.IsAuthenticated && !IsKioskLocked && !IsLicenseBlocked;
+    public bool IsShellVisible => _actor.IsAuthenticated && !IsLicenseBlocked;
 
     /// <summary>
     /// Lisenziya bloklandıqda göstərilən POPUP-ın məzmunu (<c>LicenseBlockedView</c>).
@@ -256,15 +230,9 @@ public partial class ShellViewModel : ObservableObject
 
     private void ApplyAuthState()
     {
-        // KİOSK KİLİDİ ROLDAN GƏLMİR (2026-09-21 — sahibin qərarı: «kiosk məntiqini
-        // proqramla birləşdirək»). Əvvəl Satıcı login edən kimi shell tamamilə gizlənir
-        // və o, yalnız kiosk qabığını görürdü. İndi kiosk funksiyaları adi proqramın
-        // «Mənim günüm» bölməsindədir; bölmələri isə onsuz da İCAZƏLƏR süzür.
-        //
-        // Kilid YALNIZ xüsusi terminal rejimində (`--kiosk` ilə açılmış maşın) mənalıdır
-        // və orada pəncərənin özü kioskdur — shell onsuz da qurulmur.
-        IsKioskLocked = false;
-        if (IsKioskLocked) IsSidebarExpanded = false;
+        // KİOSK KİLİDİ YOXDUR. 2026-09-21-də rol kilidi götürüldü (Satıcı artıq adi proqramı
+        // görür, kiosk funksiyaları «Şəxsi kabinet»dədir; bölmələri İCAZƏLƏR süzür),
+        // 2026-09-27-də isə ayrıca kiosk terminalı da silindi — sahibin qərarı.
         RefreshNavItems();
 
         // ─────────────────────────────────────────────────────────────────────
@@ -362,7 +330,7 @@ public partial class ShellViewModel : ObservableObject
     /// <summary>
     /// «GÖRMƏK = SƏLAHİYYƏTİN OLMASI»: icazəsi olmayan menyu elementi göz qabağında BOZ
     /// deyil, tamamilə əlavə olunmur. Auth-dan əvvəl və ya kiosk lockdown-da menu
-    /// tamamilə boşdur — LoginView / KioskMainView Shell mərkəzini doldurur.
+    /// tamamilə boşdur — LoginView Shell mərkəzini doldurur.
     /// </summary>
     public void RefreshNavItems()
     {
@@ -370,9 +338,6 @@ public partial class ShellViewModel : ObservableObject
 
         // Unauthenticated: LoginView tam pəncərəni doldurur, heç bir menu yoxdur.
         if (!_actor.IsAuthenticated) return;
-
-        // Kiosk lockdown: Satıcı üçün sidebar YOX (K-13: kamera operatoru artıq daxil deyil).
-        if (IsKioskLocked) return;
 
         // Lisenziya bloklanıb: bağlı ekranda bölmələrin siyahısı görünməməlidir.
         // `IsShellVisible` onsuz da shell-i gizlədir, lakin siyahını da boşaltmaq

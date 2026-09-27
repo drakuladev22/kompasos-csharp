@@ -16,7 +16,7 @@ namespace KompasOS.UI.ViewModels;
 /// <summary>
 /// Python `AdminLoginScreen`/`AdminLoginUseCase.login()` ekvivalenti (authentication.py:282,
 /// group_a_entry.py). Səhər gündəlik ilk giriş — username + parol.
-/// PIN yalnız fasilə/qayıdış üçün ayrı modal-da istifadə olunur (BreakPinDialog).
+/// PIN yalnız fasilə/qayıdış üçün istifadə olunur («Şəxsi kabinet» → fasilə kilidi, BreakLockWindow).
 /// </summary>
 public partial class LoginViewModel : ObservableObject
 {

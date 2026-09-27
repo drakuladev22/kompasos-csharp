@@ -104,7 +104,7 @@ public partial class LeaveVerificationQueueViewModel : ObservableObject
     /// Test seam — prodda modal <see cref="DualControlWindow.Prompt"/> açır. WPF modalı
     /// pəncərəsiz mühitdə işləmir, ona görə YALNIZ dialoq nöqtəsi əvəzlənir; icazə, PIN
     /// doğrulaması və use case çağırışı əsl kodda qalır (naxış:
-    /// <c>KioskShellViewModel.ShowPinPrompt</c>).
+    /// <c>MyDayViewModel.PinPrompt</c>).
     /// </summary>
     internal Func<string, string, string, IReadOnlyList<(Guid Id, string Name)>, int,
         DualControlWindow.DualControlResult?> ShowDualControlPrompt { get; set; }

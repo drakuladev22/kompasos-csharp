@@ -38,7 +38,6 @@ public class EveryRouteIsReachableTests
             ["recovery"] = "Ctrl+Shift+K qısayolu ilə açılır (MainWindow KeyBinding) — menyuda olması bərpa rejimini adi funksiya kimi göstərərdi.",
             ["onboarding"] = "İlk quraşdırma sihirbazı — yalnız config yoxdursa açılır.",
             ["license-blocked"] = "Lisenziya qapısı avtomatik yönləndirir; menyudan açılan 'bloklandı' ekranı mənasızdır.",
-            ["kiosk"] = "İşçi terminalı — öz shell-i var, admin menyusuna aid deyil.",
             ["camera-picker"] = "Kiosk axınının içindən modal kimi açılır.",
         };
 

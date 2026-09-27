@@ -7,8 +7,8 @@ namespace KompasOS.UI.ViewModels.Kiosk;
 
 /// <summary>
 /// Python `PinPadScreen` VM ekvivalenti. Növbə ilə işçilər PIN daxil edir. PIN 4 rəqəm
-/// tamamlandıqda <see cref="PinCompleted"/> event fire olur — KioskShellViewModel
-/// yoxlayır və Home ekrana keçir (uğur) və ya yeni cəhd üçün pad-i təmizləyir.
+/// tamamlandıqda <see cref="PinCompleted"/> event fire olur — «Şəxsi kabinet»in fasilə kilidi
+/// (BreakLockViewModel) yoxlayır: uğurda kilid açılır, uğursuzluqda pad yeni cəhd üçün təmizlənir.
 /// </summary>
 public partial class KioskPinPadViewModel : ObservableObject
 {

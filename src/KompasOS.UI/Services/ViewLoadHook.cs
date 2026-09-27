@@ -14,8 +14,7 @@ namespace KompasOS.UI.Services;
 /// <list type="number">
 /// <item><b>Gizli <c>async void</c>.</b> Lambda <c>async</c> olduğu üçün kompilyator
 /// <c>async void</c> generasiya edir; <c>LoadAsync</c>-dən sızan hər istisna birbaşa
-/// <c>DispatcherUnhandledException</c>-a çıxır və prosesi öldürür (K-10/K-11 sinfi,
-/// <c>KioskMainView</c>-də artıq qeyd olunub).</item>
+/// <c>DispatcherUnhandledException</c>-a çıxır və prosesi öldürür (K-10/K-11 sinfi).</item>
 /// <item><b>Təkrar-attach.</b> WPF <c>Loaded</c> hadisəsi HƏR dəfə vizual ağaca qoşulanda
 /// işləyir, view-lar isə DI-da singleton-dur. Naviqasiya geri-irəli edildikdə eyni
 /// <c>LoadAsync</c> paralel işə düşür və hər ikisi eyni <c>ObservableCollection</c>-a

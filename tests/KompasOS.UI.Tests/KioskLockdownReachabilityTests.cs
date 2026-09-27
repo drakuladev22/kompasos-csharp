@@ -36,7 +36,7 @@ public class KioskLockdownReachabilityTests
 
         Authenticate(actor, SystemRole.CameraOperator);
 
-        Assert.False(shell.IsKioskLocked);
+        Assert.True(shell.IsShellVisible);
         Assert.True(shell.IsShellVisible);
         Assert.Contains(shell.NavItems, i => i.Route == "leave-verification");
     });
@@ -64,7 +64,7 @@ public class KioskLockdownReachabilityTests
 
         Authenticate(actor, SystemRole.Seller);
 
-        Assert.False(shell.IsKioskLocked);
+        Assert.True(shell.IsShellVisible);
         Assert.True(shell.IsShellVisible);
 
         // «Mənim günüm» hər işçiyə açıqdır — öz fasiləsi, icazəsi, cəriməsi oradadır.

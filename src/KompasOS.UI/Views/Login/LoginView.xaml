@@ -17,7 +17,7 @@
     <!--
       Python `AdminLoginScreen` ekvivalenti (group_a_entry.py). Səhər gündəlik ilk
       giriş — hər işçi öz account-u ilə (username + parol). PIN yalnız gün boyu
-      fasilə/qayıdış üçün ayrıca BreakPinDialog-da istifadə olunur.
+      fasilə/qayıdış üçün «Şəxsi kabinet»in fasilə kilidində (BreakLockWindow) istifadə olunur.
     -->
     <Grid>
         <!-- Sağ üst: tema keçidi (light/dark) + kömək. Shell chrome bu ekranda gizli

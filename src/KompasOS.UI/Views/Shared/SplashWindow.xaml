@@ -23,7 +23,7 @@
         yəni bayraq normal halda heç nə qazandırmırdı; başlanğıc ilişəndə isə
         çərçivəsiz, taskbar düyməsi olmayan bir qutu bütün pəncərələrin üstündə
         asılı qalırdı. Proqram boyu qayda birdir: heç bir pəncərə əməliyyat
-        sistemini öz üstündən gizlətmir (bax Services/KioskChrome.cs).
+        sistemini öz üstündən gizlətmir (bax NoWindowHijacksTheDesktopTests).
     -->
     <Window.Resources>
         <Storyboard x:Key="FadeIn">

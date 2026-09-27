@@ -64,7 +64,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- SIDEBAR (Haulix AppSidebar, 240↔64) — auth-siz və kiosk lockdown-da
-                 tamamilə gizli. IsShellVisible = IsAuthenticated && !IsKioskLocked. -->
+                 tamamilə gizli. IsShellVisible = IsAuthenticated && !IsLicenseBlocked. -->
             <haulix:AppSidebar Grid.Column="0"
                                x:Name="AppSidebar"
                                IsExpanded="{Binding IsSidebarExpanded, Mode=TwoWay}"

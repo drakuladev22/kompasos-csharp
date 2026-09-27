@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~60s, hazırda **4041 test yaşıl, 0 skip**
-(2083 Core + 1086 Infrastructure + 872 UI; 2026-09-27, CI-də də eyni say).
+Ölçüldü: build ~14s (təmiz), test ~60s, hazırda **4015 test yaşıl, 0 skip**
+(2083 Core + 1086 Infrastructure + 846 UI; 2026-09-27, kiosk terminalı silindikdən sonra).
 
 **Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
 bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
@@ -406,7 +406,7 @@ SONRA çağırılır.
 
 `INavigationService.NavigateTo(route)` — routes App.xaml.cs-də qeydiyyat.
 Kod-da `nav.NavigateTo("my-day")`, XAML-də `Command="{Binding ...NavigateCommand}" CommandParameter="my-day"`.
-(`kiosk` marşrutu qeydiyyatdadır, lakin menyuda yoxdur — bax §7 «Kiosk».)
+(`kiosk` marşrutu yoxdur — silinib, bax §7 «Kiosk».)
 
 ---
 
@@ -492,35 +492,28 @@ istifadəçi sertifikatı olduqda `SignTool` sətrini uncomment et.
   `IOnboardingConfigService`-i çağırır; DSN yazılmadan ƏVVƏL yoxlanılır.
 - Diaqnostik dump: `KompasOS.UI.exe --dump-schema` → `schema-snapshot.json`
 
-**Kiosk — HAZIRKI VƏZİYYƏT (yenilənib 2026-09-27, canlı QA ilə yoxlandı):**
+**Kiosk — ayrıca terminal YOXDUR (silinib 2026-09-27, sahibin qərarı: «lazım deyil»):**
 
 - **Kiosk funksiyaları «Şəxsi kabinet»dədir** (`my-day` marşrutu, `MyDayView` /
-  `EmployeeHomeView`): fasiləyə çıxış (PIN → üz → növ → kilid ekranı + geri sayım →
-  qayıdış PIN-i), tapşırıq sübutu, məzuniyyət, köçürmə, təhvil qeydi, xal/cərimə kartları.
-  Satıcı login edəndə adi proqramı görür — kilid ROLDAN gəlmir (`ShellViewModel.ApplyAuthState`:
-  `IsKioskLocked = false`, sahibin 2026-09-21 qərarı «kiosk məntiqini proqramla birləşdirək»).
-- **Admin panelindəki «Kiosk-ı başlat» düyməsi YOXDUR** — `13b8a67`-də qəsdən silinib.
-- **`KompasOS.UI.exe --kiosk` hazırda xüsusi terminal AÇMIR** — adi login ekranı göstərir.
-  Bayraq yalnız `KioskLauncher`-də oxunur, `IKioskLauncher.StartKiosk()`-u isə heç kim
-  çağırmır. Nəticə: `KioskWindow` + `KioskShellViewModel` (kiosk geri sayımı daxil) və
-  `kiosk` marşrutu (`KioskMainView`, menyuda yoxdur) əlçatmaz koddur. **Açıq qərar (F18):**
-  terminal yolu bərpa edilsin, yoxsa bu kod silinsin — sahib hələ qərar verməyib; qərarsız
-  heç birini etmə.
+  `EmployeeHomeView`): fasiləyə çıxış (PIN → üz → növ → tam ekran kilid + geri sayım →
+  qayıdış PIN-i, `Views/MyDay/BreakLockWindow`), tapşırıq sübutu, məzuniyyət, köçürmə,
+  təhvil qeydi, xal/cərimə kartları. Satıcı login edəndə adi proqramı görür — rol kilidi
+  yoxdur (sahibin 2026-09-21 qərarı «kiosk məntiqini proqramla birləşdirək»).
+- **Silinənlər:** `KioskWindow` (`--kiosk` terminalı), `KioskShellViewModel`, `KioskLauncher`/
+  `IKioskLauncher`, `KioskChrome`, `BreakPinDialog`, `KioskPinPadView`, `kiosk` marşrutu
+  (`KioskMainView` + `KioskViewModel`), `Button.Kiosk.*` stilləri, `ShellViewModel.IsKioskLocked`.
+  `--kiosk` bayrağı artıq heç nə etmir. Terminal yenidən lazım olsa, ayrıca iş kimi `git`
+  tarixçəsindən bərpa edilməlidir (kod `5f3f982` commitində hələ tam durur) — yarımçıq geri gətirmə.
+- **QALANLAR** (adında «Kiosk» olsa da «Şəxsi kabinet» işlədir — SİLİNMİR):
+  `ViewModels/Kiosk/EmployeeHomeViewModel`, `ViewModels/Kiosk/KioskPinPadViewModel`
+  (fasilə kilidinin PIN pad-i), `Views/Kiosk/EmployeeHomeView`, `Services/Kiosk/*`,
+  `IKioskPinAuthenticator` (fasilə PIN-i yoxlaması).
 
-Terminal yolu bərpa edilərsə, qüvvədə qalan dizayn qaydaları (`Services/KioskChrome.cs`):
-
-- Rejim MAŞINA aiddir, tenant parametrinə yox — `system_limits`-ə qoyulsaydı CEO-nun
-  noutbuku da kilidlənərdi. Bayraq yoxdursa rejim həmişə `Windowed`-dir (səhv arqument
-  maşını heç vaxt kilidləmir).
-- `Terminal` (`--kiosk`): çərçivəsiz, ölçüsü dəyişməz, bağlanma bloklanır, çıxış yalnız
-  Ctrl+Shift+Q + təsdiq. `Windowed`: başlıq zolağı, minimize/close, Alt+F4 (təsdiqlə).
-
-**`Topmost` heç bir pəncərədə təyin edilmir** və bu, `KioskDoesNotHijackTheDesktopTests`
+**`Topmost` heç bir pəncərədə təyin edilmir** və bu, `NoWindowHijacksTheDesktopTests`
 ilə bütün `src/KompasOS.UI` üzrə qapıdır. Səbəb: tətbiq bayrağı Ctrl+Alt+Del və
 Ctrl+Shift+Esc-i bloklaya BİLMİR — yalnız nəticəsini gizlədir, yəni təhlükəsizlik vermir,
-işləyən maşını donmuş göstərir. Həqiqi kiosk kilidi OS səviyyəsindədir (Windows Assigned
-Access / Shell Launcher). Taskbar düyməsi də hər iki rejimdə qalır: başlıqsız pəncərədə
-geri qayıtmağın yeganə yolu odur.
+işləyən maşını donmuş göstərir (köhnə kiosk pəncərəsində məhz belə olmuşdu). Həqiqi kiosk
+kilidi lazım olsa, o, OS səviyyəsindədir (Windows Assigned Access / Shell Launcher).
 
 ---
 

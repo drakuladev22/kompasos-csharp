@@ -17,10 +17,10 @@
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType">
     <!--
-      «Şəxsi kabinet» FASİLƏ EKRANI — kiosk kilidinin (BreakPinDialog) proqram içindəki
-      qarşılığı, üstəlik geri sayımla.
+      «Şəxsi kabinet» FASİLƏ EKRANI — tam ekran kilid + geri sayım. Ayrıca kiosk terminalı
+      (KioskWindow / BreakPinDialog) 2026-09-27-də silindi; fasilə kilidi YALNIZ buradadır.
 
-      `Topmost` YOXDUR (KioskDoesNotHijackTheDesktopTests): tətbiq bayrağı Ctrl+Alt+Del-i
+      `Topmost` YOXDUR (NoWindowHijacksTheDesktopTests): tətbiq bayrağı Ctrl+Alt+Del-i
       bloklaya bilmir, yalnız maşını donmuş göstərir. Kilidin mənası dəyişmir — KompasOS-a
       PIN + üz təsdiqi olmadan qayıtmaq mümkün deyil; digər proqramlar isə əlçatan qalır.
 

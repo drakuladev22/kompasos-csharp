@@ -39,8 +39,6 @@ public class EveryDialogIsAnInAppPopupTests
     {
         // Proqramın əsas pəncərəsi — Aero Snap, taskbar və minimize Windows-undur.
         "MainWindow.xaml",
-        // Mağaza terminalı: özü tam-ekran qabıqdır, dialoq deyil.
-        "KioskWindow.xaml",
         // Açılış ekranı — çərçivəsizdir, lakin `WindowStyle` yerinə öz qaydası var.
         "SplashWindow.xaml",
     };

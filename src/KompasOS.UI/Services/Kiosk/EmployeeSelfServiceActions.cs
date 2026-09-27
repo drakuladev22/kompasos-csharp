@@ -27,7 +27,7 @@ namespace KompasOS.UI.Services.Kiosk;
 ///
 /// <para>
 /// <b>NİYƏ AYRICA SİNİF:</b> <see cref="KompasOS.UI.ViewModels.Kiosk.EmployeeHomeViewModel"/>
-/// qəsdən DI-siz qurulur (<c>KioskShellViewModel</c> onu birbaşa <c>new</c> ilə yaradır),
+/// qəsdən DI-siz qurulur (<c>MyDayViewModel</c> onu birbaşa <c>new</c> ilə yaradır),
 /// ona görə use case-ləri VM-in konstruktoruna yeritmək mövcud dizaynı sındırardı. Bu sinif
 /// <see cref="EmployeeHomeDataLoader"/> ilə EYNİ naxışdır: shell onu servis provayderindən
 /// alıb VM-ə ötürür.

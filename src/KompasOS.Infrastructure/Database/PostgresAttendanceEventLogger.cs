@@ -174,7 +174,7 @@ public sealed class PostgresAttendanceEventLogger : IAttendanceEventLogger, IAtt
         catch (Exception ex)
         {
             // Digər exception-lar (sxem uyğunsuzluğu, permission və s.) — SESSƏSSİZ audit
-            // itkisinə icazə YOX. Log Critical + throw ki, çağıran (KioskShellViewModel)
+            // itkisinə icazə YOX. Log Critical + throw ki, çağıran
             // uğursuzluğu bilsin və istifadəçini məlumatlandırsın.
             _log.LogCritical(ex, "ATTENDANCE_LOG_FATAL {Type} emp={Emp} — audit itkisi riski", evt.Type, evt.EmployeeId);
             throw;

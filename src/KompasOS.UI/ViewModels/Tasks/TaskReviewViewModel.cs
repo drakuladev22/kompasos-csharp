@@ -96,7 +96,8 @@ public partial class TaskReviewViewModel : ObservableObject
     }
 
     /// <summary>Rədd səbəbini soruşan modal — test seaması (prodda <see cref="ReasonInputWindow"/>).</summary>
-    // Lambda, metod-qrupu YOX — bax KioskViewModel.PromptText (CS0123).
+    // Lambda, metod-qrupu YOX: `ReasonInputWindow.Prompt`-un əlavə opsional parametrləri var,
+    // metod qrupu üç parametrli deleqata bağlana bilmir (CS0123).
     public Func<string, string, int, string?> TextPrompt { get; set; } =
         (title, message, minLength) => ReasonInputWindow.Prompt(title, message, minLength);
 

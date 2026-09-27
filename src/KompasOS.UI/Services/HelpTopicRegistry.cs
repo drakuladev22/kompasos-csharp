@@ -59,13 +59,6 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "**Təhlükəsizlik:** PIN Argon2id ilə hash-lanır; server saatı «Etibarsız» statusdadırsa " +
             "giriş rədd edilir.");
 
-        Add("kiosk", "Kiosk (Satıı) rejimi",
-            "**Kim üçün:** Satıcı, Kamera Nəzarətçisi (yalnız oxu).\n\n" +
-            "İşçinin gündəlik iş dövrünü izləyir: gəldi → tənəffüs başladı → «Mən qayıtdım» → " +
-            "iş sonu. 5-vəziyyət dövrəsi (SPEC Faza 3) burada tətbiq olunur. Face Control " +
-            "aktivdirsə hər addımda kamera doğrulaması aparılır — model faylı yoxdursa mərhələ " +
-            "atılır (graceful degradation).");
-
         Add("admin", "Admin idarəetmə paneli",
             "**Kim üçün:** HR Admin, Mağaza Meneceri, CEO, Root.\n\n" +
             "Sistemin ümumi vəziyyətini göstərir: DB sağlamlığı, aktiv istifadəçi sayı, gün " +

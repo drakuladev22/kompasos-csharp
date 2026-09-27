@@ -49,7 +49,8 @@ public static class ProductionRoutePolicies
         new("license-blocked", typeof(Views.Licensing.LicenseBlockedView), RouteAccessPolicy.PreAuth),
 
         // ── Hər authenticated işçi üçün ──────────────────────────────────────
-        new("kiosk", typeof(Views.Kiosk.KioskMainView), RouteAccessPolicy.AuthenticatedOnly),
+        // «kiosk» marşrutu (KioskMainView) 2026-09-27-də SİLİNDİ: menyuda yox idi, heç kim ona
+        // keçmirdi; kiosk funksiyaları «Şəxsi kabinet»dədir (my-day).
 
         // «Mənim günüm» — hər autentifikasiya olunmuş işçiyə açıqdır, çünki bu, ONUN ÖZ
         // günüdür: fasilə, icazə sorğusu, öz cəriməsi, öz xalları. Ayrıca icazə flag-i

@@ -53,7 +53,7 @@ public class AuthGuardRegressionTests
             Assert.NotEqual("admin", nav.CurrentRoute);
 
             // Shell artıq gizlədilmir — satıcı öz bölmələrini görməlidir.
-            Assert.False(shell.IsKioskLocked);
+            Assert.True(shell.IsShellVisible);
         });
     }
 
@@ -80,7 +80,7 @@ public class AuthGuardRegressionTests
             Assert.True(actor.IsAuthenticated);
             Assert.Equal("leave-verification", nav.CurrentRoute);
             // Menyu da gorunmelidir -- eks halda operator basqa hec neye keçe bilmez.
-            Assert.False(shell.IsKioskLocked);
+            Assert.True(shell.IsShellVisible);
         });
     }
 
@@ -97,7 +97,7 @@ public class AuthGuardRegressionTests
             Assert.True(actor.IsAuthenticated);
             Assert.Equal(SystemRole.Root, actor.ActorRole);
             Assert.Equal("admin", nav.CurrentRoute);
-            Assert.False(shell.IsKioskLocked);
+            Assert.True(shell.IsShellVisible);
             Assert.NotEmpty(shell.NavItems);
         });
     }

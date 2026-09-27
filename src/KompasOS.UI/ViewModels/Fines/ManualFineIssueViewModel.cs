@@ -93,7 +93,7 @@ public partial class ManualFineIssueViewModel : ObservableObject
     /// <summary>
     /// Test seam — prodda fayl seçimi dialoqu açır. WPF dialoqu pəncərəsiz mühitdə
     /// işləmir, ona görə YALNIZ dialoq nöqtəsi əvəzlənir (eyni naxış
-    /// <c>KioskViewModel.ShowReasonPrompt</c>-dadır).
+    /// <c>MyDayViewModel.PinPrompt</c>-dadır).
     /// </summary>
     public Func<string?> PickEvidenceFile { get; set; } = DefaultPickEvidenceFile;
 

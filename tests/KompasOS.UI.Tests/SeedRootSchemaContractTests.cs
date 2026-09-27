@@ -20,7 +20,7 @@ namespace KompasOS.UI.Tests;
 /// açılışdakı ROOT/CEO sayğacı hesabı saymırdı, Kiosk isə onu `COALESCE(..., 'SELLER')`
 /// ilə SATICI göstərirdi.</item>
 /// <item><b>PAROLSUZ Root.</b> Yalnız `pin_hash` yazılırdı. Login ekranı isə YALNIZ
-/// username+parol qəbul edir (`LoginView.xaml`; PIN `BreakPinDialog` və Kiosk üçündür) —
+/// username+parol qəbul edir (`LoginView.xaml`; PIN yalnız «Şəxsi kabinet»in fasilə axını üçündür) —
 /// yəni yaradılan Root heç bir ekrandan daxil ola bilmirdi.</item>
 /// <item><b>Username uyğunsuzluğu.</b> `KOMPASOS_SEED_ROOT_USERNAME` yalnız mövcudluq
 /// YOXLAMASINDA işlədilirdi, INSERT isə adı `"root"` kimi hardcode edirdi.</item>

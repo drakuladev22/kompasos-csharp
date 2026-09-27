@@ -596,13 +596,11 @@ public partial class App : Application
                 // Aşkarlama qaydalarını İŞLƏDƏN proses: Y-34 reyestri və Y-10 qaydası
                 // yazılmışdı, lakin RunRulesAsync-i çağıran heç nə yox idi.
                 services.AddHostedService<KompasOS.Infrastructure.Exceptions.ExceptionDetectionWorker>();
-                // Kiosk terminal PIN authenticator — Python `PinHandshakeUseCase` portu.
-                // Argon2 verify + PinThrottle + MachineIdentity. KioskShellViewModel istifadə edir.
+                // PIN yoxlayıcısı — Python `PinHandshakeUseCase` portu (Argon2 verify + PinThrottle
+                // + MachineIdentity). «Şəxsi kabinet»in fasilə axını (MyDayViewModel) işlədir.
+                // Ayrıca kiosk terminalı (KioskWindow / --kiosk) 2026-09-27-də SİLİNDİ — sahibin
+                // qərarı: «kiosk terminalı lazım deyil»; kiosk funksiyaları «Şəxsi kabinet»dədir.
                 services.AddSingleton<IKioskPinAuthenticator, KompasOS.Infrastructure.Security.Argon2KioskPinAuthenticator>();
-                // Python `KompasApplication.start_kiosk()` ekvivalenti — ayrı Frameless
-                // FullScreen KioskWindow yaradıb açır.
-                services.AddTransient<KioskShellViewModel>();
-                services.AddSingleton<IKioskLauncher, KioskLauncher>();
                 // Task #221 mərhələ 4 — kiosk işçi ana ekranının 8 kartını REAL mənbələrdən
                 // doldurur (əvvəl hər işçiyə eyni uydurma «1 cərimə · 25 ₼» göstərilirdi).
                 // Stateless-dir, ona görə singleton; mənbələri IServiceProvider-dən lazım
@@ -1379,7 +1377,6 @@ public partial class App : Application
                     sp.GetRequiredService<KompasOS.UI.Services.ICurrentActorContext>(),
                     sp.GetRequiredService<ILogger<RootControlViewModel>>(),
                     sp.GetRequiredService<Infrastructure.Database.SqlMigrationRunner>()));
-                services.AddSingleton<KioskViewModel>();
                 services.AddSingleton<AdminDashboardViewModel>();
                 services.AddSingleton<RecoveryViewModel>();
                 services.AddSingleton<AnalyticsViewModel>();
@@ -1864,7 +1861,6 @@ public partial class App : Application
                 // Views (UI-1..UI-6): hamısı real
                 services.AddSingleton<KompasOS.UI.Views.Login.LoginView>();
                 services.AddSingleton<KompasOS.UI.Views.RootControl.RootControlCenterView>();
-                services.AddSingleton<KompasOS.UI.Views.Kiosk.KioskMainView>();
                 services.AddSingleton<KompasOS.UI.Views.Admin.AdminDashboardView>();
                 services.AddSingleton<KompasOS.UI.Views.Recovery.RecoveryView>();
                 services.AddSingleton<KompasOS.UI.Views.Analytics.AnalyticsView>();
@@ -2970,7 +2966,7 @@ public partial class App : Application
     ///
     /// <para>
     /// <b>PAROL DA YAZILA BİLİR (qüsur düzəlişi).</b> Login ekranı YALNIZ username+parol
-    /// qəbul edir (`LoginView.xaml`; PIN yalnız `BreakPinDialog` və Kiosk üçündür).
+    /// qəbul edir (`LoginView.xaml`; PIN yalnız «Şəxsi kabinet»in fasilə axını üçündür).
     /// Əvvəl yalnız `pin_hash` yazıldığı üçün yaradılan Root HEÇ BİR ekrandan daxil ola
     /// bilmirdi. `KOMPASOS_SEED_ROOT_PASSWORD` verilirsə `password_hash` da yazılır.
     /// </para>
@@ -3246,7 +3242,7 @@ public partial class App : Application
 
             // BUG FIX: Root əvvəl YALNIZ `pin_hash` ilə yaradılırdı. DB `chk_employee_auth`
             // şərtini ödəyirdi, LAKİN Login ekranı yalnız username+PAROL qəbul edir
-            // (`LoginView.xaml`; PIN `BreakPinDialog` və Kiosk üçündür) — yəni provisioning
+            // (`LoginView.xaml`; PIN yalnız «Şəxsi kabinet»in fasilə axını üçündür) — yəni provisioning
             // uğurla bitirdi, sonra Root heç bir ekrandan daxil ola bilmirdi.
             string? rootPwHash = makeRoot && !string.IsNullOrEmpty(rootPassword)
                 ? Isopoh.Cryptography.Argon2.Argon2.Hash(
