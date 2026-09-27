@@ -1,0 +1,251 @@
+<UserControl x:Class="KompasOS.UI.Views.Support.ChatLauncherView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:vm="clr-namespace:KompasOS.UI.ViewModels.Support"
+             xmlns:local="clr-namespace:KompasOS.UI.Views.Support"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:ChatLauncherViewModel}"
+             Visibility="{Binding IsAvailable, Converter={StaticResource BoolToVisibility}}">
+    <!--
+      SAĞ-AŞAĞI SÖHBƏT DÜYMƏSİ (sahib, 2026-09-27): «saytlarda sağ aşağıda olur, sadə ikon
+      basanda açılır ... bir yerdən həm texniki dəstəyə, həm filiallar arası söhbətə, seçim edərək».
+
+      QAT, POPUP DEYİL: pəncərə proqramın ÖZ vizual ağacındadır (ayrı Window/Popup yox) —
+      box-to-box qaydası (EveryDialogIsAnInAppPopupTests): kənara heç nə daşmır, ClearType
+      pozulmur, pəncərə hərəkət edəndə panel geridə qalmır.
+
+      KÖK QRİD FONSUZDUR (Background yoxdur) — boş sahədə kliklər arxadakı ekrana keçir;
+      yalnız düymə və panelin özü klik tutur.
+
+      ÖLÇÜ: panel sahənin ~95%-ni tutur, lakin 420×640-dan böyük olmur — ulduz sətir/sütun
+      + MaxHeight/MaxWidth ilə (kod yoxdur). Kiçik pəncərədə (MinWidth 960) də sığır.
+      DÜYMƏ 48px, alt boşluq 6px: status sətri (32px) + məzmuna ~22px — bax MainWindow şərhi.
+    -->
+    <UserControl.Resources>
+        <DataTemplate DataType="{x:Type vm:TechnicalSupportChatViewModel}">
+            <local:TechnicalSupportChatView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:InterBranchChatViewModel}">
+            <local:BranchChatCompactView />
+        </DataTemplate>
+
+        <!-- DÜYMƏ: yumru DEYİL, yuvarlaq KVADRAT (NoOvalShapesTests — dizayn qaydası: oval
+             ripple/forma yoxdur). Vurğu fonu ilə — hər ekranda tapılmalıdır, amma məzmunu örtməməlidir. -->
+        <Style x:Key="ChatLauncherButton" TargetType="Button">
+            <Setter Property="Width" Value="48" />
+            <Setter Property="Height" Value="48" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="{DynamicResource Accent.Primary}" />
+            <Setter Property="Foreground" Value="{DynamicResource Text.OnAccent}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource Radius.Cell}"
+                                Effect="{DynamicResource Shadow.Md}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource Accent.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource Accent.Pressed}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Focus.Ring}" />
+                                <Setter TargetName="Root" Property="BorderThickness" Value="2" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Seçim kartı: ikon + başlıq + izah + (varsa) oxunmamış nişanı. -->
+        <Style x:Key="ChooserCard" TargetType="Button" BasedOn="{StaticResource Button.Ghost}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="14,12" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="Height" Value="Auto" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="0,0,16,6">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="20*" MaxHeight="640" />
+            <RowDefinition Height="12" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="20*" MaxWidth="420" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ═════════════ PANEL ═════════════
+             Kölgə AYRI qardaş Border-dədir: Effect məzmunun özündə olsaydı içindəki bütün
+             mətn ClearType-ı itirərdi (WPF effektli ağacı boz-tonlu hamarlayır). -->
+        <Grid Grid.Row="1" Grid.Column="1"
+              Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}}">
+        <Border Background="{DynamicResource Bg.Card}"
+                CornerRadius="{DynamicResource Radius.Panel}"
+                Effect="{DynamicResource Shadow.Lg}" />
+        <Border Background="{DynamicResource Bg.Card}"
+                BorderBrush="{DynamicResource Border.Card}" BorderThickness="1"
+                CornerRadius="{DynamicResource Radius.Panel}">
+            <Grid Margin="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Başlıq: [geri] başlıq ........ [tam ekran] [bağla] -->
+                <Grid Grid.Row="0" Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0" Margin="0,0,8,0"
+                            Style="{StaticResource Button.Icon.Square}"
+                            ToolTip="Seçimə qayıt"
+                            Command="{Binding BackToChooserCommand}"
+                            Visibility="{Binding ShowsBack, Converter={StaticResource BoolToVisibility}}">
+                        <materialDesign:PackIcon Kind="ArrowLeft" />
+                    </Button>
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center"
+                               Text="{Binding Title}" FontWeight="SemiBold"
+                               FontSize="{DynamicResource Font.Size.Lg}"
+                               Foreground="{DynamicResource Text.Primary}" />
+                    <Button Grid.Column="2" Margin="8,0,0,0"
+                            Style="{StaticResource Button.Icon.Square}"
+                            ToolTip="Tam ekranda aç"
+                            Command="{Binding ExpandBranchCommand}"
+                            Visibility="{Binding ShowsExpand, Converter={StaticResource BoolToVisibility}}">
+                        <materialDesign:PackIcon Kind="ArrowExpand" />
+                    </Button>
+                    <Button Grid.Column="3" Margin="8,0,0,0"
+                            Style="{StaticResource Button.Icon.Square}"
+                            ToolTip="Bağla"
+                            Command="{Binding CloseCommand}">
+                        <materialDesign:PackIcon Kind="Close" />
+                    </Button>
+                </Grid>
+
+                <!-- SEÇİM — hər kart yalnız öz icazəsi ilə görünür (görmək = səlahiyyət). -->
+                <StackPanel Grid.Row="1"
+                            Visibility="{Binding IsChooser, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Margin="0,0,0,12" TextWrapping="Wrap"
+                               FontSize="{DynamicResource Font.Size.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Text="Kimə yazmaq istəyirsiniz?" />
+
+                    <Button Style="{StaticResource ChooserCard}"
+                            Command="{Binding OpenTechnicalCommand}"
+                            Visibility="{Binding CanUseTechnical, Converter={StaticResource BoolToVisibility}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <materialDesign:PackIcon Grid.Column="0" Kind="Lifebuoy" Width="28" Height="28"
+                                                     VerticalAlignment="Center" Margin="0,0,12,0"
+                                                     Foreground="{DynamicResource Accent.Primary}" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="Texniki dəstək" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock TextWrapping="Wrap"
+                                           FontSize="{DynamicResource Font.Size.Caption}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           Text="Proqramla bağlı problem və ya sual — proqramı hazırlayanlara yazın." />
+                            </StackPanel>
+                            <Border Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0"
+                                    MinWidth="22" Height="22" CornerRadius="11" Padding="6,0"
+                                    Background="{DynamicResource Accent.Primary}"
+                                    Visibility="{Binding TechnicalUnread, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
+                                <TextBlock Text="{Binding TechnicalUnread}" FontWeight="Bold"
+                                           FontSize="{DynamicResource Font.Size.Xs}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Text.OnAccent}" />
+                            </Border>
+                        </Grid>
+                    </Button>
+
+                    <Button Style="{StaticResource ChooserCard}"
+                            Command="{Binding OpenBranchCommand}"
+                            Visibility="{Binding CanUseBranch, Converter={StaticResource BoolToVisibility}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <materialDesign:PackIcon Grid.Column="0" Kind="StorefrontOutline" Width="28" Height="28"
+                                                     VerticalAlignment="Center" Margin="0,0,12,0"
+                                                     Foreground="{DynamicResource Accent.Primary}" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="Filiallar arası söhbət" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock TextWrapping="Wrap"
+                                           FontSize="{DynamicResource Font.Size.Caption}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           Text="Digər filiallarla birbaşa yazışın. Yazışma saxlanılır." />
+                            </StackPanel>
+                            <Border Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0"
+                                    MinWidth="22" Height="22" CornerRadius="11" Padding="6,0"
+                                    Background="{DynamicResource Accent.Primary}"
+                                    Visibility="{Binding BranchUnread, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
+                                <TextBlock Text="{Binding BranchUnread}" FontWeight="Bold"
+                                           FontSize="{DynamicResource Font.Size.Xs}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Text.OnAccent}" />
+                            </Border>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+
+                <!-- Açıq tərəf — DataTemplate ViewModel tipinə görə seçilir. -->
+                <ContentControl Grid.Row="1" Content="{Binding ActiveChat}" Focusable="False" />
+            </Grid>
+        </Border>
+        </Grid>
+
+        <!-- ═════════════ DÜYMƏ ═════════════ -->
+        <Grid Grid.Row="3" Grid.Column="1" HorizontalAlignment="Right">
+            <Button Width="56" Height="56"
+                    Style="{StaticResource ChatLauncherButton}"
+                    ToolTip="Söhbət: texniki dəstək və filiallar"
+                    AutomationProperties.Name="Söhbət"
+                    Command="{Binding ToggleCommand}">
+                <Grid>
+                    <materialDesign:PackIcon Kind="MessageTextOutline" Width="24" Height="24"
+                                             Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                    <materialDesign:PackIcon Kind="ChevronDown" Width="26" Height="26"
+                                             Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
+            </Button>
+            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-4,0"
+                    MinWidth="22" Height="22" CornerRadius="11" Padding="6,0"
+                    Background="{DynamicResource State.Danger}"
+                    IsHitTestVisible="False"
+                    Visibility="{Binding HasUnread, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="{Binding TotalUnread}" FontWeight="Bold"
+                           FontSize="{DynamicResource Font.Size.Xs}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Text.OnSolid}" />
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

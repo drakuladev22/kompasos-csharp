@@ -1274,6 +1274,28 @@ public partial class App : Application
                 AddNotificationHandler<KompasOS.Core.Domain.Employees.TransferDecidedEvent>(services);
                 AddNotificationHandler<KompasOS.Core.Domain.Fines.FinePublishedEvent>(services);
                 AddNotificationHandler<KompasOS.Core.Domain.Fines.FineReversedEvent>(services);
+                // 2026-09-27 — «bütün bildirişlər işləməlidir»: sorğular təsdiqləyənə, qərarlar
+                // işçiyə, bayram/yeniliklər hamıya. Siyahı `EveryNotificationEventIsRegisteredTests`
+                // ilə emalçının interfeysləri ilə tutuşdurulur — biri unudulsa test sınır.
+                AddNotificationHandler<KompasOS.Core.Domain.AnnualLeave.AnnualLeaveRequestedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.AnnualLeave.AnnualLeaveCancelledEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Shifts.ShiftSwapRequestedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Employees.TransferRequestedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Fines.FineAppealSubmittedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Fines.FineAppealDecidedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Leaves.LeaveVerificationTimeoutEscalatedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Leaves.ManualTimeOverrideEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Attendance.MorningCheckInRejectedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Attendance.UnauthorizedAbsenceDetectedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Exceptions.ExceptionRaisedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.BreakGlass.BreakGlassRequestedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.OpenShifts.OpenShiftPostedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.OpenShifts.OpenShiftClaimedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Performance.PerformanceReviewRecordedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.WhatsNew.WhatsNewPublishedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Interfaces.HolidayAddedEvent>(services);
+                // Ad günü və «sabah bayramdır» — domen hadisəsi yoxdur (təqvim günü gəlir), dövri işçi.
+                services.AddHostedService<KompasOS.Infrastructure.Notifications.DailyOccasionNotificationWorker>();
 
                 // CSHARP-6: Root Control (sistema_limits)
                 services.AddSingleton<IRootControlService, KompasOS.Infrastructure.Database.SupabaseRootControlService>();
@@ -1529,6 +1551,11 @@ public partial class App : Application
                         sp.GetRequiredService<KompasOS.Core.Interfaces.IConfigManager>(),
                         sp.GetRequiredService<ILogger<KompasOS.Infrastructure.Database.SupabaseBranchConversationSource>>()));
 
+                // İşçinin öz texniki dəstək yazışması — sağ-aşağı söhbət düyməsi (2026-09-27).
+                services.AddSingleton<KompasOS.Core.UseCases.ITechnicalSupportThreadSource>(sp =>
+                    new KompasOS.Infrastructure.Database.SupabaseTechnicalSupportThreadSource(
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IConfigManager>()));
+
                 services.AddSingleton<KompasOS.Core.UseCases.ISupportSenderProfileSource>(sp =>
                     new KompasOS.Infrastructure.Database.SupabaseSupportSenderProfileSource(
                         sp.GetRequiredService<KompasOS.Core.Interfaces.IConfigManager>(),
@@ -1713,9 +1740,21 @@ public partial class App : Application
                 // Wave 4 — 7 yeni ViewModel + View
                 services.AddTransient<KompasOS.UI.ViewModels.Audit.AuditLogViewerViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Support.SupportInboxViewModel>();
-                services.AddSingleton<KompasOS.UI.Services.IChatSoundPlayer,
-                                      KompasOS.UI.Services.SystemChatSoundPlayer>();
+                // Söhbət və zəng eyni oyunçunu paylaşır (fərqli Windows səs hadisələri ilə).
+                services.AddSingleton<KompasOS.UI.Services.SystemChatSoundPlayer>();
+                services.AddSingleton<KompasOS.UI.Services.IChatSoundPlayer>(
+                    sp => sp.GetRequiredService<KompasOS.UI.Services.SystemChatSoundPlayer>());
+                services.AddSingleton<KompasOS.UI.Services.INotificationSoundPlayer>(
+                    sp => sp.GetRequiredService<KompasOS.UI.Services.SystemChatSoundPlayer>());
                 services.AddTransient<KompasOS.UI.ViewModels.Support.InterBranchChatViewModel>();
+                // Sağ-aşağı söhbət düyməsi: shell ilə yaşayan TƏK nüsxə; açılan hər tərəf isə
+                // yeni ViewModel alır (pəncərə bağlananda view Unloaded → Dispose, poll dayanır).
+                services.AddTransient<KompasOS.UI.ViewModels.Support.TechnicalSupportChatViewModel>();
+                services.AddSingleton<Func<KompasOS.UI.ViewModels.Support.TechnicalSupportChatViewModel>>(sp =>
+                    () => sp.GetRequiredService<KompasOS.UI.ViewModels.Support.TechnicalSupportChatViewModel>());
+                services.AddSingleton<Func<KompasOS.UI.ViewModels.Support.InterBranchChatViewModel>>(sp =>
+                    () => sp.GetRequiredService<KompasOS.UI.ViewModels.Support.InterBranchChatViewModel>());
+                services.AddSingleton<KompasOS.UI.ViewModels.Support.ChatLauncherViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Support.ChatArchiveViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Developer.DeveloperConsoleViewModel>();
                 services.AddTransient<KompasOS.UI.ViewModels.Dashboard.DashboardBuilderViewModel>();
@@ -1988,6 +2027,7 @@ public partial class App : Application
         main.DataContext = _host.Services.GetRequiredService<ShellViewModel>();
         WireNotificationInbox(main);
         WireCompanyPicker(main);
+        WireChatLauncher(main);
         // MainWindow ilk dəfə paint olunanda splash-ı fade-out et.
         if (splash is not null)
         {
@@ -3558,6 +3598,32 @@ public partial class App : Application
             }
         };
 
+        // SƏS (2026-09-27, sahib: «notifications-a səs də əlavə et»). Yeni oxunmamış bildiriş
+        // gələndə Windows-un bildiriş səsi — Root açarı `NOTIFICATION_SOUND_ENABLED` ilə söndürülür.
+        var sound = _host.Services.GetService<KompasOS.UI.Services.INotificationSoundPlayer>();
+        var limits = _host.Services.GetService<KompasOS.Core.Domain.Policies.ISystemLimits>();
+        var detector = new KompasOS.UI.Services.NewNotificationDetector();
+
+        async Task PlaySoundIfEnabledAsync()
+        {
+            if (sound is null) return;
+            var enabled = true;
+            if (limits is not null)
+            {
+                try
+                {
+                    enabled = await limits.GetBoolAsync(actor.CurrentScope,
+                        KompasOS.Core.Domain.Policies.SystemLimitKey.NotificationSoundEnabled).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    // Açar oxunmasa defolt (açıq) qalır — səs əlavədir, sükut isə bildirişi gizlədərdi.
+                    _logger?.LogDebug(ex, "NOTIFICATION_SOUND_FLAG_READ_FAILED");
+                }
+            }
+            if (enabled) sound.PlayNewNotification();
+        }
+
         // SAYĞAC. Əvvəl XAML-də sabit `0` idi — bildiriş gəlsə də zəngdə heç nə görünmürdü.
         // Hər dəqiqə bir sorğu: sessiya yoxlaması ilə eyni tempdə (pooler limitinə yük
         // gətirməsin), girişdə isə dərhal.
@@ -3568,11 +3634,13 @@ public partial class App : Application
                 if (!actor.IsAuthenticated || actor.CurrentScope.IsRoot)
                 {
                     header.UnreadCount = 0;
+                    detector.Reset();
                     return;
                 }
                 var rows = await inbox.ListRecentAsync(actor.CurrentScope, actor.ActorId, NotificationInboxLimit)
                     .ConfigureAwait(true);
                 header.UnreadCount = rows.Count(r => r.IsUnread && !r.IsBroadcast);
+                if (detector.Observe(rows)) await PlaySoundIfEnabledAsync().ConfigureAwait(true);
             }
             catch (Exception ex)
             {
@@ -3589,11 +3657,31 @@ public partial class App : Application
         badgeTimer.Tick += async (_, _) => await RefreshBadgeAsync().ConfigureAwait(true);
         badgeTimer.Start();
         actor.AuthChanged += (_, _) =>
-            main.Dispatcher.InvokeAsync(async () => await RefreshBadgeAsync().ConfigureAwait(true));
+            main.Dispatcher.InvokeAsync(async () =>
+            {
+                // Yeni aktorun köhnə oxunmamışları «yeni» deyil — baza xətti sıfırdan.
+                detector.Reset();
+                await RefreshBadgeAsync().ConfigureAwait(true);
+            });
     }
 
     /// <summary>Zəng sayğacının yenilənmə tempi — sessiya yoxlaması ilə eyni (60 s).</summary>
     private const int NotificationBadgePollSeconds = 60;
+
+    /// <summary>
+    /// Sağ-aşağı söhbət düyməsini shell-in tək ViewModel-inə bağlayır. ViewModel UI sapında
+    /// yaradılır (poll taymeri <c>DispatcherTimer</c>-dir və yaradıldığı sapın dispatcher-inə
+    /// bağlanır).
+    /// </summary>
+    private void WireChatLauncher(MainWindow main)
+    {
+        if (main.FindName("ChatLauncher") is not KompasOS.UI.Views.Support.ChatLauncherView launcher)
+        {
+            _logger?.LogWarning("ChatLauncher tapılmadı — söhbət düyməsi bağlanmadı.");
+            return;
+        }
+        launcher.DataContext = _host!.Services.GetRequiredService<KompasOS.UI.ViewModels.Support.ChatLauncherViewModel>();
+    }
 
     /// <summary>
     /// Bir emalçı sinfi bir neçə hadisəni tutur; dispatcher isə hər hadisə üçün

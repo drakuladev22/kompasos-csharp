@@ -282,6 +282,9 @@ public sealed class FineAppealUseCase
 
         await _appeals.SaveAsync(scope, appeal, ct).ConfigureAwait(false);
         await _events.DispatchAllAsync(fine.CollectEvents(), ct).ConfigureAwait(false);
+        // Etirazın öz qərar hadisəsi — HƏR İKİ yazıdan sonra (işçiyə «rədd edildi» bildirişi
+        // yalnız qərar faktiki saxlanandan sonra getsin).
+        await _events.DispatchAllAsync(appeal.CollectEvents(), ct).ConfigureAwait(false);
         await _audit.WriteAsync($"fine.appeal.{op}d:{appeal.Id}:fine={fine.Id}", actorId, scope, ct)
             .ConfigureAwait(false);
 

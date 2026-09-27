@@ -210,29 +210,227 @@ public class DomainEventNotificationsTests
         Assert.Contains("AND e.is_active = TRUE", sql, StringComparison.Ordinal);
         Assert.Contains("(@allStores OR e.store_id = ANY(@stores))", sql, StringComparison.Ordinal);
         Assert.Contains("(@except::uuid IS NULL OR e.id <> @except)", sql, StringComparison.Ordinal);
-        // created_at DB defoltudur — client vaxtı yazılmır.
-        Assert.DoesNotContain("created_at", sql, StringComparison.Ordinal);
+        // created_at DB defoltudur — client vaxtı yazılmır (yalnız təkrar süzgəcində OXUNUR).
+        Assert.DoesNotContain("created_at)", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain(", created_at", sql, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Təsdiqləyən alıcılar canlı səlahiyyətdən, tenant daxilində, Root-suz və sorğu sahibi
+    /// xaricində seçilir; mağaza pilləsi yalnız öz (və ya kamera təyinatı olan) filialı alır.
+    /// </summary>
+    [Fact]
+    public void Approver_recipients_come_from_live_permissions_within_the_tenant_and_store_boundary()
+    {
+        var sql = Regex.Replace(SupabaseNotificationWriter.InsertForPermissionHoldersSql, @"\s+", " ");
+
+        Assert.Contains("JOIN kompasos.v_effective_permissions ep ON ep.user_id = e.id AND ep.flag_code = @flag AND ep.is_granted", sql, StringComparison.Ordinal);
+        Assert.Contains("WHERE e.tenant_id = @t", sql, StringComparison.Ordinal);
+        Assert.Contains("AND e.is_active = TRUE", sql, StringComparison.Ordinal);
+        Assert.Contains("AND p.priority > 0", sql, StringComparison.Ordinal);
+        Assert.Contains("(@subject::uuid IS NULL OR e.id <> @subject)", sql, StringComparison.Ordinal);
+        Assert.Contains("p.is_store_tier OR p.is_camera_type OR p.priority >= 4", sql, StringComparison.Ordinal);
+        Assert.Contains("kompasos.camera_operator_store_assignment", sql, StringComparison.Ordinal);
+        Assert.Contains("WHERE s.id = @subject AND s.tenant_id = @t", sql, StringComparison.Ordinal);
+    }
+
+    /// <summary>Gündəlik bildiriş (ad günü) bir neçə kompüterdən yazılsa da alıcı başına bir dəfədir.</summary>
+    [Fact]
+    public void Daily_notifications_are_deduplicated_per_recipient_category_and_title()
+    {
+        foreach (var raw in new[] { SupabaseNotificationWriter.InsertOneSql, SupabaseNotificationWriter.InsertForActiveEmployeesSql })
+        {
+            var sql = Regex.Replace(raw, @"\s+", " ");
+            Assert.Contains("@since::timestamptz IS NULL OR NOT EXISTS", sql, StringComparison.Ordinal);
+            Assert.Contains("AND n.category = @category AND n.title_az = @title AND n.created_at >= @since", sql, StringComparison.Ordinal);
+        }
+    }
+
+    // ─── sorğular → təsdiqləyənə (2026-09-27: «bütün bildirişlər işləməlidir») ───
+
+    [Fact]
+    public async Task An_annual_leave_request_reaches_whoever_can_decide_it_named_by_the_requester()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new Core.Domain.AnnualLeave.AnnualLeaveRequestedEvent(
+            Guid.NewGuid(), Tenant, Seller, new DateOnly(2026, 10, 5), new DateOnly(2026, 10, 9), T0));
+
+        var n = Assert.Single(f.Writer.Holders);
+        Assert.Equal(Permission.CanManageLeaveBalances, n.Permission);
+        Assert.Equal(Seller, n.Subject);
+        Assert.Contains(NotificationContent.SubjectNameToken, n.Content.TitleAz, StringComparison.Ordinal);
+        Assert.Contains("05.10.2026", n.Content.BodyAz, StringComparison.Ordinal);
+        Assert.Empty(f.Writer.Personal);
+    }
+
+    [Fact]
+    public async Task A_fine_appeal_reaches_the_appeal_deciders()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new FineAppealSubmittedEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Seller, "Kamera saatı geridə idi, gecikmə olmayıb", Tenant, T0));
+
+        var n = Assert.Single(f.Writer.Holders);
+        Assert.Equal(Permission.CanApproveLeaveAppeal, n.Permission);
+        Assert.Equal(Seller, n.Subject);
+        Assert.Contains("Kamera saatı", n.Content.BodyAz, StringComparison.Ordinal);
+    }
+
+    /// <summary>Kamera cavab vermədikdə qayıdışı ikili nəzarət sahibi təsdiqləyir — o, eskalasiya
+    /// olunan filial üzrə xəbər tutmalıdır.</summary>
+    [Fact]
+    public async Task An_unanswered_return_escalates_to_dual_control_holders_of_that_store()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new Core.Domain.Leaves.LeaveVerificationTimeoutEscalatedEvent(
+            Guid.NewGuid(), Tenant, Seller, Enza, 50, T0));
+
+        var n = Assert.Single(f.Writer.Holders);
+        Assert.Equal(Permission.CanApproveDualControlOverride, n.Permission);
+        Assert.Equal(Enza, n.Store);
+        Assert.Contains("50 dəq", n.Content.BodyAz, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Low_severity_exceptions_stay_in_the_inbox_high_ones_ring_the_bell()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new Core.Domain.Exceptions.ExceptionRaisedEvent(
+            Guid.NewGuid(), Tenant, "RULE", Seller, Enza, Core.Domain.Exceptions.ExceptionSeverity.Medium, null, T0));
+        Assert.Empty(f.Writer.Holders);
+
+        await f.Sut.HandleAsync(new Core.Domain.Exceptions.ExceptionRaisedEvent(
+            Guid.NewGuid(), Tenant, "RULE", Seller, Enza, Core.Domain.Exceptions.ExceptionSeverity.High, null, T0));
+        Assert.Equal(Permission.CanViewExceptions, Assert.Single(f.Writer.Holders).Permission);
+    }
+
+    [Fact]
+    public async Task A_small_time_override_does_not_ask_for_a_second_signature()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new Core.Domain.Leaves.ManualTimeOverrideEvent(
+            Guid.NewGuid(), Tenant, Seller, Manager, T0, T0.AddMinutes(-3), -3, "saat fərqi", false, T0));
+
+        Assert.Empty(f.Writer.Holders);
+    }
+
+    [Fact]
+    public async Task An_unauthorized_absence_tells_the_employee_and_the_store_timekeeper()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new Core.Domain.Attendance.UnauthorizedAbsenceDetectedEvent(
+            Guid.NewGuid(), Tenant, Seller, Enza, new DateOnly(2026, 9, 25), T0));
+
+        Assert.Equal(Seller, Assert.Single(f.Writer.Personal).Recipient);
+        var h = Assert.Single(f.Writer.Holders);
+        Assert.Equal(Permission.CanFillDailyAttendance, h.Permission);
+        Assert.Equal(Enza, h.Store);
+    }
+
+    // ─── etiraz qərarı ───
+
+    /// <summary>Əvvəl rədd heç bir hadisə yaymırdı — işçi etirazının rədd edildiyini bilmirdi.</summary>
+    [Fact]
+    public async Task A_rejected_appeal_tells_the_employee_why()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new FineAppealDecidedEvent(Guid.NewGuid(), Guid.NewGuid(), Seller, Tenant, Manager,
+            Approved: false, "Görüntüdə gecikmə aydın görünür", null, T0));
+
+        var n = Assert.Single(f.Writer.Personal);
+        Assert.Equal(Seller, n.Recipient);
+        Assert.Contains("rədd", n.Content.TitleAz, StringComparison.Ordinal);
+        Assert.Contains("Görüntüdə gecikmə", n.Content.BodyAz, StringComparison.Ordinal);
+    }
+
+    /// <summary>Etirazla ləğv — işçi etiraz qərarını alır; ikinci «ləğv edildi» zəngi təkrar olardı.</summary>
+    [Fact]
+    public async Task A_reversal_through_an_appeal_is_announced_once_by_the_appeal_decision()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new FineReversedEvent(Guid.NewGuid(), Guid.NewGuid(), Manager, Money.Zero, Tenant, T0));
+
+        Assert.Empty(f.Writer.Personal);
+    }
+
+    [Fact]
+    public void Deciding_an_appeal_raises_the_event_the_notification_listens_to()
+    {
+        var appeal = new FineAppeal(Guid.NewGuid(), Tenant, Guid.NewGuid(), Seller,
+            "Kamera saatı geridə idi, gecikmə olmayıb", T0);
+        appeal.CollectEvents();
+
+        appeal.Reject(Manager, T0.AddHours(2), "Görüntüdə gecikmə aydın görünür");
+
+        var e = Assert.IsType<FineAppealDecidedEvent>(Assert.Single(appeal.CollectEvents()));
+        Assert.False(e.Approved);
+        Assert.Equal(Seller, e.EmployeeId);
+    }
+
+    // ─── bayram ───
+
+    [Fact]
+    public async Task A_new_upcoming_holiday_reaches_everyone_but_the_person_who_added_it()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new HolidayAddedEvent(Tenant, new DateOnly(2026, 11, 9), "Dövlət Bayrağı Günü", Ceo, T0));
+
+        var bulk = Assert.Single(f.Writer.Bulk);
+        Assert.Null(bulk.Stores);
+        Assert.Equal(Ceo, bulk.Except);
+        Assert.Contains("Dövlət Bayrağı Günü", bulk.Content.TitleAz, StringComparison.Ordinal);
+    }
+
+    /// <summary>Keçmiş tarixin təqvimə əlavəsi arxiv düzəlişidir — xəbər deyil.</summary>
+    [Fact]
+    public async Task A_holiday_added_for_a_past_date_is_not_announced()
+    {
+        var f = new Fixture();
+
+        await f.Sut.HandleAsync(new HolidayAddedEvent(Tenant, new DateOnly(2026, 3, 21), "Novruz", Ceo, T0));
+
+        Assert.Empty(f.Writer.Bulk);
     }
 
     // ─── saxta portlar ───
 
     private sealed class RecordingWriter : INotificationWriter
     {
-        public List<(Guid Recipient, NotificationContent Content)> Personal { get; } = new();
-        public List<(IReadOnlyCollection<Guid>? Stores, Guid? Except, NotificationContent Content)> Bulk { get; } = new();
+        public List<(Guid Recipient, NotificationContent Content, DateTimeOffset? Since)> Personal { get; } = new();
+        public List<(IReadOnlyCollection<Guid>? Stores, Guid? Except, NotificationContent Content, DateTimeOffset? Since)> Bulk { get; } = new();
+        public List<(Permission Permission, Guid? Subject, Guid? Store, NotificationContent Content)> Holders { get; } = new();
 
-        public Task WriteAsync(TenantScope scope, Guid recipientId, NotificationContent content, CancellationToken ct = default)
+        public Task<int> WriteAsync(TenantScope scope, Guid recipientId, NotificationContent content,
+            CancellationToken ct = default, DateTimeOffset? onceSince = null)
         {
             Assert.Equal(Tenant, scope.TenantId);
-            Personal.Add((recipientId, content));
-            return Task.CompletedTask;
+            Personal.Add((recipientId, content, onceSince));
+            return Task.FromResult(1);
         }
 
         public Task<int> WriteToActiveEmployeesAsync(TenantScope scope, IReadOnlyCollection<Guid>? storeIds,
-            Guid? exceptEmployeeId, NotificationContent content, CancellationToken ct = default)
+            Guid? exceptEmployeeId, NotificationContent content, CancellationToken ct = default,
+            DateTimeOffset? onceSince = null)
         {
             Assert.Equal(Tenant, scope.TenantId);
-            Bulk.Add((storeIds?.ToList(), exceptEmployeeId, content));
+            Bulk.Add((storeIds?.ToList(), exceptEmployeeId, content, onceSince));
+            return Task.FromResult(1);
+        }
+
+        public Task<int> WriteToPermissionHoldersAsync(TenantScope scope, Permission permission,
+            Guid? subjectEmployeeId, Guid? storeId, NotificationContent content, CancellationToken ct = default)
+        {
+            Assert.Equal(Tenant, scope.TenantId);
+            Holders.Add((permission, subjectEmployeeId, storeId, content));
             return Task.FromResult(1);
         }
     }

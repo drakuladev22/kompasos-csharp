@@ -646,12 +646,9 @@ public partial class ShellViewModel : ObservableObject
         // elementi görüb rədd alırdı. Marşrutun qapısı əsasdır.
         if (Has(Permission.CanViewTechnicalSupport))
             system.Add(new NavItem("support-inbox", "Dəstək Müraciətləri", "EmailAlertOutline"));
-        // Filiallar arası söhbət — menyu qapısı MARŞRUTUNKU ilə eyni flag olmalıdır
-        // (`CanContactSupport`). Yuxarıdakı Y-53 dərsi məhz bu uyğunsuzluqdan çıxmışdı:
-        // menyu bir flag-a, marşrut başqasına baxanda istifadəçi ya elementi görüb rədd alır,
-        // ya da icazəsi olduğu ekranı ümumiyyətlə tapa bilmir.
-        if (Has(Permission.CanUseBranchChat))
-            system.Add(new NavItem("branch-chat", "Filiallar Arası", "ChatOutline"));
+        // Filiallar arası söhbətin menyu bölməsi YOXDUR (sahibin qərarı, 2026-09-27: «əlavə
+        // section olmasın»). Giriş sağ-aşağı söhbət düyməsidir (ChatLauncherView) — o, eyni
+        // flag-ə (`CanUseBranchChat`) baxır; tam ekran görünüşü oradan «Tam ekranda aç» ilə açılır.
         if (Has(Permission.CanViewChatArchive))
             system.Add(new NavItem("chat-archive", "Söhbət Arxivi", "ArchiveOutline"));
         if (Has(Permission.CanManagePlugins))

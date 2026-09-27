@@ -6,6 +6,7 @@
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
         xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
+        xmlns:support="clr-namespace:KompasOS.UI.Views.Support"
         mc:Ignorable="d"
         Title="KompasOS"
         Icon="/Assets/logo_256.png"
@@ -119,5 +120,22 @@
                              TenantName="KompasOS"
                              DbStatus="Aktiv"
                              Visibility="{Binding IsShellVisible, Converter={StaticResource BoolToVisibility}}" />
+
+        <!-- SAĞ-AŞAĞI SÖHBƏT DÜYMƏSİ (2026-09-27) — texniki dəstək + filiallar arası.
+             Menyu bölməsi YOXDUR (sahibin qərarı): hər ekrandan eyni düymə.
+
+             Məzmun VƏ status sətrini əhatə edir (RowSpan=2): düymə status sətrinin
+             üstündə oturur və məzmun sahəsinə yalnız ~22px çıxır — məzmunun öz daxili
+             boşluğu (Padding.Lg = 24) bundan böyükdür, yəni düymə səhifənin sağ-aşağı
+             əməliyyat düymələrini («Tabeli təsdiqlə» və s.) HEÇ VAXT örtmür. İlk versiya
+             məzmunun içində idi və canlı yoxlamada məhz həmin düyməni örtdü.
+
+             Xarici Grid shell qapısıdır (login/lisenziya blokunda gizli); düymənin özü
+             icazəyə görə görünür (ChatLauncherViewModel.IsAvailable). ZIndex lisenziya
+             qatından (900) aşağıdır — blok vəziyyətində söhbət də örtülür. -->
+        <Grid Grid.Row="1" Grid.RowSpan="2" Panel.ZIndex="500"
+              Visibility="{Binding IsShellVisible, Converter={StaticResource BoolToVisibility}}">
+            <support:ChatLauncherView x:Name="ChatLauncher" />
+        </Grid>
     </Grid>
 </Window>

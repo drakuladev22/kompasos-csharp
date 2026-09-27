@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KompasOS.Core.Domain.Announcements;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Exceptions;
 using KompasOS.Core.Domain.Fines;
 using KompasOS.Core.Domain.ValueObjects;
 using KompasOS.Core.Interfaces;
@@ -19,21 +20,30 @@ namespace KompasOS.Infrastructure.Notifications;
 /// <b>Niyə yazıldı (canlı QA, 2026-09-26):</b> layihədə <see cref="IDomainEventHandler{T}"/>
 /// implementasiyası ÜMUMİYYƏTLƏ yox idi — elan, tapşırıq, məzuniyyət qərarı, köçürmə,
 /// cərimə: hamısı jurnalda <c>DOMAIN_EVENT_NO_HANDLER</c> kimi itirdi, zəng isə həmişə
-/// boş idi. Sahib: «bildirişlər qisminə düşməyib heç yerdə».
+/// boş idi. Sahib: «bildirişlər qisminə düşməyib heç yerdə». 2026-09-27: «bütün
+/// bildirişlər işləməlidir» — sorğular təsdiqləyənə, bayram hamıya, etiraz qərarı işçiyə.
 /// </para>
 ///
 /// <para>
-/// <b>Kim nə alır — prinsip: GÖZLƏYƏN adam.</b> Qərar gözləyən işçi (məzuniyyət, köçürmə,
-/// növbə dəyişmə, sübut) qərarı; iş verilən adam tapşırığı; sübut göndərilən adam sübutu;
-/// cəriməsi nəşr olunan işçi cəriməni və etiraz müddətini. Aktor ÖZÜNƏ bildiriş almır
-/// (menecer özünə tapşırıq yazanda, məsələn).
+/// <b>Kim nə alır — prinsip: GÖZLƏYƏN adam.</b>
+/// <list type="bullet">
+///   <item><b>Qərar gözləyən işçi</b> qərarı alır (məzuniyyət, köçürmə, növbə dəyişmə,
+///   sübut, etiraz, səhər girişinin rəddi).</item>
+///   <item><b>Qərar verə bilən adam</b> sorğunu alır (məzuniyyət/köçürmə/növbə/etiraz
+///   sorğusu, kamera cavab vermədikdə qayıdış eskalasiyası). Alıcılar canlı səlahiyyətdəndir,
+///   rol adından yox — bax <see cref="INotificationWriter.WriteToPermissionHoldersAsync"/>.</item>
+///   <item><b>Hamı</b> — elan, bayram, yeniliklər (müəllif özündən başqa).</item>
+/// </list>
+/// Aktor ÖZÜNƏ bildiriş almır (menecer özünə tapşırıq yazanda, məsələn).
 /// </para>
 ///
 /// <para>
 /// <b>Qəsdən bildirilməyənlər:</b> <c>FineIssuedEvent</c> — cərimə o an hələ icmaldadır,
 /// işçiyə demək təsdiqlənməmiş cəriməni açmaq olardı (bildiriş nəşr anındadır,
-/// <see cref="FinePublishedEvent"/>). Fasilə açılışı/qayıdışı — kamera nəzarətçisi onsuz da
-/// növbəyə baxır, hər fasilə üçün zəng səs-küy olardı.
+/// <see cref="FinePublishedEvent"/>). Fasilə açılışı/qayıdışı və səhər girişi sorğusu —
+/// kamera nəzarətçisi onsuz da canlı növbəyə baxır, hər fasilə üçün zəng səs-küy olardı
+/// (kamera CAVAB VERMƏYƏNDƏ isə eskalasiya bildirişi gedir). Aşağı/orta ciddiyyətli istisnalar —
+/// gündəlik qayda onları hər işçi üçün yaradır, zəng istisna qutusunun dublikatına çevrilərdi.
 /// </para>
 ///
 /// <para>
@@ -47,11 +57,28 @@ public sealed class DomainEventNotifications :
     IDomainEventHandler<Core.Domain.Tasks.TaskEvidenceSubmittedEvent>,
     IDomainEventHandler<Core.Domain.Tasks.TaskEvidenceReviewedEvent>,
     IDomainEventHandler<Core.Domain.Tasks.TaskDeadlineEscalatedEvent>,
+    IDomainEventHandler<Core.Domain.AnnualLeave.AnnualLeaveRequestedEvent>,
     IDomainEventHandler<Core.Domain.AnnualLeave.AnnualLeaveDecidedEvent>,
+    IDomainEventHandler<Core.Domain.AnnualLeave.AnnualLeaveCancelledEvent>,
+    IDomainEventHandler<Core.Domain.Shifts.ShiftSwapRequestedEvent>,
     IDomainEventHandler<Core.Domain.Shifts.ShiftSwapDecidedEvent>,
+    IDomainEventHandler<Core.Domain.Employees.TransferRequestedEvent>,
     IDomainEventHandler<Core.Domain.Employees.TransferDecidedEvent>,
     IDomainEventHandler<FinePublishedEvent>,
-    IDomainEventHandler<FineReversedEvent>
+    IDomainEventHandler<FineReversedEvent>,
+    IDomainEventHandler<FineAppealSubmittedEvent>,
+    IDomainEventHandler<FineAppealDecidedEvent>,
+    IDomainEventHandler<Core.Domain.Leaves.LeaveVerificationTimeoutEscalatedEvent>,
+    IDomainEventHandler<Core.Domain.Leaves.ManualTimeOverrideEvent>,
+    IDomainEventHandler<Core.Domain.Attendance.MorningCheckInRejectedEvent>,
+    IDomainEventHandler<Core.Domain.Attendance.UnauthorizedAbsenceDetectedEvent>,
+    IDomainEventHandler<ExceptionRaisedEvent>,
+    IDomainEventHandler<Core.Domain.BreakGlass.BreakGlassRequestedEvent>,
+    IDomainEventHandler<Core.Domain.OpenShifts.OpenShiftPostedEvent>,
+    IDomainEventHandler<Core.Domain.OpenShifts.OpenShiftClaimedEvent>,
+    IDomainEventHandler<Core.Domain.Performance.PerformanceReviewRecordedEvent>,
+    IDomainEventHandler<Core.Domain.WhatsNew.WhatsNewPublishedEvent>,
+    IDomainEventHandler<HolidayAddedEvent>
 {
     internal const string CategoryAnnouncement = "ANNOUNCEMENT";
     internal const string CategoryTask = "TASK";
@@ -59,9 +86,22 @@ public sealed class DomainEventNotifications :
     internal const string CategoryShiftSwap = "SHIFT_SWAP";
     internal const string CategoryTransfer = "TRANSFER";
     internal const string CategoryFine = "FINE";
+    internal const string CategoryAttendance = "ATTENDANCE";
+    internal const string CategoryException = "EXCEPTION";
+    internal const string CategorySecurity = "SECURITY";
+    internal const string CategoryShift = "SHIFT";
+    internal const string CategoryPerformance = "PERFORMANCE";
+    internal const string CategoryWhatsNew = "WHATS_NEW";
+    internal const string CategoryHoliday = "HOLIDAY";
+    internal const string CategoryBirthday = "BIRTHDAY";
 
     /// <summary>Elan mətni zəngdə qısaldılır — tam mətn kabinetdəki elan kartındadır.</summary>
     internal const int AnnouncementPreviewLength = 160;
+
+    /// <summary>İşçinin mətni (səbəb, izah) zəngdə qısaldılır — tam mətn müvafiq ekrandadır.</summary>
+    internal const int ReasonPreviewLength = 120;
+
+    private const string Subject = NotificationContent.SubjectNameToken;
 
     private readonly INotificationWriter _writer;
     private readonly ITaskRepository _tasks;
@@ -104,12 +144,8 @@ public sealed class DomainEventNotifications :
         _log.LogInformation("NOTIFY_ANNOUNCEMENT id={Id} recipients={Count}", e.AnnouncementId, count);
     }
 
-    internal static NotificationContent Announcement(string title, string message)
-    {
-        var body = (message ?? string.Empty).Trim();
-        if (body.Length > AnnouncementPreviewLength) body = body[..AnnouncementPreviewLength].TrimEnd() + "…";
-        return new NotificationContent(CategoryAnnouncement, $"Yeni elan: {title}", body);
-    }
+    internal static NotificationContent Announcement(string title, string message) =>
+        new(CategoryAnnouncement, $"Yeni elan: {title}", Preview(message, AnnouncementPreviewLength));
 
     // ─────────────────────────── tapşırıq ───────────────────────────
 
@@ -171,12 +207,107 @@ public sealed class DomainEventNotifications :
                 ? $"«{title}» — son tarixdən {Duration(overdueMinutes)} keçib."
                 : $"Verdiyiniz «{title}» tapşırığı {Duration(overdueMinutes)} gecikir.");
 
-    // ─────────────────────────── qərarlar ───────────────────────────
+    // ─────────────────────────── sorğular → təsdiqləyənə ───────────────────────────
+
+    public Task HandleAsync(Core.Domain.AnnualLeave.AnnualLeaveRequestedEvent e, CancellationToken ct = default) =>
+        NotifyApproversAsync(e.TenantId, Permission.CanManageLeaveBalances, e.EmployeeId, storeId: null,
+            AnnualLeaveRequested(e.StartDate, e.EndDate), ct);
+
+    public Task HandleAsync(Core.Domain.Shifts.ShiftSwapRequestedEvent e, CancellationToken ct = default) =>
+        NotifyApproversAsync(e.TenantId, Permission.CanApproveShiftSwap, e.EmployeeId, storeId: null,
+            ShiftSwapRequested(e.TargetDate, e.Reason), ct);
+
+    /// <summary>Filial köçürmənin GETDİYİ filialdır — sorğu işçinin hazırkı filialında qərarlaşır.</summary>
+    public Task HandleAsync(Core.Domain.Employees.TransferRequestedEvent e, CancellationToken ct = default) =>
+        NotifyApproversAsync(e.TenantId, Permission.CanApproveTransferRequest, e.EmployeeId, e.FromStoreId,
+            TransferRequested(e.Reason), ct);
+
+    public Task HandleAsync(FineAppealSubmittedEvent e, CancellationToken ct = default) =>
+        NotifyApproversAsync(e.TenantId, Permission.CanApproveLeaveAppeal, e.EmployeeId, storeId: null,
+            AppealSubmitted(e.Reason), ct);
+
+    /// <summary>
+    /// Kamera nəzarətçisi qayıdışı vaxtında təsdiqləmədi — işçinin icazəsi açıq qalır (nə yeni
+    /// icazə aça, nə şifti bağlaya bilir). Eskalasiyadan sonra qərarı ikili nəzarət sahibi verir
+    /// (<c>LeaveVerificationUseCase</c> → <c>allowTimeoutOverride</c>), ona görə bildiriş ona gedir.
+    /// </summary>
+    public Task HandleAsync(Core.Domain.Leaves.LeaveVerificationTimeoutEscalatedEvent e, CancellationToken ct = default) =>
+        NotifyApproversAsync(e.TenantId, Permission.CanApproveDualControlOverride, e.EmployeeId, e.StoreId,
+            ReturnVerificationEscalated(e.WaitingMinutes), ct);
+
+    /// <summary>Böyük vaxt düzəlişi ikinci imza gözləyir — yalnız həmin halda bildirilir.</summary>
+    public Task HandleAsync(Core.Domain.Leaves.ManualTimeOverrideEvent e, CancellationToken ct = default) =>
+        e.RequiresDualControl
+            ? NotifyApproversAsync(e.TenantId, Permission.CanApproveDualControlOverride, e.EmployeeId, storeId: null,
+                DualControlRequested(e.DeltaMinutes), ct)
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Yalnız YÜKSƏK və KRİTİK ciddiyyət: gündəlik qaydalar aşağı ciddiyyətli tapıntını hər
+    /// işçi üçün yaradır — hamısı zəngə düşsəydi zəng istisna qutusunun dublikatı olardı.
+    /// </summary>
+    public Task HandleAsync(ExceptionRaisedEvent e, CancellationToken ct = default) =>
+        e.Severity >= ExceptionSeverity.High
+            ? NotifyApproversAsync(e.TenantId, Permission.CanViewExceptions, e.EmployeeId, e.StoreId,
+                ExceptionRaised(e.Severity), ct)
+            : Task.CompletedTask;
+
+    public Task HandleAsync(Core.Domain.BreakGlass.BreakGlassRequestedEvent e, CancellationToken ct = default) =>
+        NotifyApproversAsync(e.TenantId, Permission.CanApproveBreakGlass, e.RequestedBy, storeId: null,
+            BreakGlassRequested(e.Reason, e.ApprovalExpiresAt), ct);
+
+    public Task HandleAsync(Core.Domain.OpenShifts.OpenShiftClaimedEvent e, CancellationToken ct = default) =>
+        NotifyApproversAsync(e.TenantId, Permission.CanManageShifts, e.EmployeeId, e.StoreId,
+            OpenShiftClaimed(e.ShiftDate), ct);
+
+    internal static NotificationContent AnnualLeaveRequested(DateOnly start, DateOnly end) =>
+        new(CategoryLeave, $"İllik məzuniyyət sorğusu: {Subject}",
+            $"{Day(start)} – {Day(end)}. Qərar üçün «İllik Məzuniyyət» bölməsinə keçin.");
+
+    internal static NotificationContent ShiftSwapRequested(DateOnly targetDate, string reason) =>
+        new(CategoryShiftSwap, $"Növbə dəyişmə sorğusu: {Subject}",
+            $"{Day(targetDate)} — səbəb: {Preview(reason, ReasonPreviewLength)}. «Növbə Dəyişmə» bölməsinə baxın.");
+
+    internal static NotificationContent TransferRequested(string reason) =>
+        new(CategoryTransfer, $"Filial köçürmə sorğusu: {Subject}",
+            $"Səbəb: {Preview(reason, ReasonPreviewLength)}. «Filial Köçürməsi» bölməsinə baxın.");
+
+    internal static NotificationContent AppealSubmitted(string reason) =>
+        new(CategoryFine, $"Cəriməyə etiraz: {Subject}",
+            $"Səbəb: {Preview(reason, ReasonPreviewLength)}. «Cərimə İcmalı» bölməsində qərar verin.");
+
+    internal static NotificationContent ReturnVerificationEscalated(int waitingMinutes) =>
+        new(CategoryAttendance, $"Qayıdış təsdiq gözləyir: {Subject}",
+            $"Kamera nəzarətçisi {Duration(waitingMinutes)} ərzində təsdiqləmədi. «Qayıdış Təsdiqi» bölməsindən siz təsdiqləyə bilərsiniz.");
+
+    internal static NotificationContent DualControlRequested(int deltaMinutes) =>
+        new(CategoryAttendance, $"Vaxt düzəlişi ikinci təsdiq gözləyir: {Subject}",
+            $"Qayıdış vaxtı {Duration(Math.Abs(deltaMinutes))} dəyişdirilib. «Qayıdış Təsdiqi» bölməsinə baxın.");
+
+    internal static NotificationContent ExceptionRaised(ExceptionSeverity severity) =>
+        new(CategoryException,
+            severity == ExceptionSeverity.Critical ? $"Kritik hal: {Subject}" : $"Diqqət tələb edən hal: {Subject}",
+            "Ətraflı məlumat «İstisna Qutusu» bölməsindədir.");
+
+    internal static NotificationContent BreakGlassRequested(string reason, DateTimeOffset expiresAt) =>
+        new(CategorySecurity, $"Fövqəladə giriş sorğusu: {Subject}",
+            $"Səbəb: {Preview(reason, ReasonPreviewLength)}. Təsdiq müddəti: {Local(expiresAt)}. «Fövqəladə Giriş» bölməsinə baxın.",
+            IsCritical: true);
+
+    internal static NotificationContent OpenShiftClaimed(DateOnly shiftDate) =>
+        new(CategoryShift, $"Açıq növbə götürüldü: {Subject}", $"{Day(shiftDate)} növbəsi artıq boş deyil.");
+
+    // ─────────────────────────── qərarlar → işçiyə ───────────────────────────
 
     public Task HandleAsync(Core.Domain.AnnualLeave.AnnualLeaveDecidedEvent e, CancellationToken ct = default) =>
         e.EmployeeId == e.ApproverId
             ? Task.CompletedTask
             : NotifyAsync(e.TenantId, e.EmployeeId, AnnualLeaveDecided(e.Approved, e.Reason, e.DeductedDays), ct);
+
+    public Task HandleAsync(Core.Domain.AnnualLeave.AnnualLeaveCancelledEvent e, CancellationToken ct = default) =>
+        e.EmployeeId == e.CancelledBy
+            ? Task.CompletedTask
+            : NotifyAsync(e.TenantId, e.EmployeeId, AnnualLeaveCancelled(e.RestoredDays), ct);
 
     public Task HandleAsync(Core.Domain.Shifts.ShiftSwapDecidedEvent e, CancellationToken ct = default) =>
         e.EmployeeId == e.ApproverId
@@ -191,13 +322,35 @@ public sealed class DomainEventNotifications :
         await NotifyAsync(e.TenantId, request.EmployeeId, TransferDecided(e.Approved, e.Reason), ct).ConfigureAwait(false);
     }
 
+    public Task HandleAsync(Core.Domain.Attendance.MorningCheckInRejectedEvent e, CancellationToken ct = default) =>
+        NotifyAsync(e.TenantId, e.EmployeeId, MorningCheckInRejected(e.Reason), ct);
+
+    /// <summary>
+    /// İşçi özü (səhvdirsə dərhal deyə bilsin) VƏ filialın tabelini dolduran şəxs (menecer) alır.
+    /// </summary>
+    public async Task HandleAsync(Core.Domain.Attendance.UnauthorizedAbsenceDetectedEvent e, CancellationToken ct = default)
+    {
+        await NotifyAsync(e.TenantId, e.EmployeeId, UnauthorizedAbsence(e.WorkDate), ct).ConfigureAwait(false);
+        await NotifyApproversAsync(e.TenantId, Permission.CanFillDailyAttendance, e.EmployeeId, e.StoreId,
+            UnauthorizedAbsenceForManager(e.WorkDate), ct).ConfigureAwait(false);
+    }
+
+    public Task HandleAsync(Core.Domain.Performance.PerformanceReviewRecordedEvent e, CancellationToken ct = default) =>
+        e.EmployeeId == e.ReviewerId
+            ? Task.CompletedTask
+            : NotifyAsync(e.TenantId, e.EmployeeId, PerformanceReviewed(e.Period, e.OverallScore), ct);
+
     internal static NotificationContent AnnualLeaveDecided(bool approved, string? reason, decimal? deductedDays) =>
         approved
             ? new(CategoryLeave, "İllik məzuniyyətiniz təsdiqləndi",
                 deductedDays is decimal d
-                    ? $"Balansınızdan {d.ToString("0.#", CultureInfo.InvariantCulture)} gün çıxıldı."
+                    ? $"Balansınızdan {Days(d)} gün çıxıldı."
                     : "Sorğunuz təsdiqləndi.")
             : new(CategoryLeave, "İllik məzuniyyət sorğunuz rədd edildi", $"Səbəb: {Reason(reason)}.");
+
+    internal static NotificationContent AnnualLeaveCancelled(decimal restoredDays) =>
+        new(CategoryLeave, "İllik məzuniyyətiniz ləğv edildi",
+            restoredDays > 0m ? $"Balansınıza {Days(restoredDays)} gün qaytarıldı." : "Məzuniyyət qeydi ləğv olundu.");
 
     internal static NotificationContent ShiftSwapDecided(bool approved, string? reason) =>
         approved
@@ -209,6 +362,21 @@ public sealed class DomainEventNotifications :
             ? new(CategoryTransfer, "Köçürmə sorğunuz təsdiqləndi", "Yeni filialınız təyin olundu.")
             : new(CategoryTransfer, "Köçürmə sorğunuz rədd edildi", $"Səbəb: {Reason(reason)}.");
 
+    internal static NotificationContent MorningCheckInRejected(string reason) =>
+        new(CategoryAttendance, "Səhər girişiniz rədd edildi", $"Səbəb: {Reason(reason)}. Meneceriniz və ya HR ilə əlaqə saxlayın.");
+
+    internal static NotificationContent UnauthorizedAbsence(DateOnly workDate) =>
+        new(CategoryAttendance, "İcazəsiz qayıb qeydə alındı",
+            $"{Day(workDate)} planlı iş gününüz üçün giriş qeydə alınmayıb. Səhvdirsə meneceriniz və ya HR ilə əlaqə saxlayın.");
+
+    internal static NotificationContent UnauthorizedAbsenceForManager(DateOnly workDate) =>
+        new(CategoryAttendance, $"İcazəsiz qayıb: {Subject}",
+            $"{Day(workDate)} planlı iş günü üçün giriş qeydə alınmayıb. «Gündəlik Tabel» bölməsinə baxın.");
+
+    internal static NotificationContent PerformanceReviewed(string period, decimal score) =>
+        new(CategoryPerformance, "Performans qiymətləndirməniz hazırdır",
+            $"Dövr: {period}. Ümumi bal: {score.ToString("0.##", CultureInfo.InvariantCulture)}.");
+
     // ─────────────────────────── cərimə ───────────────────────────
 
     public Task HandleAsync(FinePublishedEvent e, CancellationToken ct = default) =>
@@ -216,12 +384,18 @@ public sealed class DomainEventNotifications :
 
     public async Task HandleAsync(FineReversedEvent e, CancellationToken ct = default)
     {
+        // Etiraz yolu ilə dəyişən cərimə barədə işçi ETİRAZ QƏRARI bildirişini alır
+        // (<see cref="FineAppealDecidedEvent"/>) — ikinci «ləğv edildi» zəngi eyni xəbəri təkrarlardı.
+        if (e.AppealId is not null) return;
         var fine = await _fines.GetByIdAsync(TenantScope.Create(e.TenantId), e.FineId, ct).ConfigureAwait(false);
         // İcmalda silinən cərimə (heç vaxt nəşr olunmayıb) işçiyə heç vaxt görünməyib —
         // «ləğv edildi» bildirişi mövcud olmayan cəriməni açardı.
         if (fine is null || fine.PublishedAt is null) return;
         await NotifyAsync(e.TenantId, fine.EmployeeId, FineReversed(e.NewAmount), ct).ConfigureAwait(false);
     }
+
+    public Task HandleAsync(FineAppealDecidedEvent e, CancellationToken ct = default) =>
+        NotifyAsync(e.TenantId, e.EmployeeId, AppealDecided(e.Approved, e.Note, e.NewAmount), ct);
 
     internal static NotificationContent FinePublished(Money amount, int appealHours, DateTimeOffset closesAt) =>
         new(CategoryFine, $"Sizə cərimə yazıldı: {amount}",
@@ -232,17 +406,97 @@ public sealed class DomainEventNotifications :
             ? new(CategoryFine, "Cəriməniz ləğv edildi", "Cərimə tam ləğv olundu.")
             : new(CategoryFine, "Cəriməniz azaldıldı", $"Yeni məbləğ: {newAmount}.");
 
+    internal static NotificationContent AppealDecided(bool approved, string note, Money? newAmount) =>
+        approved
+            ? new(CategoryFine, "Etirazınız qəbul edildi",
+                newAmount is Money m && m.Amount > 0m
+                    ? $"Cərimə azaldıldı, yeni məbləğ: {m}. İzah: {Reason(note)}."
+                    : $"Cərimə ləğv olundu. İzah: {Reason(note)}.")
+            : new(CategoryFine, "Etirazınız rədd edildi", $"Cərimə qüvvədə qalır. Səbəb: {Reason(note)}.");
+
+    // ─────────────────────────── hamıya ───────────────────────────
+
+    public async Task HandleAsync(Core.Domain.OpenShifts.OpenShiftPostedEvent e, CancellationToken ct = default)
+    {
+        var count = await _writer.WriteToActiveEmployeesAsync(
+            TenantScope.Create(e.TenantId), new[] { e.StoreId }, exceptEmployeeId: e.PostedBy,
+            OpenShiftPosted(e.ShiftDate), ct).ConfigureAwait(false);
+        _log.LogInformation("NOTIFY_OPEN_SHIFT id={Id} recipients={Count}", e.PostingId, count);
+    }
+
+    public async Task HandleAsync(Core.Domain.WhatsNew.WhatsNewPublishedEvent e, CancellationToken ct = default)
+    {
+        var count = await _writer.WriteToActiveEmployeesAsync(
+            TenantScope.Create(e.TenantId), storeIds: null, exceptEmployeeId: e.PublishedBy,
+            WhatsNewPublished(e.VersionLabel), ct).ConfigureAwait(false);
+        _log.LogInformation("NOTIFY_WHATS_NEW id={Id} recipients={Count}", e.EntryId, count);
+    }
+
+    /// <summary>
+    /// Keçmiş tarixə əlavə (arxivin düzəldilməsi) xəbər deyil — yalnız bu gün və ya gələcək.
+    /// «Bu gün» hadisənin SERVER vaxtının yerli təqvim günüdür (use-case onu
+    /// <see cref="IServerClock"/>-dan götürür).
+    /// </summary>
+    public async Task HandleAsync(HolidayAddedEvent e, CancellationToken ct = default)
+    {
+        if (e.Date < DateOnly.FromDateTime(e.OccurredAt.ToLocalTime().DateTime)) return;
+        var count = await _writer.WriteToActiveEmployeesAsync(
+            TenantScope.Create(e.TenantId), storeIds: null, exceptEmployeeId: e.AddedBy,
+            HolidayAdded(e.TitleAz, e.Date), ct).ConfigureAwait(false);
+        _log.LogInformation("NOTIFY_HOLIDAY_ADDED date={Date} recipients={Count}", e.Date, count);
+    }
+
+    internal static NotificationContent OpenShiftPosted(DateOnly shiftDate) =>
+        new(CategoryShift, $"Açıq növbə: {Day(shiftDate)}",
+            "Filialınızda boş növbə var — Şəxsi kabinetdən götürə bilərsiniz.");
+
+    internal static NotificationContent WhatsNewPublished(string versionLabel) =>
+        new(CategoryWhatsNew, $"Yeniliklər: {versionLabel}", "Proqramda nəyin dəyişdiyini «Yeniliklər» bölməsində oxuyun.");
+
+    internal static NotificationContent HolidayAdded(string title, DateOnly date) =>
+        new(CategoryHoliday, $"Bayram günü: {title}", $"{Day(date)} bayram günü kimi təqvimə əlavə olundu.");
+
+    internal static NotificationContent HolidayTomorrow(string title, DateOnly date) =>
+        new(CategoryHoliday, $"Sabah bayramdır: {title}", $"{Day(date)} — {title}. Bayramınız mübarək!");
+
+    internal static NotificationContent BirthdayForCelebrant(string fullName) =>
+        new(CategoryBirthday, "Ad gününüz mübarək!", $"Hörmətli {fullName}, sizi ad gününüz münasibətilə təbrik edirik!");
+
+    internal static NotificationContent BirthdayForColleagues(string fullName) =>
+        new(CategoryBirthday, $"Bu gün ad günüdür: {fullName}", "Həmkarınızı təbrik etməyi unutmayın!");
+
     // ─────────────────────────── köməkçilər ───────────────────────────
 
     private Task NotifyAsync(Guid tenantId, Guid recipientId, NotificationContent content, CancellationToken ct) =>
         _writer.WriteAsync(TenantScope.Create(tenantId), recipientId, content, ct);
 
+    private async Task NotifyApproversAsync(
+        Guid tenantId, Permission permission, Guid? subjectEmployeeId, Guid? storeId,
+        NotificationContent content, CancellationToken ct)
+    {
+        var count = await _writer.WriteToPermissionHoldersAsync(
+            TenantScope.Create(tenantId), permission, subjectEmployeeId, storeId, content, ct).ConfigureAwait(false);
+        // Sıfır alıcı adətən konfiqurasiya boşluğudur (flag heç kimdə yoxdur) — sorğu kimsəsiz qalır.
+        if (count == 0)
+            _log.LogWarning("NOTIFY_NO_APPROVER permission={Permission} category={Category}", permission, content.Category);
+    }
+
     /// <summary>Göstəriş vaxtı — istifadəçinin saat qurşağında (biznes qərarı deyil, mətn).</summary>
     private static string Local(DateTimeOffset at) =>
         at.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
 
+    private static string Day(DateOnly date) => date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+
+    private static string Days(decimal days) => days.ToString("0.#", CultureInfo.InvariantCulture);
+
     private static string Reason(string? reason) =>
-        string.IsNullOrWhiteSpace(reason) ? "göstərilməyib" : reason.Trim();
+        string.IsNullOrWhiteSpace(reason) ? "göstərilməyib" : Preview(reason, ReasonPreviewLength);
+
+    private static string Preview(string? text, int max)
+    {
+        var body = (text ?? string.Empty).Trim();
+        return body.Length > max ? body[..max].TrimEnd() + "…" : body;
+    }
 
     private static string Duration(int minutes) =>
         minutes >= 60 ? $"{minutes / 60} saat {minutes % 60} dəq" : $"{minutes} dəq";

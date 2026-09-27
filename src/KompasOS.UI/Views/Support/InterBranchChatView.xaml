@@ -73,11 +73,14 @@
         <DataTemplate x:Key="MessageBubbleTemplate">
             <Grid Margin="0,4">
                 <Border MaxWidth="520" Padding="10,8"
-                        CornerRadius="{DynamicResource Radius.Cell}"
-                        Background="{DynamicResource Bg.Elevated}"
-                        HorizontalAlignment="Left">
+                        CornerRadius="{DynamicResource Radius.Cell}">
                     <Border.Style>
                         <Style TargetType="Border">
+                            <!-- Defoltlar SETTER-dədir, element atributunda DEYİL: yerli dəyər trigger-dən
+                                 güclüdür — əvvəl `HorizontalAlignment="Left"` və `Background` elementin
+                                 özündə idi və öz mesajı SAĞA, filial rəngi isə heç vaxt tətbiq olunmurdu. -->
+                            <Setter Property="Background" Value="{DynamicResource Bg.Elevated}" />
+                            <Setter Property="HorizontalAlignment" Value="Left" />
                             <Style.Triggers>
                                 <!-- FİLİAL RƏNGİ — göndərənin filialına görə. Ad sətrini
                                      oxumadan «bu, hansı mağazadır» sualına cavab verilir;

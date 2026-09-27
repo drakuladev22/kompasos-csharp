@@ -82,7 +82,8 @@ public sealed class SupabaseBirthdayDirectory : TenantScopedRepositoryBase, IBir
 
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
-            list.Add(new EmployeeBirthday(r.GetGuid(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3)));
+            list.Add(new EmployeeBirthday(r.GetGuid(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3),
+                r.IsDBNull(4) ? null : r.GetGuid(4)));
         return list;
     }
 
@@ -91,11 +92,12 @@ public sealed class SupabaseBirthdayDirectory : TenantScopedRepositoryBase, IBir
     /// ADLARINDAN qurulur, istifadəçi girişi buraya DÜŞMÜR).
     /// </summary>
     internal const string SqlTemplate = @"
-        SELECT b.id, b.full_name, b.bmonth, b.bday
+        SELECT b.id, b.full_name, b.bmonth, b.bday, b.store_id
           FROM (SELECT e.id,
                        COALESCE({0}, e.id::text) AS full_name,
                        EXTRACT(MONTH FROM e.date_of_birth)::int AS bmonth,
-                       EXTRACT(DAY   FROM e.date_of_birth)::int AS bday
+                       EXTRACT(DAY   FROM e.date_of_birth)::int AS bday,
+                       e.store_id
                   FROM kompasos.employees e
                  WHERE e.tenant_id = @t
                    AND e.date_of_birth IS NOT NULL
@@ -137,7 +139,8 @@ public sealed class SupabaseBirthdayDirectory : TenantScopedRepositoryBase, IBir
         // Bu üç sütun olmadan sorğunun MƏNASI dəyişərdi: `tenant_id` olmasa başqa şirkətin
         // işçiləri, `data_anonymized_at` olmasa silinmə tələbi vermiş şəxs görünərdi.
         // Sükutla süzgəci atmaq əvəzinə səbəb AÇIQ deyilir.
-        foreach (var required in new[] { "date_of_birth", "tenant_id", "is_active", "data_anonymized_at" })
+        // `store_id` ad günü bildirişinin həmkarlarını seçir (DailyOccasionNotificationWorker).
+        foreach (var required in new[] { "date_of_birth", "tenant_id", "is_active", "data_anonymized_at", "store_id" })
             if (!columns.Contains(required))
                 throw new NotSupportedException(
                     $"kompasos.employees cədvəlində «{required}» sütunu yoxdur — ad günləri göstərilmir.");

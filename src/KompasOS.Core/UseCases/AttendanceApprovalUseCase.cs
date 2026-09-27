@@ -49,6 +49,8 @@ public sealed class AttendanceApprovalUseCase
 
     private readonly IAttendanceStore _attendance;
     private readonly IAuditLog _audit;
+    private readonly IDomainEventDispatcher? _events;
+    private readonly IServerClock? _clock;
     private readonly FineIssuanceUseCase _fines;
     private readonly ISystemLimits _limits;
     private readonly IPermissionService _permissions;
@@ -65,13 +67,20 @@ public sealed class AttendanceApprovalUseCase
     /// <param name="permissions">K-20: <c>can_verify_returns</c> runtime yoxlaması.
     /// <b>Məcburi asılılıqdır</b> — opsional olsaydı, DI-da unudulan gün qapı sükutla
     /// açılardı və bunu heç nə göstərməzdi.</param>
+    /// <param name="events">Opsional — rədd bildirişi (<c>MorningCheckInRejectedEvent</c>).
+    /// Bildiriş ƏLAVƏDİR: dispatcher yoxdursa rədd yenə yazılır, sadəcə işçiyə zəng getmir.</param>
+    /// <param name="clock">Hadisənin vaxtı (TIME-1). Yoxdursa hadisə yayılmır.</param>
     public AttendanceApprovalUseCase(
         IAttendanceStore attendance,
         IAuditLog audit,
         FineIssuanceUseCase fines,
         ISystemLimits limits,
-        IPermissionService permissions)
+        IPermissionService permissions,
+        IDomainEventDispatcher? events = null,
+        IServerClock? clock = null)
     {
+        _events = events;
+        _clock = clock;
         _attendance = attendance;
         _audit = audit;
         _fines = fines ?? throw new ArgumentNullException(nameof(fines));
@@ -247,12 +256,19 @@ public sealed class AttendanceApprovalUseCase
         }
     }
 
+    /// <param name="employeeId">
+    /// Gəlişi rədd edilən işçi — «Səhər girişiniz rədd edildi» bildirişinin alıcısı.
+    /// <b>Niyə parametr (canlı QA, 2026-09-27):</b> rədd aqreqatdan deyil, birbaşa port
+    /// yazısından keçir, yəni <c>AttendanceRecord.Reject</c>-in hadisəsi HEÇ VAXT yaranmırdı və
+    /// işçi rəddin səbəbini heç yerdən öyrənmirdi. Növbə ekranının sətrində işçi onsuz da var.
+    /// </param>
     public async Task<ApproveResult> RejectAsync(
         StoreScope actorStoreScope,
         Guid recordStoreId,
         Guid attendanceId,
         Guid operatorId,
         string reason,
+        Guid? employeeId = null,
         CancellationToken ct = default)
     {
         if (actorStoreScope is null)
@@ -268,6 +284,21 @@ public sealed class AttendanceApprovalUseCase
             return ApproveResult.Rejected("Səbəb ən azı 10 simvol olmalıdır.");
         var ok = await _attendance.RejectAsync(attendanceId, operatorId, reason.Trim(), ct).ConfigureAwait(false);
         await _audit.WriteAsync(ok ? "checkin.step_c.rejected" : "checkin.step_c.reject_failed", operatorId, actorStoreScope.Tenant, ct).ConfigureAwait(false);
+
+        // Hadisə YAZIDAN və AUDİTDƏN SONRA — geri qaytarılmış rədd haqqında bildiriş getməsin.
+        if (ok && employeeId is Guid employee && _events is not null && _clock is not null)
+        {
+            var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
+            await _events.DispatchAllAsync(
+                new[]
+                {
+                    new Domain.Attendance.MorningCheckInRejectedEvent(
+                        attendanceId, actorStoreScope.Tenant.TenantId, employee, recordStoreId,
+                        operatorId, reason.Trim(), now),
+                },
+                ct).ConfigureAwait(false);
+        }
+
         return ok ? ApproveResult.Ok : ApproveResult.Rejected("Baza əməliyyatı uğursuz oldu.");
     }
 }

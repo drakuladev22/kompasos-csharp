@@ -202,6 +202,8 @@ public enum SystemLimitKey
     ChatPollIntervalSeconds,
     ChatLogRetentionDays,
     ChatNotificationSoundEnabled,
+    /// <summary>Zəngə yeni bildiriş düşəndə səs (Root açarı, 2026-09-27).</summary>
+    NotificationSoundEnabled,
     SyncConflictPageSize,
     ShiftSwapHistoryPageSize,
     FineAppealHistoryPageSize,
@@ -481,6 +483,7 @@ public static class SystemLimitKeys
         [SystemLimitKey.ChatPollIntervalSeconds] = "CHAT_POLL_INTERVAL_SECONDS",
         [SystemLimitKey.ChatLogRetentionDays] = "CHAT_LOG_RETENTION_DAYS",
         [SystemLimitKey.ChatNotificationSoundEnabled] = "CHAT_NOTIFICATION_SOUND_ENABLED",
+        [SystemLimitKey.NotificationSoundEnabled] = "NOTIFICATION_SOUND_ENABLED",
         [SystemLimitKey.TelegramRequestTimeoutSeconds] = "TELEGRAM_REQUEST_TIMEOUT_SECONDS",
         [SystemLimitKey.TelegramPollIntervalSeconds] = "TELEGRAM_POLL_INTERVAL_SECONDS",
         [SystemLimitKey.SupportAutoCloseDays] = "SUPPORT_AUTO_CLOSE_DAYS",

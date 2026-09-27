@@ -157,6 +157,8 @@ public sealed class FineAppeal : AggregateRoot
         DecidedAt = decidedAt;
         DecisionNote = note.Trim();
         NewAmount = newAmount;
+        RecordEvent(new FineAppealDecidedEvent(
+            Id, FineId, EmployeeId, TenantId, decidedBy, Approved: true, DecisionNote, newAmount, decidedAt));
     }
 
     /// <summary>Etiraz rədd edildi — cərimə olduğu kimi qalır.
@@ -172,6 +174,8 @@ public sealed class FineAppeal : AggregateRoot
         DecidedBy = decidedBy;
         DecidedAt = decidedAt;
         DecisionNote = note.Trim();
+        RecordEvent(new FineAppealDecidedEvent(
+            Id, FineId, EmployeeId, TenantId, decidedBy, Approved: false, DecisionNote, null, decidedAt));
     }
 
     /// <summary>Cavabsız qalmış etirazı bağlayır (planlaşdırılmış iş).</summary>
@@ -217,6 +221,23 @@ public sealed class FineAppeal : AggregateRoot
         return cleaned.Length == 0 ? null : cleaned;
     }
 }
+
+/// <summary>
+/// Etiraza qərar verildi. <b>Niyə ayrıca hadisə (canlı QA, 2026-09-27):</b> qəbul yalnız
+/// <see cref="FineReversedEvent"/> ilə görünürdü, RƏDD isə heç bir iz buraxmırdı — işçi
+/// etirazının rədd edildiyini və səbəbini heç yerdən öyrənə bilmirdi. İzah (<paramref name="Note"/>)
+/// məhz işçi üçündür (<c>MinDecisionNoteLength</c>).
+/// </summary>
+public sealed record FineAppealDecidedEvent(
+    Guid AppealId,
+    Guid FineId,
+    Guid EmployeeId,
+    Guid TenantId,
+    Guid DecidedBy,
+    bool Approved,
+    string Note,
+    ValueObjects.Money? NewAmount,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
 /// <summary>Etiraz göndərildi — audit üçün.</summary>
 public sealed record FineAppealSubmittedEvent(

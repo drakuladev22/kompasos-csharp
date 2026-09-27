@@ -131,3 +131,40 @@ QALIR (qərar lazımdır): F18 (kiosk terminalı), qrup tapşırığı. KONFİQU
 - [x] F8: CEO elanı → 6 alıcı; satıcının zəngində sayğac «2», açanda elan + tapşırıq, sayğac sıfırlandı.
 - [x] F16: satıcı sübut göndərdi → CEO «Sübut təsdiqinizi gözləyir» bildirişi, təsdiq növbəsində sübut mətni
       və təsdiq dialoqunda sübutun özü görünür; təsdiqdən sonra satıcıya «Tapşırığınız təsdiqləndi».
+
+## Bildirişlər, səs, söhbət düyməsi (2026-09-27 13:00–13:15) — 4052 test yaşıl
+
+Sahibin sualları: «elan, bayram, ad günü bildirişləri düşür?», «bütün bildirişlər işləməlidir, səs
+əlavə et», «filiallar arası söhbət sağ-aşağıda düymə olsun, texniki dəstəklə birlikdə, seçim edərək».
+
+Kod:
+- Bayram: əlavə edilən bayram hamıya (`HolidayAddedEvent`); bir gün əvvəl «Sabah bayramdır» (gündəlik işçi).
+- Ad günü: sahibinə təbrik, filial həmkarlarına xatırlatma (gündəlik işçi, kompüterlər arası təkrarsız).
+- Təsdiq gözləyən sorğular səlahiyyət sahiblərinə (canlı `v_effective_permissions`, filial sərhədi ilə):
+  illik məzuniyyət, növbə dəyişmə, köçürmə, cərimə etirazı, qayıdış eskalasiyası, ikili nəzarət,
+  yüksək ciddiyyətli istisna, fövqəladə giriş, açıq növbə götürülməsi, icazəsiz qayıb.
+- Qərarlar işçiyə: etiraz qəbul/RƏDD (əvvəl rədd heç bir iz buraxmırdı), səhər girişinin rəddi
+  (əvvəl hadisə heç yaranmırdı), məzuniyyət ləğvi, performans; hamıya: yeniliklər, açıq növbə.
+- Səs: zəngə YENİ bildiriş → Windows «Bildiriş» səsi; söhbət mesajı → «Ani mesaj» səsi.
+  Root açarları: `NOTIFICATION_SOUND_ENABLED` (yeni, 025), `CHAT_NOTIFICATION_SOUND_ENABLED`.
+- Söhbət düyməsi: hər ekranda sağ-aşağı; «Filiallar Arası» menyu bölməsi silindi.
+
+Canlı:
+- [x] Satıcı (QA Gənclik): düymə görünür; panel birbaşa filial söhbətinə açıldı (texniki dəstək icazəsi
+      bazada yoxdur — 024 tətbiq olunmayıb). Enza-ya yeni söhbət + 2 mesaj göndərildi.
+- [x] Menecer (Enza): düymədə «2» nişanı; söhbət siyahıda 2 oxunmamışla; cavab yazıldı.
+- [x] CEO: satıcının məzuniyyət sorğusu zəngə düşdü — «İllik məzuniyyət sorğusu: QA Satıcı».
+- [x] CEO: seçim ekranı hər iki variantla; texniki dəstəyə mesaj getdi və pəncərədə göründü.
+- [!] Tapılıb və düzəldilib: (1) düymə səhifənin sağ-aşağı düyməsini («Tabeli təsdiqlə») örtürdü →
+      status sətrinin üstünə endirildi; (2) öz mesajı SOLDA, filial rəngi YOX idi (yerli atribut
+      Style trigger-ini söndürürdü — tam ekran söhbətdə də) → qapı testi əlavə olundu;
+      (3) göndərişdən sonra mesaj ~6 s görünmürdü → dərhal göstərilir, «Göndərilir…» statusu.
+
+## İnteqrasiyalar — «işləyirmi?» (2026-09-27)
+- [!] Telegram: kod yolu işləyir, lakin bu şirkət üçün bot token/chat ID YOXDUR
+      (`TELEGRAM_SEND_SKIPPED reason=not_configured`). Qurmaq: Root → «Telegram Bot».
+- [!] Drive: aktiv bağlantı YOXDUR — 2 sübut növbədə qalır, manual cərimə nəşri bloklanır (F20).
+- [✗] Ehtiyat nüsxə: İŞLƏMİR. Ekran yalnız metadata sətri yazır (`pending://…`, 0 MB); fiziki dump
+      yaradan xidmət kodda YOXDUR. Yeganə «bərpa nöqtəsi» (21.09) boşdur.
+- [✗] Baza/bulud keçidi: məlumat köçürmə addımı `NotSupportedException` atır («boru xətti hələ
+      qurulmayıb») — keçid sükutla yox, açıq xəta ilə dayanır. Canlı bazada sınanmadı (paylaşılan baza).

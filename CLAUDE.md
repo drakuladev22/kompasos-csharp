@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~60s, hazırda **4015 test yaşıl, 0 skip**
-(2083 Core + 1086 Infrastructure + 846 UI; 2026-09-27, kiosk terminalı silindikdən sonra).
+Ölçüldü: build ~14s (təmiz), test ~60s, hazırda **4052 test yaşıl, 0 skip**
+(2085 Core + 1108 Infrastructure + 859 UI; 2026-09-27, bildirişlər + söhbət düyməsindən sonra).
 
 **Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
 bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
@@ -538,6 +538,10 @@ kilidi lazım olsa, o, OS səviyyəsindədir (Windows Assigned Access / Shell La
 | Root Control 23 param UI | `UI/Views/RootControl/RootControlCenterView.xaml` — 4 tab, data-template ilə tip-uyğun redaktor |
 | Analytics (LiveChartsCore) | `UI/Views/Analytics/AnalyticsView.xaml` |
 | Dizayn tokenləri | `UI/Themes/KompasColors.xaml/.Light/.Dark`, `KompasTypography.xaml`, `KompasSpacing.xaml` |
+| Bildirişlər (hadisə → zəng) | `Infrastructure/Notifications/DomainEventNotifications.cs` (hər emalçı `App.AddNotificationHandler<T>` ilə qeydiyyatda — `EveryNotificationEventIsRegisteredTests`), təsdiqləyən alıcılar `SupabaseNotificationWriter.InsertForPermissionHoldersSql` |
+| Ad günü / «sabah bayramdır» | `Infrastructure/Notifications/DailyOccasionNotificationWorker.cs` (gündə bir dəfə, `onceSince` ilə kompüterlər arası təkrarsız) |
+| Bildiriş / söhbət səsi | `UI/Services/IChatSoundPlayer.cs` (Windows səs sxemi: `Notification.Default` / `Notification.IM`), Root: `NOTIFICATION_SOUND_ENABLED`, `CHAT_NOTIFICATION_SOUND_ENABLED` |
+| Söhbət düyməsi (sağ-aşağı) | `UI/Views/Support/ChatLauncherView.xaml` + `ChatLauncherViewModel` — texniki dəstək + filiallar arası; menyu bölməsi YOXDUR, `branch-chat` marşrutu yalnız «Tam ekranda aç»-dandır |
 
 ### Mühit dəyişənləri
 
@@ -640,3 +644,13 @@ Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
    `012-break-cooldown.sql` üç sətri `system_limits`-ə yazır və yeni tenant seed-inə
    əlavə edir. Tətbiq olunmasa davranış DƏYİŞMİR (`DefaultLimits`-ə düşür) — yalnız
    Root-dan dəyişdirilən dəyər kalıcı olmur.
+10. **Ehtiyat nüsxə İŞLƏMİR** (canlı yoxlandı 2026-09-27). «Ehtiyat Nüsxə» ekranı yalnız
+    `backup_records` metadata sətri yazır (`storage_ref = pending://…`, 0 MB); fiziki dump yaradan
+    xidmət kodda YOXDUR (sənədlərdəki `NightlyBackupService` mövcud deyil). Ekran bunu dürüst deyir,
+    amma müştərinin həqiqi nüsxəsi yoxdur. `pg_dump` bu maşında yoxdur — Npgsql `COPY` əsaslı
+    ixrac + saxlama (Drive/yerli qovluq) lazımdır.
+11. **Baza/bulud keçidi yarımçıqdır** — `NpgsqlDatabaseMigrator.CopyAsync` `NotSupportedException`
+    atır (məlumat köçürmə boru xətti yoxdur). Keçid açıq xəta ilə dayanır, sükutla «uğurlu» olmur.
+12. **Operator işi — iki miqrasiya:** `024-store-tier-can-contact-support.sql` (canlı bazada satıcı/menecer
+    texniki dəstəyə yaza bilmir — söhbət düyməsi onlara yalnız filial söhbətini göstərir) və
+    `025-notification-sound.sql` (Root açarı; tətbiq olunmasa defolt «açıq»dır).

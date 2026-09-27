@@ -181,7 +181,8 @@ public partial class AttendanceApprovalQueueViewModel : ObservableObject
         {
             IsBusy = true;
             var result = await _approval.RejectAsync(
-                _actor.CurrentStoreScope, row.StoreId, row.AttendanceId, _actor.ActorId, reason);
+                _actor.CurrentStoreScope, row.StoreId, row.AttendanceId, _actor.ActorId, reason,
+                employeeId: row.EmployeeId);
 
             StatusMessage = result.IsOk
                 ? $"{row.EmployeeName} — gəliş rədd edildi."
@@ -203,6 +204,7 @@ public sealed class PendingCheckInRow
     public PendingCheckInRow(PendingCheckIn p)
     {
         AttendanceId = p.AttendanceId;
+        EmployeeId = p.EmployeeId;
         StoreId = p.StoreId;
         EmployeeName = p.EmployeeName;
         PositionName = p.PositionName ?? "—";
@@ -210,6 +212,8 @@ public sealed class PendingCheckInRow
     }
 
     public Guid AttendanceId { get; }
+    /// <summary>Rədd bildirişinin alıcısı.</summary>
+    public Guid EmployeeId { get; }
     public Guid StoreId { get; }
     public string EmployeeName { get; }
     public string PositionName { get; }

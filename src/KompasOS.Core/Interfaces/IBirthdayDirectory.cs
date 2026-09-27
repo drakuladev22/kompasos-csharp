@@ -40,4 +40,6 @@ public interface IBirthdayDirectory
 }
 
 /// <summary>Bir işçinin ad günü — <b>il YOXDUR</b>, yalnız ay/gün.</summary>
-public sealed record EmployeeBirthday(Guid EmployeeId, string FullName, int Month, int Day);
+/// <param name="StoreId">İşçinin filialı — ad günü bildirişi həmin filialın həmkarlarına gedir.
+/// Opsional (sonradan əlavə olunub); boşdursa bildiriş yalnız işçinin özünə gedir.</param>
+public sealed record EmployeeBirthday(Guid EmployeeId, string FullName, int Month, int Day, Guid? StoreId = null);

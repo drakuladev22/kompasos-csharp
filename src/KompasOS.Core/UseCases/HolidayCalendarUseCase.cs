@@ -40,13 +40,25 @@ public sealed class HolidayCalendarUseCase
     private readonly IHolidayCalendarWriter _writer;
     private readonly IPermissionService _permissions;
     private readonly IAuditLog _audit;
+    private readonly IDomainEventDispatcher? _events;
+    private readonly IServerClock? _clock;
 
+    /// <param name="events">
+    /// Opsional — bildiriş ƏLAVƏDİR: dispatcher yoxdursa bayram yenə saxlanılır, sadəcə
+    /// işçilərə bildiriş getmir. Dispatcher emalçı xətasını udur və jurnala yazır, yəni
+    /// bildiriş uğursuzluğu bayramın əlavəsini geri qaytarmır.
+    /// </param>
+    /// <param name="clock">Hadisənin vaxtı üçün (TIME-1). Yoxdursa hadisə yayılmır.</param>
     public HolidayCalendarUseCase(
-        IHolidayCalendarWriter writer, IPermissionService permissions, IAuditLog audit)
+        IHolidayCalendarWriter writer, IPermissionService permissions, IAuditLog audit,
+        IDomainEventDispatcher? events = null,
+        IServerClock? clock = null)
     {
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
+        _events = events;
+        _clock = clock;
     }
 
     /// <summary>Bir ilin bayramları (idarəetmə siyahısı — ad və «keçirilmiş» nişanı ilə).</summary>
@@ -88,6 +100,18 @@ public sealed class HolidayCalendarUseCase
 
         await _audit.WriteAsync($"holiday.added:{date:yyyy-MM-dd}:{title}", actorId, scope, ct)
             .ConfigureAwait(false);
+
+        // Hadisə YAZIDAN və AUDİTDƏN SONRA — geri qaytarılmış əlavə haqqında bildiriş getməsin.
+        // Vaxt SERVER saatındandır (TIME-1: domen DateTimeOffset.Now çağırmır); saat portu
+        // yoxdursa hadisə yayılmır — bildiriş əlavədir, uydurma vaxtla yazılmır.
+        if (_events is not null && _clock is not null)
+        {
+            var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
+            await _events.DispatchAllAsync(
+                new[] { new HolidayAddedEvent(scope.TenantId, date, title, actorId, now) },
+                ct).ConfigureAwait(false);
+        }
+
         return new HolidayResult(HolidayOutcome.Ok, $"{date:dd.MM.yyyy} — «{title}» əlavə edildi.");
     }
 

@@ -466,8 +466,19 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         if (anyNew && _soundEnabled) _sound?.PlayNewMessage();
     }
 
+    /// <summary>
+    /// Söhbət açıqdır — sağ-aşağı düymənin DAR görünüşü bununla «siyahı» və «yazışma»
+    /// halları arasında keçir (iki paneli yan-yana sığdırmağa yer yoxdur).
+    /// </summary>
+    public bool HasSelectedConversation => SelectedConversation is not null;
+
+    /// <summary>Dar görünüşdə siyahıya qayıdış. Seçim sıfırlananda mesaj paneli təmizlənir.</summary>
+    [RelayCommand]
+    private void BackToList() => SelectedConversation = null;
+
     partial void OnSelectedConversationChanged(BranchConversationRow? value)
     {
+        OnPropertyChanged(nameof(HasSelectedConversation));
         // Hadisə handler-i `async` ola bilmədiyi üçün çağırış atəşlə-unutdur, LAKİN
         // `RequestMessagesAsync` özü həm BİRLƏŞDİRİCİ (eyni anda bir gediş), həm də
         // istisna udmayan deyil-istisna buraxmayan yoldur: `LoadMessagesAsync` öz
@@ -590,8 +601,11 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         }
 
         IsBusy = true;
+        // Əvvəlki «Göndərildi.» yeni göndərişin nəticəsi kimi oxunmasın (canlı QA, 2026-09-27).
+        StatusMessage = "Göndərilir…";
         try
         {
+            var replyingTo = SelectedConversation;
             var result = await _chat.SendToBranchAsync(
                 scope.TenantId, _actor.ActorId, _actor.ActorRole,
                 body, fromId, toId,
@@ -601,6 +615,17 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
 
             StatusMessage = DescribeOutcome(result.Outcome);
             if (result.Outcome != SupportChatOutcome.Ok) return;
+
+            // ÖZ MESAJI DƏRHAL görünür. Canlı ölçü (2026-09-27): göndəriş + siyahı + mesaj
+            // yüklənməsi pooler üzərindən ~6 saniyə çəkirdi və bu müddətdə mesaj ekranda yox
+            // idi — istifadəçi onu təkrar yazardı. Sətir müvəqqətidir: bir az sonrakı yükləmə
+            // (aşağıda) kolleksiyanı serverin sətirləri ilə əvəzləyir. Vaxt yalnız GÖSTƏRİŞ
+            // üçündür (biznes qərarı deyil) — serverin vaxtı yükləmə ilə gəlir.
+            if (replyingTo is not null && ReferenceEquals(SelectedConversation, replyingTo))
+                Messages.Add(new BranchMessageRow(
+                    Guid.NewGuid(), body, _actor.ActorDisplayName,
+                    SelectedSourceStore?.Name ?? string.Empty, DateTimeOffset.UtcNow,
+                    IsMine: true, IsRead: false, SenderStoreId: fromId));
 
             Draft = string.Empty;
             NewSubject = string.Empty;

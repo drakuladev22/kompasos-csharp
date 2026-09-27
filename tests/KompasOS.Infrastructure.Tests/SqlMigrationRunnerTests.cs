@@ -165,6 +165,9 @@ public class SqlMigrationRunnerTests
                 // (tetbiq olunub), ona gore yeni qrant YALNIZ yeni faylla bazaya
                 // cata bilir -- 014-u redakte etsek qosucu onu tekrar icra etmir.
                 "024-store-tier-can-contact-support.sql",
+                // Yeni bildiris sesi Root acari (2026-09-27) -- 013 tetbiq olunub,
+                // ona gore acar ayrica faylla gelir (018 ile eyni sebeb).
+                "025-notification-sound.sql",
             },
             names);
 

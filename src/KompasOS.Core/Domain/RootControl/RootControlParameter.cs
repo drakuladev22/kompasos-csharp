@@ -582,6 +582,10 @@ public static class RootControlCatalog
             RootParamCategory.Advanced, RootParamType.Bool, "1",
             HelpAz: "Yeni mesaj gələndə sistem bildiriş səsi çalınır. Səs ƏLAVƏDİR — "
                   + "söndürülsə də mesaj ekranda görünür və sayğac artır."),
+        new("NOTIFICATION_SOUND_ENABLED", "Bildirişlər — yeni bildiriş səsi",
+            RootParamCategory.Advanced, RootParamType.Bool, "1",
+            HelpAz: "Zəngə yeni bildiriş düşəndə Windows-un bildiriş səsi çalınır. Səs ƏLAVƏDİR — "
+                  + "söndürülsə də bildiriş zəngdə görünür və sayğac artır."),
         new("CHAT_POLL_INTERVAL_SECONDS", "Söhbət — yenilənmə aralığı (san)",
             RootParamCategory.Advanced, RootParamType.Int, "15", "5", "300",
             HelpAz: "Söhbət ekranı yeni mesajları bu aralıqla soruşur. Qısa aralıq daha "

@@ -225,6 +225,8 @@ public static class SystemLimitUsage
         SystemLimitKey.ChatLogRetentionDays,
         //   CHAT_NOTIFICATION_SOUND_ENABLED → InterBranchChatViewModel (poll bildirişi)
         SystemLimitKey.ChatNotificationSoundEnabled,
+        //   NOTIFICATION_SOUND_ENABLED → App.WireNotificationInbox (zəngin sayğac tiki)
+        SystemLimitKey.NotificationSoundEnabled,
         //   UPDATE_DOWNLOAD_TIMEOUT_SECONDS → AutoUpdateService (installer endirməsinin ÜMUMİ həddi)
         SystemLimitKey.UpdateDownloadTimeoutSeconds,
     }.ToFrozenSet();

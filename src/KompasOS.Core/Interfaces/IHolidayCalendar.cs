@@ -107,3 +107,11 @@ public interface IHolidayCalendarWriter
 /// sualına cavab tapmalıdır — yoxsa növbəti il kimsə onu «səhv sətir» sanıb silər.
 /// </param>
 public sealed record PublicHoliday(DateOnly Date, string TitleAz, bool IsObserved);
+
+/// <summary>
+/// Təqvimə bayram əlavə olundu — «Bildirişlər» bu hadisədən qidalanır (sahibin sualı,
+/// 2026-09-27: «bayram bildirişləri notifications-a düşür?» — düşmürdü, hadisə yox idi).
+/// </summary>
+public sealed record HolidayAddedEvent(
+    Guid TenantId, DateOnly Date, string TitleAz, Guid AddedBy, DateTimeOffset OccurredAt)
+    : KompasOS.Core.Domain.IDomainEvent;

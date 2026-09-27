@@ -39,6 +39,7 @@ public class EveryRouteIsReachableTests
             ["onboarding"] = "İlk quraşdırma sihirbazı — yalnız config yoxdursa açılır.",
             ["license-blocked"] = "Lisenziya qapısı avtomatik yönləndirir; menyudan açılan 'bloklandı' ekranı mənasızdır.",
             ["camera-picker"] = "Kiosk axınının içindən modal kimi açılır.",
+            ["branch-chat"] = "Sağ-aşağı söhbət düyməsindən «Tam ekranda aç» ilə açılır — menyu bölməsi sahibin qərarı ilə silindi (2026-09-27).",
         };
 
     /// <summary>

@@ -35,11 +35,13 @@
                        Foreground="{DynamicResource Text.Secondary}"
                        VerticalAlignment="Center"
                        HorizontalAlignment="Center" />
-            <!-- Sağ: DB status dot + label (StatusBadge) -->
+            <!-- Sağ: DB status dot + label (StatusBadge). Sağ boşluq 64px: küncdə söhbət
+                 düyməsi (48px + 16px kənar) status sətrinin üstündə oturur və nişanı örtərdi. -->
             <hx:StatusBadge Grid.Column="2"
                             x:Name="DbBadge"
                             Kind="Aktiv"
                             Label="DB"
+                            Margin="0,0,64,0"
                             HorizontalAlignment="Right"
                             VerticalAlignment="Center" />
         </Grid>

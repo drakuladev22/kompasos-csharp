@@ -95,7 +95,61 @@ public class AttendanceApprovalPermissionTests
             permissions: null!));
     }
 
+    /// <summary>
+    /// Rədd işçiyə ÇATIR (canlı QA, 2026-09-27): rədd port yazısından keçdiyi üçün
+    /// aqreqatın hadisəsi heç vaxt yaranmırdı — işçi rəddin səbəbini heç yerdən öyrənmirdi.
+    /// </summary>
+    [Fact]
+    public async Task A_Rejection_Raises_The_Event_That_Tells_The_Employee_Why()
+    {
+        var employee = Guid.NewGuid();
+        var events = new RecordingDispatcher();
+        var audit = new RecordingAudit();
+        var uc = new AttendanceApprovalUseCase(
+            new SpyAttendanceStore(), audit,
+            new FineIssuanceUseCase(new NullFineRepo(), new NullDispatcher(), new FixedClock(), audit, AlwaysAllowPermissions.Instance),
+            new ZeroLimits(), new TogglePermissions(true), events, new FixedClock());
+
+        var result = await uc.RejectAsync(Scope, StoreId, AttendanceId, OperatorId,
+            "  Kamerada başqa şəxs görünür  ", employeeId: employee);
+
+        Assert.True(result.IsOk);
+        var e = Assert.IsType<MorningCheckInRejectedEvent>(Assert.Single(events.Events));
+        Assert.Equal(employee, e.EmployeeId);
+        Assert.Equal(TenantId, e.TenantId);
+        Assert.Equal("Kamerada başqa şəxs görünür", e.Reason);
+    }
+
+    /// <summary>İşçi bilinmirsə (köhnə çağırış) rədd yenə yazılır — bildiriş əlavədir.</summary>
+    [Fact]
+    public async Task A_Rejection_Without_The_Employee_Still_Succeeds_Silently()
+    {
+        var events = new RecordingDispatcher();
+        var audit = new RecordingAudit();
+        var store = new SpyAttendanceStore();
+        var uc = new AttendanceApprovalUseCase(
+            store, audit,
+            new FineIssuanceUseCase(new NullFineRepo(), new NullDispatcher(), new FixedClock(), audit, AlwaysAllowPermissions.Instance),
+            new ZeroLimits(), new TogglePermissions(true), events, new FixedClock());
+
+        var result = await uc.RejectAsync(Scope, StoreId, AttendanceId, OperatorId, "Kifayət qədər uzun səbəb");
+
+        Assert.True(result.IsOk);
+        Assert.Equal(1, store.RejectCalls);
+        Assert.Empty(events.Events);
+    }
+
     // ═══════════════════════════ qoşqular ═══════════════════════════
+
+    private sealed class RecordingDispatcher : IDomainEventDispatcher
+    {
+        public List<IDomainEvent> Events { get; } = new();
+        public Task DispatchAllAsync(IReadOnlyList<IDomainEvent> events, CancellationToken ct = default)
+        {
+            Events.AddRange(events);
+            return Task.CompletedTask;
+        }
+    }
 
     private static AttendanceApprovalUseCase Build(
         SpyAttendanceStore store, bool granted, out RecordingAudit audit)

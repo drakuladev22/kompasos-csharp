@@ -63,6 +63,8 @@ public sealed class RootCatalogSeedMigrationTests
         {
             // Girisde uz qapisi — Root panelinden acilib-sondurulur (2026-09-21).
             ["FACE_GATE_ON_LOGIN_ENABLED"] = "018-face-gate-on-login.sql",
+            // Yeni bildiris sesi — Root panelinden sondurulur (2026-09-27).
+            ["NOTIFICATION_SOUND_ENABLED"] = "025-notification-sound.sql",
         };
 
     /// <summary>

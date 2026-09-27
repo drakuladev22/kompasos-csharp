@@ -195,6 +195,7 @@ public static class DefaultLimits
         // Defolt AÇIQ: mağaza zalında ekrana baxmayan işçi yeni mesajı yalnız səslə bilir.
         // Səssizlik lazım olan yerdə (gecə növbəsi, açıq zal) Root onu söndürür.
         [SystemLimitKey.ChatNotificationSoundEnabled] = "1",
+        [SystemLimitKey.NotificationSoundEnabled] = "1",
         [SystemLimitKey.SyncConflictPageSize] = "100",
         [SystemLimitKey.ShiftSwapHistoryPageSize] = "50",
         [SystemLimitKey.FineAppealHistoryPageSize] = "50",
