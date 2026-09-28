@@ -16,8 +16,10 @@ public class PermissionCatalogTests
     {
         // 66 — `can_use_branch_chat` (filiallar arası söhbət) və `can_view_chat_archive`
         // (Söhbət Arxivi, ROOT_ONLY) əlavə olundu.
-        Assert.Equal(66, PermissionCatalog.All.Count);
-        Assert.Equal(66, System.Enum.GetValues<Permission>().Length);
+        // 69 — KPI xalları və hədiyyələr: `can_approve_sales_points`, `can_manage_rewards`,
+        // `can_fulfil_rewards` (2026-09-28).
+        Assert.Equal(69, PermissionCatalog.All.Count);
+        Assert.Equal(69, System.Enum.GetValues<Permission>().Length);
     }
 
     [Fact]

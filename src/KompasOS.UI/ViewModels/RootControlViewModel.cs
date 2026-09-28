@@ -250,7 +250,10 @@ public partial class RootControlViewModel : ObservableObject
     private void Populate()
     {
         Groups.Clear();
-        foreach (RootParamCategory cat in Enum.GetValues<RootParamCategory>())
+        // «Texniki» həmişə SONDA: sahibkarın gündəlik işi deyil. Sonradan əlavə olunan kateqoriya
+        // (məs. «Satış xalları», 2026-09-28) enum dəyəri böyük olduğu üçün ondan sonra düşərdi.
+        foreach (RootParamCategory cat in Enum.GetValues<RootParamCategory>()
+                     .OrderBy(c => c == RootParamCategory.Advanced ? 1 : 0))
         {
             var descriptors = RootControlCatalog.ByCategory(cat);
             if (descriptors.Count == 0) continue;
@@ -285,6 +288,7 @@ public partial class RootControlViewModel : ObservableObject
         RootParamCategory.Analytics => "Analitika & Hesabat",
         RootParamCategory.SystemAndLicense => "Sistem & Lisenziya",
         RootParamCategory.Advanced => "Texniki",
+        RootParamCategory.SalesPoints => "Satış xalları & Hədiyyə",
         _ => cat.ToString(),
     };
 

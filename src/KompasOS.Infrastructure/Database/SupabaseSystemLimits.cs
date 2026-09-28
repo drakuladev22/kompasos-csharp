@@ -26,6 +26,15 @@ namespace KompasOS.Infrastructure.Database;
 /// keşi öz üzərində invalidləşdirmir — keş TTL ilə sürünüb yenilənir (60 s ilə "eventual").
 /// Sərtdəqiq oxu tələb olunan yerdə <see cref="Invalidate"/> əl ilə çağırıla bilər.
 /// </para>
+/// <para>
+/// <b>ŞİRKƏT ÜZRƏ BİR SORĞU (canlı ssenari, 2026-09-28):</b> keş açar-açar dolurdu və bazada
+/// OLMAYAN açar (dəyər <see cref="DefaultLimits"/>-dən gəlir) heç keşlənmirdi — hər oxu yeni
+/// gediş-gəliş idi. Baza Sinqapurdadır (pooler), «Fasiləyə çıx» isə 8 açar oxuyur: satıcı
+/// düyməni basıb 10 saniyədən çox gözləyirdi. İndi şirkət scope-unda keş boşalanda şirkətin
+/// BÜTÜN sətirləri bir sorğu ilə gəlir və 60 s saxlanılır — «açar yoxdur» cavabı da.
+/// Root scope (bütün şirkətlər) və <c>tenant_id</c>-siz köhnə sxem açar-açar yolda qalır:
+/// orada bir açara bir neçə sətir düşə bilər və «şirkətin cədvəli» anlayışı yoxdur.
+/// </para>
 /// </summary>
 public sealed class SupabaseSystemLimits : ISystemLimits
 {
@@ -38,6 +47,7 @@ public sealed class SupabaseSystemLimits : ISystemLimits
     // fərqli dəyərləri bir-birinin üzərinə düşərdi. Root scope üçün Guid.Empty sentinel istifadə
     // olunur (TenantScope.Root sentinelinin özü keş açarında iştirak edir).
     private readonly Dictionary<(Guid TenantId, SystemLimitKey Key), (string Value, DateTime FetchedAtUtc)> _cache = new();
+    private readonly Dictionary<Guid, (IReadOnlyDictionary<string, string> Values, DateTime FetchedAtUtc)> _tenantSnapshots = new();
     private readonly object _cacheLock = new();
 
     private string? _keyColumn;
@@ -52,7 +62,11 @@ public sealed class SupabaseSystemLimits : ISystemLimits
 
     public void Invalidate()
     {
-        lock (_cacheLock) _cache.Clear();
+        lock (_cacheLock)
+        {
+            _cache.Clear();
+            _tenantSnapshots.Clear();
+        }
     }
 
     // Wave 7: köhnə tenant-siz qol — Root scope-a düşür (mövcud "global default" davranışı qorunur).
@@ -120,10 +134,27 @@ public sealed class SupabaseSystemLimits : ISystemLimits
                 return entry.Value;
         }
 
+        if (!tenantScope.IsRoot)
+        {
+            lock (_cacheLock)
+            {
+                if (_tenantSnapshots.TryGetValue(tenantScope.TenantId, out var snap) &&
+                    DateTime.UtcNow - snap.FetchedAtUtc < CacheTtl)
+                    return snap.Values.TryGetValue(key.ToDbKey(), out var v) ? v : null;
+            }
+        }
+
         var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
         if (src is null) return null;
         await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         if (!await DiscoverColumnsAsync(conn, cancellationToken).ConfigureAwait(false)) return null;
+
+        if (!tenantScope.IsRoot && _hasTenantColumn == true)
+        {
+            var values = await LoadTenantSnapshotAsync(conn, tenantScope.TenantId, cancellationToken).ConfigureAwait(false);
+            lock (_cacheLock) _tenantSnapshots[tenantScope.TenantId] = (values, DateTime.UtcNow);
+            return values.TryGetValue(key.ToDbKey(), out var value) ? value : null;
+        }
 
         // Sxema-adaptiv: legacy tenant miqrasiyalarında `tenant_id` sütunu yoxdursa filter
         // atılır (mövcud "global default cədvəli" davranışı qorunur). Sütun mövcuddursa Root
@@ -147,6 +178,26 @@ public sealed class SupabaseSystemLimits : ISystemLimits
             lock (_cacheLock) _cache[cacheKey] = (raw, DateTime.UtcNow);
         }
         return raw;
+    }
+
+    /// <summary>Şirkətin bütün açarları — sütun adları <see cref="DiscoverColumnsAsync"/>-in qapalı siyahısındandır.</summary>
+    internal static string TenantSnapshotSql(string keyColumn, string valueColumn) =>
+        $"SELECT {keyColumn}, {valueColumn} FROM kompasos.system_limits WHERE tenant_id = @tenantId";
+
+    private async Task<IReadOnlyDictionary<string, string>> LoadTenantSnapshotAsync(
+        NpgsqlConnection conn, Guid tenantId, CancellationToken cancellationToken)
+    {
+        await using var cmd = new NpgsqlCommand(TenantSnapshotSql(_keyColumn!, _valueColumn!), conn);
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = tenantId;
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (r.IsDBNull(0)) continue;
+            // Dəyər açar-açar yoldakı ExecuteScalar().ToString() ilə EYNİ çevrilir (NULL → "").
+            values.TryAdd(r.GetValue(0).ToString()!, r.GetValue(1).ToString() ?? string.Empty);
+        }
+        return values;
     }
 
     private async Task<NpgsqlDataSource?> GetSourceAsync(CancellationToken cancellationToken)

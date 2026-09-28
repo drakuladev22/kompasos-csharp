@@ -26,8 +26,14 @@ public sealed class FaceVerificationService
     private readonly bool _policyPinned;
     private readonly ISystemLimits? _limits;
     private static readonly TimeSpan PolicyCacheDuration = TimeSpan.FromMinutes(5);
-    private FaceControlPolicy? _cached;
-    private DateTimeOffset _cachedAt;
+
+    /// <summary>
+    /// Keş ŞİRKƏT üzrədir. Əvvəl tək sahə idi: Root bir kompüterdə başqa şirkətə keçəndə 5 dəqiqə
+    /// ƏVVƏLKİ şirkətin üz hədləri (uyğunluq, canlılıq, kilid sayı) tətbiq olunurdu. Qeyd bir
+    /// obyektdir ki, açar və dəyər atomik dəyişsin (iki sahə arasında yarış pəncərəsi olmasın).
+    /// </summary>
+    private sealed record CachedPolicy(Guid TenantKey, FaceControlPolicy Policy, DateTimeOffset At);
+    private CachedPolicy? _cached;
     private readonly ILogger<FaceVerificationService> _log;
 
     public FaceVerificationService(
@@ -71,13 +77,14 @@ public sealed class FaceVerificationService
         if (_policyPinned || _limits is null) return _policy;
 
         var now = DateTimeOffset.UtcNow;
-        if (_cached is not null && _cachedAt + PolicyCacheDuration > now) return _cached;
+        var key = scope.IsRoot ? Guid.Empty : scope.TenantId;
+        if (_cached is { } hit && hit.TenantKey == key && hit.At + PolicyCacheDuration > now) return hit.Policy;
 
         try
         {
-            _cached = await FaceControlPolicy.LoadAsync(_limits, scope, ct).ConfigureAwait(false);
-            _cachedAt = now;
-            return _cached;
+            var policy = await FaceControlPolicy.LoadAsync(_limits, scope, ct).ConfigureAwait(false);
+            _cached = new CachedPolicy(key, policy, now);
+            return policy;
         }
         catch (Exception ex)
         {
@@ -126,12 +133,37 @@ public sealed class FaceVerificationService
             return new FaceGateResult(FaceGateOutcome.ManualApprovalRequired, 0, "Gündəlik limit aşıldı.");
         }
 
+        // ETALON KAMERADAN ƏVVƏL oxunur (canlı QA, 2026-09-28). Əvvəl sıra tərs idi: kadrlar
+        // toplanır, canlılıq ölçülür, etalon isə ən sonda yoxlanırdı. Nəticədə qeydiyyatı
+        // OLMAYAN işçi də kameradan asılı idi — kamera başqa pəncərədə açıq idisə, yoxdursa və
+        // ya üz görünmürdüsə, girişi «Üz tanınmadı» ilə rədd olunurdu, halbuki qapı ona heç
+        // tətbiq olunmur (Login/MyDay sənədi: «qapı yalnız qeydiyyatı OLANLARA»). Kamerası
+        // olmayan kompüterdə qeydiyyatsız heç kim proqrama girə bilməzdi.
+        float[]? reference;
+        try
+        {
+            reference = await _state.GetReferenceEmbeddingAsync(scope, employeeId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (FaceReferenceUnreadableException)
+        {
+            // FAIL-CLOSED. Əvvəl açılmayan etalon `null` qayıdırdı, bu isə «qeydiyyat yoxdur»
+            // ilə eyni idi → NotApplicable → qapı SÜKUTLA açıq. Açar hər kompüterin özünündür
+            // (DPAPI), yəni ikinci kompüterdə HƏR qeydiyyatlı işçinin üz nəzarəti sönürdü.
+            await _audit.WriteAsync($"face.{point}.reference_unreadable", employeeId, scope, cancellationToken).ConfigureAwait(false);
+            return new FaceGateResult(FaceGateOutcome.Blocked, 0,
+                "Üz etalonu bu kompüterdə açılmır (şifrə açarı başqa kompüterindir). Rəhbərinizə müraciət edin.");
+        }
+        if (reference is null)
+        {
+            return new FaceGateResult(FaceGateOutcome.NotApplicable, 0, "Reference embedding yoxdur — enrollment lazımdır.");
+        }
+
         // Kadr topla (3-kadr ortalama doğrulama üçün)
         var frames = new List<CameraFrame>();
         for (var i = 0; i < 3; i++)
         {
             var f = await _camera.CaptureAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
-            if (f is null) return new FaceGateResult(FaceGateOutcome.Retry, 0, "Kadr alınmadı.");
+            if (f is null) return new FaceGateResult(FaceGateOutcome.Retry, 0, NoFrameReason);
             frames.Add(f);
         }
 
@@ -153,13 +185,7 @@ public sealed class FaceVerificationService
         if (probe is null)
         {
             // Bənd 3: NO_FACE_DETECTED sayğaca DAXİL EDILMİR
-            return new FaceGateResult(FaceGateOutcome.Retry, 0, "Üz aşkarlanmadı (sayğaca daxil olmur).");
-        }
-
-        var reference = await _state.GetReferenceEmbeddingAsync(scope, employeeId, cancellationToken).ConfigureAwait(false);
-        if (reference is null)
-        {
-            return new FaceGateResult(FaceGateOutcome.NotApplicable, 0, "Reference embedding yoxdur — enrollment lazımdır.");
+            return new FaceGateResult(FaceGateOutcome.Retry, 0, NoFaceReason);
         }
 
         var similarity = FaceEncoder.CosineSimilarity(probe, reference);
@@ -177,8 +203,33 @@ public sealed class FaceVerificationService
         {
             return new FaceGateResult(FaceGateOutcome.Locked, similarity, "Kilidlər həddi çatdı.");
         }
-        return new FaceGateResult(FaceGateOutcome.Retry, similarity, $"Uyğunluq həddi altında ({similarity:F3}).");
+        return new FaceGateResult(FaceGateOutcome.Retry, similarity, MismatchReason);
     }
+
+    // «Retry»-in ÜÇ səbəbi istifadəçiyə FƏRQLİ deyilir. Əvvəl ekran hamısına «Üz tanınmadı —
+    // kameraya düz baxın» yazırdı; canlı QA-da (2026-09-28) kamera başqa pəncərədə açıq idi,
+    // bir kadr belə gəlmirdi, işçiyə isə «düz baxın» deyilirdi — heç vaxt kömək etməyəcək məsləhət.
+    // Nəticə kodu dəyişmir (SPEC-in 8 nəticəsi), bal jurnalda ayrıca yazılır.
+
+    /// <summary>Kameradan kadr gəlmədi — kamera yoxdur və ya başqa proqram tutub.</summary>
+    public const string NoFrameReason =
+        "Kamera görüntü vermir — kamera başqa proqramda və ya başqa KompasOS pəncərəsində açıq ola bilər. Onu bağlayıb yenidən cəhd edin.";
+
+    /// <summary>Kadr var, üz yoxdur (sayğaca daxil olmur).</summary>
+    public const string NoFaceReason = "Kamerada üz görünmür — kameraya düz baxın və yenidən cəhd edin.";
+
+    /// <summary>Üz var, etalonla uyğunluq həddin altındadır.</summary>
+    public const string MismatchReason = "Üz tanınmadı — kameraya düz baxın və yenidən cəhd edin.";
+}
+
+/// <summary>
+/// Etalon üz vektoru bazada VAR, amma açılmır (şifrə açarı başqa kompüterindir və ya dəyişib).
+/// «Qeydiyyat yoxdur» (<c>null</c>) ilə QARIŞDIRILMAMALIDIR — biri qapını keçirir, bu isə bağlamalıdır.
+/// </summary>
+public sealed class FaceReferenceUnreadableException : Exception
+{
+    public FaceReferenceUnreadableException(Guid employeeId, Exception inner)
+        : base($"İşçinin ({employeeId}) üz etalonu açılmadı.", inner) { }
 }
 
 /// <summary>

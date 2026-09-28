@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -78,7 +79,10 @@ public sealed class DomainEventNotifications :
     IDomainEventHandler<Core.Domain.OpenShifts.OpenShiftClaimedEvent>,
     IDomainEventHandler<Core.Domain.Performance.PerformanceReviewRecordedEvent>,
     IDomainEventHandler<Core.Domain.WhatsNew.WhatsNewPublishedEvent>,
-    IDomainEventHandler<HolidayAddedEvent>
+    IDomainEventHandler<HolidayAddedEvent>,
+    IDomainEventHandler<Core.Domain.Rewards.RewardRequestedEvent>,
+    IDomainEventHandler<Core.Domain.Rewards.RewardRedemptionDecidedEvent>,
+    IDomainEventHandler<Core.Domain.SalesPoints.MonthlySalesPointsAwardedEvent>
 {
     internal const string CategoryAnnouncement = "ANNOUNCEMENT";
     internal const string CategoryTask = "TASK";
@@ -94,6 +98,23 @@ public sealed class DomainEventNotifications :
     internal const string CategoryWhatsNew = "WHATS_NEW";
     internal const string CategoryHoliday = "HOLIDAY";
     internal const string CategoryBirthday = "BIRTHDAY";
+    internal const string CategoryReward = "REWARD";
+
+    /// <summary>
+    /// QƏSDƏN bildirilməyən hadisələr (səbəbi sinif başlığında: cərimə icmalda, fasilə axını kamera
+    /// növbəsində görünür). Dispatcher bunlar üçün <c>DOMAIN_EVENT_NO_HANDLER</c> XƏBƏRDARLIĞI
+    /// yazmır — canlı QA (2026-09-28) jurnalında hər fasilə üç xəbərdarlıq yaradırdı və həqiqi
+    /// «emalçı qeydiyyatı unudulub» siqnalı bu səs-küyün içində itirdi. Siyahı bağlıdır: yeni
+    /// hadisə bura yalnız «işçiyə/təsdiqləyənə demək səhv olardı» qərarı ilə düşür.
+    /// </summary>
+    internal static readonly System.Collections.Frozen.FrozenSet<Type> IntentionallySilent = new[]
+    {
+        typeof(FineIssuedEvent),
+        typeof(Core.Domain.Leaves.LeaveRequestedEvent),
+        typeof(Core.Domain.Leaves.LeaveReturnClaimedEvent),
+        typeof(Core.Domain.Leaves.LeaveVerifiedEvent),
+        typeof(Core.Domain.Attendance.MorningCheckInRequestedEvent),
+    }.ToFrozenSet(System.Collections.Generic.EqualityComparer<Type>.Default);
 
     /// <summary>Elan mətni zəngdə qısaldılır — tam mətn kabinetdəki elan kartındadır.</summary>
     internal const int AnnouncementPreviewLength = 160;
@@ -413,6 +434,52 @@ public sealed class DomainEventNotifications :
                     ? $"Cərimə azaldıldı, yeni məbləğ: {m}. İzah: {Reason(note)}."
                     : $"Cərimə ləğv olundu. İzah: {Reason(note)}.")
             : new(CategoryFine, "Etirazınız rədd edildi", $"Cərimə qüvvədə qalır. Səbəb: {Reason(note)}.");
+
+    // ─────────────────────────── xal və hədiyyə ───────────────────────────
+    //
+    // Sahibin təsviri (2026-09-28): «götürdükdən sonra CEO-ya və ya kim bu hədiyyə sistemi ilə
+    // məşğuldursa ona bildiriş düşsün; satıcıya sadəcə «gözləyir», göndərilibsə «göndərildi»».
+    // Alıcılar rol adından deyil, canlı `can_fulfil_rewards` səlahiyyətindən gəlir — Root flag-i
+    // başqasına verəndə bildiriş də avtomatik ona gedir.
+
+    public Task HandleAsync(Core.Domain.Rewards.RewardRequestedEvent e, CancellationToken ct = default) =>
+        NotifyApproversAsync(e.TenantId, Permission.CanFulfilRewards, e.EmployeeId, storeId: null,
+            RewardRequested(e.RewardName, e.Points), ct);
+
+    public Task HandleAsync(Core.Domain.Rewards.RewardRedemptionDecidedEvent e, CancellationToken ct = default) =>
+        NotifyAsync(e.TenantId, e.EmployeeId, RewardDecided(e.RewardName, e.Status, e.Reason), ct);
+
+    public Task HandleAsync(Core.Domain.SalesPoints.MonthlySalesPointsAwardedEvent e, CancellationToken ct = default) =>
+        NotifyAsync(e.TenantId, e.EmployeeId, MonthlyPointsAwarded(e.MonthStart, e.Points), ct);
+
+    internal static NotificationContent RewardRequested(string rewardName, int points) =>
+        new(CategoryReward, $"Hədiyyə sorğusu: {Subject}",
+            $"«{Preview(rewardName, ReasonPreviewLength)}» ({points} xal). «Hədiyyə Sorğuları» bölməsinə keçin.");
+
+    /// <summary>
+    /// «Təsdiqləndi» ayrıca bildirilir: işçi «Gözləyir»dən sonra nəyinsə baş verdiyini bilməlidir,
+    /// amma hədiyyə hələ yoldadır — mətn bunu «Göndərildi» ilə qarışdırmır.
+    /// </summary>
+    internal static NotificationContent RewardDecided(string rewardName, Core.Domain.Rewards.RedemptionStatus status, string? reason)
+    {
+        var name = Preview(rewardName, ReasonPreviewLength);
+        return status switch
+        {
+            Core.Domain.Rewards.RedemptionStatus.Fulfilled =>
+                new(CategoryReward, "Hədiyyəniz göndərildi", $"«{name}» göndərildi."),
+            Core.Domain.Rewards.RedemptionStatus.Approved =>
+                new(CategoryReward, "Hədiyyə sorğunuz təsdiqləndi", $"«{name}» hazırlanır — göndəriləndə xəbər veriləcək."),
+            Core.Domain.Rewards.RedemptionStatus.Rejected =>
+                new(CategoryReward, "Hədiyyə sorğunuz rədd edildi",
+                    $"«{name}». Səbəb: {Reason(reason)}. Xallarınız geri qaytarıldı."),
+            _ => new(CategoryReward, "Hədiyyə sorğunuz", $"«{name}» — vəziyyət dəyişdi."),
+        };
+    }
+
+    internal static NotificationContent MonthlyPointsAwarded(DateOnly monthStart, int points) =>
+        new(CategoryReward, $"+{points} xal",
+            $"{Core.Domain.SalesPoints.MonthlySalesPoints.MonthLabel(monthStart)} satışlarınız üçün xal yazıldı. "
+            + "Hədiyyə seçmək üçün Şəxsi kabinetə baxın.");
 
     // ─────────────────────────── hamıya ───────────────────────────
 

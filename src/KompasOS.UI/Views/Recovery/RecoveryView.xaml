@@ -98,11 +98,29 @@
 
                     <!-- AÇIQ hal -->
                     <StackPanel Visibility="{Binding IsSetupAllowed, Converter={StaticResource BoolToVisibility}}">
+                        <!-- İkinci kompüter: paketdən — pepper və sirr açarı birinci kompüterlə eyni olur (2026-09-28). -->
+                        <Border Background="{DynamicResource Bg.Surface}"
+                                CornerRadius="{StaticResource Radius.Md}"
+                                Padding="12" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Şirkətin başqa kompüteri artıq işləyir?" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           Text="Orada «Cihazlar → Yeni kompüter üçün quraşdırma paketi» yaradın və burada paketi seçin. Parollar, PIN-lər və şifrəli məlumat həmin kompüterdəki kimi işləyəcək — bağlantı sətri yazmaq lazım deyil." />
+                                <Button Style="{StaticResource Button.Primary}"
+                                        Content="Paketdən quraşdır"
+                                        HorizontalAlignment="Left" Margin="0,8,0,0"
+                                        Command="{Binding InstallFromBundleCommand}"
+                                        IsEnabled="{Binding IsBusy, Converter={StaticResource BoolInverse}}" />
+                            </StackPanel>
+                        </Border>
+
                         <TextBlock Style="{StaticResource Text.Caption}"
                                    TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}"
                                    Margin="0,12,0,0"
-                                   Text="Postgres bağlantı sətrini yazın, «Yoxla» ilə sınayın, sonra saxlayın. Yoxlanılmamış sətir yazılmır." />
+                                   Text="İlk kompüter (yeni şirkət): Postgres bağlantı sətrini yazın, «Yoxla» ilə sınayın, sonra saxlayın. Yoxlanılmamış sətir yazılmır." />
 
                         <TextBox Text="{Binding DsnInput, UpdateSourceTrigger=PropertyChanged}"
                                  materialDesign:HintAssist.Hint="postgresql://istifadəçi:parol@host:5432/postgres"
@@ -151,6 +169,92 @@
                     </StackPanel>
                 </StackPanel>
             </materialDesign:Card>
+            <!-- Bölmə 4: nüsxədən bərpa. Login TƏLƏB ETMİR — nüsxə məhz əsas baza sıradan
+                 çıxanda lazımdır. Bərpa yalnız HƏDƏFƏ yazır; proqramı ora keçirmək ayrıca düymədir
+                 və yuxarıdakı DSN qapısına tabedir. -->
+            <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="{StaticResource Radius.Cell.Value}"
+                                 Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="BackupRestore" Width="20" Height="20"
+                                                 Foreground="{DynamicResource Brand.Amber}" VerticalAlignment="Center" />
+                        <TextBlock Text="Nüsxədən bərpa" Style="{StaticResource Text.SectionLabel}"
+                                   Foreground="{DynamicResource Text.Secondary}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Text.Caption}"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Margin="0,12,0,0"
+                               Text="Ehtiyat nüsxəni YENİ, boş bazaya yükləyir — cari baza toxunulmur. Lazım olan: .kbak faylı, şirkətin bərpa şifrəsi və boş bazanın bağlantı sətri." />
+
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0"
+                                 Text="{Binding RestoreFilePath, UpdateSourceTrigger=PropertyChanged}"
+                                 materialDesign:HintAssist.Hint="Nüsxə faylı (.kbak)"
+                                 Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                 FontFamily="{StaticResource Font.Mono}"
+                                 IsEnabled="{Binding IsRestoring, Converter={StaticResource BoolInverse}}" />
+                        <Button Grid.Column="1" Margin="8,0,0,0"
+                                Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Content="Fayl seç…"
+                                Command="{Binding BrowseBackupFileCommand}"
+                                IsEnabled="{Binding IsRestoring, Converter={StaticResource BoolInverse}}" />
+                    </Grid>
+
+                    <TextBox Text="{Binding RestoreTargetDsn, UpdateSourceTrigger=PropertyChanged}"
+                             materialDesign:HintAssist.Hint="Boş hədəf baza: postgresql://istifadəçi:parol@host:5432/yeni_baza"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             FontFamily="{StaticResource Font.Mono}"
+                             IsEnabled="{Binding IsRestoring, Converter={StaticResource BoolInverse}}"
+                             Margin="0,12,0,0" />
+
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button Style="{StaticResource Button.Primary}"
+                                Content="Bərpa et"
+                                Command="{Binding RestoreFromBackupCommand}"
+                                Margin="0,0,8,0" />
+                        <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Content="Bu bazaya keç"
+                                Command="{Binding SwitchToRestoredCommand}"
+                                Visibility="{Binding CanSwitchToRestored, Converter={StaticResource BoolToVisibility}}" />
+                    </WrapPanel>
+
+                    <Border Background="{DynamicResource Bg.Surface}"
+                            CornerRadius="{StaticResource Radius.Md}"
+                            Padding="12" Margin="0,12,0,0"
+                            Visibility="{Binding RestoreStatus, Converter={StaticResource StringNotEmptyToVisibility}}">
+                        <TextBlock Text="{Binding RestoreStatus}"
+                                   FontFamily="{StaticResource Font.Mono}"
+                                   FontSize="{StaticResource Font.Size.Sm}"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </Border>
+
+                    <ItemsControl ItemsSource="{Binding RestoreNotes}" Margin="0,8,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap"
+                                           Style="{StaticResource Text.Caption}"
+                                           Foreground="{DynamicResource Text.Secondary}"
+                                           Margin="0,4,0,0" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Style="{StaticResource Text.Caption}"
+                               TextWrapping="Wrap"
+                               Margin="0,8,0,0"
+                               Foreground="{DynamicResource Brand.Amber}"
+                               Visibility="{Binding ShowsSwitchLockedHint, Converter={StaticResource BoolToVisibility}}"
+                               Text="Proqram hazırda işləyən bazaya bağlıdır — bu kompüter köhnə bazada qalır. Bərpa olunmuş bazaya keçid buradan yalnız sistem qoşula bilmədikdə mümkündür." />
+                </StackPanel>
+            </materialDesign:Card>
+
             <!-- Bölmə 2: Root diaqnostikası -->
             <materialDesign:Card Padding="{StaticResource Padding.Md}" UniformCornerRadius="{StaticResource Radius.Cell.Value}"
                                  Background="{DynamicResource Bg.Card}" Margin="0,0,0,16">

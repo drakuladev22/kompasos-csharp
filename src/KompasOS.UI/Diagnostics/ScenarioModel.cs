@@ -90,6 +90,9 @@ public sealed class ScenarioReport
     private readonly List<StepResult> _steps = new();
     private readonly List<string> _notes = new();
 
+    /// <summary>Hesabatın «ən yavaş» siyahısına düşmə həddi — ölçü aləti sərhədidir, biznes limiti deyil.</summary>
+    public static readonly TimeSpan SlowStepThreshold = TimeSpan.FromSeconds(3);
+
     public IReadOnlyList<StepResult> Steps => _steps;
 
     public void Add(StepResult step) => _steps.Add(step);
@@ -135,6 +138,23 @@ public sealed class ScenarioReport
                 sb.AppendLine(CultureInfo.InvariantCulture, $"    nəticə   : {step.Detail}");
                 sb.AppendLine();
             }
+        }
+
+        // Ən yavaş addımlar: «işləyir» ilə «istifadə oluna bilir» fərqli suallardır. Pooler üzərində
+        // 8 saniyəlik düymə real kassada işləməyən düymədir, halbuki nəticə sütununda «OK» görünür.
+        // Vaxt aşımına düşən addım da burada görünür, yəni hansı əməliyyatın sərhədə nə qədər
+        // yaxın olduğu bir baxışda oxunur.
+        var slowest = _steps.Where(s => s.Elapsed >= SlowStepThreshold)
+            .OrderByDescending(s => s.Elapsed).Take(15).ToList();
+        if (slowest.Count > 0)
+        {
+            sb.AppendLine(CultureInfo.InvariantCulture,
+                $"ƏN YAVAŞ ADDIMLAR (≥ {SlowStepThreshold.TotalSeconds:0} s)");
+            sb.AppendLine(new string('-', 78));
+            foreach (var step in slowest)
+                sb.AppendLine(CultureInfo.InvariantCulture,
+                    $"  {step.Elapsed.TotalSeconds,5:0.0} s  [{step.Role}] {step.Area} → {step.Name}");
+            sb.AppendLine();
         }
 
         sb.AppendLine("TAM SİYAHI — rol üzrə");
@@ -195,4 +215,11 @@ public sealed class ScenarioStep
     /// icazəsi düzgün davranışdır, qüsur deyil.
     /// </summary>
     public bool DenialIsExpectedOutcome { get; init; }
+
+    /// <summary>
+    /// Bu addımın vaxt həddi; <c>null</c> — runner-in defoltu (10 s). Ehtiyat nüsxə kimi
+    /// həqiqətən uzun əməliyyatlar üçündür: 10 s-də kəsilsəydi hesabat «cavab vermədi» deyərdi,
+    /// halbuki 100+ cədvəlin ixracı normal olaraq bundan uzun çəkir.
+    /// </summary>
+    public TimeSpan? Timeout { get; init; }
 }

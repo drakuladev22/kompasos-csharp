@@ -148,11 +148,13 @@ public sealed class PositionManagementUseCase
         var scope = TenantScope.Create(tenantId);
         var position = await _positions.GetByIdAsync(scope, positionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Rol tapılmadı.");
+        AssertFlagChangeAllowed(position, permission);
 
         // Position.Grant PermissionGuard-a delegasiya edir (hardlock, hierarchy, camera-only qatları).
         position.Grant(actor.Position, actor.Id, subjectId, permission);
         await _positions.SaveAsync(scope, position, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("position.flag_granted", actor.Id, scope, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("position.flag_granted", actor.Id, scope,
+            position.Id, FlagAuditReason(position, permission), ct).ConfigureAwait(false);
     }
 
     public async Task RevokeFlagAsync(
@@ -164,11 +166,43 @@ public sealed class PositionManagementUseCase
         var scope = TenantScope.Create(tenantId);
         var position = await _positions.GetByIdAsync(scope, positionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Rol tapılmadı.");
+        AssertFlagChangeAllowed(position, permission);
 
         position.Revoke(actor.Position, permission);
         await _positions.SaveAsync(scope, position, ct).ConfigureAwait(false);
-        await _audit.WriteAsync("position.flag_revoked", actor.Id, scope, ct).ConfigureAwait(false);
+        await _audit.WriteAsync("position.flag_revoked", actor.Id, scope,
+            position.Id, FlagAuditReason(position, permission), ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Sistem vəzifəsinin matrisi oxu-yönlüdür, kataloqun bağlı siyahısı istisna olmaqla
+    /// (<see cref="Position.AllowsFlagChange"/>).
+    /// <para>
+    /// <b>Niyə use-case-də, yalnız ekranda yox:</b> əvvəl bu qadağa YALNIZ flag matrisi
+    /// pəncərəsində idi — use-case sistem vəzifəsinə istənilən flag-i yazırdı. Ekranı yan
+    /// keçən istənilən çağırış (skript, gələcək ekran) «Satıcı» rolunun tərifini dəyişə
+    /// bilərdi. CLAUDE.md: qayda domendə tətbiq olunur, UI yalnız onun görüntüsüdür.
+    /// </para>
+    /// </summary>
+    private static void AssertFlagChangeAllowed(Position position, Permission permission)
+    {
+        if (position.AllowsFlagChange(permission)) return;
+        if (position.TenantId is null)
+            throw new InvalidOperationException(
+                $"«{position.NameAz}» ortaq sistem şablonudur — şirkətin öz vəzifə nüsxəsi olmadan dəyişdirilə bilməz.");
+        throw new InvalidOperationException(
+            $"«{position.NameAz}» sistem rolunda yalnız bunlar açılıb-bağlana bilər: " +
+            $"{PermissionCatalog.AdjustableOnSystemRolesNames()}. " +
+            "Başqa icazə lazımdırsa yeni rol yaradın və ya işçiyə fərdi icazə verin.");
+    }
+
+    /// <summary>
+    /// Audit sətrinin «Səbəb» sütunu — hansı rolun hansı icazəsi. Kod (<c>SATICI</c>) və DB açarı
+    /// (<c>can_use_branch_chat</c>) yazılır, ad yox: ad dəyişə bilər, dəyişməz jurnalda isə
+    /// sətir sonradan da eyni şeyi göstərməlidir.
+    /// </summary>
+    internal static string FlagAuditReason(Position position, Permission permission)
+        => $"{position.Code}: {PermissionCatalog.DbKey(permission)}";
 
     private static void RequirePermission(Employee actor, DateTimeOffset now)
     {

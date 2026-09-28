@@ -130,6 +130,10 @@ public class AnnualLeaveStoreScopeTests
         public Task<AnnualLeaveRequest?> FindOverlappingApprovedAsync(
             Guid t, Guid e, DateOnly s, DateOnly en, CancellationToken ct = default) =>
             Task.FromResult<AnnualLeaveRequest?>(null);
+        public Task<AnnualLeaveRequest?> FindOverlappingPendingAsync(
+            Guid t, Guid e, DateOnly s, DateOnly en, CancellationToken ct = default) =>
+            Task.FromResult(System.Linq.Enumerable.FirstOrDefault(All.Values, r =>
+                r.EmployeeId == e && r.Status == AnnualLeaveStatus.PendingApproval && r.StartDate <= en && s <= r.EndDate));
         public Task SaveAsync(AnnualLeaveRequest r, CancellationToken ct = default)
         {
             All[r.Id] = r;

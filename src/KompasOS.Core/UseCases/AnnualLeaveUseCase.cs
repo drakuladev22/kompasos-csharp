@@ -150,6 +150,18 @@ public sealed class AnnualLeaveUseCase
             return new AnnualLeaveResult(AnnualLeaveOutcome.OverlapsApproved, overlap);
         }
 
+        // Eyni tarixlərə HƏLƏ QƏRAR GÖZLƏYƏN sorğu varsa ikincisi yaradılmır (canlı QA, 2026-09-28:
+        // qa.satici 02–03.11-i iki dəfə göndərdi, ikisi də HR növbəsinə düşdü). Kəsişən, amma
+        // fərqli aralıq da rədd olunur — HR iki kəsişən sorğunu ayrı-ayrı təsdiqləsəydi eyni
+        // günlər balansdan İKİ DƏFƏ silinərdi.
+        var pending = await _repo.FindOverlappingPendingAsync(
+            tenantId, employeeId, startDate, endDate, ct).ConfigureAwait(false);
+        if (pending is not null)
+        {
+            await _audit.WriteAsync("annual.submit.overlap_pending", employeeId, scope, ct).ConfigureAwait(false);
+            return new AnnualLeaveResult(AnnualLeaveOutcome.OverlapsPending, pending);
+        }
+
         AnnualLeaveRequest request;
         try
         {
@@ -530,6 +542,9 @@ public enum AnnualLeaveOutcome
     /// (və ya mənfidir). Balansa TOXUNULMUR.
     /// </summary>
     DeductionExceedsRange = 7,
+
+    /// <summary>Bu tarixlərlə kəsişən, hələ qərar gözləyən sorğu artıq var — ikincisi yaradılmadı.</summary>
+    OverlapsPending = 8,
 }
 
 public sealed record AnnualLeaveResult(AnnualLeaveOutcome Outcome, AnnualLeaveRequest? Request);

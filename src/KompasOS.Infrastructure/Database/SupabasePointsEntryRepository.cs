@@ -105,18 +105,13 @@ public sealed class SupabasePointsEntryRepository : TenantScopedRepositoryBase, 
         var monthStartUtc = new DateTimeOffset(monthStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var nextMonthUtc = monthStartUtc.AddMonths(1);
 
-        // Dövrün sonu ÇAĞIRANDAN gəlmir — `periodStart`-dan törəyir, belədə port imzası
-        // sabit qalır və «dövr» anlayışının yeganə mənbəyi `PointsPeriod` olur.
-        var period = KompasOS.Core.Domain.SalesPoints.PointsPeriod.Containing(periodStart);
-        var periodStartUtc = new DateTimeOffset(period.Start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var periodEndUtc = new DateTimeOffset(period.End.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        // `periodStart` artıq balansı SÜZMÜR (kumulyativ — bax CardSummarySql); port imzası
+        // dəyişmir ki, çağıranlar və test saxtaları toxunulmaz qalsın.
+        _ = periodStart;
 
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(CardSummarySql, session.Connection);
         cmd.Parameters.Add("@employee", NpgsqlDbType.Uuid).Value = employeeId;
-        cmd.Parameters.Add("@periodStart", NpgsqlDbType.Date).Value = periodStart;
-        cmd.Parameters.Add("@periodStartUtc", NpgsqlDbType.TimestampTz).Value = periodStartUtc;
-        cmd.Parameters.Add("@periodEndUtc", NpgsqlDbType.TimestampTz).Value = periodEndUtc;
         cmd.Parameters.Add("@monthStart", NpgsqlDbType.TimestampTz).Value = monthStartUtc;
         cmd.Parameters.Add("@nextMonth", NpgsqlDbType.TimestampTz).Value = nextMonthUtc;
         AddTenant(cmd, tenantScope);
@@ -163,7 +158,6 @@ public sealed class SupabasePointsEntryRepository : TenantScopedRepositoryBase, 
         await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(ListForEmployeeSql, session.Connection);
         cmd.Parameters.Add("@employee", NpgsqlDbType.Uuid).Value = employeeId;
-        cmd.Parameters.Add("@periodStart", NpgsqlDbType.Date).Value = periodStart;
         cmd.Parameters.Add("@limit", NpgsqlDbType.Integer).Value = safeLimit;
         AddTenant(cmd, tenantScope);
 
@@ -173,9 +167,14 @@ public sealed class SupabasePointsEntryRepository : TenantScopedRepositoryBase, 
         return rows;
     }
 
+    /// <summary>
+    /// Son sətirlər — dövr süzgəci YOXDUR: balans kumulyativdir (bax <see cref="CardSummarySql"/>),
+    /// detal isə balansı izah etməlidir. Dövrə süzülsəydi aylıq satış xalı
+    /// (<c>period_start</c> = ayın 1-i) 6 aylıq dövrün başlanğıcı ilə üst-üstə düşmədiyi üçün
+    /// heç vaxt görünməzdi.
+    /// </summary>
     internal const string ListForEmployeeSql = SelectColumns + @"
          WHERE l.employee_id = @employee
-           AND l.period_start = @periodStart
            AND (@t::uuid IS NULL OR l.tenant_id = @t)
          ORDER BY l.created_at DESC
          LIMIT @limit";
@@ -184,19 +183,20 @@ public sealed class SupabasePointsEntryRepository : TenantScopedRepositoryBase, 
     /// <c>bigint</c> qaytarır və oxu tərəfi <c>GetInt32</c> ilə tip xətası verərdi.
     ///
     /// <para>
-    /// <b><c>held</c> CTE-si CARİ DÖVRƏ süzülür.</b> Əvvəl süzgəc yox idi, halbuki
-    /// <c>earned</c> <c>period_start = @periodStart</c> ilə süzülürdü. <c>FULFILLED</c>
-    /// terminal statusdur və sətir əbədi qalır, yəni köhnə dövrlərdə xərclənmiş xallar hər
-    /// yeni dövrdə yenidən çıxılırdı: 6 aylıq sıfırlanmadan sonra işçinin balansı
-    /// <c>GREATEST(earned - held, 0)</c> səbəbindən 0-da ilişirdi və mükafat sistemi
-    /// köhnə istifadəçilər üçün ölürdü. Aralıq YARI-AÇIQdır — <c>PointsPeriod</c>-un
-    /// <c>[Start, End)</c> müqaviləsi ilə eyni.
+    /// <b>Balans KUMULYATİVDİR — dövr süzgəci YOXDUR (sahibin qaydası 2026-09-28):</b> «satıcı
+    /// həmin ay hədiyyə götürmək istəməsə xallar olduğu kimi qalacaq, sonrakı ayın satışından
+    /// gələn xal üstünə gələcək». Əvvəl <c>earned</c> 6 aylıq dövrə (<c>period_start</c>),
+    /// <c>held</c> isə həmin dövrün sorğularına süzülürdü — yəni 1 Yanvar / 1 İyul-da
+    /// yığılmış xal görünməz olurdu. Hər iki cəm indi bütün tarixçə üzrədir; xərclənmiş xal
+    /// (<c>FULFILLED</c>) həmişə çıxılır, çünki xal ledger-dən silinmir, sorğu ilə bloklanır.
+    /// Qayda <see cref="SupabaseRewardRedemptionRepository.AvailablePointsSql"/> ilə EYNİDİR —
+    /// kartın göstərdiyi balans sorğunun yoxladığı balansdır.
     /// </para>
     /// </summary>
     internal const string CardSummarySql = @"
         WITH ledger AS (
             SELECT
-                COALESCE(SUM(l.delta_points) FILTER (WHERE l.period_start = @periodStart), 0) AS earned,
+                COALESCE(SUM(l.delta_points), 0) AS earned,
                 COALESCE(SUM(l.delta_points) FILTER (
                     WHERE l.created_at >= @monthStart AND l.created_at < @nextMonth), 0) AS monthly
               FROM kompasos.points_ledger l
@@ -209,8 +209,6 @@ public sealed class SupabasePointsEntryRepository : TenantScopedRepositoryBase, 
               FROM kompasos.reward_redemptions rr
              WHERE rr.employee_id = @employee
                AND rr.status IN ('REQUESTED', 'APPROVED', 'FULFILLED')
-               AND rr.created_at >= @periodStartUtc
-               AND rr.created_at <  @periodEndUtc
                AND (@t::uuid IS NULL OR rr.tenant_id = @t)
         ),
         balance AS (
@@ -365,7 +363,8 @@ public sealed class SupabasePointsEntryRepository : TenantScopedRepositoryBase, 
             decidedAt: r.IsDBNull(9)
                 ? (r.IsDBNull(15) ? null : r.GetFieldValue<DateTimeOffset>(15).ToUniversalTime())
                 : r.GetFieldValue<DateTimeOffset>(9).ToUniversalTime(),
-            decisionReason: r.IsDBNull(14) ? null : r.GetString(14));
+            decisionReason: r.IsDBNull(14) ? null : r.GetString(14),
+            ledgerReason: r.IsDBNull(4) ? null : r.GetString(4));
 
     private static string StatusToDb(PointsEntryStatus s) => s switch
     {

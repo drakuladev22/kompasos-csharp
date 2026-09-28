@@ -547,6 +547,13 @@ public partial class ShellViewModel : ObservableObject
             system.Add(new NavItem("sync-conflicts", "Sinxron Ziddiyyətlər", "SourceMerge"));
         if (Has(Permission.CanManageCampaignPeriods))
             org.Add(new NavItem("campaigns", "Kampaniyalar", "MegaphoneOutline"));
+        // KPI xalları və hədiyyələr — hər element öz marşrutunun flag-i ilə gəlir.
+        if (Has(Permission.CanApproveSalesPoints))
+            money.Add(new NavItem("sales-points-monthly", "Aylıq Satış Xalları", "StarCircleOutline"));
+        if (Has(Permission.CanFulfilRewards))
+            money.Add(new NavItem("reward-requests", "Hədiyyə Sorğuları", "GiftOpenOutline"));
+        if (Has(Permission.CanManageRewards))
+            money.Add(new NavItem("reward-catalog", "Hədiyyə Kataloqu", "GiftOutline"));
         // Y-31 — cərimə yazma səlahiyyəti olan (defolt: yalnız Kamera Operatoru) ekranı görür.
         if (Has(Permission.CanIssueFines))
             money.Add(new NavItem("manual-fine", "Manual Cərimə", "CameraOutline"));

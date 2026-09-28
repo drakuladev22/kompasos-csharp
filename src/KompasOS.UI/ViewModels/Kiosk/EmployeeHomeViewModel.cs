@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.AnnualLeave;
 using KompasOS.Core.Domain.Fines;
+using KompasOS.Core.Domain.Rewards;
 using KompasOS.UI.Services;
 
 namespace KompasOS.UI.ViewModels.Kiosk;
@@ -70,6 +71,26 @@ public partial class EmployeeHomeViewModel : ObservableObject
 
     public bool HasPointsDetail => IsPointsDetailOpen && PointsDetail.Count > 0;
 
+    /// <summary>
+    /// Hədiyyə bölməsi (sahibin təsviri 2026-09-28: «proqram üzərindən hədiyyələri götürmək
+    /// olsun; satıcıya sadəcə gözləyir düşsün, göndərilibsə göndərildi»). Detal kimi kartın
+    /// İÇİNDƏ açılır — ayrıca ekran satıcını kabinetdən çıxarardı.
+    /// </summary>
+    public ObservableCollection<RewardOfferRow> RewardOffers { get; } = new();
+
+    /// <summary>İşçinin öz sorğuları və vəziyyətləri — ən yenisi əvvəl.</summary>
+    public ObservableCollection<RewardRequestRow> RewardRequests { get; } = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRewardOffers), nameof(HasRewardRequests))]
+    private bool _isRewardsOpen;
+
+    /// <summary>Hədiyyə bölməsinin öz mesajı («kataloq boşdur», «xal çatmır»).</summary>
+    [ObservableProperty] private string _rewardsStatus = "";
+
+    public bool HasRewardOffers => IsRewardsOpen && RewardOffers.Count > 0;
+    public bool HasRewardRequests => IsRewardsOpen && RewardRequests.Count > 0;
+
     // ============ 3) Cərimələr ============
     [ObservableProperty] private int _finesCount;
     [ObservableProperty] private string _finesTotalText = "0 ₼";
@@ -90,6 +111,13 @@ public partial class EmployeeHomeViewModel : ObservableObject
     [ObservableProperty] private int _annualLeaveDaysUsed;
     [ObservableProperty] private int _annualLeaveDaysAvailable;
     [ObservableProperty] private string _annualLeaveStatus = "";
+
+    /// <summary>
+    /// HR təsdiqini gözləyən sorğu («Gözləyən sorğu: 02.11 – 03.11»). Canlı QA (2026-09-28):
+    /// sorğu göndərildikdən sonra kartda heç nə dəyişmirdi — işçi sorğunun getdiyini bilmir və
+    /// təkrar göndərirdi (dublikat qoruyucusu məhz bunu tutdu). Boş = gözləyən sorğu yoxdur.
+    /// </summary>
+    [ObservableProperty] private string _annualLeavePendingText = "";
 
     // ============ 5) Filial köçürmə sorğusu ============
     [ObservableProperty] private string? _transferRequestStatus;
@@ -225,6 +253,12 @@ public partial class EmployeeHomeViewModel : ObservableObject
     public Func<string, string, IReadOnlyList<(Guid Id, string Name)>, Guid?> ChoicePrompt { get; set; } =
         (title, message, options) => Views.Shared.ChoiceInputWindow.Prompt(
             title, message, options.Select(o => ((Guid?)o.Id, o.Name)).ToList());
+
+    /// <summary>Bəli/Xeyr təsdiqi (hədiyyə sorğusu xal bloklayır). Testdə əvəz olunur.</summary>
+    public Func<string, string, bool> ConfirmPrompt { get; set; } =
+        (title, message) => Views.Shared.KompasDialog.Show(message, title,
+            System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question,
+            System.Windows.MessageBoxResult.No) == System.Windows.MessageBoxResult.Yes;
 
     /// <summary>Tarix aralığı soruşan dialoq. Testdə əvəz olunur.</summary>
     public Func<(DateOnly Start, DateOnly End)?> DateRangePrompt { get; set; } =
@@ -374,6 +408,70 @@ public partial class EmployeeHomeViewModel : ObservableObject
         // Boş siyahı SÜKUTLA qalmır: «detal açdım, heç nə yoxdur» halı izah edilir.
         return rows.Count == 0 ? "Bu dövrdə xal hərəkəti yoxdur." : null;
     });
+
+    /// <summary>Hədiyyə bölməsini açır/bağlayır. Açılanda balans, kataloq və sorğular SERVERDƏN oxunur.</summary>
+    [RelayCommand]
+    private Task ToggleRewards() => RunActionAsync(async (actions, ctx, _) =>
+    {
+        // Xal kartı olmayan rolda hədiyyə bölməsi də yoxdur — «görmək = səlahiyyət».
+        if (!ctx.EarnsSalesPoints) return null;
+
+        if (IsRewardsOpen)
+        {
+            IsRewardsOpen = false;
+            RewardOffers.Clear();
+            RewardRequests.Clear();
+            RewardsStatus = "";
+            return null;
+        }
+
+        await LoadRewardsAsync(actions, ctx);
+        IsRewardsOpen = true;
+        return null;
+    }, requiresStore: false);
+
+    /// <summary>
+    /// Hədiyyə istəyir. Sətir KOMANDA PARAMETRİ ilə gəlir, seçimdən yox — siyahı yenilənəndə
+    /// seçim başqa sətrə sürüşə bilər və ikinci klik başqa hədiyyəni istəyərdi.
+    /// </summary>
+    [RelayCommand]
+    private Task RequestReward(RewardOfferRow? offer) => RunActionAsync(async (actions, ctx, _) =>
+    {
+        if (offer is null || !ctx.EarnsSalesPoints) return null;
+        if (!ConfirmPrompt("Hədiyyə sorğusu",
+                $"«{offer.Name}» üçün {offer.CostPoints} xal bloklansın?\n\n" +
+                "Sorğu hədiyyə ilə məşğul olan şəxsə göndəriləcək. Rədd edilsə xal geri qayıdır."))
+            return null;
+
+        var message = await actions.RequestRewardAsync(ctx.Scope, ctx.EmployeeId, offer.Id);
+        await LoadRewardsAsync(actions, ctx);
+        IsRewardsOpen = true;
+        return message;
+    }, requiresStore: false);
+
+    private async Task LoadRewardsAsync(
+        KompasOS.UI.Services.Kiosk.IEmployeeSelfServiceActions actions, KompasOS.UI.Services.Kiosk.KioskHomeContext ctx)
+    {
+        var view = await actions.GetMyRewardsAsync(ctx.Scope, ctx.EmployeeId);
+        ApplyRewards(view);
+    }
+
+    /// <summary>Saf proyeksiya — testlər WPF-siz çağırır.</summary>
+    internal void ApplyRewards(KompasOS.Core.UseCases.MyRewardsView view)
+    {
+        RewardOffers.Clear();
+        foreach (var r in view.Offer) RewardOffers.Add(RewardOfferRow.From(r, view.AvailablePoints));
+        RewardRequests.Clear();
+        foreach (var r in view.Requests) RewardRequests.Add(RewardRequestRow.From(r));
+
+        RewardsStatus = view.Offer.Count == 0
+            ? "Hələ hədiyyə əlavə edilməyib."
+            : view.Offer.All(o => o.CostPoints > view.AvailablePoints)
+                ? $"İstifadə edilə bilən xalınız: {view.AvailablePoints}. Ən ucuz hədiyyə üçün hələ çatmır — xallar sonrakı aylarda üstünə gəlir."
+                : $"İstifadə edilə bilən xalınız: {view.AvailablePoints}.";
+        OnPropertyChanged(nameof(HasRewardOffers));
+        OnPropertyChanged(nameof(HasRewardRequests));
+    }
 
     [RelayCommand]
     private void ChangePhoto() =>
@@ -561,13 +659,21 @@ public partial class EmployeeHomeViewModel : ObservableObject
             return;
         }
 
-        // Gün sayı kartda tam ədəd kimi göstərilir; yarım günlər aşağı yuvarlaqlaşdırılmır,
-        // ən yaxın tama yuvarlaqlaşdırılır (0.5 gün «0 gün» kimi görünməsin).
-        AnnualLeaveDaysTotal = (int)Math.Round(balance.TotalDays, MidpointRounding.AwayFromZero);
-        AnnualLeaveDaysUsed = (int)Math.Round(balance.UsedDays, MidpointRounding.AwayFromZero);
-        AnnualLeaveDaysAvailable = (int)Math.Round(balance.RemainingDays, MidpointRounding.AwayFromZero);
+        // Tam günlər HR təsdiq ekranı ilə EYNİ qaydadan gəlir (bax AnnualLeaveBalance.AvailableWholeDays).
+        // Əvvəl burada ən yaxın tama yuvarlaqlaşdırılırdı: canlı QA-da (2026-09-28) qalıq 2.58 idi,
+        // kart «3 gün» göstərirdi, HR ekranı isə «2.58» — işçi 3 gün istəsəydi təsdiq «balans
+        // çatmır» ilə düşərdi. Göstərilən rəqəm həqiqətən götürülə bilən gün olmalıdır.
+        AnnualLeaveDaysTotal = balance.TotalWholeDays;
+        AnnualLeaveDaysUsed = balance.UsedWholeDays;
+        AnnualLeaveDaysAvailable = balance.AvailableWholeDays;
         AnnualLeaveStatus = "";
     }
+
+    /// <summary>Gözləyən illik məzuniyyət sorğusu (və ya <c>null</c>) — kartın «gözləyir» sətri.</summary>
+    public void ApplyAnnualLeavePending(AnnualLeaveRequest? pending)
+        => AnnualLeavePendingText = pending is null
+            ? ""
+            : $"Gözləyən sorğu: {pending.StartDate:dd.MM.yyyy} – {pending.EndDate:dd.MM.yyyy} (HR təsdiqini gözləyir)";
 
     /// <summary>Cərimə sətrinin insan oxuyan təsviri: «Gecikmə — 04 Avqust (ləğv edilib)».</summary>
     private static string DescribeFine(Fine f)
@@ -666,3 +772,31 @@ public sealed record Announcement(string Title, string Message, string ScopeText
 /// «03 Yanvar») — İL QƏSDƏN YOXDUR: doğum ili həssas sahədir və bu ekranda yaş göstərilmir.
 /// </summary>
 public sealed record UpcomingDay(string Name, string DateLabel, string WhenLabel);
+
+/// <summary>Seçilə bilən hədiyyə — «İstə» düyməsi yalnız xal çatanda aktivdir.</summary>
+public sealed record RewardOfferRow(Guid Id, string Name, int CostPoints, string StockLabel, bool CanAfford)
+{
+    public string CostLabel => $"{CostPoints} xal";
+
+    public static RewardOfferRow From(KompasOS.Core.Domain.Rewards.Reward r, int availablePoints) => new(
+        r.Id, r.Name, r.CostPoints,
+        r.Stock is { } s ? $"{s} ədəd qalıb" : "",
+        r.CostPoints <= availablePoints);
+}
+
+/// <summary>
+/// İşçinin öz sorğusu. Vəziyyət mətni domendən gəlir
+/// (<see cref="KompasOS.Core.Domain.Rewards.RedemptionStatusExtensions.ToAzLabel"/>) — icraçının
+/// ekranı ilə eyni sözlər.
+/// </summary>
+public sealed record RewardRequestRow(string Name, string PointsLabel, string DateLabel, string StatusLabel, string? Note)
+{
+    public bool HasNote => !string.IsNullOrWhiteSpace(Note);
+
+    public static RewardRequestRow From(KompasOS.Core.Domain.Rewards.RewardRedemption r) => new(
+        r.RewardName,
+        $"{r.PointsSpent} xal",
+        r.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture),
+        r.Status.ToAzLabel(),
+        r.Status == KompasOS.Core.Domain.Rewards.RedemptionStatus.Rejected ? $"Səbəb: {r.DecisionNote}" : null);
+}

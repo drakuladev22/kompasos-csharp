@@ -23,9 +23,9 @@ namespace KompasOS.UI.ViewModels.Positions;
 /// öz-özünə iki-qat yoxlayır: flag + rol pilləsi).
 /// <para>
 /// <b>Flag toggle qapıları:</b> sistem rolları <see cref="RoleSummary.IsEditable"/>=<c>false</c>
-/// ilə oxu-yönlü göstərilir — hardlock qorumalarını yan keçmək mümkün deyil (DiscordSTYLE toggle
-/// UI-si custom rollar üçün v-2 iterasiyasında bu ekrana əlavə olunacaq; hazırda flag redaktoru
-/// növbəti mərhələdədir və düymə informativ mesaj göstərir).
+/// ilə işarələnir — deaktiv edilmir, matrisində isə yalnız iki söhbət flag-i dəyişdirilə bilər
+/// (<see cref="Position.AllowsFlagChange"/>; flag matrisi pəncərəsi və use-case eyni qaydanı oxuyur).
+/// Hardlock və anti-fraud qorumaları hər iki halda qalır.
 /// </para>
 /// </summary>
 public partial class PositionManagementViewModel : ObservableObject

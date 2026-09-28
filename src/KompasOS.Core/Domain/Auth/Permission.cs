@@ -109,5 +109,21 @@ public enum Permission
     /// öz baxışı da izlənilir. Nəzarətsiz arxiv nəzarətdən kənar qalan yeganə yer olardı.
     /// </para>
     /// </summary>
-    CanViewChatArchive = 66
+    CanViewChatArchive = 66,
+
+    // ─── KPI XALLARI VƏ HƏDİYYƏLƏR (sahibin qərarı 2026-09-28) ───
+    //
+    // «Root təyin edə bilsin kim satışları və balları təsdiq edəcək, kim hədiyyə əlavə edəcək.»
+    // Üçü də sistem rollarında belə flag matrisindən açılıb-bağlanır
+    // (PermissionCatalog.IsAdjustableOnSystemRoles). Hər biri QƏRAR verir, ona görə hər birinin
+    // domendə öz-özünə qadağası var: öz xalını təsdiqləmək, öz hədiyyəsini göndərmək olmaz.
+
+    /// <summary>Aylıq satış xallarını təsdiqlə — 1C satışından hesablanan xal yalnız təsdiqdən sonra yazılır.</summary>
+    CanApproveSalesPoints = 67,
+
+    /// <summary>Hədiyyə kataloqunu idarə et — əlavə et, qiymət/stok dəyiş, passivləşdir.</summary>
+    CanManageRewards = 68,
+
+    /// <summary>Hədiyyə sorğularını icra et — təsdiq / göndərildi / rədd. Yeni sorğu bildirişi bunlara gedir.</summary>
+    CanFulfilRewards = 69
 }

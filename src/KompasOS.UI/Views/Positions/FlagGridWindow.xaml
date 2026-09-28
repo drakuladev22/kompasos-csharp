@@ -116,6 +116,8 @@
                                                               IsChecked="{Binding IsGranted}"
                                                               IsEnabled="{Binding IsEditable}"
                                                               ToolTip="{Binding DisabledReason}"
+                                                              AutomationProperties.Name="{Binding DisplayName}"
+                                                              AutomationProperties.HelpText="{Binding DisabledReason}"
                                                               Margin="0,0,14,0"
                                                               VerticalAlignment="Center" />
 

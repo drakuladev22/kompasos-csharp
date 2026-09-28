@@ -141,6 +141,29 @@ public class AnnualLeaveApprovalsViewModelTests
         Assert.Empty(vm.Pending);   // siyahı qərardan sonra yenilənir
     }
 
+    /// <summary>
+    /// Canlı QA (2026-09-28): qərardan sonra siyahı birinci sətri avtomatik seçirdi, «Təsdiqlə»
+    /// aktiv qalırdı və ikinci klik BAŞQA işçinin sorğusunu təsdiqlədi. İndi qərardan sonra seçim
+    /// boşdur — ikinci klik heç kimi təsdiqləmir, səbəb deyilir.
+    /// </summary>
+    [Fact]
+    public async Task A_second_click_after_a_decision_does_not_approve_the_next_person()
+    {
+        var (vm, repo) = Build();
+        var other = new AnnualLeaveRequest(Guid.NewGuid(), Tenant, Guid.NewGuid(), Start, End, T0);
+        repo.AddPending(other);
+        await vm.LoadAsync();
+        vm.Selected = vm.Pending.First(r => r.Request.EmployeeId == Emp);
+
+        await vm.ApproveCommand.ExecuteAsync(null);
+        await vm.ApproveCommand.ExecuteAsync(null);
+
+        Assert.Null(vm.Selected);
+        Assert.Equal(AnnualLeaveStatus.PendingApproval, other.Status);
+        Assert.Equal(8m, repo.Consumed);
+        Assert.Equal("Əvvəlcə sorğu seçin.", vm.StatusMessage);
+    }
+
     [Fact]
     public async Task Hr_may_deduct_fewer_days()
     {
@@ -250,6 +273,10 @@ public class AnnualLeaveApprovalsViewModelTests
         public Task<AnnualLeaveRequest?> FindOverlappingApprovedAsync(
             Guid t, Guid e, DateOnly s, DateOnly en, CancellationToken ct = default)
             => Task.FromResult<AnnualLeaveRequest?>(null);
+        public Task<AnnualLeaveRequest?> FindOverlappingPendingAsync(
+            Guid t, Guid e, DateOnly s, DateOnly en, CancellationToken ct = default)
+            => Task.FromResult(_all.Values.FirstOrDefault(r =>
+                r.EmployeeId == e && r.Status == AnnualLeaveStatus.PendingApproval && r.StartDate <= en && s <= r.EndDate));
         public Task SaveAsync(AnnualLeaveRequest r, CancellationToken ct = default)
         { _all[r.Id] = r; return Task.CompletedTask; }
         /// <summary>

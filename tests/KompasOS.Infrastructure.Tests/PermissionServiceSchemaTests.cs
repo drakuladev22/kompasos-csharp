@@ -230,7 +230,8 @@ public class PermissionServiceSchemaTests
     [Fact]
     public void Catalog_DbKeys_Match_permission_flags_code_Convention()
     {
-        Assert.Equal(66, PermissionCatalog.All.Count);
+        // 69 — üç KPI/hədiyyə flag-i (2026-09-28).
+        Assert.Equal(69, PermissionCatalog.All.Count);
         Assert.All(PermissionCatalog.All, d =>
         {
             Assert.StartsWith("can_", d.DbKey);

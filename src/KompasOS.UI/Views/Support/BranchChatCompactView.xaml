@@ -82,6 +82,10 @@
                             <DataTrigger Binding="{Binding IsMine}" Value="True">
                                 <Setter Property="HorizontalAlignment" Value="Right" />
                             </DataTrigger>
+                            <!-- Göndərilən, hələ qəbul olunmamış mesaj — solğun. -->
+                            <DataTrigger Binding="{Binding IsPending}" Value="True">
+                                <Setter Property="Opacity" Value="0.6" />
+                            </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
@@ -111,6 +115,7 @@
 
             <ComboBox Grid.Row="0" Margin="0,0,0,8"
                       materialDesign:HintAssist.Hint="Hansı filial adından"
+                      AutomationProperties.Name="Hansı filial adından"
                       Style="{StaticResource MaterialDesignOutlinedComboBox}"
                       DisplayMemberPath="Display"
                       ItemsSource="{Binding SourceStores}"
@@ -145,12 +150,14 @@
                                Foreground="{DynamicResource Text.Primary}" />
                     <ComboBox Margin="0,0,0,6"
                               materialDesign:HintAssist.Hint="Hansı filialla"
+                              AutomationProperties.Name="Hansı filialla"
                               Style="{StaticResource MaterialDesignOutlinedComboBox}"
                               DisplayMemberPath="Display"
                               ItemsSource="{Binding TargetStores}"
                               SelectedItem="{Binding SelectedTargetStore}" />
                     <TextBox Margin="0,0,0,6"
                              materialDesign:HintAssist.Hint="Mövzu"
+                             AutomationProperties.Name="Mövzu"
                              Style="{StaticResource MaterialDesignOutlinedTextBox}"
                              Text="{Binding NewSubject, UpdateSourceTrigger=PropertyChanged}" />
                     <Grid>
@@ -163,6 +170,7 @@
                                  AcceptsReturn="True" TextWrapping="Wrap"
                                  VerticalScrollBarVisibility="Auto"
                                  materialDesign:HintAssist.Hint="İlk mesaj…"
+                                 AutomationProperties.Name="İlk mesaj"
                                  Style="{StaticResource MaterialDesignOutlinedTextBox}"
                                  Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}">
                             <TextBox.InputBindings>
@@ -198,12 +206,8 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Button Grid.Column="0" Margin="0,0,8,0"
-                        Style="{StaticResource Button.Icon.Square}"
-                        ToolTip="Söhbətlərə qayıt"
-                        Command="{Binding BackToListCommand}">
-                    <materialDesign:PackIcon Kind="ArrowLeft" />
-                </Button>
+                <!-- Geri ox YOXDUR — panel başlığındakı tək ox söhbətdən siyahıya qayıdır
+                     (ChatLauncherViewModel.ShowsBack). İki yanaşı ox çaşdırırdı (canlı QA 2026-09-28). -->
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SelectedConversation.OtherStoreName}" FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis"
@@ -235,6 +239,7 @@
                          AcceptsReturn="True" TextWrapping="Wrap"
                          VerticalScrollBarVisibility="Auto"
                          materialDesign:HintAssist.Hint="Mesaj yazın…"
+                         AutomationProperties.Name="Mesaj"
                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
                          Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}">
                     <TextBox.InputBindings>

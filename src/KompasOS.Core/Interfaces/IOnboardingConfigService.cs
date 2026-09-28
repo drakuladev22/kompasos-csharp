@@ -45,6 +45,23 @@ public interface IOnboardingConfigService
     /// yalnız <c>TenantId</c> təyin etmək üçün DSN-i yenidən yazmaq lazım deyil.
     /// </summary>
     Task<OnboardingApplyResult> ApplyAsync(OnboardingRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// QURAŞDIRMA PAKETİ yaradır — bu kompüterin bağlantısı, şirkəti, pepper-i və sirr açarı,
+    /// <paramref name="code"/> ilə şifrəli. Yeni kompüter onu <see cref="ApplyInstallBundleAsync"/>
+    /// ilə qəbul edir və birinci ilə EYNİ açarlarla işləyir (bax Infrastructure <c>InstallBundle</c>).
+    /// Səlahiyyət (Root/CEO) çağıranın işidir — port yalnız faktı bilir.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Bu kompüterin config-i natamamdır (DSN/şirkət/pepper yoxdur).</exception>
+    Task<byte[]> CreateInstallBundleAsync(string code, CancellationToken ct = default) =>
+        throw new NotSupportedException($"{GetType().Name} quraşdırma paketi yarada bilmir.");
+
+    /// <summary>
+    /// Paketi açıb bu kompüterə yazır: DSN, şirkət, pepper, sirr açarı. Səhv kod və ya zədəli
+    /// fayl İSTİSNA deyil, <c>Saved=false</c> + aydın səbəbdir (istifadəçi xətasıdır, nasazlıq yox).
+    /// </summary>
+    Task<OnboardingApplyResult> ApplyInstallBundleAsync(byte[] bundle, string code, CancellationToken ct = default) =>
+        throw new NotSupportedException($"{GetType().Name} quraşdırma paketini qəbul edə bilmir.");
 }
 
 /// <summary>Yazılacaq dəyərlər. Boş buraxılan sahə «dəyişmə» deməkdir.</summary>
@@ -57,12 +74,35 @@ public interface IOnboardingConfigService
 /// <param name="SupabaseUrl">REST client üçün (hazırda istifadə olunmur).</param>
 /// <param name="SupabaseAnonKey">REST client üçün (hazırda istifadə olunmur).</param>
 /// <param name="DeviceUuid">Verilməsə mövcud saxlanılır, yoxdursa yenisi törədilir.</param>
+/// <param name="RestoredPepper">
+/// Başqa yerdən gələn pepper — nüsxədən bərpa olunmuş baza və ya quraşdırma paketi. Həmin bazanın
+/// hash-ları bu pepper ilə yaradılıb. Verilsə mövcud pepper-in YERİNƏ yazılır (adi onboarding-də
+/// pepper heç vaxt dəyişmir).
+/// </param>
+/// <param name="SecretKey">
+/// Başqa yerdən gələn sirr açarı (bazadakı şifrəli sirləri açan açar). Verilsə bu kompüterə
+/// quraşdırılır; fərqli köhnə açar silinmir, yalnız deşifrə üçün saxlanılır.
+/// </param>
+/// <param name="ForceNewPepper">
+/// Şirkətin artıq parol/PIN-li hesabları varsa və bu kompüterdə pepper yoxdursa, yeni pepper
+/// YARADILMIR — o, bütün girişləri sükutla sındırardı. Bu bayraq YALNIZ fövqəladə haldır (pepper
+/// həmişəlik itib, hamının parolu sıfırlanacaq) və operator tərəfindən açıq verilir.
+/// </param>
 public sealed record OnboardingRequest(
     string? PostgresDsn = null,
     Guid? TenantId = null,
     string? SupabaseUrl = null,
     string? SupabaseAnonKey = null,
-    string? DeviceUuid = null);
+    string? DeviceUuid = null,
+    RestoredPepper? RestoredPepper = null,
+    byte[]? SecretKey = null,
+    bool ForceNewPepper = false)
+{
+    // Record-un avtomatik mətni DSN-i (parol daxil) jurnala çıxarardı.
+    public override string ToString() =>
+        $"OnboardingRequest(dsn={(string.IsNullOrWhiteSpace(PostgresDsn) ? "yox" : "var")}, tenant={TenantId?.ToString() ?? "yox"}, " +
+        $"pepper={(RestoredPepper is null ? "yox" : "var")}, secretKey={(SecretKey is null ? "yox" : "var")}, force={ForceNewPepper})";
+}
 
 /// <summary>
 /// <see cref="IOnboardingConfigService.ProbeAsync"/> nəticəsi.

@@ -311,6 +311,20 @@ public partial class App : Application
             return;
         }
 
+        // `--restore-backup <fayl>` — ehtiyat nüsxəni BOŞ bazaya bərpa edir (Bərpa ekranındakı
+        // «Nüsxədən bərpa» ilə eyni mühərrik). Sirlər arqumentdə YOX, mühit dəyişənindədir —
+        // arqumentlər prosess siyahısında hamıya görünür:
+        //   KOMPASOS_RESTORE_PASSWORD    — bərpa şifrəsi (məcburi)
+        //   KOMPASOS_RESTORE_TARGET_DSN  — boş hədəf bazanın DSN-i (məcburi)
+        //   KOMPASOS_RESTORE_SWITCH=1    — uğurdan sonra bu kompüterin config-ini hədəfə keçir
+        // Nəticə `%PROGRAMDATA%\KompasOS\restore-backup.log`-dadır.
+        if (Array.IndexOf(e.Args, "--restore-backup") >= 0)
+        {
+            RunRestoreBackupMode(configPath, e.Args).GetAwaiter().GetResult();
+            Shutdown(0);
+            return;
+        }
+
         // Diaq: `--dump-employees` employees cədvəlindəki cari sətirləri log-a yazır.
         // Sirlər buraya düşmür — pin_hash `<redacted>` kimi göstərilir, yalnız metadata.
         if (Array.IndexOf(e.Args, "--dump-employees") >= 0)
@@ -534,7 +548,15 @@ public partial class App : Application
                         // Pepper keşi config yazıldıqdan SONRA yenilənməlidir — onsuz
                         // sihirbazın yaratdığı ilk hesab HEÇ VAXT login ola bilmir
                         // (bax `Argon2PinHasher.ReloadAsync` şərhi).
-                        pinHasher: sp.GetRequiredService<Core.Interfaces.IPinHasher>()));
+                        pinHasher: sp.GetRequiredService<Core.Interfaces.IPinHasher>(),
+                        // Quraşdırma paketi və yeni-pepper qapısı (2026-09-28) — bax OnboardingConfigService.
+                        cipher: sp.GetRequiredService<KompasOS.Infrastructure.Security.SecretCipher>(),
+                        existingCredentials: KompasOS.Infrastructure.Security.OnboardingConfigService.HasExistingCredentialsAsync));
+
+                // Nüsxədən bərpa — Bərpa ekranı (login-siz) və `--restore-backup` CLI eyni mühərriki
+                // işlədir. Mühərrik yalnız hədəf bazaya yazır; config-ə keçid onboarding-dən keçir.
+                services.AddSingleton<Core.Interfaces.IBackupRestore>(sp =>
+                    new KompasOS.Infrastructure.Backup.TenantRestoreService(sp.GetRequiredService<ILoggerFactory>()));
 
                 // Xarici sistemlər — CSHARP-1 baseline stub-ları. Real impl-lər sonrakı fazalarda əvəz olunur.
                 services.AddSingleton<ISupabaseService, SupabaseService>();
@@ -994,9 +1016,23 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.Interfaces.IStaffingPatternRepository, KompasOS.Infrastructure.Database.SupabaseStaffingPatternRepository>();
                 // SWAP: ştat tarixçəsi yalnız DB-dən mənalıdır — RAM impl həmişə boş qaytarırdı.
                 services.AddSingleton<KompasOS.Core.Interfaces.IStaffingHistoryProvider, KompasOS.Infrastructure.Database.SupabaseStaffingHistoryProvider>();
-                // SWAP: backup kataloqu/əməliyyatları — real nüsxə metadatası DB-də saxlanılır.
+                // EHTİYAT NÜSXƏ (2026-09-27): köhnə «əməliyyatlar» faylsız `pending://` sətri yazırdı.
+                // İndi TenantBackupService həqiqi şifrəli fayl yazır, yoxlayır və sonra qeyd edir;
+                // eyni nüsxə hər iki port (əməliyyat + quraşdırma) və gecə işçisi üçündür.
                 services.AddSingleton<KompasOS.Core.Interfaces.IBackupCatalog, KompasOS.Infrastructure.Database.SupabaseBackupCatalog>();
-                services.AddSingleton<KompasOS.Core.Interfaces.IBackupOperations, KompasOS.Infrastructure.Database.SupabaseBackupOperations>();
+                // Açıq fabrik: sirr açarı nüsxəyə düşsün deyə SecretCipher ötürülür (2026-09-28).
+                services.AddSingleton(sp => new KompasOS.Infrastructure.Backup.TenantBackupService(
+                    sp.GetRequiredService<IConfigManager>(),
+                    sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
+                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KompasOS.Infrastructure.Backup.TenantBackupService>>(),
+                    sp.GetService<KompasOS.Core.Domain.Policies.ISystemLimits>(),
+                    sp.GetRequiredService<KompasOS.Infrastructure.Security.SecretCipher>()));
+                services.AddSingleton<KompasOS.Core.Interfaces.IBackupOperations>(
+                    sp => sp.GetRequiredService<KompasOS.Infrastructure.Backup.TenantBackupService>());
+                services.AddSingleton<KompasOS.Core.Interfaces.IBackupSetup>(
+                    sp => sp.GetRequiredService<KompasOS.Infrastructure.Backup.TenantBackupService>());
+                // Gecə nüsxəsi — qovluğa çıxışı olan ilk açıq kompüter götürür (bax sinif şərhi).
+                services.AddHostedService<KompasOS.Infrastructure.Backup.BackupSchedulerWorker>();
                 // Toplu maaş dəyişikliyi portu — REAL Postgres adapteri
                 // (`kompasos.employee_compensation`, `015-employee-compensation.sql`).
                 //
@@ -1169,6 +1205,18 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Core.UseCases.IBenchmarkMetricProvider, KompasOS.Infrastructure.Database.SupabaseBenchmarkMetricProvider>();
                 services.AddSingleton<KompasOS.Core.UseCases.CatalogManagementUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.CampaignPeriodsUseCase>();
+                // KPI xalları və hədiyyələr (sahibin qərarı 2026-09-28): aylıq 1C satışı → təsdiq →
+                // xal; xal → hədiyyə sorğusu → icraçı. Kim təsdiqləyir/icra edir — flag-lərlə, dərəcə
+                // SALES_POINTS_CURRENCY_PER_POINT Root parametri ilə.
+                services.AddSingleton<KompasOS.Core.Interfaces.IRewardCatalogRepository,
+                    KompasOS.Infrastructure.Database.SupabaseRewardCatalogRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IRewardRedemptionRepository,
+                    KompasOS.Infrastructure.Database.SupabaseRewardRedemptionRepository>();
+                services.AddSingleton<KompasOS.Core.Interfaces.IMonthlySalesPointsSource,
+                    KompasOS.Infrastructure.Database.SupabaseMonthlySalesPointsSource>();
+                services.AddSingleton<KompasOS.Core.UseCases.RewardCatalogUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.RewardRedemptionUseCase>();
+                services.AddSingleton<KompasOS.Core.UseCases.MonthlySalesPointsUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.PosThresholdUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.SalesReviewQueueUseCase>();
                 services.AddSingleton<KompasOS.Core.UseCases.SyncConflictsUseCase>();
@@ -1266,6 +1314,9 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.Infrastructure.Notifications.DomainEventNotifications>();
                 AddNotificationHandler<KompasOS.Core.Domain.Announcements.AnnouncementBroadcastEvent>(services);
                 AddNotificationHandler<KompasOS.Core.Domain.Tasks.TaskAssignedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Rewards.RewardRequestedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.Rewards.RewardRedemptionDecidedEvent>(services);
+                AddNotificationHandler<KompasOS.Core.Domain.SalesPoints.MonthlySalesPointsAwardedEvent>(services);
                 AddNotificationHandler<KompasOS.Core.Domain.Tasks.TaskEvidenceSubmittedEvent>(services);
                 AddNotificationHandler<KompasOS.Core.Domain.Tasks.TaskEvidenceReviewedEvent>(services);
                 AddNotificationHandler<KompasOS.Core.Domain.Tasks.TaskDeadlineEscalatedEvent>(services);
@@ -1430,6 +1481,9 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.ViewModels.SyncConflicts.SyncConflictsViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Fines.FineManagementViewModel>();
                 services.AddSingleton<KompasOS.UI.ViewModels.Campaigns.CampaignPeriodsViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Rewards.RewardCatalogViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Rewards.RewardRequestsViewModel>();
+                services.AddTransient<KompasOS.UI.ViewModels.Rewards.MonthlySalesPointsViewModel>();
                 // Y-62 — export manual düzəlişləri (ExportPreflightUseCase-in UI qarşılığı).
                 services.AddSingleton<KompasOS.UI.ViewModels.Exports.ExportCorrectionsViewModel>();
                 // Y-28: HR illik məzuniyyət təsdiq ekranı — `AnnualLeaveUseCase` tam yazılmışdı,
@@ -1469,6 +1523,9 @@ public partial class App : Application
                 services.AddSingleton<KompasOS.UI.Views.SyncConflicts.SyncConflictsView>();
                 services.AddSingleton<KompasOS.UI.Views.Fines.FineManagementView>();
                 services.AddSingleton<KompasOS.UI.Views.Campaigns.CampaignPeriodsView>();
+                services.AddTransient<KompasOS.UI.Views.Rewards.RewardCatalogView>();
+                services.AddTransient<KompasOS.UI.Views.Rewards.RewardRequestsView>();
+                services.AddTransient<KompasOS.UI.Views.Rewards.MonthlySalesPointsView>();
                 services.AddSingleton<KompasOS.UI.Views.Exports.ExportCorrectionsView>();
                 services.AddSingleton<KompasOS.UI.Views.Leaves.AnnualLeaveApprovalsView>();
                 services.AddSingleton<KompasOS.UI.Views.Leaves.HolidayCalendarView>();
@@ -2500,7 +2557,24 @@ public partial class App : Application
                 dataSource: null,
                 log: null,
                 migrations: new Infrastructure.Database.SqlMigrationRunner(
-                    mgr, NullLogger<Infrastructure.Database.SqlMigrationRunner>.Instance));
+                    mgr, NullLogger<Infrastructure.Database.SqlMigrationRunner>.Instance),
+                cipher: Infrastructure.Security.SecretCipher.Default(),
+                existingCredentials: Infrastructure.Security.OnboardingConfigService.HasExistingCredentialsAsync);
+
+            // QURAŞDIRMA PAKETİ (2026-09-28): `KOMPASOS_ONBOARD_BUNDLE=<fayl>` + `_BUNDLE_CODE` —
+            // DSN, şirkət, pepper və sirr açarı paketdən gəlir, yəni ikinci kompüter birinci ilə eynidir.
+            var bundlePath = Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_BUNDLE");
+            if (!string.IsNullOrWhiteSpace(bundlePath))
+            {
+                lines.Add($"PAKET: {Path.GetFileName(bundlePath)}");
+                var fromBundle = svc.ApplyInstallBundleAsync(
+                    File.ReadAllBytes(bundlePath),
+                    Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_BUNDLE_CODE") ?? string.Empty)
+                    .GetAwaiter().GetResult();
+                lines.Add(fromBundle.Saved ? $"NƏTİCƏ: {fromBundle.MessageAz}" : $"XETA: {fromBundle.MessageAz}");
+                foreach (var d in fromBundle.Details) lines.Add($"  {d}");
+                return;
+            }
 
             if (!string.IsNullOrWhiteSpace(pgDsn))
             {
@@ -2517,7 +2591,9 @@ public partial class App : Application
                 TenantId: tenantId,
                 SupabaseUrl: supaUrl,
                 SupabaseAnonKey: supaAnon,
-                DeviceUuid: deviceUuid)).GetAwaiter().GetResult();
+                DeviceUuid: deviceUuid,
+                // Fövqəladə hal: pepper həmişəlik itib, hamının parolu sıfırlanacaq — operator açıq deyir.
+                ForceNewPepper: Environment.GetEnvironmentVariable("KOMPASOS_ONBOARD_NEW_PEPPER") == "1")).GetAwaiter().GetResult();
 
             lines.Add(result.Saved ? $"NƏTİCƏ: {result.MessageAz}" : $"XETA: {result.MessageAz}");
             foreach (var d in result.Details) lines.Add($"  {d}");
@@ -2618,6 +2694,88 @@ public partial class App : Application
             try { File.WriteAllLines(logPath, diag); }
             catch (Exception ioEx) { System.Diagnostics.Trace.WriteLine($"[apply-migrations] {ioEx}"); }
         }
+    }
+
+    /// <summary>
+    /// `--restore-backup` — bax <c>OnStartup</c>-dakı şərh. DSN və şifrə jurnala yazılmır.
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunRestoreBackupMode(string configPath, string[] args)
+    {
+        var dir = Path.GetDirectoryName(configPath) ?? ".";
+        var logPath = Path.Combine(dir, "restore-backup.log");
+        var diag = new System.Collections.Generic.List<string> { $"[restore-backup {DateTime.UtcNow:o}] başladı" };
+
+        try
+        {
+            var idx = Array.IndexOf(args, "--restore-backup");
+            var file = idx + 1 < args.Length ? args[idx + 1] : null;
+            var password = Environment.GetEnvironmentVariable("KOMPASOS_RESTORE_PASSWORD");
+            var dsn = Environment.GetEnvironmentVariable("KOMPASOS_RESTORE_TARGET_DSN");
+            if (string.IsNullOrWhiteSpace(file) || string.IsNullOrEmpty(password) || string.IsNullOrWhiteSpace(dsn))
+            {
+                diag.Add("NƏTİCƏ: BAŞLAMADI — fayl arqumenti, KOMPASOS_RESTORE_PASSWORD və KOMPASOS_RESTORE_TARGET_DSN məcburidir.");
+                return;
+            }
+
+            var migIdx = Array.IndexOf(args, "--migrations-dir");
+            var migrationsDir = migIdx >= 0 && migIdx + 1 < args.Length
+                ? args[migIdx + 1]
+                : Path.Combine(AppContext.BaseDirectory, "migrations");
+            diag.Add($"Fayl: {file}");
+            diag.Add($"Miqrasiya qovluğu: {migrationsDir}");
+
+            var service = new Infrastructure.Backup.TenantRestoreService(
+                Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, migrationsDir);
+            // UI thread burada bloklanıb (GetResult) — Progress<T> ona post etsəydi mesajlar itərdi.
+            var progress = new InlineProgress(message => { lock (diag) diag.Add("  " + message); });
+            var result = await service.RestoreAsync(file!, password!, dsn!, progress).ConfigureAwait(false);
+
+            diag.Add($"Bərpa olundu: şirkət {result.TenantId}, {result.TableCount} cədvəl, {result.RowCount} sətir, " +
+                     $"nüsxə anı {result.SnapshotAtUtc:yyyy-MM-dd HH:mm:ss} UTC, pepper {(result.Pepper?.Current is { Length: > 0 } ? "var" : "YOXDUR")}.");
+            foreach (var note in result.Notes) diag.Add("  QEYD: " + note);
+
+            if (Environment.GetEnvironmentVariable("KOMPASOS_RESTORE_SWITCH") == "1")
+            {
+                var mgr = new Infrastructure.Security.ConfigManager(configPath, GetMachineKey());
+                var onboarding = new Infrastructure.Security.OnboardingConfigService(
+                    mgr, null, NullLogger<Infrastructure.Security.OnboardingConfigService>.Instance,
+                    new Infrastructure.Database.SqlMigrationRunner(mgr, NullLogger<Infrastructure.Database.SqlMigrationRunner>.Instance),
+                    migrationsDir);
+                var applied = await onboarding.ApplyAsync(new Core.Interfaces.OnboardingRequest(
+                    PostgresDsn: dsn, TenantId: result.TenantId, RestoredPepper: result.Pepper, SecretKey: result.SecretKey)).ConfigureAwait(false);
+                diag.Add(applied.Saved
+                    ? "Config bərpa olunmuş bazaya yönəldildi."
+                    : "Config YAZILMADI: " + applied.MessageAz);
+                foreach (var d in applied.Details) diag.Add("    " + d);
+            }
+
+            diag.Add("NƏTİCƏ: OK");
+        }
+        catch (Core.Interfaces.BackupWrongPasswordException)
+        {
+            diag.Add("NƏTİCƏ: DAYANDI — bərpa şifrəsi bu nüsxəni açmır.");
+        }
+        catch (Core.Interfaces.BackupException ex)
+        {
+            diag.Add("NƏTİCƏ: DAYANDI — " + ex.Message);
+        }
+        catch (Exception ex)
+        {
+            diag.Add("XƏTA: " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { lock (diag) File.WriteAllLines(logPath, diag); }
+            catch (Exception ioEx) { System.Diagnostics.Trace.WriteLine($"[restore-backup] {ioEx}"); }
+        }
+    }
+
+    /// <summary>Sinxron IProgress — CLI rejimində sinxronizasiya konteksti yoxdur (UI thread bloklanıb).</summary>
+    private sealed class InlineProgress : IProgress<string>
+    {
+        private readonly Action<string> _report;
+        public InlineProgress(Action<string> report) => _report = report;
+        public void Report(string value) => _report(value);
     }
 
     private static async System.Threading.Tasks.Task RunDumpSchemaMode(string configPath)
@@ -4160,6 +4318,7 @@ public partial class App : Application
     private async System.Threading.Tasks.Task RunWorkdayScenarioAsync(string outDir)
     {
         var report = new Diagnostics.ScenarioReport();
+        var reportName = "workday.txt";
 
         try
         {
@@ -4172,9 +4331,38 @@ public partial class App : Application
             var ceoId = EnvGuid("KOMPASOS_SCENARIO_CEO");
             var rootId = EnvGuid("KOMPASOS_SCENARIO_ROOT");
 
+            // `KOMPASOS_SCENARIO_PART=backup` — yalnız ehtiyat nüsxə ssenarisi (bax
+            // `Diagnostics.BackupScenario`). Mağaza/Root lazım deyil, qovluq və şifrə isə MƏCBURİDİR:
+            // defolt qovluq müştəri kompüterində gözlənilməz yerə fayl yazardı.
+            if (string.Equals(Environment.GetEnvironmentVariable("KOMPASOS_SCENARIO_PART"), "backup",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                reportName = "backup.txt";
+                var folder = Environment.GetEnvironmentVariable("KOMPASOS_SCENARIO_BACKUP_DIR");
+                var password = Environment.GetEnvironmentVariable("KOMPASOS_SCENARIO_BACKUP_PASSWORD");
+                if (tenantId is null || ceoId is null
+                    || string.IsNullOrWhiteSpace(folder) || string.IsNullOrEmpty(password))
+                {
+                    report.Note("KOMPASOS_SCENARIO_TENANT/_CEO/_BACKUP_DIR/_BACKUP_PASSWORD verilməyib — ssenari işə düşmədi.");
+                }
+                else
+                {
+                    var reportPath = System.IO.Path.Combine(outDir, reportName);
+                    var backup = new Diagnostics.BackupScenario(
+                        _host!.Services, report, tenantId.Value, ceoId.Value, folder, password)
+                    {
+                        Checkpoint = r =>
+                        {
+                            try { System.IO.File.WriteAllText(reportPath, r.Build(), System.Text.Encoding.UTF8); }
+                            catch (Exception) { /* aralıq yazı uğursuzluğu qaçışı dayandırmır */ }
+                        },
+                    };
+                    await backup.RunAsync().ConfigureAwait(false);
+                }
+            }
             // ID-lər MƏCBURİDİR. Defolt qoysaydıq alət təsadüfən müştərinin real
             // şirkətində yazı apara bilərdi — bu, geri qaytarıla bilməyən səhvdir.
-            if (tenantId is null || storeId is null || ceoId is null || rootId is null)
+            else if (tenantId is null || storeId is null || ceoId is null || rootId is null)
             {
                 report.Note("KOMPASOS_SCENARIO_TENANT/_STORE/_CEO/_ROOT verilməyib — ssenari işə düşmədi.");
             }
@@ -4203,7 +4391,7 @@ public partial class App : Application
         try
         {
             System.IO.File.WriteAllText(
-                System.IO.Path.Combine(outDir, "workday.txt"), report.Build(), System.Text.Encoding.UTF8);
+                System.IO.Path.Combine(outDir, reportName), report.Build(), System.Text.Encoding.UTF8);
             _logger?.LogInformation(
                 "SCENARIO_REPORT yazıldı: {Passed} keçdi, {Failed} tapıntı.", report.Passed, report.Failed);
         }

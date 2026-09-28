@@ -315,6 +315,23 @@ public class AnnualLeaveEntitlementServiceTests
         Assert.Equal(10m, await calendar.CountDeductibleDaysAsync(Scope, Emp, start, end));
     }
 
+    /// <summary>
+    /// Canlı QA (2026-09-28): bir işçinin iki gözləyən sorğusu (1 gün və 2 gün) HR ekranında
+    /// ikisi də «2 gün» görünürdü — toplu nəticə işçi ID-si ilə açarlanırdı. Hər aralıq öz sayını alır.
+    /// </summary>
+    [Fact]
+    public async Task Each_request_of_the_same_employee_gets_its_own_day_count()
+    {
+        var (calendar, _) = Make(null, (SystemLimitKey.AnnualLeaveDayCountMode, "CALENDAR_DAYS"));
+        var oneDay = (Emp, new DateOnly(2026, 9, 28), new DateOnly(2026, 9, 28));
+        var twoDays = (Emp, new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 3));
+
+        var counts = await calendar.CountDeductibleDaysBatchAsync(Scope, new[] { oneDay, twoDays });
+
+        Assert.Equal(1m, counts[oneDay]);
+        Assert.Equal(2m, counts[twoDays]);
+    }
+
     [Fact]
     public async Task Unknown_day_count_mode_is_rejected_loudly()
     {

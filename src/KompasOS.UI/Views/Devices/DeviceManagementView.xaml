@@ -76,10 +76,16 @@
                         Command="{Binding AcceptFingerprintCommand}"
                         ToolTip="Cihazın aparatı dəyişib — yeni izi əsas iz kimi qəbul edir" />
 
-                <Button Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"
+                <Button Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                         Command="{Binding LoadCommand}" ToolTip="Yenilə">
                     <materialDesign:PackIcon Kind="Refresh" />
                 </Button>
+
+                <!-- Yeni kompüteri bu kompüterlə EYNİ açarlarla qurmaq — yalnız Root/CEO (görmək = səlahiyyət). -->
+                <Button Content="Yeni kompüter üçün quraşdırma paketi" Style="{StaticResource Button.Ghost}" Margin="0,0,0,8"
+                        Command="{Binding CreateInstallBundleCommand}"
+                        ToolTip="Bağlantı, şifrə açarı və pepper — kodla şifrəli fayl. Yeni kompüterdə Ctrl+Shift+K → «Paketdən quraşdır»."
+                        Visibility="{Binding CanCreateInstallBundle, Converter={StaticResource BoolToVisibility}}" />
             </WrapPanel>
         </materialDesign:Card>
 

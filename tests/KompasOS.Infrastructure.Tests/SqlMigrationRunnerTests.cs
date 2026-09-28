@@ -168,6 +168,11 @@ public class SqlMigrationRunnerTests
                 // Yeni bildiris sesi Root acari (2026-09-27) -- 013 tetbiq olunub,
                 // ona gore acar ayrica faylla gelir (018 ile eyni sebeb).
                 "025-notification-sound.sql",
+                // Ehtiyat nusxe qurasdirmasi (2026-09-27) -- qovluq + qorunan acar.
+                "026-backup-settings.sql",
+                // KPI xallari ve hediyyeler (2026-09-28) -- 3 flag, xal derecesi,
+                // 6 ayliq sifirlamanin sondurulmesi.
+                "027-kpi-rewards.sql",
             },
             names);
 

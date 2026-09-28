@@ -630,6 +630,17 @@ public sealed class SupabasePermissionService : TenantScopedRepositoryBase, IPer
     // ParseRole SİLİNDİ — vahid mənbə: KompasOS.Core.Domain.Auth.RoleCodeParser (review #1).
 }
 
+/// <summary>
+/// Operatorun DSN-ini Npgsql bağlantı sətrinə çevirir və TLS siyasətini tətbiq edir.
+/// <para>
+/// <b>Loopback istisnası (2026-09-28):</b> bütün hostlar <c>localhost</c>/<c>127.x</c>/<c>::1</c>-dirsə
+/// TLS məcburi DEYİL — defolt <c>Prefer</c>, açıq <c>sslmode=disable</c> isə qəbul olunur.
+/// Səbəb: eyni kompüterdəki Postgres («Private Server», nüsxədən bərpanın hədəfi) Windows
+/// quraşdırıcısında SSL-siz gəlir və proqram ona ÜMUMİYYƏTLƏ qoşula bilmirdi. Loopback trafiki
+/// maşından çıxmır — onu dinləyə bilən artıq bu kompüterin idarəçisidir, yəni TLS burada heç
+/// nəyi qorumur. Uzaq hostlar üçün H-1 qaydası (məcburi <c>Require</c>) olduğu kimi qalır.
+/// </para>
+/// </summary>
 public static class DsnConverter
 {
     public static string ToNpgsql(string dsn)
@@ -648,6 +659,8 @@ public static class DsnConverter
             var parts = uri.UserInfo.Split(':', 2);
             b.Username = Uri.UnescapeDataString(parts[0]);
             if (parts.Length == 2) b.Password = Uri.UnescapeDataString(parts[1]);
+            if (IsLoopbackOnly(b.Host))
+                b.SslMode = UriSslMode(uri) ?? SslMode.Prefer;
             return b.ConnectionString;
         }
 
@@ -655,10 +668,11 @@ public static class DsnConverter
         // məcburi edirik. Əvvəlki impl DSN-i olduğu kimi qaytarırdı — operator SslMode=Disable
         // yazsa, TLS-siz açıq trafik keçərdi (kompromis olunmuş şəbəkədə credential leak).
         // Explicit SslMode Prefer/Require/VerifyCA/VerifyFull qalır, əks halda Require zorlanır.
+        // Loopback hostda isə operatorun seçimi olduğu kimi qalır (bax sinif şərhi).
         try
         {
             var b = new NpgsqlConnectionStringBuilder(dsn);
-            if (b.SslMode is SslMode.Disable or SslMode.Allow)
+            if (b.SslMode is SslMode.Disable or SslMode.Allow && !IsLoopbackOnly(b.Host))
                 b.SslMode = SslMode.Require;
             return b.ConnectionString;
         }
@@ -667,5 +681,46 @@ public static class DsnConverter
             // Parse edilə bilməyən DSN-i toxunmayaq — caller-ə error qayıtsın.
             return dsn;
         }
+    }
+
+    /// <summary>
+    /// Npgsql bir neçə hostu vergüllə qəbul edir — istisna YALNIZ hamısı loopback-dirsə.
+    /// Biri uzaqdırsa, bağlantı həmin hosta düşə bilər və TLS orada lazımdır.
+    /// </summary>
+    internal static bool IsLoopbackOnly(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return false;
+        foreach (var raw in host.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var name = raw.Trim('[', ']');
+            var colon = name.LastIndexOf(':');
+            // «host:port» forması (IPv6 olmayan) — portu at.
+            if (colon > 0 && name.IndexOf(':') == colon) name = name[..colon];
+            if (string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase)) continue;
+            if (System.Net.IPAddress.TryParse(name, out var ip) && System.Net.IPAddress.IsLoopback(ip)) continue;
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>URI formasında <c>?sslmode=…</c> (yalnız loopback-də nəzərə alınır).</summary>
+    private static SslMode? UriSslMode(Uri uri)
+    {
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = pair.Split('=', 2);
+            if (kv.Length != 2 || !kv[0].Equals("sslmode", StringComparison.OrdinalIgnoreCase)) continue;
+            return Uri.UnescapeDataString(kv[1]).ToLowerInvariant() switch
+            {
+                "disable" => SslMode.Disable,
+                "allow" => SslMode.Allow,
+                "prefer" => SslMode.Prefer,
+                "require" => SslMode.Require,
+                "verify-ca" => SslMode.VerifyCA,
+                "verify-full" => SslMode.VerifyFull,
+                _ => null,
+            };
+        }
+        return null;
     }
 }

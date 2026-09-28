@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using KompasOS.Core.Domain.Auth;
+using KompasOS.Core.Domain.Backup;
 
 namespace KompasOS.UI.Views.Shared;
 
@@ -22,6 +23,16 @@ public enum SecretKind
     /// </para>
     /// </summary>
     PinCheck,
+
+    /// <summary>
+    /// YENİ ehtiyat nüsxə bərpa şifrəsi — iki sahə, <see cref="BackupRecoveryPasswordPolicy"/>.
+    /// Mürəkkəblik qaydası (böyük/kiçik hərf) TƏLƏB EDİLMİR: uzun ifadə qısa mürəkkəb şifrədən
+    /// güclüdür və yadda qalır — bu şifrə itsə nüsxələr heç vaxt açılmır.
+    /// </summary>
+    RecoveryPassword,
+
+    /// <summary>MÖVCUD bərpa şifrəsi (nüsxəni yoxlamaq, şifrəni dəyişmək) — tək sahə.</summary>
+    RecoveryPasswordCheck,
 }
 
 /// <summary>
@@ -62,7 +73,8 @@ public static class SecretInputRules
         => IsPin(kind) ? (policy ?? PinPolicy.Default).MaxPinLength : 0;
 
     /// <summary>Tək sahəlidirmi — təkrar sahəsi gizlədilir və tələb olunmur.</summary>
-    public static bool IsSingleField(SecretKind kind) => kind == SecretKind.PinCheck;
+    public static bool IsSingleField(SecretKind kind) =>
+        kind is SecretKind.PinCheck or SecretKind.RecoveryPasswordCheck;
 
     private static bool IsPin(SecretKind kind) => kind is SecretKind.Pin or SecretKind.PinCheck;
 
@@ -73,6 +85,10 @@ public static class SecretInputRules
             $"PIN yalnız rəqəmlərdən ibarətdir ({LengthText(policy ?? PinPolicy.Default)}). " +
             "Kiosk PIN-pad-ı hərf göndərə bilmir.",
         SecretKind.PinCheck => "Giriş üçün istifadə etdiyiniz PIN.",
+        SecretKind.RecoveryPassword =>
+            $"Ən azı {BackupRecoveryPasswordPolicy.MinLength} simvol. Bu şifrə İTSƏ nüsxələri HEÇ KİM aça bilməz — " +
+            "onu təhlükəsiz yerdə saxlayın.",
+        SecretKind.RecoveryPasswordCheck => "Ehtiyat nüsxə quraşdırılanda təyin edilmiş bərpa şifrəsi.",
         _ =>
             $"Şifrə ən azı {PasswordPolicy.Default.MinLength} simvol olmalı, böyük və kiçik " +
             "hərf, rəqəm və xüsusi simvol daşımalıdır.",
@@ -83,6 +99,8 @@ public static class SecretInputRules
     {
         SecretKind.Pin => "Yeni PIN",
         SecretKind.PinCheck => "PIN",
+        SecretKind.RecoveryPassword => "Yeni bərpa şifrəsi",
+        SecretKind.RecoveryPasswordCheck => "Bərpa şifrəsi",
         _ => "Yeni müvəqqəti şifrə",
     };
 
@@ -106,6 +124,9 @@ public static class SecretInputRules
         if (kind == SecretKind.PinCheck)
             return DigitsOnly.IsMatch(value) ? null : "PIN yalnız rəqəmlərdən ibarət ola bilər.";
 
+        // Mövcud bərpa şifrəsi burada qiymətləndirilmir — onu yalnız açarın özü yoxlayır.
+        if (kind == SecretKind.RecoveryPasswordCheck) return null;
+
         if (kind == SecretKind.Pin)
         {
             var policy = pinPolicy ?? PinPolicy.Default;
@@ -113,6 +134,10 @@ public static class SecretInputRules
                 return "PIN yalnız rəqəmlərdən ibarət ola bilər.";
             if (value.Length < policy.MinPinLength || value.Length > policy.MaxPinLength)
                 return $"PIN {LengthText(policy)} olmalıdır.";
+        }
+        else if (kind == SecretKind.RecoveryPassword)
+        {
+            if (BackupRecoveryPasswordPolicy.Describe(value) is { } problem) return problem;
         }
         else
         {

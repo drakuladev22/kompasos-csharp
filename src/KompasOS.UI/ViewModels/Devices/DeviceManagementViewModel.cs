@@ -57,16 +57,98 @@ public partial class DeviceManagementViewModel : ObservableObject
     /// <summary>Lisenziya sayğacına düşən (ACTIVE) cihaz sayı.</summary>
     [ObservableProperty] private int _activeCount;
 
+    private readonly IOnboardingConfigService? _onboarding;
+    private readonly IAuditLog? _audit;
+
     public DeviceManagementViewModel(
         DeviceRegistrationUseCase devices,
         IBenchmarkMetricProvider stores,
         ICurrentActorContext actor,
-        ILogger<DeviceManagementViewModel> log)
+        ILogger<DeviceManagementViewModel> log,
+        IOnboardingConfigService? onboarding = null,
+        IAuditLog? audit = null)
     {
         _devices = devices ?? throw new ArgumentNullException(nameof(devices));
         _stores = stores ?? throw new ArgumentNullException(nameof(stores));
         _actor = actor ?? throw new ArgumentNullException(nameof(actor));
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        _onboarding = onboarding;
+        _audit = audit;
+    }
+
+    // ─────────────────── QURAŞDIRMA PAKETİ (2026-09-28) ───────────────────
+    //
+    // Yeni kompüteri bu kompüterlə EYNİ açarlarla qurmaq üçün (bax Infrastructure InstallBundle).
+    // Paket bağlantı parolunu, pepper-i və sirr açarını daşıyır — ona görə YALNIZ Root/CEO görür
+    // (görmək = səlahiyyət) və hər yaradılma audit jurnalına düşür. Kod faylla BİRLİKDƏ göndərilməməlidir.
+
+    /// <summary>Paket düyməsi yalnız Root və CEO üçün görünür.</summary>
+    public bool CanCreateInstallBundle =>
+        _onboarding is not null && _actor.ActorRole is SystemRole.Root or SystemRole.Ceo;
+
+    /// <summary>Paketin yazılacağı fayl; ləğv — <c>null</c>.</summary>
+    internal Func<string?> PickBundleFile { get; set; } = DefaultPickBundleFile;
+
+    /// <summary>Kodu göstərir (bir dəfə) — paketdən AYRI çatdırılmalıdır.</summary>
+    internal Action<string, string> ShowBundleCode { get; set; } = DefaultShowBundleCode;
+
+    [RelayCommand]
+    public async Task CreateInstallBundleAsync()
+    {
+        if (!CanCreateInstallBundle || _onboarding is null)
+        {
+            StatusMessage = "Quraşdırma paketini yalnız Root və ya CEO yarada bilər.";
+            return;
+        }
+
+        var path = PickBundleFile();
+        if (string.IsNullOrWhiteSpace(path)) return;
+
+        IsBusy = true;
+        try
+        {
+            var code = KompasOS.Infrastructure.Security.InstallBundle.GenerateCode();
+            var bundle = await _onboarding.CreateInstallBundleAsync(code).ConfigureAwait(true);
+            await System.IO.File.WriteAllBytesAsync(path, bundle).ConfigureAwait(true);
+            if (_audit is not null)
+                await _audit.WriteAsync("install_bundle.exported", _actor.ActorId, _actor.CurrentScope, null,
+                    System.IO.Path.GetFileName(path)).ConfigureAwait(true);
+            _log.LogInformation("INSTALL_BUNDLE_EXPORTED by={Actor}", _actor.ActorId);
+            StatusMessage = $"Quraşdırma paketi yazıldı: {System.IO.Path.GetFileName(path)}. Kodu ayrıca çatdırın.";
+            ShowBundleCode(code, path);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "INSTALL_BUNDLE_EXPORT_FAILED");
+            StatusMessage = UserFacingError.Describe(ex, "Quraşdırma paketi yaradılmadı");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private static string? DefaultPickBundleFile()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Quraşdırma paketini saxla",
+            FileName = $"kompasos-qurasdirma-{DateTime.Now:yyyyMMdd}{KompasOS.Infrastructure.Security.InstallBundle.FileExtension}",
+            Filter = $"KompasOS quraşdırma paketi (*{KompasOS.Infrastructure.Security.InstallBundle.FileExtension})|*{KompasOS.Infrastructure.Security.InstallBundle.FileExtension}",
+            AddExtension = true,
+        };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    private static void DefaultShowBundleCode(string code, string path)
+    {
+        // Mübadilə buferinə də yazılır — 20 simvolu əl ilə köçürmək səhvə açıqdır.
+        try { System.Windows.Clipboard.SetText(code); } catch (Exception) { /* bufer məşğuldur — kod ekranda qalır */ }
+        KompasOS.UI.Views.Shared.KompasDialog.Show(
+            $"Paket: {path}\n\nKod (bir dəfə göstərilir, buferə kopyalandı):\n\n{code}\n\n" +
+            "Yeni kompüterdə: Ctrl+Shift+K → «Paketdən quraşdır» → faylı seçin → kodu yazın.\n" +
+            "Faylı və kodu EYNİ kanalla göndərməyin — paketdə baza parolu və şifrə açarları var.",
+            "Quraşdırma paketi");
     }
 
     [RelayCommand]

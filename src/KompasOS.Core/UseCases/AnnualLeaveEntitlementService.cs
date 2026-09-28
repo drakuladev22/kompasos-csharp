@@ -322,8 +322,15 @@ public sealed class AnnualLeaveEntitlementService
     /// <see cref="AnnualLeavePolicy.CountLeaveDays"/>-dədir, dəyişən yalnız faktların
     /// TOPLANMA üsuludur. Matris oxunuşunun istisnası burada da UDULMUR.
     /// </para>
+    ///
+    /// <para>
+    /// <b>Açar ARALIQDIR, işçi deyil (canlı QA, 2026-09-28).</b> Nəticə əvvəl işçi ID-si ilə
+    /// açarlanırdı — bir işçinin bir neçə gözləyən sorğusu olanda sonuncunun sayı hamısının
+    /// üstünə yazılırdı: qa.satici-nin 28.09 (1 gün) sorğusu HR ekranında «2 gün» görünürdü,
+    /// çünki növbəti sorğusu iki günlük idi.
+    /// </para>
     /// </summary>
-    public async Task<IReadOnlyDictionary<Guid, decimal>> CountDeductibleDaysBatchAsync(
+    public async Task<IReadOnlyDictionary<(Guid EmployeeId, DateOnly StartDate, DateOnly EndDate), decimal>> CountDeductibleDaysBatchAsync(
         TenantScope scope,
         IReadOnlyList<(Guid EmployeeId, DateOnly StartDate, DateOnly EndDate)> spans,
         CancellationToken ct = default)
@@ -331,7 +338,7 @@ public sealed class AnnualLeaveEntitlementService
         if (scope is null) throw new ArgumentNullException(nameof(scope));
         if (spans is null) throw new ArgumentNullException(nameof(spans));
 
-        var result = new Dictionary<Guid, decimal>(spans.Count);
+        var result = new Dictionary<(Guid EmployeeId, DateOnly StartDate, DateOnly EndDate), decimal>(spans.Count);
         if (spans.Count == 0) return result;
 
         var raw = await _limits.GetStringAsync(scope, SystemLimitKey.AnnualLeaveDayCountMode, ct)
@@ -342,7 +349,7 @@ public sealed class AnnualLeaveEntitlementService
         if (mode == LeaveDayCountMode.CalendarDays)
         {
             foreach (var s in spans)
-                result[s.EmployeeId] = AnnualLeavePolicy.CountLeaveDays(
+                result[s] = AnnualLeavePolicy.CountLeaveDays(
                     s.StartDate, s.EndDate, mode, null, EmptyDays);
             return result;
         }
@@ -392,7 +399,7 @@ public sealed class AnnualLeaveEntitlementService
                 ? (IReadOnlySet<DateOnly>)set
                 : EmptyDays;
 
-            result[s.EmployeeId] = AnnualLeavePolicy.CountLeaveDays(
+            result[s] = AnnualLeavePolicy.CountLeaveDays(
                 s.StartDate, s.EndDate, mode, holidays, offDays);
         }
 

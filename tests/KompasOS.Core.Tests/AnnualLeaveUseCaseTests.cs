@@ -93,6 +93,54 @@ public class AnnualLeaveUseCaseTests
         Assert.Single(repo.All);
     }
 
+    /// <summary>
+    /// Canlı QA (2026-09-28, qa.satici): eyni tarixlər iki dəfə göndərildi və ikisi də HR
+    /// növbəsinə düşdü. İkincisi artıq yaradılmır, əvəzində gözləyən sorğu qaytarılır.
+    /// </summary>
+    [Fact]
+    public async Task The_same_dates_cannot_be_requested_twice_while_the_first_waits()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var first = await uc.SubmitAsync(Tenant, Emp, Start, End);
+
+        var again = await uc.SubmitAsync(Tenant, Emp, Start, End);
+
+        Assert.Equal(AnnualLeaveOutcome.OverlapsPending, again.Outcome);
+        Assert.Equal(first.Request!.Id, again.Request!.Id);
+        Assert.Single(repo.All);
+    }
+
+    /// <summary>Kəsişən, amma fərqli aralıq da rədd olunur — iki təsdiq eyni günləri iki dəfə silərdi.</summary>
+    [Fact]
+    public async Task An_overlapping_range_is_refused_while_the_first_waits()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        await uc.SubmitAsync(Tenant, Emp, Start, End);
+
+        var overlapping = await uc.SubmitAsync(Tenant, Emp, End, End.AddDays(3));
+        var separate = await uc.SubmitAsync(Tenant, Emp, End.AddDays(1), End.AddDays(3));
+
+        Assert.Equal(AnnualLeaveOutcome.OverlapsPending, overlapping.Outcome);
+        Assert.Equal(AnnualLeaveOutcome.Ok, separate.Outcome);
+        Assert.Equal(2, repo.All.Count);
+    }
+
+    /// <summary>Rədd edilmiş sorğu yeni sorğunun qarşısını KƏSMİR — yalnız gözləyən kəsir.</summary>
+    [Fact]
+    public async Task A_rejected_request_does_not_block_a_new_one()
+    {
+        var repo = new Repo();
+        var uc = MakeUc(repo);
+        var first = await uc.SubmitAsync(Tenant, Emp, Start, End);
+        first.Request!.Reject(Hr, T0.AddHours(1), "tarixlər uyğun deyil");
+
+        var again = await uc.SubmitAsync(Tenant, Emp, Start, End);
+
+        Assert.Equal(AnnualLeaveOutcome.Ok, again.Outcome);
+    }
+
     // ─────────────────────────── APPROVE + BALANS ─────────────────────────── //
 
     [Fact]
@@ -261,6 +309,10 @@ public class AnnualLeaveUseCaseTests
         public Task<AnnualLeaveRequest?> FindOverlappingApprovedAsync(
             Guid t, Guid e, DateOnly s, DateOnly en, CancellationToken ct = default) =>
             Task.FromResult(_overlap);
+        public Task<AnnualLeaveRequest?> FindOverlappingPendingAsync(
+            Guid t, Guid e, DateOnly s, DateOnly en, CancellationToken ct = default) =>
+            Task.FromResult(System.Linq.Enumerable.FirstOrDefault(All.Values, r =>
+                r.EmployeeId == e && r.Status == AnnualLeaveStatus.PendingApproval && r.StartDate <= en && s <= r.EndDate));
         public Task SaveAsync(AnnualLeaveRequest r, CancellationToken ct = default) { All[r.Id] = r; return Task.CompletedTask; }
         /// <summary>
         /// Şərti keçid — REAL repo-nun predikatlı UPDATE-i ilə eyni davranış: bir sorğu

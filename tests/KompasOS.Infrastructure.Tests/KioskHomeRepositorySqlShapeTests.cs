@@ -93,15 +93,37 @@ public class KioskHomeRepositorySqlShapeTests
     }
 
     [Fact]
-    public void Points_Balansi_REVERSED_Setirleri_Cixarir_Ve_Cari_Dovre_Baglidir()
+    public void Points_Balansi_REVERSED_Setirleri_Cixarir_Ve_Kumulyativdir()
     {
         var sql = SupabasePointsEntryRepository.CardSummarySql;
 
         // `CORRECTED` QALIR — artıq düzəldilmiş dəyərlə sayılır (bölmə 6); yalnız `REVERSED` çıxır.
         Assert.Contains("l.status <> 'REVERSED'", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("l.status <> 'CORRECTED'", sql, StringComparison.Ordinal);
-        // Balans «bütün sətirlərin cəmi» DEYİL — 6 aylıq sıfırlanma məhz bu süzgəclə işləyir.
-        Assert.Contains("l.period_start = @periodStart", sql, StringComparison.Ordinal);
+        // Sahibin qaydası (2026-09-28): xal aydan-aya köçür — balans heç bir dövrə süzülmür.
+        // Süzgəc qayıtsa 1 Yanvar / 1 İyul-da yığılmış xal görünməz olardı.
+        Assert.DoesNotContain("period_start", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("@periodStart", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Kartin_Balansi_Hediyye_Sorgusunun_Yoxladigi_Balansla_Eyni_Qaydadir()
+    {
+        // Kart bir rəqəm, sorğu başqa rəqəm yoxlasaydı işçi «20 xalım var» görüb 20 xallıq
+        // hədiyyəni istəyə bilməzdi (və ya əksinə). İki sorğu eyni süzgəcləri daşımalıdır.
+        var card = SupabasePointsEntryRepository.CardSummarySql;
+        var redeem = SupabaseRewardRedemptionRepository.AvailablePointsSql;
+        foreach (var fragment in new[]
+                 {
+                     "l.status <> 'REVERSED'",
+                     "rr.status IN ('REQUESTED', 'APPROVED', 'FULFILLED')",
+                 })
+        {
+            Assert.Contains(fragment, card, StringComparison.Ordinal);
+            Assert.Contains(fragment, redeem, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain("period_start", redeem, StringComparison.Ordinal);
+        Assert.DoesNotContain("created_at", redeem, StringComparison.Ordinal);
     }
 
     [Fact]

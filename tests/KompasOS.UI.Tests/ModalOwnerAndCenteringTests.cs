@@ -83,21 +83,32 @@ public sealed class ModalOwnerAndCenteringTests
     }
 
     /// <summary>
-    /// Bərpa təsdiqi modalı try blokunun İÇİNDƏ çağırılır — orada atılan istisna ekranda
-    /// görünməlidir, prosesi öldürməməlidir.
+    /// Ehtiyat nüsxə ekranının modalları (qovluq, bərpa şifrəsi) try blokunun İÇİNDƏ çağırılır —
+    /// orada atılan istisna ekranda görünməlidir, prosesi öldürməməlidir. (Köhnə
+    /// <c>ConfirmRestoreWindow</c> məhz belə prosesi öldürmüşdü; o, saxta bərpa ilə birlikdə silinib.)
     /// </summary>
     [Fact]
-    public void The_restore_confirmation_prompt_runs_inside_a_guarded_block()
+    public void The_backup_screen_prompts_run_inside_guarded_blocks()
     {
         var code = WithoutComments(Path.Combine(
             UiRoot(), "ViewModels", "Backup", "BackupAccessViewModel.cs"));
 
-        var tryAt = code.IndexOf("try", StringComparison.Ordinal);
-        var promptAt = code.IndexOf("ConfirmRestoreWindow.Prompt", StringComparison.Ordinal);
+        foreach (var prompt in new[] { "PickFolder(", "AskNewPassword(", "AskExistingPassword(" })
+        {
+            var at = 0;
+            while ((at = code.IndexOf(prompt, at + 1, StringComparison.Ordinal)) >= 0)
+            {
+                // Sahə elanı (`= SecretInputWindow...`) və ya dəyişən təyinatı deyil, çağırış.
+                var lineStart = code.LastIndexOf('\n', at);
+                var line = code[(lineStart + 1)..code.IndexOf('\n', at)];
+                if (line.Contains("internal Func", StringComparison.Ordinal)) continue;
 
-        Assert.True(tryAt >= 0 && promptAt > tryAt,
-            "`ConfirmRestoreWindow.Prompt` `try` blokundan ƏVVƏL çağırılır — orada atılan "
-            + "istisna AsyncRelayCommand vasitəsilə dispatcher-ə çıxıb prosesi öldürür.");
+                var tryAt = code.LastIndexOf("try", at, StringComparison.Ordinal);
+                var methodAt = code.LastIndexOf("private async Task", at, StringComparison.Ordinal);
+                Assert.True(tryAt > methodAt,
+                    $"`{prompt}` try blokundan KƏNARDA çağırılır — istisna AsyncRelayCommand vasitəsilə prosesi öldürər.");
+            }
+        }
     }
 
     // ─────────────────────────── köməkçilər ───────────────────────────

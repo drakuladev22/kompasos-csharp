@@ -35,7 +35,7 @@
                            TextWrapping="Wrap"
                            MaxWidth="820" HorizontalAlignment="Left"
                            Margin="0,4,0,0"
-                           Text="Nəzarətçi YALNIZ ona təyin edilmiş filialların işçilərini görür. Heç bir filial seçilməyibsə heç nə görmür — bu, təhlükəsiz defoltdur, nasazlıq deyil. Seçim yadda saxlananda nəzarətçinin əvvəlki dəsti TAM əvəz olunur." />
+                           Text="Nəzarətçi YALNIZ ona təyin edilmiş filialların qayıdış və gəlişlərini görür. Heç bir filial seçilməyibsə yalnız öz filialını görür. Seçim yadda saxlananda əvvəlki dəst TAM əvəz olunur və nəzarətçinin NÖVBƏTİ girişində qüvvəyə minir." />
             </StackPanel>
 
             <Button Grid.Column="1" VerticalAlignment="Top"

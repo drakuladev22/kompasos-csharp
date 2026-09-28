@@ -94,29 +94,71 @@ public sealed class CameraManager : IAsyncDisposable
         return await completion.Task.ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Son sorğudan bu qədər sonra kamera BURAXILIR (növbəti sorğu yenidən açır).
+    ///
+    /// <para>
+    /// <b>Niyə (canlı QA, 2026-09-28):</b> kamera girişdəki üz yoxlamasında açılırdı və proses
+    /// bağlanana qədər TUTULURDU. Nəticə: bütün iş günü kamera işığı yanırdı, başqa proqram
+    /// (video zəng) kameranı ala bilmirdi, eyni kompüterdə ikinci KompasOS pəncərəsinin üz
+    /// yoxlaması isə bir kadr belə almayıb rədd olunurdu. Üz yoxlaması saniyələr içində bir
+    /// neçə kadr istəyir, önizləmə ekranları isə yarım saniyədən bir — 30 saniyəlik boşluq
+    /// onların heç birini yenidən açılışa məcbur etmir. Kamera sap modelinin hissəsidir
+    /// (CLAUDE.md §5, CameraManager sətri), Root parametri deyil.
+    /// </para>
+    /// </summary>
+    internal static readonly TimeSpan IdleRelease = TimeSpan.FromSeconds(30);
+
     private async Task RunAsync(CancellationToken cancellationToken)
     {
         VideoCapture? cap = null;
         _log.LogInformation("CameraManager dedicated thread başladı (thread id {Tid}).", Environment.CurrentManagedThreadId);
         try
         {
-            await foreach (var req in _requests.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            while (true)
             {
-                try
+                if (cap is null)
                 {
-                    switch (req.Op)
+                    if (!await _requests.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false)) break;
+                }
+                else
+                {
+                    // Kamera açıqdır: növbəti sorğunu YALNIZ boşluq həddi qədər gözlə. Buraxma da
+                    // açılış kimi BU sapda olur — resursun tək sahibi qaydası pozulmur.
+                    using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    idle.CancelAfter(IdleRelease);
+                    try
                     {
-                        case CameraOp.Capture:
-                            var frame = TryCapture(ref cap);
-                            req.Completion.TrySetResult(frame);
-                            break;
+                        if (!await _requests.Reader.WaitToReadAsync(idle.Token).ConfigureAwait(false)) break;
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        cap.Dispose();
+                        cap = null;
+                        _log.LogInformation("VideoCapture({Index}) boşda buraxıldı ({Seconds} s sorğu yoxdur).",
+                            _cameraIndex, IdleRelease.TotalSeconds);
+                        continue;
                     }
                 }
-                catch (OperationCanceledException) { req.Completion.TrySetCanceled(); }
-                catch (Exception ex)
+
+                while (_requests.Reader.TryRead(out var req))
                 {
-                    _log.LogError(ex, "Kamera sorğusu xətası");
-                    req.Completion.TrySetException(ex);
+                    try
+                    {
+                        switch (req.Op)
+                        {
+                            case CameraOp.Capture:
+                                var frame = TryCapture(ref cap);
+                                req.Completion.TrySetResult(frame);
+                                break;
+                        }
+                    }
+                    catch (OperationCanceledException) { req.Completion.TrySetCanceled(); }
+                    catch (Exception ex)
+                    {
+                        _log.LogError(ex, "Kamera sorğusu xətası");
+                        req.Completion.TrySetException(ex);
+                    }
                 }
             }
         }

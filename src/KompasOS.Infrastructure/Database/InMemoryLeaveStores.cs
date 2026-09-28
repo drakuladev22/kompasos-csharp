@@ -134,6 +134,16 @@ public sealed class InMemoryAnnualLeaveRepository : IAnnualLeaveRepository
             r.StartDate <= endDate &&
             startDate <= r.EndDate));
 
+    public Task<AnnualLeaveRequest?> FindOverlappingPendingAsync(
+        Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate,
+        CancellationToken ct = default)
+        => Task.FromResult(_byId.Values.FirstOrDefault(r =>
+            r.TenantId == tenantId &&
+            r.EmployeeId == employeeId &&
+            r.Status == AnnualLeaveStatus.PendingApproval &&
+            r.StartDate <= endDate &&
+            startDate <= r.EndDate));
+
     public Task SaveAsync(AnnualLeaveRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);

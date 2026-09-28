@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
@@ -112,13 +113,105 @@ public sealed class SecretCipher
         Array.Copy(blob, 13, tag, 0, 16);
         var cipher = new byte[blob.Length - 29];
         Array.Copy(blob, 29, cipher, 0, cipher.Length);
-        var key = LoadOrCreateKey();
         var plain = new byte[cipher.Length];
-        using (var aes = new AesGcm(key, 16))
+        WithAnyKey(key =>
         {
+            using var aes = new AesGcm(key, 16);
             aes.Decrypt(nonce, cipher, tag, plain);
-        }
+        });
         return Encoding.UTF8.GetString(plain);
+    }
+
+    // ─────────────────────── AÇARIN KÖÇÜRÜLMƏSİ (2026-09-28) ───────────────────────
+    //
+    // Açar hər kompüterdə təsadüfi yaranırdı və kompüterdən çıxa bilmirdi — ikinci kompüter
+    // bazadakı şifrəli sirləri (üz etalonu, Telegram, SMTP, Drive, 1C) aça bilmirdi. İndi açar
+    // quraşdırma paketi (InstallBundle) və ehtiyat nüsxə ilə köçürülür. Bazaya HEÇ VAXT düşmür.
+    //
+    // Köçürülən açar mövcuddan fərqlidirsə, köhnəsi SİLİNMİR, «retired» faylı kimi saxlanılır və
+    // deşifrə ona da baxır: bu kompüterin köhnə açarla yazdığı yerli məlumat (sübut növbəsi) və ya
+    // bazaya yazdığı sirr oxunmaz qalmasın. Şifrələmə isə həmişə YENİ açarladır.
+
+    /// <summary>Hazırkı açarın surəti — quraşdırma paketinə və ehtiyat nüsxəyə yazılır.</summary>
+    public byte[] ExportKey() => (byte[])LoadOrCreateKey().Clone();
+
+    /// <summary>
+    /// Köçürülmüş açarı quraşdırır. Eynidirsə heç nə etmir; fərqlidirsə köhnəni təqaüdə çıxarır.
+    /// </summary>
+    public SecretKeyInstallOutcome InstallKey(byte[] key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (key.Length != KeySize)
+            throw new ArgumentException("Sirr açarının uzunluğu uyğunsuzdur.", nameof(key));
+
+        var path = Path.GetFullPath(_keyFilePath);
+        lock (KeyLoadLock)
+        {
+            byte[]? current = null;
+            if (File.Exists(path))
+            {
+                current = ProtectedData.Unprotect(File.ReadAllBytes(path), optionalEntropy: null, scope: DataProtectionScope.LocalMachine);
+                if (CryptographicOperations.FixedTimeEquals(current, key))
+                {
+                    KeyCache[path] = current;
+                    return SecretKeyInstallOutcome.AlreadyInstalled;
+                }
+                // Köhnə açar faylı OLDUĞU KİMİ (DPAPI-li) köçürülür — silinmir.
+                File.Move(path, $"{path}.retired-{DateTime.UtcNow:yyyyMMddHHmmss}");
+            }
+
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllBytes(path, ProtectedData.Protect(key, optionalEntropy: null, scope: DataProtectionScope.LocalMachine));
+            KeyCache[path] = (byte[])key.Clone();
+            RetiredCache.TryRemove(path, out _);
+            return current is null ? SecretKeyInstallOutcome.Installed : SecretKeyInstallOutcome.ReplacedPreviousKept;
+        }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[][]> RetiredCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Təqaüdə çıxmış açarlar (ən yenisi əvvəl) — yalnız deşifrə üçün.</summary>
+    private byte[][] RetiredKeys()
+    {
+        var path = Path.GetFullPath(_keyFilePath);
+        return RetiredCache.GetOrAdd(path, p =>
+        {
+            var dir = Path.GetDirectoryName(p);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return Array.Empty<byte[]>();
+            var keys = new System.Collections.Generic.List<byte[]>();
+            foreach (var file in Directory.GetFiles(dir, Path.GetFileName(p) + ".retired-*")
+                         .OrderByDescending(f => f, StringComparer.Ordinal))
+            {
+                try
+                {
+                    var k = ProtectedData.Unprotect(File.ReadAllBytes(file), optionalEntropy: null, scope: DataProtectionScope.LocalMachine);
+                    if (k.Length == KeySize) keys.Add(k);
+                }
+                catch (CryptographicException) { /* başqa maşının faylı — keçilir */ }
+            }
+            return keys.ToArray();
+        });
+    }
+
+    /// <summary>Əvvəl hazırkı açar, alınmasa təqaüdə çıxmışlar. Heç biri açmasa İLK xəta atılır.</summary>
+    private void WithAnyKey(Action<byte[]> decrypt)
+    {
+        try
+        {
+            decrypt(LoadOrCreateKey());
+            return;
+        }
+        catch (CryptographicException first)
+        {
+            foreach (var retired in RetiredKeys())
+            {
+                try { decrypt(retired); return; }
+                catch (CryptographicException) { /* növbəti */ }
+            }
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
+        }
     }
 
     /// <summary>
@@ -175,13 +268,13 @@ public sealed class SecretCipher
         var cipher = new byte[blob.Length - 29];
         Array.Copy(blob, 29, cipher, 0, cipher.Length);
 
-        var key = LoadOrCreateKey();
         var plain = new byte[cipher.Length];
         var aad = context is null ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(context);
-        using (var aes = new AesGcm(key, 16))
+        WithAnyKey(key =>
         {
+            using var aes = new AesGcm(key, 16);
             aes.Decrypt(nonce, cipher, tag, plain, aad);
-        }
+        });
         return plain;
     }
 
@@ -224,4 +317,16 @@ public sealed class SecretCipher
             return key;
         }
     }
+}
+
+public enum SecretKeyInstallOutcome
+{
+    /// <summary>Bu kompüterdə açar yox idi — köçürülən quraşdırıldı.</summary>
+    Installed,
+
+    /// <summary>Eyni açar artıq var idi.</summary>
+    AlreadyInstalled,
+
+    /// <summary>Fərqli açar var idi — o saxlanıldı (yalnız deşifrə üçün), yenisi əsas oldu.</summary>
+    ReplacedPreviousKept,
 }

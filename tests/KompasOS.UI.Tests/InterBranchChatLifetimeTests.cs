@@ -182,6 +182,54 @@ public class InterBranchChatLifetimeTests
         Assert.Empty(vm.Conversations);
     }
 
+    // ─────────────── Panelin TƏK geri oxu (canlı QA 2026-09-28) ───────────────
+
+    [Fact]
+    public async Task Launcherin_tek_oxu_evvel_siyahiya_sonra_secime_qaytarir()
+    {
+        // Əvvəl panel başlığında «Seçimə qayıt», söhbətin içində «Söhbətlərə qayıt» oxu
+        // YANAŞI görünürdü. İndi söhbətin öz oxu yoxdur; başlıqdakı ox bir pillə geri gedir.
+        var (branch, _, actor) = Build();
+        await branch.LoadAsync();
+        var launcher = new ChatLauncherViewModel(
+            actor, new NoTechnical(), new FakeConversations(),
+            technicalFactory: () => throw new InvalidOperationException("texniki tərəf açılmır"),
+            branchFactory: () => branch,
+            NullLogger<ChatLauncherViewModel>.Instance);
+
+        launcher.OpenBranchCommand.Execute(null);
+        Assert.Equal("Seçimə qayıt", launcher.BackToolTip);
+
+        branch.SelectedConversation = branch.Conversations.First();
+        Assert.True(launcher.ShowsBack);
+        Assert.Equal("Söhbətlərə qayıt", launcher.BackToolTip);
+
+        launcher.BackToChooserCommand.Execute(null);
+        Assert.Null(branch.SelectedConversation);
+        Assert.Equal(ChatLauncherMode.Branch, launcher.Mode);
+
+        launcher.BackToChooserCommand.Execute(null);
+        Assert.Equal(ChatLauncherMode.Chooser, launcher.Mode);
+    }
+
+    [Fact]
+    public void Kicik_panelde_ikinci_geri_ox_YOXDUR()
+    {
+        var xaml = File.ReadAllText(
+            Path.Combine(RepoRoot(), "src", "KompasOS.UI", "Views", "Support", "BranchChatCompactView.xaml"), Encoding.UTF8);
+        Assert.DoesNotContain("BackToListCommand", xaml, StringComparison.Ordinal);
+    }
+
+    private sealed class NoTechnical : ITechnicalSupportThreadSource
+    {
+        public Task<MyTechnicalThread?> GetLatestAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default) =>
+            Task.FromResult<MyTechnicalThread?>(null);
+        public Task<int> CountUnreadRepliesAsync(TenantScope tenantScope, Guid employeeId, CancellationToken ct = default) =>
+            Task.FromResult(0);
+        public Task MarkRepliesReadAsync(TenantScope tenantScope, Guid ticketId, Guid employeeId, CancellationToken ct = default) =>
+            Task.CompletedTask;
+    }
+
     // ═══════════════════════════ qoşqu ═══════════════════════════
 
     private static BranchConversation Row(Guid ticketId, string subject) =>

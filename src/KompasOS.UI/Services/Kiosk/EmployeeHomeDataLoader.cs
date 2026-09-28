@@ -152,6 +152,24 @@ public sealed class EmployeeHomeDataLoader
                 .ConfigureAwait(false);
 
             await ApplyOnUiAsync(() => vm.ApplyAnnualLeave(balance)).ConfigureAwait(false);
+
+            // Gözləyən sorğu — bu gündən bir il irəliyə kəsişən İLK gözləyən sorğu. Ayrı «işçinin
+            // sorğuları» portu yazılmadı: dublikat qoruyucusunun istifadə etdiyi eyni sorğu kifayətdir,
+            // kart isə yalnız «gözləyən var/yoxdur» sualına cavab verir. Oxu uğursuz olsa balans
+            // qalır — kartın əsas rəqəmi bu əlavə sətrə görə itməməlidir.
+            try
+            {
+                var today = DateOnly.FromDateTime(now.UtcDateTime);
+                var pending = await repo
+                    .FindOverlappingPendingAsync(ctx.Scope.TenantId, ctx.EmployeeId, today, today.AddYears(1), ct)
+                    .ConfigureAwait(false);
+                await ApplyOnUiAsync(() => vm.ApplyAnnualLeavePending(pending)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "KIOSK_ANNUAL_LEAVE_PENDING_FAILED");
+            }
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -494,10 +512,9 @@ public sealed class EmployeeHomeDataLoader
     /// <c>IPointsEntryRepository.GetCardSummaryAsync</c> — TƏK aqreqat sorğu
     /// (<c>points_ledger</c> cəmi + bloklanmış mükafat xalları + <c>rewards</c> kataloqu).
     /// <para>
-    /// <b>Dövr və ay sərhədləri SERVER vaxtından hesablanır</b> (<c>IServerClock</c>): balans
-    /// 6 aylıq <see cref="PointsPeriod"/> üzrədir (1 Yanvar / 1 İyul sıfırlanması), «bu ay»
-    /// sətri isə təqvim ayı üzrə. Lokal saat İSTİFADƏ OLUNMUR — terminalın saatı sürüşsə,
-    /// işçi başqa dövrün balansını görərdi.
+    /// <b>Ay sərhədi SERVER vaxtından hesablanır</b> (<c>IServerClock</c>): balans KUMULYATİVDİR
+    /// (xallar aydan-aya köçür — sahibin qaydası 2026-09-28), «bu ay» sətri isə təqvim ayı üzrə.
+    /// Lokal saat İSTİFADƏ OLUNMUR — terminalın saatı sürüşsə, işçi başqa ayın rəqəmini görərdi.
     /// </para>
     /// </summary>
     private async Task LoadPointsAsync(EmployeeHomeViewModel vm, KioskHomeContext ctx, CancellationToken ct)

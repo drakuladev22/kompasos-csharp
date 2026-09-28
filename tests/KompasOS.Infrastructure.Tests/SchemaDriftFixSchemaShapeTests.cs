@@ -42,6 +42,11 @@ public class SchemaDriftFixSchemaShapeTests
     [InlineData("entity_type")]
     [InlineData("actor_id")]
     [InlineData("tenant_id")]
+    // Hədəf + səbəb (2026-09-27): rol icazəsi dəyişikliyi hansı rol/flag olduğunu yazır.
+    [InlineData("entity_id")]
+    [InlineData("reason")]
+    [InlineData("@entity")]
+    [InlineData("@reason")]
     public void AuditLog_Insert_Targets_The_Live_Columns(string fragment) =>
         Assert.Contains(fragment, SupabaseAuditLog.InsertSql, StringComparison.Ordinal);
 
@@ -658,21 +663,16 @@ public class SchemaDriftFixSchemaShapeTests
     // ═══════════════════ backup_records ═══════════════════
 
     /// <summary>
-    /// <c>backup_restore_events</c> canlıda yoxdur — bərpa izi <c>backup_records</c>
-    /// sətrinin öz sütunlarına yazılır. Köhnə kod <c>42P01</c>-i tutub yalnız WARNING
-    /// yazırdı, yəni audit izi HEÇ YERƏ düşmürdü.
+    /// Nüsxə sətri YALNIZ həqiqi, yoxlanmış fayl üçün yazılır (2026-09-27). Əvvəlki «bərpa izi»
+    /// testləri <c>restored_at</c>-ı möhürləyən saxta bərpa yolunu qoruyurdu — o yol silinib;
+    /// saxlama müddəti isə SERVER tarixindən hesablanır.
     /// </summary>
     [Fact]
-    public void Backup_Restore_Trail_Goes_To_backup_records()
+    public void Backup_Records_Are_Written_For_Real_Files_With_Server_Dated_Retention()
     {
-        Assert.Contains("kompasos.backup_records", SupabaseBackupOperations.MarkRestoredSql, StringComparison.Ordinal);
-        Assert.Contains("restored_at", SupabaseBackupOperations.MarkRestoredSql, StringComparison.Ordinal);
-        Assert.Contains("restored_by", SupabaseBackupOperations.MarkRestoredSql, StringComparison.Ordinal);
-        Assert.DoesNotContain("backup_restore_events", SupabaseBackupOperations.MarkRestoredSql, StringComparison.Ordinal);
+        var sql = KompasOS.Infrastructure.Backup.TenantBackupService.InsertRecordSql;
+        Assert.Contains("kompasos.backup_records", sql, StringComparison.Ordinal);
+        Assert.Contains("CURRENT_DATE + @days", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("pending://", sql, StringComparison.Ordinal);
     }
-
-    /// <summary>Bərpa vaxtı SERVER saatındandır — klient saatı manipulyasiya edilə bilər.</summary>
-    [Fact]
-    public void Backup_Restore_Timestamp_Comes_From_The_Server() =>
-        Assert.Contains("restored_at = now()", SupabaseBackupOperations.MarkRestoredSql, StringComparison.Ordinal);
 }

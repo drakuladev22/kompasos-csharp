@@ -92,6 +92,31 @@ public class OnboardingConfigServiceTests : IDisposable
         Assert.Equal(first, (await mgr.LoadAsync())!.HashPepper);
     }
 
+    /// <summary>
+    /// Nüsxədən bərpa olunmuş bazaya keçid (2026-09-28): həmin bazanın hash-ları NÜSXƏNİ alan
+    /// quraşdırmanın pepper-i ilə yaradılıb — bu kompüterin pepper-i saxlansaydı heç kim girə
+    /// bilməzdi. Previous-un null/"" fərqi də olduğu kimi gəlir.
+    /// </summary>
+    [Fact]
+    public async Task Switching_to_a_restored_database_takes_the_pepper_from_the_backup()
+    {
+        var svc = NewService(out var mgr);
+        await svc.ApplyAsync(new OnboardingRequest(PostgresDsn: "Host=db;Username=u;Password=p"));
+
+        var r = await svc.ApplyAsync(new OnboardingRequest(
+            PostgresDsn: "Host=localhost;Username=u;Password=p",
+            TenantId: Guid.Parse("0acfb881-e084-41f0-80cc-e7fc90950142"),
+            RestoredPepper: new RestoredPepper("nusxedeki-pepper", "")));
+
+        var cfg = (await mgr.LoadAsync())!;
+        Assert.True(r.Saved);
+        Assert.False(r.PepperGenerated);
+        Assert.Equal("nusxedeki-pepper", cfg.HashPepper);
+        Assert.Equal(string.Empty, cfg.HashPepperPrevious);
+        Assert.Contains(r.Details, d => d.Contains("HashPepper köçürüldü", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Details, d => d.Contains("nusxedeki-pepper", StringComparison.Ordinal));
+    }
+
     // ─────────────── sahələrin saxlanması ───────────────
 
     /// <summary>

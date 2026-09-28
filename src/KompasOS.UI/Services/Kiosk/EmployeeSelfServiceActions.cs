@@ -91,6 +91,17 @@ public interface IEmployeeSelfServiceActions
     /// çünki təhvil-qəbul hər sətir üçün ayrıca faktdır.</summary>
     Task<string> AcknowledgeHandoffNoteAsync(
         TenantScope tenant, Guid storeId, Guid noteId, Guid employeeId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Hədiyyə görünüşü — indi xərclənə bilən xal, seçilə bilən hədiyyələr, öz sorğuları.
+    /// Default impl ATIR: boş siyahı «hədiyyə yoxdur» kimi oxunardı.
+    /// </summary>
+    Task<MyRewardsView> GetMyRewardsAsync(TenantScope tenant, Guid employeeId, CancellationToken ct = default)
+        => throw new NotSupportedException($"{GetType().Name} hədiyyə görünüşünü dəstəkləmir.");
+
+    /// <summary>İşçi hədiyyə istəyir — xal bloklanır, sorğu «Gözləyir» olur.</summary>
+    Task<string> RequestRewardAsync(TenantScope tenant, Guid employeeId, Guid rewardId, CancellationToken ct = default)
+        => throw new NotSupportedException($"{GetType().Name} hədiyyə sorğusunu dəstəkləmir.");
 }
 
 /// <summary>Xal detalının bir sətri — göstərilməyə hazır formada.</summary>
@@ -107,6 +118,7 @@ public sealed class EmployeeSelfServiceActions : IEmployeeSelfServiceActions
     private readonly IServerClock _clock;
     private readonly ShiftHandoffUseCase _handoffs;
     private readonly ILogger<EmployeeSelfServiceActions> _log;
+    private readonly RewardRedemptionUseCase? _rewards;
 
     /// <param name="stores">
     /// Filial siyahısının YEGANƏ mövcud oxu yolu — ayrıca «store directory» portu yoxdur
@@ -122,8 +134,10 @@ public sealed class EmployeeSelfServiceActions : IEmployeeSelfServiceActions
         IPointsEntryRepository points,
         IServerClock clock,
         ShiftHandoffUseCase handoffs,
-        ILogger<EmployeeSelfServiceActions> log)
+        ILogger<EmployeeSelfServiceActions> log,
+        RewardRedemptionUseCase? rewards = null)
     {
+        _rewards = rewards;
         _annualLeave = annualLeave;
         _openShifts = openShifts;
         _tasks = tasks;
@@ -313,10 +327,40 @@ public sealed class EmployeeSelfServiceActions : IEmployeeSelfServiceActions
             DateLabel: e.AwardedAt.ToLocalTime().ToString("dd.MM.yyyy"),
             // İşarə AÇIQ göstərilir: «+12» ilə «12» arasındakı fərq işçi üçün mühümdür.
             DeltaLabel: e.Points > 0 ? $"+{e.Points}" : e.Points.ToString(),
-            // Aqreqatda sərbəst «səbəb» mətni YOXDUR — mənbə satış əməliyyatıdır.
-            // Uydurma izah yazmırıq: mənbəsi bilinən sətir belə deyilir, bilinməyən «—».
-            Reason: e.SalesTransactionId is null ? "Əl ilə verilib" : "Satış əməliyyatı",
+            Reason: DescribePointsSource(e),
             StatusLabel: DescribePointsStatus(e))).ToList();
+    }
+
+    public async Task<MyRewardsView> GetMyRewardsAsync(TenantScope tenant, Guid employeeId, CancellationToken ct = default)
+        => await Rewards().GetMyRewardsAsync(tenant.TenantId, employeeId, ct).ConfigureAwait(false);
+
+    public async Task<string> RequestRewardAsync(TenantScope tenant, Guid employeeId, Guid rewardId, CancellationToken ct = default)
+    {
+        var result = await Rewards().RequestAsync(tenant.TenantId, employeeId, rewardId, ct).ConfigureAwait(false);
+        return result.Outcome switch
+        {
+            RedemptionRequestOutcome.Requested =>
+                $"«{result.Redemption!.RewardName}» istəndi — vəziyyət: Gözləyir. {result.Redemption.PointsSpent} xal bloklandı.",
+            RedemptionRequestOutcome.InsufficientPoints =>
+                "Xalınız bu hədiyyə üçün çatmır (gözləyən sorğularınızın xalı artıq bloklanıb).",
+            _ => "Bu hədiyyə hazırda istənilə bilməz — stoku bitib, qiyməti dəyişib və ya passivləşdirilib. Siyahı yeniləndi.",
+        };
+    }
+
+    /// <summary>Hədiyyə use-case-i DI-dan gəlir; testdə qurulan köhnə konstruktorda yoxdur — açıq deyilir.</summary>
+    private RewardRedemptionUseCase Rewards()
+        => _rewards ?? throw new InvalidOperationException("Hədiyyə bölməsi bu quraşdırmada qoşulmayıb.");
+
+    /// <summary>
+    /// Xalın mənbəyi. Uydurma izah yazılmır: aylıq satış xalı öz səbəb başlığından
+    /// (<see cref="MonthlySalesPoints.TryParseMonth"/>) tanınır, qalanı satış əməliyyatına
+    /// bağlıdırsa «Satış əməliyyatı», deyilsə «Əl ilə verilib».
+    /// </summary>
+    internal static string DescribePointsSource(PointsEntry e)
+    {
+        if (MonthlySalesPoints.TryParseMonth(e.LedgerReason, out var month))
+            return $"Aylıq satış — {MonthlySalesPoints.MonthLabel(month)}";
+        return e.SalesTransactionId is null ? "Əl ilə verilib" : "Satış əməliyyatı";
     }
 
     /// <summary>
@@ -404,6 +448,7 @@ public sealed class EmployeeSelfServiceActions : IEmployeeSelfServiceActions
     {
         AnnualLeaveOutcome.Ok => "Məzuniyyət sorğusu göndərildi — HR təsdiqini gözləyir.",
         AnnualLeaveOutcome.OverlapsApproved => "Bu tarixlər artıq təsdiqlənmiş məzuniyyətlə üst-üstə düşür.",
+        AnnualLeaveOutcome.OverlapsPending => "Bu tarixlərə göndərdiyiniz sorğu artıq HR təsdiqini gözləyir — təkrar göndərmək lazım deyil.",
         AnnualLeaveOutcome.InsufficientBalance => "Balansınızda kifayət qədər gün yoxdur.",
         AnnualLeaveOutcome.InvalidRange => "Tarix aralığı düzgün deyil — bitmə tarixi başlanğıcdan əvvəl ola bilməz.",
         // Saat etibarsızdırsa sorğu QƏBUL EDİLMİR: məzuniyyət günü hesablaması tarixə

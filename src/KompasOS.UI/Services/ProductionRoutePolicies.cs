@@ -130,6 +130,15 @@ public static class ProductionRoutePolicies
             RouteAccessPolicy.AnyOf(Permission.CanManageFineTypes, Permission.CanPublishFines)),
         new("campaigns", typeof(Views.Campaigns.CampaignPeriodsView),
             RouteAccessPolicy.AnyOf(Permission.CanManageCampaignPeriods)),
+        // KPI xalları və hədiyyələr (sahibin qərarı 2026-09-28). Hər ekran ÖZ flag-indədir —
+        // Root üçünü ayrı-ayrı adamlara verə bilər (kataloqu biri, göndərişi başqası idarə edir).
+        // Menyu qapısı eyni flag-lərdir (`ShellViewModel.RefreshNavItems`) — `MenuRouteParityTests`.
+        new("reward-catalog", typeof(Views.Rewards.RewardCatalogView),
+            RouteAccessPolicy.AnyOf(Permission.CanManageRewards)),
+        new("reward-requests", typeof(Views.Rewards.RewardRequestsView),
+            RouteAccessPolicy.AnyOf(Permission.CanFulfilRewards)),
+        new("sales-points-monthly", typeof(Views.Rewards.MonthlySalesPointsView),
+            RouteAccessPolicy.AnyOf(Permission.CanApproveSalesPoints)),
         // Y-31 — Kamera Operatorunun manual cərimə ekranı. Use case eyni flag-i RUNTIME-də
         // yenidən yoxlayır: fərdi DENY override-ı menyudan sonra da tətbiq olunmalıdır.
         new("manual-fine", typeof(Views.Fines.ManualFineIssueView),

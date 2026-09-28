@@ -56,4 +56,11 @@ public enum BackupType
 {
     Nightly = 0,
     Manual = 1,
+
+    /// <summary>
+    /// Sxem miqrasiyasından ƏVVƏL alınmış nüsxə — bazanın <c>backup_type</c> məhdudiyyətində
+    /// mövcuddur (<c>PRE_MIGRATION</c>). KompasOS mühərriki onu yaratmır, amma belə sətir varsa
+    /// siyahı çökməməli, göstərilməlidir.
+    /// </summary>
+    PreMigration = 2,
 }

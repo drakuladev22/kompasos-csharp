@@ -75,6 +75,9 @@ public static class PermissionCatalog
         new(Permission.CanManagePositions, "can_manage_positions", "Rol/vəzifə yarat", HardlockLevel.RootCeo, R(SystemRole.Root, SystemRole.Ceo)),
         new(Permission.CanManageRoles, "can_manage_roles", "İşçiyə rol təyin et", HardlockLevel.Delegable, R(SystemRole.Root, SystemRole.Ceo)),
         new(Permission.CanManageSalesPoints, "can_manage_sales_points", "Xalları idarə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
+        new(Permission.CanApproveSalesPoints, "can_approve_sales_points", "Aylıq satış xallarını təsdiqlə", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
+        new(Permission.CanManageRewards, "can_manage_rewards", "Hədiyyə kataloqunu idarə et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
+        new(Permission.CanFulfilRewards, "can_fulfil_rewards", "Hədiyyə sorğularını icra et", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo)),
         new(Permission.CanManageShifts, "can_manage_shifts", "Növbələri planla", HardlockLevel.None, R(SystemRole.Root, SystemRole.Ceo, SystemRole.Admin, SystemRole.HrAdmin)),
         new(Permission.CanManageSystemLimits, "can_manage_system_limits", "Sistem limitləri və Feature Toggle", HardlockLevel.RootOnly, R(SystemRole.Root)),
         new(Permission.CanManageTelegramConfig, "can_manage_telegram_config", "Telegram ayarlarını idarə et", HardlockLevel.RootOnly, R(SystemRole.Root)),
@@ -206,6 +209,55 @@ public static class PermissionCatalog
     /// <summary>Kamera-tipli rola qadağandırmı? Naməlum icazə → <c>true</c> (fail-closed).</summary>
     public static bool ExcludesCameraRole(Permission permission)
         => !ByPermission.TryGetValue(permission, out var d) || d.ExcludesCameraRole;
+
+    /// <summary>
+    /// SİSTEM vəzifəsində (Satıcı, Mağaza Meneceri, Kamera, HR, Admin) şirkət rəhbərinin
+    /// açıb-bağlaya bildiyi flag-lər — hazırda yalnız iki söhbət kanalı.
+    ///
+    /// <para>
+    /// <b>Niyə lazımdır (sahibin qərarı 2026-09-27):</b> «texniki dəstək və filiallar arası
+    /// söhbət flag olaraq verilsin, hansı rollara veriləcəyini biz təyin edək». Sistem
+    /// vəzifələri isə bütövlükdə oxu-yönlüdür — flag matrisi onlarda heç nəyi dəyişməyə
+    /// imkan vermirdi, yəni söhbəti satıcıdan bağlamaq və ya kamera nəzarətçisinə açmaq
+    /// yalnız fərdi override ilə, hər işçi üçün ayrı-ayrı mümkün idi.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə BÜTÜN flag-lər açılmadı:</b> sistem vəzifəsinin matrisi SPEC-in rol tərifidir
+    /// («Satıcı nə edə bilər»). Onu tam redaktə edilən etsək, bir kliklə «Satıcı» adlı rol
+    /// başqa məna daşıyardı və vəzifə ayrılığı yalnız struktur qadağalara qalardı. Söhbət
+    /// kanalları isə əməliyyat seçimidir: anti-fraud deyil, hardlock daşımır, heç bir
+    /// qərar vermir — şirkətdən şirkətə fərqlənməsi təbiidir.
+    /// </para>
+    ///
+    /// <para>
+    /// Siyahı QƏSDƏN kodda və bağlıdır: Root parametri olsaydı, parametrin özü sistem
+    /// rolunun istənilən flag-ini açmaq üçün arxa qapıya çevrilərdi. Yeni flag bura yalnız
+    /// iki şərtlə (anti-fraud deyil, hardlock <see cref="HardlockLevel.None"/>) əlavə olunur —
+    /// <c>RoleAdjustableChatFlagsTests</c> hər ikisini yoxlayır.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>KPI və hədiyyə flag-ləri (sahibin qərarı 2026-09-28):</b> «Root təyin edə bilsin kim
+    /// satışları və balları təsdiq edəcək, kim hədiyyə əlavə edəcək». Bunlar söhbətdən FƏRQLİ
+    /// olaraq qərar verir, ona görə siyahıya yalnız hər birinin domendə öz-özünə qadağası
+    /// olduğu üçün düşüb: öz aylıq xalını təsdiqləmək (<c>MonthlySalesPointsUseCase</c>) və öz
+    /// hədiyyə sorğusunu göndərmək (<c>RewardRedemption.EnsureNotSelf</c>) bloklanır. Cərimə,
+    /// qayıdış kimi anti-fraud flag-ləri isə bu yolla heç vaxt açılmır — onlar kataloqda
+    /// <c>IsAntiFraud</c>-dır və yuxarıdakı test onları buraxmır.
+    /// </para>
+    /// </summary>
+    public static bool IsAdjustableOnSystemRoles(Permission permission)
+        => permission is Permission.CanContactSupport or Permission.CanUseBranchChat
+            or Permission.CanApproveSalesPoints or Permission.CanManageRewards or Permission.CanFulfilRewards;
+
+    /// <summary>
+    /// Sistem rolunda açılıb-bağlana bilən flag-lərin adları — istifadəçi mesajı və ekran
+    /// izahı ÜÇÜN. Siyahıdan qurulur ki, yeni flag əlavə olunanda mətn köhnə siyahını
+    /// söyləməsin (əvvəl «yalnız iki söhbət flag-i» sətri üç yerdə əllə yazılmışdı).
+    /// </summary>
+    public static string AdjustableOnSystemRolesNames()
+        => string.Join(", ", All.Where(d => IsAdjustableOnSystemRoles(d.Permission)).Select(d => $"«{d.DescriptionAz}»"));
 
     private static FrozenDictionary<SystemRole, FrozenSet<Permission>> BuildDefaultsByRole()
     {

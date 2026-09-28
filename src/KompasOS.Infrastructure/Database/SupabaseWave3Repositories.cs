@@ -322,19 +322,14 @@ public sealed class SupabaseAuditLogReader : TenantScopedRepositoryBase, IAuditL
         // actor_role, action, entity_type, entity_id, before_state, after_state, reason,
         // correlation_id, ip_address, machine_name, app_version, sync_status). Yuxarıdakı
         // `Pick` fallback-i mövcud olmayan adı SQL-ə yazır və audit ekranı 42703 ilə çökür.
-        // Ad sütunu tapılmayanda SQL `NULL` literal-ı qoyulur: ekran boş ad göstərir, çökmür.
-        // (Adı `employees`-dən JOIN ilə gətirmək ayrı işdir, Y-05-in əhatəsində deyil.)
-        static string PickOrNullLiteral(HashSet<string> cols, params string[] candidates)
-        {
-            foreach (var c in candidates) if (cols.Contains(c)) return c;
-            return "NULL::text";
-        }
+        // Ad sütunu tapılmayanda ad `employees`-dən gəlir — bax ActorNameExpression.
 
+        var actorId = Pick(cols, "actor_id", "user_id");
         _columns = new ColumnMap(
             Id: Pick(cols, "id", "entry_id"),
             OccurredAt: Pick(cols, "occurred_at", "created_at"),
-            ActorId: Pick(cols, "actor_id", "user_id"),
-            ActorName: PickOrNullLiteral(cols, "actor_name", "user_name"),
+            ActorId: actorId,
+            ActorName: ActorNameExpression(cols, actorId),
             Action: Pick(cols, "action", "action_code"),
             EntityType: Pick(cols, "entity_type", "target_type"),
             EntityId: Pick(cols, "entity_id", "target_id"),
@@ -345,6 +340,33 @@ public sealed class SupabaseAuditLogReader : TenantScopedRepositoryBase, IAuditL
             AppVersion: Pick(cols, "app_version", "version"),
             TenantId: "tenant_id");
         return _columns;
+    }
+
+    /// <summary>
+    /// «Aktor» sütununun SQL ifadəsi.
+    /// <para>
+    /// <b>Niyə (canlı QA 2026-09-28):</b> canlı sxemdə <c>actor_name</c> YOXDUR və ifadə <c>NULL</c>
+    /// idi — Audit Jurnalının «Aktor» sütunu HƏR sətirdə boş görünürdü, yəni «kim etdi?» sualının
+    /// cavabı ekranda yox idi. Ad indi <c>employees</c>-dən gəlir (PK üzrə əlaqəli alt-sorğu,
+    /// səhifə məhduddur). İşçi tapılmasa (Root başqa şirkətdədir, RLS gizlədir) rol yazılır —
+    /// boş xana «aktor yoxdur» kimi oxunardı.
+    /// </para>
+    /// <para>
+    /// Sütun adları kəşf olunmuş SABİT siyahıdan gəlir (<c>information_schema</c>), istifadəçi
+    /// mətni SQL-ə düşmür.
+    /// </para>
+    /// </summary>
+    internal static string ActorNameExpression(IReadOnlySet<string> cols, string actorIdColumn)
+    {
+        if (cols.Contains("actor_name")) return "actor_name";
+        if (cols.Contains("user_name")) return "user_name";
+
+        var fromEmployees =
+            "(SELECT NULLIF(TRIM(ae.first_name || ' ' || ae.last_name), '') FROM kompasos.employees ae " +
+            $"WHERE ae.id = kompasos.audit_logs.{actorIdColumn})";
+        return cols.Contains("actor_role")
+            ? $"COALESCE({fromEmployees}, kompasos.audit_logs.actor_role::text)"
+            : fromEmployees;
     }
 
     /// <summary>

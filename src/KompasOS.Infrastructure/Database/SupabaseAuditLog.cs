@@ -64,6 +64,8 @@ namespace KompasOS.Infrastructure.Database;
 /// Dəyəri <c>entity_id</c>-yə yazsaydıq audit sətri «kim etdi» sualına heç vaxt cavab
 /// verməzdi və üstəlik hədəfi SƏHV göstərərdi. <c>entity_id</c> NULL qalır — port
 /// müqaviləsi hədəfi daşımır və uydurma dəyər immutable sətirdə düzəldilə bilməz.
+/// <b>Yenilənib 2026-09-27:</b> hədəfi bilən çağıran (rol icazəsi dəyişikliyi) indi
+/// detallı overload ilə <c>entity_id</c> + <c>reason</c> ötürür; qısa imzada ikisi də NULL qalır.
 /// </para>
 ///
 /// <para>
@@ -86,8 +88,8 @@ public sealed class SupabaseAuditLog : IAuditLog
     /// </para>
     /// </summary>
     public const string InsertSql =
-        "INSERT INTO kompasos.audit_logs (action, entity_type, actor_id, tenant_id) " +
-        "VALUES (@a, @et, @actor, @t)";
+        "INSERT INTO kompasos.audit_logs (action, entity_type, actor_id, tenant_id, entity_id, reason) " +
+        "VALUES (@a, @et, @actor, @t, @entity, @reason)";
 
     /// <summary>
     /// <c>entity_type</c> (NOT NULL) üçün determinist dəyər — action sətrinin birinci
@@ -123,7 +125,16 @@ public sealed class SupabaseAuditLog : IAuditLog
     /// yazılır; Root scope halında <c>NULL</c> (vendor audit izi cross-tenant görünsün deyə —
     /// bu bilərəkdən seçilmiş sentineldir, "kimsə forgot to set context" DEYİL).
     /// </summary>
-    public async Task WriteAsync(string action, Guid? subjectId, TenantScope tenantScope, CancellationToken cancellationToken = default)
+    public Task WriteAsync(string action, Guid? subjectId, TenantScope tenantScope, CancellationToken cancellationToken = default) =>
+        WriteAsync(action, subjectId, tenantScope, entityId: null, reason: null, cancellationToken);
+
+    /// <summary>
+    /// Detallı INSERT — <c>entity_id</c> (hədəf) və <c>reason</c> (nə dəyişdi). Qısa imza da
+    /// buraya düşür, yəni YEGANƏ yazı yolu budur: iki ayrı INSERT saxlasaydıq, sütun dəsti
+    /// dəyişəndə biri sükutla köhnələrdi.
+    /// </summary>
+    public async Task WriteAsync(string action, Guid? subjectId, TenantScope tenantScope,
+        Guid? entityId, string? reason, CancellationToken cancellationToken = default)
     {
         if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
 
@@ -152,6 +163,9 @@ public sealed class SupabaseAuditLog : IAuditLog
         cmd.Parameters.Add("@et", NpgsqlTypes.NpgsqlDbType.Text).Value = EntityTypeFromAction(action);
         cmd.Parameters.Add("@actor", NpgsqlTypes.NpgsqlDbType.Uuid).Value = (object?)subjectId ?? DBNull.Value;
         cmd.Parameters.Add("@t", NpgsqlTypes.NpgsqlDbType.Uuid).Value = tenantValue;
+        cmd.Parameters.Add("@entity", NpgsqlTypes.NpgsqlDbType.Uuid).Value = (object?)entityId ?? DBNull.Value;
+        cmd.Parameters.Add("@reason", NpgsqlTypes.NpgsqlDbType.Text).Value =
+            string.IsNullOrWhiteSpace(reason) ? DBNull.Value : reason;
 
         try
         {
@@ -163,7 +177,7 @@ public sealed class SupabaseAuditLog : IAuditLog
             // Sxem dreyfi audit izini görünməz şəkildə öldürməməlidir — səbəb mesajda
             // ADLA yazılır ki, növbəti dəfə `42703` sirr olaraq qalmasın.
             throw new InvalidOperationException(
-                "`kompasos.audit_logs` gözlənilən sütun dəstinə (action, entity_type, actor_id, tenant_id) "
+                "`kompasos.audit_logs` gözlənilən sütun dəstinə (action, entity_type, actor_id, tenant_id, entity_id, reason) "
                 + "malik deyil və ya cədvəl yoxdur — sxem gözlənilən versiyada deyil. Audit-siz əməliyyat qadağandır.", ex);
         }
     }

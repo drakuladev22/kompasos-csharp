@@ -31,6 +31,9 @@ public partial class LoginViewModel : ObservableObject
     private readonly KompasOS.Infrastructure.FaceControl.FaceVerificationService? _face;
     private readonly KompasOS.Core.Domain.Policies.ISystemLimits? _limits;
 
+    /// <summary>Kamera nəzarətçisinin filial təyinatları — bax <see cref="CameraOperatorScopeAsync"/>.</summary>
+    private readonly IEmployeeRepository? _employees;
+
     [ObservableProperty] private string _username = string.Empty;
     [ObservableProperty] private string _password = string.Empty;
     [ObservableProperty] private string? _statusMessage;
@@ -68,8 +71,10 @@ public partial class LoginViewModel : ObservableObject
         ISessionLifecycle? sessions = null,
         RememberedUserStore? remembered = null,
         KompasOS.Infrastructure.FaceControl.FaceVerificationService? face = null,
-        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null)
+        KompasOS.Core.Domain.Policies.ISystemLimits? limits = null,
+        IEmployeeRepository? employees = null)
     {
+        _employees = employees;
         _auth = auth;
         _nav = nav;
         _actor = actor;
@@ -306,6 +311,43 @@ public partial class LoginViewModel : ObservableObject
         role is SystemRole.Seller or SystemRole.CameraOperator or SystemRole.StoreManager;
 
     /// <summary>
+    /// Kamera nəzarətçisinin filial əhatəsi = «Kamera Nəzarəti — Filiallar» ekranındakı TƏYİNAT dəsti.
+    ///
+    /// <para>
+    /// <b>Nə sınmışdı (canlı QA, 2026-09-28):</b> nəzarətçi girişdə <c>SingleStore(öz filialı)</c>
+    /// alırdı — təyinat ekranı yazırdı, amma heç kim oxumurdu. CEO QA Kamera-ya ikinci filial
+    /// verdi («2 filiala baxır»), həmin filialın satıcısı fasilədən qayıtdı, qayıdış isə
+    /// nəzarətçinin növbəsinə DÜŞMƏDİ — o filialda qayıdışı təsdiqləyəcək adam yox idi.
+    /// SPEC §4 nəzarətçini çox-mağazalı təyin edir (bax <see cref="StoreScopeCategory.SingleStore"/> şərhi).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Təyinat yoxdursa və ya oxunmursa — öz filialı</b> (köhnə davranış). Heç vaxt daha GENİŞ
+    /// deyil: boş filial siyahısı növbə sorğularında «bütün filiallar» deməkdir, yəni boş dəst
+    /// ötürmək sükutla bütün şəbəkəni açardı.
+    /// </para>
+    /// </summary>
+    private async Task<StoreScope> CameraOperatorScopeAsync(TenantScope tenantScope, Guid employeeId, Guid homeStoreId)
+    {
+        if (_employees is null) return StoreScope.SingleStore(tenantScope, homeStoreId);
+        try
+        {
+            var employee = await _employees.GetByIdAsync(tenantScope.TenantId, employeeId).ConfigureAwait(true);
+            var assigned = employee?.AssignedStoreIds;
+            if (assigned is null || assigned.Count == 0)
+                return StoreScope.SingleStore(tenantScope, homeStoreId);
+
+            _log.LogInformation("CAMERA_SCOPE employee={Emp} stores={Count}", employeeId, assigned.Count);
+            return StoreScope.ForStores(tenantScope, assigned);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "CAMERA_SCOPE_FALLBACK employee={Emp} — təyinat oxunmadı, yalnız öz filialı.", employeeId);
+            return StoreScope.SingleStore(tenantScope, homeStoreId);
+        }
+    }
+
+    /// <summary>
     /// Autentifikasiya olunmuş aktorun kimliyi — sessiya başlatmaq üçün çağırana qaytarılır.
     /// <para>
     /// Ayrıca tip lazımdır, çünki sessiya başlatma artıq BU metodun içində deyil
@@ -342,7 +384,9 @@ public partial class LoginViewModel : ObservableObject
 
         var storeScope = r.Role switch
         {
-            SystemRole.Seller or SystemRole.CameraOperator when r.StoreId is Guid sid =>
+            SystemRole.CameraOperator when r.StoreId is Guid sid =>
+                await CameraOperatorScopeAsync(tenantScope, empId, sid).ConfigureAwait(true),
+            SystemRole.Seller when r.StoreId is Guid sid =>
                 StoreScope.SingleStore(tenantScope, sid),
             SystemRole.StoreManager when r.StoreId is Guid sid =>
                 StoreScope.ForStores(tenantScope, new[] { sid }),
@@ -527,8 +571,12 @@ public partial class LoginViewModel : ObservableObject
                 FaceGateOutcome.Allowed or FaceGateOutcome.AllowedLowConfidence => null,
                 FaceGateOutcome.NotApplicable => null,
 
+                // Səbəb servisdəndir: «kamera görüntü vermir», «üz görünmür», «üz tanınmadı» —
+                // üçünün həlli fərqlidir (bax FaceVerificationService.NoFrameReason).
                 FaceGateOutcome.Retry =>
-                    "Üz tanınmadı — kameraya düz baxın və yenidən cəhd edin.",
+                    string.IsNullOrWhiteSpace(result.Reason)
+                        ? KompasOS.Infrastructure.FaceControl.FaceVerificationService.MismatchReason
+                        : result.Reason,
                 FaceGateOutcome.Locked =>
                     "Üz yoxlaması müvəqqəti kilidlənib. Rəhbərinizə müraciət edin.",
                 FaceGateOutcome.ManualApprovalRequired or FaceGateOutcome.DualControlRequired =>

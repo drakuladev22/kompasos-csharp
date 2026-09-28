@@ -28,6 +28,10 @@
                                 <Setter Property="HorizontalAlignment" Value="Right" />
                                 <Setter Property="Background" Value="{DynamicResource Accent.Subtle}" />
                             </DataTrigger>
+                            <!-- Göndərilən, hələ qəbul olunmamış mesaj — solğun. -->
+                            <DataTrigger Binding="{Binding IsPending}" Value="True">
+                                <Setter Property="Opacity" Value="0.6" />
+                            </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
@@ -93,6 +97,7 @@
                      AcceptsReturn="True" TextWrapping="Wrap"
                      VerticalScrollBarVisibility="Auto"
                      materialDesign:HintAssist.Hint="Mesajınız…"
+                     AutomationProperties.Name="Mesaj"
                      Style="{StaticResource MaterialDesignOutlinedTextBox}"
                      Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}">
                 <TextBox.InputBindings>

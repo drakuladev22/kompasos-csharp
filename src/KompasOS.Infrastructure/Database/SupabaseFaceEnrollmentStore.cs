@@ -155,11 +155,15 @@ public sealed class SupabaseFaceEnrollmentStore
         }
         catch (Exception ex)
         {
+            // Əvvəl burada `return null` idi və şərh «fail-closed davranacaq» deyirdi — AMMA `null`
+            // yuxarıda «qeydiyyat yoxdur» deməkdir və qapı NotApplicable ilə AÇILIRDI. Açar DPAPI
+            // ilə hər kompüterin özünündür, yəni ikinci kompüterdə bu, istisna deyil, qayda idi
+            // (canlı QA, 2026-09-28). Ayrı istisna → FaceVerificationService Blocked qaytarır.
             _log.LogCritical(ex,
                 "FACE_EMBEDDING_UNREADABLE employee={Emp} — şifrələnmiş etalon vektor açıla bilmədi " +
-                "(açar rotasiyası?). Üz doğrulaması bu işçi üçün fail-closed davranacaq.",
+                "(açar başqa kompüterindir və ya dəyişib). Üz doğrulaması bu işçi üçün BLOKLANIR.",
                 employeeId);
-            return null;
+            throw new FaceControl.FaceReferenceUnreadableException(employeeId, ex);
         }
     }
 

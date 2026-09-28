@@ -224,6 +224,32 @@ public sealed class Position
 
     public bool HasFlag(Permission permission) => _grantedFlags.Contains(permission);
 
+    /// <summary>
+    /// Bu vəzifədə <paramref name="permission"/> flag-i ÜMUMİYYƏTLƏ dəyişdirilə bilərmi —
+    /// aktordan asılı OLMAYAN vəzifə qaydası (aktor qapıları <see cref="Grant"/>/<see cref="Revoke"/>-dadır).
+    ///
+    /// <para>
+    /// Custom vəzifə — hər flag (struktur qadağalar sonra ayrıca yoxlanılır). Sistem vəzifəsi —
+    /// yalnız <see cref="PermissionCatalog.IsAdjustableOnSystemRoles"/> siyahısı və YALNIZ
+    /// şirkətin öz nüsxəsində (<see cref="TenantId"/> dolu).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Niyə şablon (<c>tenant_id IS NULL</c>) bağlıdır:</b> şablon bütün şirkətlərin
+    /// ortaq mənbəyidir və yeni şirkət ondan kopyalanır. Bir şirkətin rəhbəri onu dəyişsəydi,
+    /// qərar BAŞQA şirkətlərin gələcək vəzifələrinə sızardı. Anbar da bunu bloklayır
+    /// (tenant scope-da şablon yazılmır) — burada yoxlama ekranın düyməni əvvəlcədən
+    /// bağlaması və istifadəçiyə anlaşılan səbəb göstərməsi üçündür.
+    /// </para>
+    ///
+    /// <para>
+    /// Flag matrisi ekranı da MƏHZ bu metodu çağırır — iki yerdə iki ayrı qayda saxlasaydıq,
+    /// ekran açıq göstərib use-case rədd edərdi (və ya əksinə).
+    /// </para>
+    /// </summary>
+    public bool AllowsFlagChange(Permission permission)
+        => !IsSystem || (TenantId is not null && PermissionCatalog.IsAdjustableOnSystemRoles(permission));
+
     /// <summary>Rol-un flag dəstinə kim toxuna bilər (SPEC §3 SEC-006).</summary>
     /// <exception cref="UnauthorizedAccessException">Aktor kifayət qədər yüksək pillədə deyilsə.</exception>
     public void AssertMayBeEditedBy(Position actor)

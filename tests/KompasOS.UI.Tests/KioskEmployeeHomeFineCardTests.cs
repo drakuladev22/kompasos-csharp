@@ -206,6 +206,32 @@ public class KioskEmployeeHomeFineCardTests
         Assert.Equal("", vm.AnnualLeaveStatus);
     }
 
+    /// <summary>
+    /// Canlı QA (2026-09-28, qa.satici): ay-ay hesablanan hüquq 5.58, istifadə 3, qalıq 2.58.
+    /// Kart «3 gün» göstərirdi (yuvarlaqlaşdırma), HR «2.58» — 3 günlük sorğu təsdiqdə «balans
+    /// çatmır» ilə düşərdi. İndi hər iki ekran götürülə bilən TAM günü göstərir və üçü toplanır.
+    /// </summary>
+    [Fact]
+    public void A_fractional_balance_shows_the_whole_days_that_can_really_be_taken()
+    {
+        var vm = new EmployeeHomeViewModel();
+        var balance = new AnnualLeaveBalance(
+            TenantId: Tenant, EmployeeId: Employee, Year: 2026,
+            EntitledDays: 5.58m, CarriedOverDays: 0m, UsedDays: 3m);
+
+        vm.ApplyAnnualLeave(balance);
+
+        Assert.Equal(2, vm.AnnualLeaveDaysAvailable);
+        Assert.Equal(5, vm.AnnualLeaveDaysTotal);
+        Assert.Equal(3, vm.AnnualLeaveDaysUsed);
+        Assert.Equal("2 / 5 gün qalıb",
+            new KompasOS.UI.ViewModels.Leaves.AnnualLeaveApprovalRow(
+                new KompasOS.Core.Domain.AnnualLeave.AnnualLeaveRequest(
+                    Guid.NewGuid(), Tenant, Employee, new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 3),
+                    DateTimeOffset.UnixEpoch),
+                "QA Satıcı", 2m, balance).BalanceText);
+    }
+
     [Fact]
     public void Design_preview_data_is_not_used_by_default()
     {

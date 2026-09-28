@@ -77,7 +77,9 @@ public static class DefaultLimits
         [SystemLimitKey.AttritionHighRiskThreshold] = "70",
         [SystemLimitKey.BenchmarkTrendMonths] = "6",
         [SystemLimitKey.BenchmarkOutlierSigmaMultiplier] = "2.0",
-        [SystemLimitKey.SalesPointsCurrencyPerPoint] = "100",
+        // 100 → 1000 (sahibin nümunəsi 2026-09-28: «1000 AZN satış 1 baldır»). Əvvəl bu dəyəri
+        // heç bir kod oxumurdu, yəni dəyişiklik heç bir verilmiş xala təsir etmir.
+        [SystemLimitKey.SalesPointsCurrencyPerPoint] = "1000",
         [SystemLimitKey.SalesPointsDisputeWindowHours] = "72",
         [SystemLimitKey.SalesPointsResetNoticeDays] = "14",
         [SystemLimitKey.LicenseCheckInIntervalSeconds] = "86400",

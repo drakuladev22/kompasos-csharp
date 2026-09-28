@@ -121,11 +121,42 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "yeni rolu görür.");
 
         Add("positions", "Vəzifə idarəetməsi",
-            "**Kim üçün:** HR Admin, CEO, Root.\n\n" +
+            "**Kim üçün:** CEO, Root.\n\n" +
             "Mövqelər və onların standart icazə flag-lərini idarə edir. Yeni mövqe " +
             "yaradıldıqda default sistem rolu (Employee/StoreManager/...) təyin edilməlidir. " +
             "İcazə flag-lərinin hardlock səviyyəsi (ROOT_ONLY, ROOT_CEO, s.) tənzimlənə " +
-            "bilməz — struktur zəmanətdir.");
+            "bilməz — struktur zəmanətdir.\n\n" +
+            "**Sistem rolları** (Satıcı, Mağaza Meneceri, Kamera, HR, Admin) rolun tərifidir və " +
+            "dəyişdirilmir — İSTİSNA: iki söhbət kanalı («Texniki dəstəklə əlaqə», «Filiallar arası " +
+            "söhbət») və KPI/hədiyyə səlahiyyətləri («Aylıq satış xallarını təsdiqlə», «Hədiyyə " +
+            "kataloqunu idarə et», «Hədiyyə sorğularını icra et») hər rol üçün ayrıca açılıb-bağlana " +
+            "bilər. Öz xalını təsdiqləmək və öz hədiyyəsini göndərmək isə heç kimə açılmır. Dəyişiklik həmin roldakı " +
+            "işçilərə növbəti girişdə tətbiq olunur və audit jurnalına rol + icazə adı ilə yazılır. " +
+            "Başqa icazə lazımdırsa yeni rol yaradın və ya işçiyə fərdi icazə verin.");
+
+        Add("sales-points-monthly", "Aylıq Satış Xalları",
+            "**Kim üçün:** «Aylıq satış xallarını təsdiqlə» səlahiyyəti olanlar (defolt: CEO; Root " +
+            "vəzifə matrisində istənilən rola verə bilər).\n\n" +
+            "1C-dən gələn satışlar işçi üzrə aylıq cəmlənir və xala çevrilir: cəm Root parametrindəki " +
+            "dərəcəyə bölünür və aşağı yuvarlaqlaşdırılır (1000 AZN = 1 xal olarsa 4 750 AZN = 4 xal). " +
+            "Xal avtomatik yazılmır — işçiləri seçib «Seçilənləri təsdiqlə» basanda yazılır.\n\n" +
+            "Eyni ayı təkrar təsdiqləmək təhlükəsizdir: yalnız fərq (sonradan gələn satışın xalı) yazılır. " +
+            "«Şübhəli satışlar» növbəsindəki sənədlər işçiyə bağlanana qədər xal vermir. Öz xalınızı " +
+            "təsdiqləyə bilməzsiniz. Xallar aydan-aya köçür — işçi hədiyyə götürməsə yığılır.");
+
+        Add("reward-catalog", "Hədiyyə Kataloqu",
+            "**Kim üçün:** «Hədiyyə kataloqunu idarə et» səlahiyyəti olanlar (defolt: CEO; Root " +
+            "istənilən rola verə bilər).\n\n" +
+            "İşçilərin satış xalını dəyişə biləcəyi hədiyyələr: ad, xal qiyməti və istəyə görə stok " +
+            "(boş = hədsiz). Hədiyyə silinmir, passivləşdirilir — gözləyən sorğular yenə qərar alır. " +
+            "Qiymət dəyişsə artıq verilmiş sorğular köhnə qiymətlə qalır.");
+
+        Add("reward-requests", "Hədiyyə Sorğuları",
+            "**Kim üçün:** «Hədiyyə sorğularını icra et» səlahiyyəti olanlar (defolt: CEO; Root " +
+            "başqasına verə bilər). Yeni sorğu gələndə bu şəxslərə bildiriş düşür.\n\n" +
+            "İşçi hədiyyəni istəyəndə xalı bloklanır və sorğu «Gözləyir» olur. «Təsdiqlə» — işçi " +
+            "«hazırlanır» görür; «Göndərildi» — işçiyə bildiriş gedir; «Rədd et» — səbəb məcburidir, " +
+            "xal işçiyə qayıdır, stok bərpa olunur. Öz sorğunuz barədə qərar verə bilməzsiniz.");
 
         Add("announcements", "Elanlar",
             "**Kim üçün:** «Elan yayımla» səlahiyyəti olanlar (defolt: Root, CEO, HR Admin; " +
@@ -150,12 +181,21 @@ public sealed class HelpTopicRegistry : IHelpTopicRegistry
             "izlənməsi. Vaxtı keçmiş sənədlər avtomatik qırmızı işarələnir (Document Compliance " +
             "ekranında ümumiləşdirilir).");
 
-        Add("backup", "Backup arxivi",
+        Add("backup", "Ehtiyat nüsxə",
             "**Kim üçün:** CEO, Root.\n\n" +
-            "Verilənlər bazası backup-larının siyahısı, endirilməsi və bərpası. Hər əməliyyat " +
-            "dual-control tələb edir — iki fərqli aktor onaylamalıdır.\n\n" +
-            "**Təhlükəsizlik:** Bərpa yalnız maintenance-window daxilində icazəlidir; " +
-            "aktiv sessiyalar məcburi olaraq bağlanır.");
+            "Şirkətin BÜTÜN məlumatı (yalnız bu şirkətin) hər gecə şifrəli fayla yazılır. Fayl " +
+            "yazıldıqdan sonra oxunub hər cədvəl yoxlanılır — siyahıda yalnız yoxlanmış nüsxələr görünür.\n\n" +
+            "**Quraşdırma:** qovluq (ofis serverində şəbəkə qovluğu və ya xarici disk) və bərpa şifrəsi. " +
+            "Nüsxəni hər gün həmin qovluğa çıxışı olan ilk açıq kompüter alır; gecə sönülü kompüterlər " +
+            "səhər açılanda buraxılmış nüsxəni götürür.\n\n" +
+            "**Bərpa şifrəsi:** fayl yalnız onunla açılır. Şifrə itsə nüsxələri heç kim aça bilməz — " +
+            "kağıza yazıb seyfdə saxlayın. «Yoxla» nüsxəni şifrə ilə açıb tam olduğunu təsdiqləyir.\n\n" +
+            "**Bərpa:** giriş ekranında Ctrl+Shift+K → «Nüsxədən bərpa». Lazım olan: .kbak faylı, bərpa " +
+            "şifrəsi və BOŞ bazanın bağlantı sətri — nüsxə mövcud bazanın üstünə yazılmır. Bərpa login " +
+            "tələb etmir (əsas baza sıradan çıxanda heç kim girə bilmir). Parol/PIN pepper-i nüsxədədir, " +
+            "yəni bərpadan sonra hamı öz parolu ilə girir. Uğurdan sonra «Bu bazaya keç» proqramı ora " +
+            "yönəldir (yalnız sistem köhnə bazaya qoşula bilmədikdə).\n\n" +
+            "**Xəbərdarlıq:** nüsxə alınmasa və ya 26 saatdan çox köhnələrsə, zəngə bildiriş gəlir.");
 
         Add("erp", "1C ERP bağlantısı",
             "**Kim üçün:** CEO, Root.\n\n" +

@@ -63,9 +63,14 @@ public sealed class InProcessDomainEventDispatcher : IDomainEventDispatcher
 
             if (handlerCount == 0)
             {
-                _log.LogWarning(
-                    "DOMAIN_EVENT_NO_HANDLER event={Event} — hadisə heç kim tərəfindən emal edilmədi (sükutla itdi).",
-                    evt.GetType().Name);
+                // Qəsdən səssiz hadisə (bax `DomainEventNotifications.IntentionallySilent`) səs-küy
+                // deyil, qərardır — Debug səviyyəsində qalır ki, həqiqi unudulmuş qeydiyyat görünsün.
+                if (Notifications.DomainEventNotifications.IntentionallySilent.Contains(evt.GetType()))
+                    _log.LogDebug("DOMAIN_EVENT_SILENT_BY_DESIGN event={Event}", evt.GetType().Name);
+                else
+                    _log.LogWarning(
+                        "DOMAIN_EVENT_NO_HANDLER event={Event} — hadisə heç kim tərəfindən emal edilmədi (sükutla itdi).",
+                        evt.GetType().Name);
             }
         }
     }

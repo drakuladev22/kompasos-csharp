@@ -78,15 +78,27 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
         Path.Combine(AppContext.BaseDirectory, "migrations");
 
     private readonly Core.Interfaces.IPinHasher? _pinHasher;
+    private readonly SecretCipher? _cipher;
+    private readonly Func<string, Guid?, CancellationToken, Task<bool>>? _existingCredentials;
 
+    /// <param name="cipher">Sirr açarının köçürülməsi (paket/nüsxə). <c>null</c> = köçürmə mümkün deyil.</param>
+    /// <param name="existingCredentials">
+    /// «Bu bazada şirkətin parol/PIN-li hesabları varmı» yoxlaması — yeni pepper yaratmazdan ƏVVƏL
+    /// soruşulur (bax <see cref="HasExistingCredentialsAsync"/>). <c>null</c> = yoxlanmır (köhnə/test
+    /// yolları); produksiya qeydiyyatı onu MÜTLƏQ ötürür.
+    /// </param>
     public OnboardingConfigService(
         ConfigManager config,
         INpgsqlDataSourceProvider? dataSource = null,
         ILogger<OnboardingConfigService>? log = null,
         SqlMigrationRunner? migrations = null,
         string? migrationsDirectory = null,
-        Core.Interfaces.IPinHasher? pinHasher = null)
+        Core.Interfaces.IPinHasher? pinHasher = null,
+        SecretCipher? cipher = null,
+        Func<string, Guid?, CancellationToken, Task<bool>>? existingCredentials = null)
     {
+        _cipher = cipher;
+        _existingCredentials = existingCredentials;
         // `null` = pepper keşi yenilənmir. Yalnız köhnə/test çağırış yolları üçün;
         // produksiya qeydiyyatı onu MÜTLƏQ ötürür (bax `App.ConfigureServices`).
         _pinHasher = pinHasher;
@@ -430,10 +442,86 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
                 details.Add("Yeni DSN verilmədi — mövcud dəyər SAXLANILIR.");
 
             // SEC-005 — pepper qərarı. Mövcud pepper heç vaxt sükutla dəyişmir.
-            var pepper = HashPepperFactory.Decide(
-                existing?.HashPepper, existing?.HashPepperPrevious, configAlreadyExisted);
+            //
+            // İSTİSNA — nüsxədən bərpa olunmuş bazaya keçid: həmin bazanın parol/PIN hash-ları
+            // NÜSXƏNİ ALAN quraşdırmanın pepper-i ilə yaradılıb. Bu kompüterin pepper-ini
+            // saxlasaydıq bərpa olunmuş bazaya heç kim daxil ola bilməzdi. Bu, SÜKUTLU rotasiya
+            // deyil: operator açıq şəkildə «Bu bazaya keç» seçib və fakt jurnala yazılır.
+            var pepper = request.RestoredPepper is { Current: { Length: > 0 } restored }
+                ? new PepperDecision(restored, request.RestoredPepper.Previous, Generated: false)
+                : HashPepperFactory.Decide(existing?.HashPepper, existing?.HashPepperPrevious, configAlreadyExisted);
 
-            if (pepper.Generated)
+            // ── YENİ PEPPER QAPISI (2026-09-28) ──
+            //
+            // Pepper hər kompüterin öz config-indədir. İkinci kompüter DSN ilə qurulanda burada
+            // YENİ pepper yaradılırdı və birincidə yaradılmış bütün parol/PIN-lər orada heç vaxt
+            // yoxlanmırdı — heç bir xəbərdarlıq olmadan. Config faylı itmiş kompüterdə də eyni idi.
+            // İndi şirkətin bazada artıq parol/PIN-li hesabı varsa yeni pepper YARADILMIR: yol
+            // quraşdırma paketidir (və ya nüsxə). İstisna — köhnə formatlı config (yüklənir, amma
+            // pepper sahəsi yoxdur): onun hash-ları pepper-siz yaradılıb və `Previous=""` ilə
+            // yoxlanır, yəni yeni pepper heç nəyi sındırmır.
+            var legacyConfigWithoutPepper = configAlreadyExisted && existing is not null
+                                            && string.IsNullOrEmpty(existing.HashPepper);
+            if (pepper.Generated && !legacyConfigWithoutPepper && _existingCredentials is not null
+                && !request.ForceNewPepper)
+            {
+                var dsnForCheck = string.IsNullOrWhiteSpace(request.PostgresDsn) ? existing?.PostgresDsn : request.PostgresDsn;
+                if (!string.IsNullOrWhiteSpace(dsnForCheck))
+                {
+                    bool hasAccounts;
+                    try
+                    {
+                        hasAccounts = await _existingCredentials(dsnForCheck!, request.TenantId ?? existing?.TenantId, ct)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        // FAIL-CLOSED: bilmədiyimiz halda pepper yaratmaq ən pis seçimdir — geri
+                        // qaytarıla bilməz. Baza əlçatmazdırsa quraşdırma onsuz da mənasızdır.
+                        _log.LogWarning("ONBOARD_PEPPER_GUARD_UNKNOWN type={Type}", ex.GetType().Name);
+                        return new OnboardingApplyResult(false, false, request.TenantId is null,
+                            "Bazada mövcud hesablar yoxlanmadı — yeni şifrə açarı (pepper) yaradılmadı. " +
+                            "Bağlantını yoxlayıb yenidən cəhd edin.", details);
+                    }
+
+                    if (hasAccounts)
+                    {
+                        _log.LogWarning("ONBOARD_PEPPER_REFUSED — şirkətin hesabları var, bu kompüterdə pepper yoxdur.");
+                        details.Add("Yeni pepper YARADILMADI: bu şirkətin bazada parol/PIN-li hesabları var.");
+                        return new OnboardingApplyResult(false, false, request.TenantId is null,
+                            "Bu şirkətin artıq parol/PIN-li hesabları var, bu kompüterdə isə onların şifrə açarı " +
+                            "(pepper) yoxdur. Yeni açar yaradılsaydı heç kim daxil ola bilməzdi. Mövcud kompüterdə " +
+                            "«Cihazlar → Quraşdırma paketi» yaradın və burada «Paketdən quraşdır» seçin.", details);
+                    }
+                }
+            }
+
+            // Sirr açarı config-dən ƏVVƏL: quraşdırılmasa config yazılmır (yarımçıq kompüter qalmasın).
+            if (request.SecretKey is { } secretKey)
+            {
+                if (_cipher is null)
+                    return new OnboardingApplyResult(false, false, request.TenantId is null,
+                        "Sirr açarı quraşdırıla bilmədi — şifrələmə xidməti qoşulmayıb.", details);
+                var installed = _cipher.InstallKey(secretKey);
+                details.Add(installed switch
+                {
+                    SecretKeyInstallOutcome.Installed => "Sirr açarı quraşdırıldı (dəyər loglanmır).",
+                    SecretKeyInstallOutcome.AlreadyInstalled => "Sirr açarı artıq eyni idi.",
+                    _ => "Sirr açarı quraşdırıldı; bu kompüterin əvvəlki açarı SİLİNMƏDİ — köhnə sirləri açmaq üçün saxlanılır.",
+                });
+                _log.LogInformation("ONBOARD_SECRET_KEY outcome={Outcome}", installed);
+            }
+
+            if (request.RestoredPepper is { Current: { Length: > 0 } })
+            {
+                details.Add("HashPepper köçürüldü (nüsxə/quraşdırma paketi) — həmin bazanın hash-ları onunla yaradılıb. Dəyər loglanmır.");
+                if (!string.IsNullOrWhiteSpace(existing?.HashPepper)
+                    && !string.Equals(existing!.HashPepper, pepper.Pepper, StringComparison.Ordinal))
+                    details.Add("DİQQƏT: bu kompüterin əvvəlki pepper-i fərqli idi — köhnə bazaya geri qayıtsanız " +
+                                "oradakı girişlər üçün köhnə config lazım olacaq.");
+            }
+            else if (pepper.Generated)
             {
                 details.Add($"HashPepper YARADILDI ({HashPepperFactory.PepperByteLength} bayt, CSPRNG). Dəyər loglanmır.");
                 if (pepper.Previous is not null)
@@ -571,4 +659,107 @@ public sealed class OnboardingConfigService : IOnboardingConfigService
                 "Konfiqurasiya yazıla bilmədi — fayl icazələrini yoxlayın.", details);
         }
     }
+
+    // ─────────────────────────── QURAŞDIRMA PAKETİ ─────────────────────────── //
+
+    public async Task<byte[]> CreateInstallBundleAsync(string code, CancellationToken ct = default)
+    {
+        if (_cipher is null)
+            throw new InvalidOperationException("Şifrələmə xidməti qoşulmayıb — paket yaradıla bilməz.");
+        var cfg = await _config.LoadAsync(ct).ConfigureAwait(false)
+                  ?? throw new InvalidOperationException("Bu kompüterin konfiqurasiyası oxunmadı.");
+        if (string.IsNullOrWhiteSpace(cfg.PostgresDsn) || cfg.TenantId is not Guid tenant || string.IsNullOrEmpty(cfg.HashPepper))
+            throw new InvalidOperationException("Bu kompüterin konfiqurasiyası natamamdır (bağlantı, şirkət və ya pepper yoxdur).");
+
+        var key = _cipher.ExportKey();
+        try
+        {
+            var bundle = InstallBundle.Seal(
+                new InstallBundleContent(cfg.PostgresDsn!, tenant, cfg.HashPepper!, cfg.HashPepperPrevious, key),
+                code, DateTimeOffset.UtcNow, Environment.MachineName);
+            _log.LogInformation("INSTALL_BUNDLE_CREATED tenant={Tenant}", tenant);
+            return bundle;
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    public async Task<OnboardingApplyResult> ApplyInstallBundleAsync(byte[] bundle, string code, CancellationToken ct = default)
+    {
+        InstallBundleContent content;
+        try
+        {
+            content = InstallBundle.Open(bundle, code);
+        }
+        catch (InstallBundleWrongCodeException)
+        {
+            _log.LogWarning("INSTALL_BUNDLE_WRONG_CODE");
+            return new OnboardingApplyResult(false, false, true, "Kod bu paketi açmır — kodu yenidən yoxlayın.", Array.Empty<string>());
+        }
+        catch (InstallBundleFormatException ex)
+        {
+            return new OnboardingApplyResult(false, false, true, ex.Message, Array.Empty<string>());
+        }
+
+        var result = await ApplyAsync(new OnboardingRequest(
+            PostgresDsn: content.PostgresDsn,
+            TenantId: content.TenantId,
+            RestoredPepper: new RestoredPepper(content.HashPepper, content.HashPepperPrevious),
+            SecretKey: content.SecretKey), ct).ConfigureAwait(false);
+
+        var details = new List<string>
+        {
+            $"Paket: «{content.CreatedOn ?? "?"}» kompüterində, {content.CreatedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm} yaradılıb.",
+        };
+        details.AddRange(result.Details);
+        _log.LogInformation("INSTALL_BUNDLE_APPLIED saved={Saved} tenant={Tenant}", result.Saved, content.TenantId);
+        return result with
+        {
+            Details = details,
+            MessageAz = result.Saved && result.SchemaError is null
+                ? "Bu kompüter quraşdırma paketindən quruldu — digər kompüterlərlə eyni açarlar."
+                : result.MessageAz,
+        };
+    }
+
+    /// <summary>
+    /// Bu bazada (verilən şirkətdə) parol və ya PIN-i olan işçi varmı. Sxem yoxdursa — yox (təzə baza).
+    /// </summary>
+    /// <remarks>
+    /// Şirkət məlumdursa <c>app.tenant_id</c> qurulur — RLS-li istifadəçi ilə sorğu sükutla «0 sətir»
+    /// qaytarıb qapını açardı. İstisna yuxarı buraxılır: çağıran onu «bilinmir → yaratma» kimi oxuyur.
+    /// </remarks>
+    public static async Task<bool> HasExistingCredentialsAsync(string postgresDsn, Guid? tenantId, CancellationToken ct)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(DsnConverter.ToNpgsql(postgresDsn))
+        {
+            Timeout = ProbeTimeoutSeconds,
+            CommandTimeout = ProbeTimeoutSeconds,
+            Pooling = false,
+        };
+        await using var conn = new NpgsqlConnection(builder.ConnectionString);
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        await using (var exists = new NpgsqlCommand("SELECT to_regclass('kompasos.employees') IS NOT NULL", conn))
+        {
+            if (await exists.ExecuteScalarAsync(ct).ConfigureAwait(false) is not true) return false;
+        }
+
+        if (tenantId is Guid t)
+        {
+            await using var set = new NpgsqlCommand("SELECT set_config('app.tenant_id', @t, false)", conn);
+            set.Parameters.AddWithValue("@t", t.ToString());
+            await set.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        }
+
+        await using var cmd = new NpgsqlCommand(HasCredentialsSql, conn);
+        cmd.Parameters.Add("@t", NpgsqlTypes.NpgsqlDbType.Uuid).Value = (object?)tenantId ?? DBNull.Value;
+        return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is true;
+    }
+
+    internal const string HasCredentialsSql =
+        "SELECT EXISTS (SELECT 1 FROM kompasos.employees " +
+        "WHERE (@t::uuid IS NULL OR tenant_id = @t) AND (password_hash IS NOT NULL OR pin_hash IS NOT NULL))";
 }

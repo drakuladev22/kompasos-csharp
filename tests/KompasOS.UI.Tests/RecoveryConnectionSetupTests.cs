@@ -244,6 +244,157 @@ public class RecoveryConnectionSetupTests
         Assert.Equal(string.Empty, vm.DsnInput);
     }
 
+    // ─────────────── nüsxədən bərpa (2026-09-28) ───────────────
+
+    private static readonly Guid RestoredTenant = new("0acfb881-e084-41f0-80cc-e7fc90950142");
+    private const string TargetDsn = "postgresql://postgres:parol@localhost:5433/kompasos_restore";
+
+    [Fact]
+    public async Task Restore_runs_the_engine_and_shows_the_result()
+    {
+        var restore = new FakeRestore();
+        var vm = Build(new FakeConfig { Exists = false }, restore: restore);
+        using var file = new TempBackupFile();
+        vm.RestoreFilePath = file.Path;
+        vm.RestoreTargetDsn = TargetDsn;
+        vm.AskRecoveryPassword = (_, _) => "berpa-sifresi-2026";
+
+        await vm.RestoreFromBackupCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, restore.Calls);
+        Assert.Equal((file.Path, "berpa-sifresi-2026", TargetDsn), (restore.LastFile, restore.LastPassword, restore.LastDsn));
+        Assert.StartsWith("✓ Bərpa tamamlandı: 105 cədvəl, 2340 sətir", vm.RestoreStatus);
+        Assert.Contains("qeyd: köhnə format", vm.RestoreNotes);
+        Assert.False(vm.IsRestoring);
+    }
+
+    /// <summary>
+    /// Progress mesajı POST olunur — yekun statusdan sonra çatıb onu «Yüklənir…» ilə əvəz edirdi
+    /// (bu test dəsti belə sınırdı). Gecikmiş mesajlar yığılana qədər gözləyib yekunu yoxlayırıq.
+    /// </summary>
+    [Fact]
+    public async Task A_late_progress_message_never_replaces_the_final_status()
+    {
+        var restore = new FakeRestore { ProgressMessages = 50 };
+        var vm = Build(new FakeConfig { Exists = false }, restore: restore);
+        using var file = new TempBackupFile();
+        vm.RestoreFilePath = file.Path;
+        vm.RestoreTargetDsn = TargetDsn;
+        vm.AskRecoveryPassword = (_, _) => "berpa-sifresi-2026";
+
+        await vm.RestoreFromBackupCommand.ExecuteAsync(null);
+        await Task.Delay(300);
+
+        Assert.StartsWith("✓ Bərpa tamamlandı", vm.RestoreStatus);
+    }
+
+    [Fact]
+    public async Task A_wrong_recovery_password_is_said_plainly()
+    {
+        var vm = Build(new FakeConfig { Exists = false }, restore: new FakeRestore { Throw = new BackupWrongPasswordException() });
+        using var file = new TempBackupFile();
+        vm.RestoreFilePath = file.Path;
+        vm.RestoreTargetDsn = TargetDsn;
+        vm.AskRecoveryPassword = (_, _) => "sehv-sifre-123";
+
+        await vm.RestoreFromBackupCommand.ExecuteAsync(null);
+
+        Assert.Equal("✗ Bərpa şifrəsi bu nüsxəni açmır.", vm.RestoreStatus);
+        Assert.Null(vm.RestoreResult);
+        Assert.False(vm.CanSwitchToRestored);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_password_or_missing_inputs_never_reach_the_engine()
+    {
+        var restore = new FakeRestore();
+        var vm = Build(new FakeConfig { Exists = false }, restore: restore);
+        using var file = new TempBackupFile();
+
+        vm.RestoreFilePath = @"C:\yoxdur
+usxe.kbak";
+        vm.RestoreTargetDsn = TargetDsn;
+        vm.AskRecoveryPassword = (_, _) => throw new InvalidOperationException("şifrə soruşulmamalı idi");
+        await vm.RestoreFromBackupCommand.ExecuteAsync(null);
+
+        vm.RestoreFilePath = file.Path;
+        vm.RestoreTargetDsn = "  ";
+        await vm.RestoreFromBackupCommand.ExecuteAsync(null);
+
+        vm.RestoreTargetDsn = TargetDsn;
+        vm.AskRecoveryPassword = (_, _) => null;   // ləğv
+        await vm.RestoreFromBackupCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, restore.Calls);
+    }
+
+    /// <summary>
+    /// Sağlam sistemdə bərpa İCAZƏLİDİR (yalnız hədəfə yazır), amma proqramı ora keçirmək DSN
+    /// dəyişməsidir — pre-auth ekranda bağlıdır və səbəb deyilir.
+    /// </summary>
+    [Fact]
+    public async Task On_a_healthy_system_restore_works_but_switching_is_locked()
+    {
+        var onboarding = new FakeOnboarding();
+        var vm = Build(new FakeConfig { Exists = true, Config = ConfigWith(GoodDsn, Guid.NewGuid()) },
+            healthy: true, onboarding: onboarding, restore: new FakeRestore());
+        await vm.InitializeCommand.ExecuteAsync(null);
+        using var file = new TempBackupFile();
+        vm.RestoreFilePath = file.Path;
+        vm.RestoreTargetDsn = TargetDsn;
+        vm.AskRecoveryPassword = (_, _) => "berpa-sifresi-2026";
+        vm.Confirm = (_, _) => true;
+
+        await vm.RestoreFromBackupCommand.ExecuteAsync(null);
+        await vm.SwitchToRestoredCommand.ExecuteAsync(null);
+
+        Assert.NotNull(vm.RestoreResult);
+        Assert.False(vm.CanSwitchToRestored);
+        Assert.True(vm.ShowsSwitchLockedHint);
+        Assert.Equal(0, onboarding.ApplyCalls);
+    }
+
+    /// <summary>
+    /// Sınıq sistemdə keçid: DSN, şirkət VƏ nüsxədəki pepper config-ə gedir — pepper olmadan
+    /// bərpa olunmuş bazaya heç kim daxil ola bilməzdi.
+    /// </summary>
+    [Fact]
+    public async Task On_a_broken_system_switching_writes_dsn_tenant_and_the_restored_pepper()
+    {
+        var onboarding = new FakeOnboarding();
+        var nav = new FakeNav();
+        var restore = new FakeRestore();
+        var vm = Build(new FakeConfig { Exists = false }, onboarding: onboarding, nav: nav, restore: restore);
+        await vm.InitializeCommand.ExecuteAsync(null);
+        using var file = new TempBackupFile();
+        vm.RestoreFilePath = file.Path;
+        vm.RestoreTargetDsn = TargetDsn;
+        vm.AskRecoveryPassword = (_, _) => "berpa-sifresi-2026";
+        vm.Confirm = (_, _) => true;
+
+        await vm.RestoreFromBackupCommand.ExecuteAsync(null);
+        Assert.True(vm.CanSwitchToRestored);
+        await vm.SwitchToRestoredCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, onboarding.ApplyCalls);
+        Assert.Equal(TargetDsn, onboarding.LastRequest!.PostgresDsn);
+        Assert.Equal(RestoredTenant, onboarding.LastRequest.TenantId);
+        Assert.Same(restore.Result.Pepper, onboarding.LastRequest.RestoredPepper);
+        Assert.Equal(string.Empty, vm.RestoreTargetDsn);
+        Assert.Equal("login", nav.LastRoute);
+    }
+
+    [Fact]
+    public void The_restored_pepper_never_prints_its_value()
+    {
+        var pepper = new RestoredPepper("cox-gizli-pepper", "");
+        var result = new BackupRestoreResult(RestoredTenant, DateTimeOffset.UnixEpoch, 1, 1, pepper, Array.Empty<string>());
+
+        Assert.DoesNotContain("cox-gizli-pepper", pepper.ToString());
+        Assert.DoesNotContain("cox-gizli-pepper", result.ToString());
+        Assert.DoesNotContain("cox-gizli-pepper", new OnboardingRequest(RestoredPepper: pepper).ToString());
+    }
+
     // ─────────────── köməkçilər ───────────────
 
     private static KompasConfig ConfigWith(string? dsn, Guid? tenant) =>
@@ -253,12 +404,46 @@ public class RecoveryConnectionSetupTests
         FakeConfig config,
         bool healthy = false,
         FakeOnboarding? onboarding = null,
-        FakeNav? nav = null) =>
+        FakeNav? nav = null,
+        FakeRestore? restore = null) =>
         new(new FakeDb { Healthy = healthy },
             config,
             onboarding ?? new FakeOnboarding(),
             nav ?? new FakeNav(),
-            NullLogger<RecoveryViewModel>.Instance);
+            NullLogger<RecoveryViewModel>.Instance,
+            restore ?? new FakeRestore());
+
+    private sealed class FakeRestore : IBackupRestore
+    {
+        public Exception? Throw { get; init; }
+        public int ProgressMessages { get; init; } = 1;
+        public int Calls { get; private set; }
+        public string? LastFile { get; private set; }
+        public string? LastPassword { get; private set; }
+        public string? LastDsn { get; private set; }
+
+        public BackupRestoreResult Result { get; } = new(
+            RestoredTenant, new DateTimeOffset(2026, 9, 27, 20, 8, 26, TimeSpan.Zero), 105, 2340,
+            new RestoredPepper("pepper-nusxeden", ""), new[] { "qeyd: köhnə format" });
+
+        public Task<BackupRestoreResult> RestoreAsync(
+            string filePath, string recoveryPassword, string targetDsn,
+            IProgress<string>? progress = null, CancellationToken ct = default)
+        {
+            Calls++;
+            (LastFile, LastPassword, LastDsn) = (filePath, recoveryPassword, targetDsn);
+            for (var i = 0; i < ProgressMessages; i++) progress?.Report("Yüklənir…");
+            return Throw is null ? Task.FromResult(Result) : Task.FromException<BackupRestoreResult>(Throw);
+        }
+    }
+
+    /// <summary>Yolu mövcud olan boş fayl — ViewModel faylın varlığını yoxlayır.</summary>
+    private sealed class TempBackupFile : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"kompasos-test-{Guid.NewGuid():N}.kbak");
+        public TempBackupFile() => System.IO.File.WriteAllBytes(Path, Array.Empty<byte>());
+        public void Dispose() { try { System.IO.File.Delete(Path); } catch (System.IO.IOException) { } }
+    }
 
     private sealed class FakeDb : ISupabaseService
     {

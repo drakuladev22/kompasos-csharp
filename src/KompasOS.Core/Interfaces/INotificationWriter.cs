@@ -83,10 +83,12 @@ public interface INotificationWriter
     /// <see cref="NotificationContent.SubjectNameToken"/> onun adı ilə əvəzlənir.</param>
     /// <param name="storeId">Sorğunun filialı. Hər ikisi boşdursa yalnız şirkət səviyyəli
     /// sahiblər alır.</param>
+    /// <param name="onceSince">Bax <see cref="WriteAsync"/> — təkrarın qarşısı alıcı başına
+    /// (məs. «ehtiyat nüsxə alınmadı» gündə bir dəfə, hər tikdə yox).</param>
     /// <returns>Yazılan sətir sayı.</returns>
     Task<int> WriteToPermissionHoldersAsync(
         TenantScope tenantScope, Permission permission, Guid? subjectEmployeeId, Guid? storeId,
-        NotificationContent content, CancellationToken ct = default);
+        NotificationContent content, CancellationToken ct = default, DateTimeOffset? onceSince = null);
 }
 
 /// <summary>Bildirişin məzmunu. <paramref name="Category"/> zəngdə qruplaşdırma üçündür.</summary>

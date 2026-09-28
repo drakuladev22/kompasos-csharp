@@ -190,7 +190,8 @@ public class DailyOccasionNotificationWorkerTests
         }
 
         public Task<int> WriteToPermissionHoldersAsync(TenantScope scope, Permission permission,
-            Guid? subjectEmployeeId, Guid? storeId, NotificationContent content, CancellationToken ct = default) =>
+            Guid? subjectEmployeeId, Guid? storeId, NotificationContent content, CancellationToken ct = default,
+            DateTimeOffset? onceSince = null) =>
             throw new InvalidOperationException("Gündəlik bildiriş səlahiyyət sahiblərinə getmir.");
     }
 

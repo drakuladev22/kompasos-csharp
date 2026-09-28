@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="KompasOS.UI.Views.Backup.BackupAccessView"
+<UserControl x:Class="KompasOS.UI.Views.Backup.BackupAccessView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -8,6 +8,13 @@
              xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
              mc:Ignorable="d"
              Background="{DynamicResource Bg.Content}">
+    <!--
+      EHTİYAT NÜSXƏ (2026-09-27 yenidən yazıldı). Köhnə ekran «Bərpa et» göstərirdi, halbuki
+      nüsxə faylı YOX idi və «bərpa» yalnız tarixi möhürləyirdi. İndi:
+        1) Başlıq kartı — quraşdırma, qovluğun BU kompüterdən vəziyyəti, son uğur/xəta, köhnəlmə.
+        2) Siyahı — həqiqi fayllar; «Yoxla» nüsxəni bərpa şifrəsi ilə açıb hər cədvəli yoxlayır.
+        3) Bərpa haqqında AÇIQ qeyd — növbəti mərhələdir, saxta düymə yoxdur.
+    -->
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -18,61 +25,152 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="{StaticResource Padding.Md}">
-            <TextBlock Text="Ehtiyat Nüsxə və Bərpa" Style="{StaticResource Text.PageTitle}"
+            <TextBlock Text="Ehtiyat Nüsxə" Style="{StaticResource Text.PageTitle}"
                        Foreground="{DynamicResource Text.Primary}" />
+            <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Text.Secondary}"
+                       Text="Şirkətin bütün məlumatı hər gecə şifrəli fayla yazılır və yazıldıqdan sonra oxunub yoxlanılır. Fayl yalnız bərpa şifrəsi ilə açılır." />
         </StackPanel>
 
         <shared:HelpButton Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,12,0" TopicKey="backup" />
 
-        <Border Grid.Row="1"
-                Margin="{StaticResource Padding.Md}"
-                Padding="{StaticResource Padding.Md}"
+        <!-- ═════════════ VƏZİYYƏT ═════════════ -->
+        <Border Grid.Row="1" Margin="{StaticResource Padding.Md}" Padding="{StaticResource Padding.Md}"
                 CornerRadius="{StaticResource Radius.Panel}"
-                Background="{DynamicResource State.WarningBg}"
-                BorderBrush="{DynamicResource State.Warning}"
-                BorderThickness="1">
-            <!-- KONTRAST FIX: əvvəl fon TAM `State.Warning` (parlaq sarı), mətn isə sabit
-                 «White» idi — 1.6:1, oxunmurdu. Redizayn qaydası: semantik xəbərdarlıq
-                 TİNT fonda (State.*Bg) + semantik rəngli başlıq kimi verilir; belədə
-                 həm tünd, həm işıqlı temada avtomatik düzgün kontrast alınır. -->
-            <StackPanel Orientation="Horizontal">
-                <materialDesign:PackIcon Kind="AlertCircleOutline"
-                                         Foreground="{DynamicResource State.Warning}"
-                                         Width="24" Height="24"
-                                         VerticalAlignment="Center"
-                                         Margin="0,0,12,0" />
-                <StackPanel>
-                    <TextBlock Text="XƏBƏRDARLIQ — Bərpa cari data-nı ÜZƏRİNƏ yazır"
-                               Foreground="{DynamicResource State.Warning}" FontWeight="SemiBold" />
-                    <TextBlock Text="Bərpa nöqtəsini seçdikdən sonra «MƏN BƏRPA ETMƏK İSTƏYİRƏM» ifadəsini hərfi-hərf daxil etməlisiniz."
+                Background="{DynamicResource Bg.Card}"
+                BorderBrush="{DynamicResource Border.Card}" BorderThickness="1">
+            <Grid>
+                <!-- Ekran işləyə bilmir (məs. 026 miqrasiyası yoxdur) — «Quraşdır» YOX, səbəb -->
+                <StackPanel Visibility="{Binding IsUnavailable, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="DatabaseAlertOutline" Width="22" Height="22" Margin="0,0,10,0"
+                                                 VerticalAlignment="Center" Foreground="{DynamicResource State.Warning}" />
+                        <TextBlock Text="Ehtiyat nüsxə hələ işə salına bilmir"
+                                   FontWeight="SemiBold" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </StackPanel>
+                    <TextBlock Margin="32,6,0,0" TextWrapping="Wrap" Style="{StaticResource Text.Caption}"
                                Foreground="{DynamicResource Text.Secondary}"
-                               Style="{StaticResource Text.Caption}"
-                               TextWrapping="Wrap" />
+                               Text="{Binding UnavailableReason}" />
                 </StackPanel>
-            </StackPanel>
+
+                <!-- Quraşdırılmayıb -->
+                <StackPanel Visibility="{Binding ShowsSetup, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="AlertCircleOutline" Width="22" Height="22" Margin="0,0,10,0"
+                                                 VerticalAlignment="Center" Foreground="{DynamicResource State.Warning}" />
+                        <TextBlock Text="Ehtiyat nüsxə quraşdırılmayıb — şirkətin heç bir nüsxəsi alınmır."
+                                   FontWeight="SemiBold" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </StackPanel>
+                    <TextBlock Margin="32,6,0,12" TextWrapping="Wrap" Style="{StaticResource Text.Caption}"
+                               Foreground="{DynamicResource Text.Secondary}"
+                               Text="Qovluq seçin (ofis serverində şəbəkə qovluğu və ya xarici disk — kassa kompüterinin öz diski deyil) və bərpa şifrəsi təyin edin. Nüsxəni hər gün həmin qovluğa çıxışı olan ilk açıq kompüter alacaq." />
+                    <Button HorizontalAlignment="Left" Margin="32,0,0,0"
+                            Style="{StaticResource Button.Primary}" Command="{Binding ConfigureCommand}">
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="FolderLockOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock Text="Quraşdır" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <!-- Quraşdırılıb -->
+                <Grid Visibility="{Binding IsConfigured, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Qovluq" Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding FolderPath}" TextWrapping="Wrap"
+                                       FontFamily="{StaticResource Font.Mono}" Foreground="{DynamicResource Text.Primary}" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Son uğurlu nüsxə" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding LastSuccessText}" Margin="0,4,0,0"
+                                       FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Açar izi" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding KeyFingerprint}" Margin="0,4,0,0"
+                                       FontFamily="{StaticResource Font.Mono}" Style="{StaticResource Text.Caption}"
+                                       Foreground="{DynamicResource Text.Secondary}" />
+                        </Grid>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <haulix:StatusBadge Kind="Aktiv" Label="Qovluq əlçatandır"
+                                                Visibility="{Binding FolderWritable, Converter={StaticResource BoolToVisibility}}" />
+                            <haulix:StatusBadge Kind="Diqqət" Label="Qovluq bu kompüterdən görünmür"
+                                                Visibility="{Binding FolderWritable, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
+                            <haulix:StatusBadge Kind="Problem" Label="Son 26 saatda nüsxə alınmayıb" Margin="8,0,0,0"
+                                                Visibility="{Binding IsStale, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding FolderStatusText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                   Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Text.Secondary}" />
+
+                        <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="{StaticResource Radius.Md}"
+                                Background="{DynamicResource State.DangerBg}"
+                                Visibility="{Binding HasLastError, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="Son cəhd uğursuz oldu" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource State.Danger}" />
+                                <TextBlock Text="{Binding LastErrorText}" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Text.Primary}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Top">
+                        <Button Style="{StaticResource Button.Primary}" Command="{Binding CreateNowCommand}" Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="DatabaseArrowUpOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="İndi Nüsxə Yarat" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Button.Secondary}" Command="{Binding ChangeFolderCommand}" Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="FolderSwapOutline" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="Qovluğu dəyiş" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Button.Secondary}" Command="{Binding ChangePasswordCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="KeyChange" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="Şifrəni dəyiş" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Grid>
         </Border>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal"
-                    Margin="{StaticResource Padding.Md}"
-                    HorizontalAlignment="Right">
-            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
-                    Command="{Binding RefreshCommand}"
-                    Margin="0,0,8,0">
-                <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBlock Text="Yenilə" />
-                </StackPanel>
-            </Button>
-            <Button Style="{StaticResource Button.Primary}"
-                    Command="{Binding CreateNowCommand}">
-                <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="DatabaseArrowUpOutline"
-                                             VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBlock Text="İndi Nüsxə Yarat" FontWeight="SemiBold" />
-                </StackPanel>
-            </Button>
-        </StackPanel>
+        <!-- ═════════════ BƏRPA HAQQINDA AÇIQ QEYD ═════════════ -->
+        <Border Grid.Row="2" Margin="16,0,16,8" Padding="12,8" CornerRadius="{StaticResource Radius.Md}"
+                Background="{DynamicResource State.InfoBg}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost}" Command="{Binding RefreshCommand}"
+                        VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="Refresh" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="Yenilə" />
+                    </StackPanel>
+                </Button>
+                <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource Text.Caption}"
+                           Foreground="{DynamicResource Text.Primary}"
+                           Text="Bərpa: giriş ekranında Ctrl+Shift+K → «Nüsxədən bərpa» — nüsxə YENİ, boş bazaya yüklənir, mövcud bazanın üstünə yazılmır (login tələb etmir, bərpa şifrəsi kifayətdir). «Yoxla» isə nüsxənin açıla bildiyini və tam olduğunu burada yoxlayır." />
+            </DockPanel>
+        </Border>
 
+        <!-- ═════════════ SİYAHI ═════════════ -->
         <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"
                       Padding="{StaticResource Padding.Md}"
                       Visibility="{Binding Points.Count, Converter={StaticResource ZeroToVisibility}, ConverterParameter=Invert}">
@@ -95,41 +193,32 @@
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding LabelAz}" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Text.Primary}" />
-                                    <TextBlock Text="{Binding StorageRef}"
+                                    <TextBlock Text="{Binding FileName}" ToolTip="{Binding StorageRef}"
                                                FontFamily="{StaticResource Font.Mono}"
                                                Style="{StaticResource Text.Caption}"
                                                Foreground="{DynamicResource Text.Secondary}"
                                                Margin="0,2,0,0" />
                                 </StackPanel>
 
-                                <TextBlock Grid.Column="1" Text="{Binding SizeText}"
+                                <TextBlock Grid.Column="1" Text="{Binding Size}"
                                            Foreground="{DynamicResource Text.Secondary}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,12,0" />
+                                           VerticalAlignment="Center" Margin="0,0,12,0" />
 
-                                <haulix:StatusBadge Grid.Column="2" Kind="Məlumat"
-                                                    Label="{Binding TypeText}"
+                                <haulix:StatusBadge Grid.Column="2" Kind="Məlumat" Label="{Binding TypeText}"
                                                     Margin="0,0,8,0" VerticalAlignment="Center" />
 
-                                <Grid Grid.Column="3" VerticalAlignment="Center" Margin="0,0,12,0">
-                                    <haulix:StatusBadge Kind="Problem" Label="{Binding StatusText}"
-                                                        Visibility="{Binding IsExpired, Converter={StaticResource BoolToVisibility}}" />
-                                    <haulix:StatusBadge Kind="Aktiv" Label="{Binding StatusText}"
-                                                        Visibility="{Binding IsExpired, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
-                                </Grid>
+                                <haulix:StatusBadge Grid.Column="3" Kind="{Binding FileStateKind}" Label="{Binding FileStateText}"
+                                                    Margin="0,0,12,0" VerticalAlignment="Center" />
 
                                 <Button Grid.Column="4"
-                                        Style="{StaticResource Button.Primary}"
-                                        Command="{Binding DataContext.RestoreCommand,
+                                        Style="{StaticResource Button.Secondary}"
+                                        Command="{Binding DataContext.VerifyCommand,
                                             RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}"
-                                        Background="{DynamicResource State.Danger}"
-                                        BorderBrush="{DynamicResource State.Danger}"
-                                        IsEnabled="{Binding IsExpired, Converter={StaticResource BoolInverse}}">
+                                        IsEnabled="{Binding IsVerifiable}">
                                     <StackPanel Orientation="Horizontal">
-                                        <materialDesign:PackIcon Kind="Restore"
-                                                                 VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        <TextBlock Text="Bərpa et" FontWeight="SemiBold" />
+                                        <materialDesign:PackIcon Kind="ShieldCheckOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="Yoxla" FontWeight="SemiBold" />
                                     </StackPanel>
                                 </Button>
                             </Grid>
@@ -141,10 +230,8 @@
 
         <shared:EmptyState Grid.Row="3"
                            IconKind="BackupRestore"
-                           Title="Ehtiyat nüsxə yaradılmayıb"
-                           Message="Hələ heç bir ehtiyat nüsxə qeydə alınmayıb. Yuxarıdan «İndi Nüsxə Yarat» ilə birincini yaradın."
-                           ActionText="İndi Nüsxə Yarat"
-                           ActionCommand="{Binding CreateNowCommand}"
+                           Title="Hələ nüsxə yoxdur"
+                           Message="Quraşdırmadan sonra birinci nüsxəni «İndi Nüsxə Yarat» ilə alın — sonrakıları gecə nüsxəsi avtomatik alacaq."
                            Visibility="{Binding Points.Count, Converter={StaticResource ZeroToVisibility}}" />
 
         <Border Grid.Row="4"
@@ -152,13 +239,13 @@
                 Padding="{StaticResource Padding.Md}"
                 BorderThickness="0,1,0,0"
                 BorderBrush="{DynamicResource Bg.Content}">
-            <TextBlock Text="{Binding StatusMessage}"
+            <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap"
                        Style="{StaticResource Text.Caption}"
                        Foreground="{DynamicResource Text.Secondary}" />
         </Border>
 
         <shared:LoadingOverlay Grid.RowSpan="99" Grid.ColumnSpan="99"
-                               Message="Yüklənir…"
+                               Message="{Binding BusyText}"
                                Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

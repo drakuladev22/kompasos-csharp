@@ -227,8 +227,14 @@ public static class SystemLimitUsage
         SystemLimitKey.ChatNotificationSoundEnabled,
         //   NOTIFICATION_SOUND_ENABLED → App.WireNotificationInbox (zəngin sayğac tiki)
         SystemLimitKey.NotificationSoundEnabled,
+        //   BACKUP_DUMP_TIMEOUT_SECONDS / BACKUP_MIN_RETENTION_DAYS → TenantBackupService
+        //   (ixracın vaxt həddi və saxlama müddətinin döşəməsi; 2026-09-27)
+        SystemLimitKey.BackupDumpTimeoutSeconds,
+        SystemLimitKey.BackupMinRetentionDays,
         //   UPDATE_DOWNLOAD_TIMEOUT_SECONDS → AutoUpdateService (installer endirməsinin ÜMUMİ həddi)
         SystemLimitKey.UpdateDownloadTimeoutSeconds,
+        //   SALES_POINTS_CURRENCY_PER_POINT → MonthlySalesPointsUseCase (aylıq satış → xal dərəcəsi)
+        SystemLimitKey.SalesPointsCurrencyPerPoint,
     }.ToFrozenSet();
 
     /// <summary>

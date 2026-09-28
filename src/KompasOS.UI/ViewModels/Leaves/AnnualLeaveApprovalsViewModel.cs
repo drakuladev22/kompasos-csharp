@@ -89,7 +89,20 @@ public partial class AnnualLeaveApprovalsViewModel : ObservableObject
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public async Task LoadAsync()
+    public Task LoadAsync() => LoadCoreAsync(afterDecisionOn: null);
+
+    /// <param name="afterDecisionOn">
+    /// Qərardan SONRAKI yükləmədə qərar verilən sorğunun ID-si. Sorğu siyahıda QALIBSA (qərar
+    /// keçmədi — məs. sənəd yazılmayıb) seçim onda qalır; siyahıdan ÇIXIBSA seçim BOŞ qalır.
+    /// <para>
+    /// <b>Niyə (canlı QA, 2026-09-28):</b> qərardan sonra siyahı yenilənib avtomatik BİRİNCİ
+    /// sətri seçirdi, «Təsdiqlə» düyməsi isə aktiv qalırdı. İkinci klik (iki dəfə basma, ya da
+    /// cavabı gözləməyən istifadəçi) BAŞQA işçinin sorğusunu təsdiqlədi — QA-da məhz belə oldu:
+    /// QA Satıcı-nın sorğusundan sonra real işçinin 21.09 sorğusu səhvən təsdiqləndi. Qərar
+    /// həmişə açıq seçilmiş adama aid olmalıdır.
+    /// </para>
+    /// </param>
+    private async Task LoadCoreAsync(Guid? afterDecisionOn)
     {
         if (IsBusy) return;
         IsBusy = true;
@@ -121,10 +134,13 @@ public partial class AnnualLeaveApprovalsViewModel : ObservableObject
 
             var balances = await SafeBalancesAsync(tenantId, requests).ConfigureAwait(true);
 
+            // Yalnız GÖSTƏRİŞ üçün (qərar deyil) — CLAUDE.md §4 UI istisnası.
+            var today = DateOnly.FromDateTime(DateTime.Today);
             var rows = new List<AnnualLeaveApprovalRow>(requests.Count);
             foreach (var r in requests)
             {
-                var computed = computedDays.TryGetValue(r.EmployeeId, out var days) ? days : 0m;
+                // Açar ARALIQDIR — işçi ilə açarlananda bir işçinin bütün sorğuları sonuncunun sayını göstərirdi.
+                var computed = computedDays.TryGetValue((r.EmployeeId, r.StartDate, r.EndDate), out var days) ? days : 0m;
                 balances.TryGetValue((r.EmployeeId, r.StartDate.Year), out var balance);
 
                 people.TryGetValue(r.EmployeeId, out var person);
@@ -138,12 +154,15 @@ public partial class AnnualLeaveApprovalsViewModel : ObservableObject
                     // `StoreScope.Assert` FAIL-CLOSED atır. HR (AllStores) halında dəyər
                     // onsuz da yoxlanılmır, ona görə HR axını bundan zərər görmür.
                     EmployeeStoreId = person?.StoreId ?? Guid.Empty,
+                    StartsInPast = r.StartDate < today,
                 });
             }
 
             Pending.Clear();
             foreach (var row in rows) Pending.Add(row);
-            Selected = Pending.FirstOrDefault();
+            Selected = afterDecisionOn is Guid decided
+                ? Pending.FirstOrDefault(p => p.Request.Id == decided)
+                : Pending.FirstOrDefault();
 
             if (Pending.Count == 0)
                 StatusMessage = "Təsdiq gözləyən illik məzuniyyət sorğusu yoxdur.";
@@ -316,8 +335,8 @@ public partial class AnnualLeaveApprovalsViewModel : ObservableObject
         SickDocumentReference = string.Empty;
 
         // Siyahı `finally`-dən SONRA yenilənir: `LoadAsync` `IsBusy` qalxıqkən erkən
-        // qayıdır və qərar verilmiş sətir siyahıda qalardı.
-        await LoadAsync().ConfigureAwait(true);
+        // qayıdır və qərar verilmiş sətir siyahıda qalardı. Seçim başqa adama KEÇMİR — bax LoadCoreAsync.
+        await LoadCoreAsync(afterDecisionOn: row.Request.Id).ConfigureAwait(true);
 
         // Yenidən yükləmə UĞURSUZ olubsa onun mesajı qalır — «siyahı oxunmadı» qərarın
         // nəticəsindən təcilidir. Uğurlu olubsa qərarın nəticəsi göstərilir («sorğu yoxdur»
@@ -348,6 +367,15 @@ public sealed class AnnualLeaveApprovalRow
     public AnnualLeaveBalance? Balance { get; }
 
     public string Range => $"{Request.StartDate:dd.MM.yyyy} — {Request.EndDate:dd.MM.yyyy}";
+
+    /// <summary>
+    /// Başlanğıcı artıq keçmiş gözləyən sorğu. Canlı QA (2026-09-28): siyahıda 21.09 tarixli sorğu
+    /// bir həftə sonra da «gözləyir» idi və təsdiq edildi — HR onun keçmiş tarix olduğunu sətirdə
+    /// görmürdü. Qərar BLOKLANMIR (işçi həqiqətən istirahət edib ola bilər), yalnız işarələnir.
+    /// </summary>
+    public bool StartsInPast { get; init; }
+
+    public string RangeLabel => StartsInPast ? $"{Range} · keçib" : Range;
     public string ComputedDaysText => $"{ComputedDays:0.##} gün";
 
     /// <summary>
@@ -356,7 +384,7 @@ public sealed class AnnualLeaveApprovalRow
     /// </summary>
     public string BalanceText => Balance is null
         ? "hüquq sətri açılmayıb"
-        : $"{Balance.RemainingDays:0.##} / {Balance.TotalDays:0.##} gün qalıb";
+        : $"{Balance.AvailableWholeDays} / {Balance.TotalWholeDays} gün qalıb";
 
     /// <summary>
     /// <c>StoreScope.Assert</c> üçün işçinin mağazası. Aqreqat <c>StoreId</c> DAŞIMIR

@@ -45,6 +45,17 @@ public enum RootParamCategory
     /// </para>
     /// </summary>
     Advanced = 8,
+
+    /// <summary>
+    /// Satış xalları və hədiyyələr — 1C satışından aylıq xal dərəcəsi, etiraz pəncərəsi.
+    ///
+    /// <para>
+    /// <b>Niyə «Analitika» altında deyil:</b> dərəcə işçinin qazancına birbaşa təsir edir
+    /// (sahibin sözü: «bu ballar Root parametri olmalıdır»). Hesabat parametrlərinin arasında
+    /// itərdi; sahibkar onu «xal» sözü ilə axtarır.
+    /// </para>
+    /// </summary>
+    SalesPoints = 9,
 }
 
 public enum RootParamType
@@ -412,7 +423,12 @@ public static class RootControlCatalog
         new("ANNOUNCEMENT_VISIBILITY_DAYS", "Elanın görünmə müddəti (gün)",
             RootParamCategory.Analytics, RootParamType.Int, "14", "1", "365"),
         new("SALES_POINTS_DISPUTE_WINDOW_HOURS", "Satış xalı — etiraz pəncərəsi (saat)",
-            RootParamCategory.Analytics, RootParamType.Int, "72", "1", "720"),
+            RootParamCategory.SalesPoints, RootParamType.Int, "72", "1", "720"),
+        new("SALES_POINTS_CURRENCY_PER_POINT", "Satış xalı — neçə AZN satış = 1 xal",
+            RootParamCategory.SalesPoints, RootParamType.Decimal, "1000", "1", "100000",
+            HelpAz: "Aylıq 1C satış cəmi bu məbləğə bölünür və aşağı yuvarlaqlaşdırılır: 1000 olarsa "
+                  + "4 750 AZN = 4 xal. Xal avtomatik yazılmır — «Aylıq Satış Xalları» ekranında "
+                  + "təsdiqlənəndə yazılır. Dəyişiklik artıq verilmiş xallara toxunmur."),
         new("EXCEPTION_MAX_FINDINGS_PER_RULE", "İstisna motoru — qayda başına maksimum tapıntı",
             RootParamCategory.Analytics, RootParamType.Int, "500", "10", "10000"),
         new("ATTRITION_WINDOW_MONTHS", "İşçi itkisi riski — baxılan aylar",
@@ -518,6 +534,14 @@ public static class RootControlCatalog
         new("BACKUP_RETENTION_DAYS", "Ehtiyat nüsxə — saxlanma müddəti (gün)",
             RootParamCategory.Advanced, RootParamType.Int, "30", "7", "3650",
             HelpAz: "Bu müddətdən köhnə nüsxələr təmizlənir. Auditin tələb etdiyi minimumdan aşağı salmayın."),
+        new("BACKUP_MIN_RETENTION_DAYS", "Ehtiyat nüsxə — saxlanmanın döşəməsi (gün)",
+            RootParamCategory.Advanced, RootParamType.Int, "30", "30", "3650",
+            HelpAz: "Saxlanma müddəti bundan aşağı yazılsa belə nüsxələr ən azı bu qədər saxlanılır. "
+                  + "30-dan aşağı salına bilməz (SPEC). Ən yeni nüsxə isə heç vaxt silinmir."),
+        new("BACKUP_DUMP_TIMEOUT_SECONDS", "Ehtiyat nüsxə — vaxt həddi (san)",
+            RootParamCategory.Advanced, RootParamType.Int, "3600", "60", "86400",
+            HelpAz: "Nüsxə bu müddətdən uzun çəkərsə dayandırılır və uğursuz sayılır; yarımçıq fayl silinir "
+                  + "və bildiriş gəlir."),
         new("WORKER_ABSENCE_SCAN_MINUTES", "İşçi — icazəsiz qayıb skanı (dəq)",
             RootParamCategory.Advanced, RootParamType.Int, "60", "5", "1440",
             HelpAz: "Qərar gün sərhədinə bağlıdır; daha tez skan yalnız gecikməni azaldır."),

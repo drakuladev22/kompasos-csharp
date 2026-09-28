@@ -1,12 +1,15 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Interfaces;
 using KompasOS.UI.Services;
+using KompasOS.UI.Views.Shared;
 using Microsoft.Extensions.Logging;
 
 namespace KompasOS.UI.ViewModels;
@@ -37,6 +40,14 @@ namespace KompasOS.UI.ViewModels;
 /// maşına fiziki çıxışı olan şəxs tətbiqi ÖZ bazasına yönləndirə bilərdi. Sağlam sistemdə
 /// bazanı dəyişmək üçün autentifikasiya tələb edən «DB Keçidi» ekranı var.
 /// </para>
+///
+/// <para>
+/// <b>Bölmə 4 — nüsxədən bərpa (2026-09-28).</b> Ehtiyat nüsxə məhz əsas baza sıradan çıxanda
+/// lazımdır — o zaman heç kim login edə bilmir, ona görə bərpa da bu pre-auth ekrandadır.
+/// Səlahiyyət fayl + bərpa şifrəsidir. Bərpa ÖZÜ həmişə icazəlidir: yalnız hədəf bazaya yazır,
+/// cari sistemə toxunmur («nüsxəm açılırmı?» sınağı). Proqramı bərpa olunmuş bazaya KEÇİRMƏK isə
+/// DSN dəyişməsidir və yuxarıdakı qapıya tabedir (<see cref="IsSetupAllowed"/>).
+/// </para>
 /// </summary>
 public partial class RecoveryViewModel : ObservableObject
 {
@@ -45,6 +56,7 @@ public partial class RecoveryViewModel : ObservableObject
     private readonly IOnboardingConfigService _onboarding;
     private readonly INavigationService _nav;
     private readonly ILogger<RecoveryViewModel> _log;
+    private readonly IBackupRestore _restore;
 
     [ObservableProperty] private string? _configPath;
     [ObservableProperty] private bool _configExists;
@@ -63,7 +75,9 @@ public partial class RecoveryViewModel : ObservableObject
     /// <summary>Şirkət kimliyi (opsional). Boş qalsa First-Run sihirbazı onu yaradır.</summary>
     [ObservableProperty] private string _tenantIdInput = string.Empty;
 
-    [ObservableProperty] private bool _isSetupAllowed;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSwitchToRestored), nameof(ShowsSwitchLockedHint))]
+    private bool _isSetupAllowed;
     [ObservableProperty] private string? _setupLockReason;
     [ObservableProperty] private string? _probeMessage;
 
@@ -78,18 +92,57 @@ public partial class RecoveryViewModel : ObservableObject
 
     public ObservableCollection<string> DiagnosticLines { get; } = new();
 
+    // ─── Bölmə 4: nüsxədən bərpa ───
+
+    [ObservableProperty] private string _restoreFilePath = string.Empty;
+
+    /// <summary>Boş hədəf bazanın DSN-i. Heç vaxt loglanmır; uğurlu keçiddən sonra silinir.</summary>
+    [ObservableProperty] private string _restoreTargetDsn = string.Empty;
+
+    [ObservableProperty] private string? _restoreStatus;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RestoreFromBackupCommand))]
+    private bool _isRestoring;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSwitchToRestored), nameof(ShowsSwitchLockedHint))]
+    private BackupRestoreResult? _restoreResult;
+
+    public ObservableCollection<string> RestoreNotes { get; } = new();
+
+    /// <summary>Uğurlu bərpanın hədəfi — «Bu bazaya keç» məhz ona yazır (sahə sonradan dəyişsə belə).</summary>
+    private string? _restoredDsn;
+
+    /// <summary>Bərpa olunmuş bazaya keçid: bərpa uğurlu olub VƏ sistem sınıqdır (DSN qapısı).</summary>
+    public bool CanSwitchToRestored => RestoreResult is not null && IsSetupAllowed;
+
+    /// <summary>Bərpa olub, lakin sistem sağlamdır — keçidin niyə bağlı olduğunu demək lazımdır.</summary>
+    public bool ShowsSwitchLockedHint => RestoreResult is not null && !IsSetupAllowed;
+
+    /// <summary>Nüsxə faylının seçimi; ləğv — <c>null</c>.</summary>
+    internal Func<string?> PickBackupFile { get; set; } = DefaultPickBackupFile;
+
+    /// <summary>Bərpa şifrəsi (tək sahə); ləğv — <c>null</c>.</summary>
+    internal Func<string, string, string?> AskRecoveryPassword { get; set; } = SecretInputWindow.PromptExistingRecoveryPassword;
+
+    /// <summary>Bəli/Xeyr təsdiqi.</summary>
+    internal Func<string, string, bool> Confirm { get; set; } = DefaultConfirm;
+
     public RecoveryViewModel(
         ISupabaseService supabase,
         IConfigManager config,
         IOnboardingConfigService onboarding,
         INavigationService nav,
-        ILogger<RecoveryViewModel> log)
+        ILogger<RecoveryViewModel> log,
+        IBackupRestore restore)
     {
         _supabase = supabase;
         _config = config;
         _onboarding = onboarding;
         _nav = nav;
         _log = log;
+        _restore = restore;
         ConfigPath = _config.ConfigFilePath;
         ConfigExists = _config.Exists;
     }
@@ -262,6 +315,202 @@ public partial class RecoveryViewModel : ObservableObject
         }
         finally { IsBusy = false; }
     }
+
+    /// <summary>Quraşdırma paketi faylının seçimi; ləğv — <c>null</c>.</summary>
+    internal Func<string?> PickInstallBundle { get; set; } = DefaultPickInstallBundle;
+
+    /// <summary>Paketin kodu (görünən mətn — 20 simvolu gizli sahədə yazmaq səhvə açıqdır); ləğv — <c>null</c>.</summary>
+    internal Func<string?> AskBundleCode { get; set; } = () => Views.Shared.ReasonInputWindow.Prompt(
+        "Quraşdırma paketinin kodu",
+        "Paketi yaradan kompüterdə göstərilən 20 simvollu kod (tirelər vacib deyil).",
+        minLength: 20, hint: "XXXX-XXXX-XXXX-XXXX-XXXX", multiline: false);
+
+    /// <summary>
+    /// QURAŞDIRMA PAKETİNDƏN — ikinci kompüteri birinci ilə EYNİ açarlarla qurur: bağlantı, şirkət,
+    /// parol/PIN pepper-i və sirr açarı paketdən gəlir (2026-09-28). Bu, DSN yazmaqdır, ona görə
+    /// «Bağlantı quraşdırması» ilə EYNİ qapıya tabedir: yalnız sistem qoşula bilmədikdə.
+    /// </summary>
+    [RelayCommand]
+    private async Task InstallFromBundleAsync()
+    {
+        if (!IsSetupAllowed)
+        {
+            Report("Quraşdırma paneli bağlıdır — paket tətbiq olunmadı.");
+            return;
+        }
+
+        var path = PickInstallBundle();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        var code = AskBundleCode();
+        if (string.IsNullOrWhiteSpace(code)) return;
+
+        try
+        {
+            IsBusy = true;
+            var r = await _onboarding.ApplyInstallBundleAsync(
+                await File.ReadAllBytesAsync(path).ConfigureAwait(true), code).ConfigureAwait(true);
+            var fullSuccess = r.Saved && r.SchemaError is null;
+            Report((fullSuccess ? "✓ " : "✗ ") + r.MessageAz);
+            foreach (var d in r.Details) DiagnosticLines.Add($"    {d}");
+            if (!r.Saved) return;
+
+            ConfigExists = _config.Exists;
+            Report("Növbəti addım: Login ekranından daxil olun — parollar digər kompüterdəki kimidir.");
+            NavigateSafely("login");
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "RECOVERY_BUNDLE_FAILED");
+            Report(UserFacingError.Describe(ex, "Paket tətbiq olunmadı"));
+        }
+        finally { IsBusy = false; }
+    }
+
+    private static string? DefaultPickInstallBundle()
+    {
+        var ext = KompasOS.Infrastructure.Security.InstallBundle.FileExtension;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Quraşdırma paketini seçin",
+            Filter = $"KompasOS quraşdırma paketi (*{ext})|*{ext}|Bütün fayllar|*.*",
+            CheckFileExists = true,
+        };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    [RelayCommand]
+    private void BrowseBackupFile()
+    {
+        try
+        {
+            var path = PickBackupFile();
+            if (!string.IsNullOrWhiteSpace(path)) RestoreFilePath = path;
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "RECOVERY_PICK_BACKUP_FAILED");
+            RestoreStatus = "Fayl seçimi açılmadı — yolu əl ilə yazın.";
+        }
+    }
+
+    private bool CanRestore() => !IsRestoring;
+
+    /// <summary>
+    /// Nüsxəni boş bazaya bərpa edir. Cari config-ə və cari bazaya TOXUNMUR — keçid ayrıca addımdır.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRestore))]
+    private async Task RestoreFromBackupAsync()
+    {
+        var file = RestoreFilePath.Trim().Trim('"');
+        var dsn = RestoreTargetDsn.Trim();
+        if (!File.Exists(file)) { RestoreStatus = "✗ Nüsxə faylı tapılmadı — «Fayl seç» ilə seçin."; return; }
+        if (dsn.Length == 0) { RestoreStatus = "✗ Boş hədəf bazanın bağlantı sətrini yazın."; return; }
+
+        var password = AskRecoveryPassword(
+            "Bərpa şifrəsi",
+            "Nüsxəni alan şirkətin bərpa şifrəsi. Nüsxə YENİ, boş bazaya yüklənəcək — cari baza toxunulmur.");
+        if (string.IsNullOrEmpty(password)) return;
+
+        IsRestoring = true;
+        RestoreResult = null;
+        _restoredDsn = null;
+        RestoreNotes.Clear();
+        // Progress<T> UI kontekstini tutur — mühərrik thread pool-dan yazsa da mətn UI-da yenilənir.
+        // Mesaj isə POST olunur, yəni yekun statusdan SONRA çatıb onu köhnə «Yüklənir…» ilə əvəz edə
+        // bilər (kontekst olmayanda — thread pool-da — bu, həqiqətən baş verdi). Bağlanmış qapı
+        // gecikmiş mesajı atır; kilid yoxlama ilə yazmanı bir addım edir.
+        var progressGate = new object();
+        var finished = false;
+        var progress = new Progress<string>(message =>
+        {
+            lock (progressGate) { if (!finished) RestoreStatus = message; }
+        });
+        try
+        {
+            BackupRestoreResult result;
+            try { result = await _restore.RestoreAsync(file, password, dsn, progress).ConfigureAwait(true); }
+            finally { lock (progressGate) finished = true; }
+            _restoredDsn = dsn;
+            RestoreResult = result;
+            RestoreStatus =
+                $"✓ Bərpa tamamlandı: {result.TableCount} cədvəl, {result.RowCount} sətir — " +
+                $"nüsxə anı {result.SnapshotAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}.";
+            foreach (var note in result.Notes) RestoreNotes.Add(note);
+            Report($"Nüsxədən bərpa tamamlandı ({result.TableCount} cədvəl, {result.RowCount} sətir).");
+        }
+        catch (BackupWrongPasswordException)
+        {
+            RestoreStatus = "✗ Bərpa şifrəsi bu nüsxəni açmır.";
+        }
+        catch (BackupException ex)
+        {
+            RestoreStatus = "✗ " + ex.Message;
+            _log.LogWarning("RECOVERY_RESTORE_REFUSED {Reason}", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "RECOVERY_RESTORE_FAILED");
+            RestoreStatus = "✗ Bərpa gözlənilmədən dayandı — log-a baxın. Hədəf bazada heç nə qalmır (tək tranzaksiya).";
+        }
+        finally { IsRestoring = false; }
+    }
+
+    /// <summary>
+    /// Proqramı bərpa olunmuş bazaya keçirir: DSN, şirkət və nüsxədəki pepper config-ə yazılır.
+    /// DSN dəyişməsi olduğu üçün <see cref="IsSetupAllowed"/> qapısına tabedir.
+    /// </summary>
+    [RelayCommand]
+    private async Task SwitchToRestoredAsync()
+    {
+        if (RestoreResult is not { } result || _restoredDsn is null) return;
+        if (!IsSetupAllowed)
+        {
+            Report("Sistem hazırda işləyən bazaya bağlıdır — keçid bu ekrandan edilmir.");
+            return;
+        }
+        if (!Confirm("Bu bazaya keç",
+                "Proqram bərpa olunmuş bazaya keçiriləcək. Bu kompüterin bağlantısı, şirkəti və parol " +
+                "pepper-i nüsxədəkinə yazılacaq. Davam edilsin?"))
+            return;
+
+        try
+        {
+            IsBusy = true;
+            var r = await _onboarding.ApplyAsync(new OnboardingRequest(
+                PostgresDsn: _restoredDsn, TenantId: result.TenantId, RestoredPepper: result.Pepper, SecretKey: result.SecretKey)).ConfigureAwait(true);
+            var fullSuccess = r.Saved && r.SchemaError is null;
+            Report((fullSuccess ? "✓ " : "✗ ") + r.MessageAz);
+            foreach (var d in r.Details) DiagnosticLines.Add($"    {d}");
+            if (!r.Saved) return;
+
+            ConfigExists = _config.Exists;
+            _restoredDsn = null;
+            RestoreTargetDsn = string.Empty;   // sirr ekranda qalmasın
+            Report("Növbəti addım: Login ekranından bərpa olunmuş şirkətin hesabı ilə daxil olun.");
+            NavigateSafely("login");
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "RECOVERY_SWITCH_FAILED");
+            Report("Keçid zamanı gözlənilməz xəta — log-a baxın.");
+        }
+        finally { IsBusy = false; }
+    }
+
+    private static string? DefaultPickBackupFile()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Ehtiyat nüsxə faylını seçin",
+            Filter = "KompasOS ehtiyat nüsxəsi (*.kbak)|*.kbak",
+            CheckFileExists = true,
+        };
+        return dlg.ShowDialog() == true ? dlg.FileName : null;
+    }
+
+    private static bool DefaultConfirm(string title, string message) =>
+        KompasDialog.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+        == MessageBoxResult.Yes;
 
     /// <summary>Login ekranına qayıt — Recovery-yə tək istiqamətli girib qalmasın deyə (bug fix).</summary>
     [RelayCommand]

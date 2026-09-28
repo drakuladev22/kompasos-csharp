@@ -111,7 +111,7 @@ public sealed class ScenarioRunner
         var sw = Stopwatch.StartNew();
         try
         {
-            using var cts = new CancellationTokenSource(StepTimeout);
+            using var cts = new CancellationTokenSource(step.Timeout ?? StepTimeout);
             var detail = await step.Run().WaitAsync(cts.Token).ConfigureAwait(false);
             sw.Stop();
 
@@ -170,7 +170,7 @@ public sealed class ScenarioRunner
             // fərqli nasazlıqlardır və eyni sətirdə görünsəydi diaqnoz çətinləşərdi.
             _report.Add(new StepResult(step.Role, step.Area, step.Name, step.Expectation,
                 StepOutcome.Failed,
-                $"CAVAB VERMƏDİ — {StepTimeout.TotalSeconds:0} saniyə həddi aşıldı", sw.Elapsed));
+                $"CAVAB VERMƏDİ — {(step.Timeout ?? StepTimeout).TotalSeconds:0} saniyə həddi aşıldı", sw.Elapsed));
             return false;
         }
         catch (Exception ex)

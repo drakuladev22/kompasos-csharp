@@ -103,7 +103,35 @@ public partial class ChatLauncherViewModel : ObservableObject
     public int TotalUnread => TechnicalUnread + BranchUnread;
     public bool HasUnread => TotalUnread > 0;
     public bool IsChooser => Mode == ChatLauncherMode.Chooser;
-    public bool ShowsBack => Mode != ChatLauncherMode.Chooser && CanUseTechnical && CanUseBranch;
+    /// <summary>
+    /// TƏK geri ox — iyerarxik: açıq filial söhbəti → söhbət siyahısı → kanal seçimi.
+    /// <para>
+    /// <b>Niyə (canlı QA 2026-09-28):</b> panelin başlığında «Seçimə qayıt», söhbətin içində isə
+    /// «Söhbətlərə qayıt» oxu YANAŞI görünürdü — iki eyni ikon fərqli yerə aparırdı və istifadəçi
+    /// hansının nə etdiyini bilmirdi. İndi söhbətin öz oxu yoxdur, başlıqdakı ox bir pillə geri gedir.
+    /// </para>
+    /// </summary>
+    public bool ShowsBack => InBranchConversation
+        || (Mode != ChatLauncherMode.Chooser && CanUseTechnical && CanUseBranch);
+
+    public string BackToolTip => InBranchConversation ? "Söhbətlərə qayıt" : "Seçimə qayıt";
+
+    private bool InBranchConversation => ActiveChat is InterBranchChatViewModel { HasSelectedConversation: true };
+
+    partial void OnActiveChatChanged(object? oldValue, object? newValue)
+    {
+        if (oldValue is System.ComponentModel.INotifyPropertyChanged o) o.PropertyChanged -= OnActiveChatPropertyChanged;
+        if (newValue is System.ComponentModel.INotifyPropertyChanged n) n.PropertyChanged += OnActiveChatPropertyChanged;
+        OnPropertyChanged(nameof(ShowsBack));
+        OnPropertyChanged(nameof(BackToolTip));
+    }
+
+    private void OnActiveChatPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(InterBranchChatViewModel.HasSelectedConversation)) return;
+        OnPropertyChanged(nameof(ShowsBack));
+        OnPropertyChanged(nameof(BackToolTip));
+    }
     public bool ShowsExpand => Mode == ChatLauncherMode.Branch;
 
     public string Title => Mode switch
@@ -251,6 +279,12 @@ public partial class ChatLauncherViewModel : ObservableObject
     [RelayCommand]
     private void BackToChooser()
     {
+        // Bir pillə: açıq söhbətdən əvvəl siyahıya, sonra seçimə.
+        if (ActiveChat is InterBranchChatViewModel { HasSelectedConversation: true } branch)
+        {
+            branch.BackToListCommand.Execute(null);
+            return;
+        }
         ActiveChat = null;
         Mode = ChatLauncherMode.Chooser;
     }

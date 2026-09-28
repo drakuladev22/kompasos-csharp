@@ -586,8 +586,11 @@ public partial class MyDayViewModel : ObservableObject
                 FaceGateOutcome.Allowed or FaceGateOutcome.AllowedLowConfidence => null,
                 FaceGateOutcome.NotApplicable => null,
 
+                // Səbəb servisdəndir — «kamera görüntü vermir» / «üz görünmür» / «üz tanınmadı».
                 FaceGateOutcome.Retry =>
-                    "Üz tanınmadı — kameraya düz baxın və yenidən cəhd edin.",
+                    string.IsNullOrWhiteSpace(result.Reason)
+                        ? KompasOS.Infrastructure.FaceControl.FaceVerificationService.MismatchReason
+                        : result.Reason,
                 FaceGateOutcome.Locked =>
                     "Üz yoxlaması müvəqqəti kilidlənib. Rəhbərinizə müraciət edin.",
                 FaceGateOutcome.ManualApprovalRequired or FaceGateOutcome.DualControlRequired =>

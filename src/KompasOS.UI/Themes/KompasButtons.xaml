@@ -227,6 +227,12 @@
         istifadə yerində dəyişdirilə bilər — şablon ölçüdən asılı deyil.
     -->
     <Style x:Key="Button.Icon.Square" TargetType="Button">
+        <!--
+            Məzmun yalnız ikondur, yəni ekran oxuyucusu üçün düymənin ADI YOXDUR («düymə» deyir,
+            nə etdiyini yox). Hər istifadə yerində ToolTip onsuz da yazılıb — adı ondan alırıq ki,
+            yeni düymə ayrıca yadda saxlamadan danışan olsun. Yerli AutomationProperties.Name üstündür.
+        -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Width" Value="36" />
         <Setter Property="Height" Value="36" />
         <Setter Property="Background" Value="Transparent" />

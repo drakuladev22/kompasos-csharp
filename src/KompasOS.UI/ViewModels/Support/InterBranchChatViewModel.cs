@@ -603,31 +603,45 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         IsBusy = true;
         // Əvvəlki «Göndərildi.» yeni göndərişin nəticəsi kimi oxunmasın (canlı QA, 2026-09-27).
         StatusMessage = "Göndərilir…";
+
+        // ÖZ MESAJI GÖNDƏRİŞİ GÖZLƏMƏDƏN görünür. Canlı ölçü: 2026-09-27 göndəriş + yükləmə
+        // ~6 s; 2026-09-28 real hesabla 6–10 s (baza Sinqapurda, göndəriş ~10 ardıcıl gediş-
+        // gəlişdir). Əvvəlki düzəliş sətri serverin cavabından SONRA əlavə edirdi — gecikmə
+        // olduğu kimi qalırdı, mətn isə qutuda dururdu və istifadəçi təkrar basardı. İndi sətir
+        // «göndərilir…» ilə dərhal düşür; uğursuzluqda geri çəkilir və mətn qutuya qayıdır.
+        // YENİ söhbətdə (seçilmiş söhbət yoxdur) göstəriləcək yazışma hələ yoxdur — orada
+        // mətn qutuda qalır və uğurdan sonra təmizlənir. Vaxt yalnız GÖSTƏRİŞ üçündür.
+        var replyingTo = SelectedConversation;
+        BranchMessageRow? pending = null;
+        if (replyingTo is not null)
+        {
+            pending = new BranchMessageRow(
+                Guid.NewGuid(), body, _actor.ActorDisplayName,
+                SelectedSourceStore?.Name ?? string.Empty, DateTimeOffset.UtcNow,
+                IsMine: true, IsRead: false, SenderStoreId: fromId, IsPending: true);
+            Messages.Add(pending);
+            Draft = string.Empty;
+        }
+
         try
         {
-            var replyingTo = SelectedConversation;
             var result = await _chat.SendToBranchAsync(
                 scope.TenantId, _actor.ActorId, _actor.ActorRole,
                 body, fromId, toId,
-                subject: SelectedConversation is null ? NewSubject : string.Empty,
+                subject: replyingTo is null ? NewSubject : string.Empty,
                 urgent: IsUrgent,
                 ct: LifetimeToken).ConfigureAwait(true);
 
             StatusMessage = DescribeOutcome(result.Outcome);
-            if (result.Outcome != SupportChatOutcome.Ok) return;
+            if (result.Outcome != SupportChatOutcome.Ok)
+            {
+                Retract(pending, body);
+                return;
+            }
 
-            // ÖZ MESAJI DƏRHAL görünür. Canlı ölçü (2026-09-27): göndəriş + siyahı + mesaj
-            // yüklənməsi pooler üzərindən ~6 saniyə çəkirdi və bu müddətdə mesaj ekranda yox
-            // idi — istifadəçi onu təkrar yazardı. Sətir müvəqqətidir: bir az sonrakı yükləmə
-            // (aşağıda) kolleksiyanı serverin sətirləri ilə əvəzləyir. Vaxt yalnız GÖSTƏRİŞ
-            // üçündür (biznes qərarı deyil) — serverin vaxtı yükləmə ilə gəlir.
-            if (replyingTo is not null && ReferenceEquals(SelectedConversation, replyingTo))
-                Messages.Add(new BranchMessageRow(
-                    Guid.NewGuid(), body, _actor.ActorDisplayName,
-                    SelectedSourceStore?.Name ?? string.Empty, DateTimeOffset.UtcNow,
-                    IsMine: true, IsRead: false, SenderStoreId: fromId));
-
-            Draft = string.Empty;
+            // Cavabda qutu göndərişdən ƏVVƏL təmizlənib — indi yenidən təmizləsək, istifadəçinin
+            // gözləmə vaxtı yazdığı növbəti mesaj silinərdi.
+            if (replyingTo is null) Draft = string.Empty;
             NewSubject = string.Empty;
             IsUrgent = false;
             await LoadConversationsAsync().ConfigureAwait(true);
@@ -652,10 +666,21 @@ public partial class InterBranchChatViewModel : ObservableObject, IDisposable
         {
             _log.LogWarning(ex, "BRANCH_CHAT_SEND_FAILED");
             StatusMessage = UserFacingError.Describe(ex, "Mesaj göndərilmədi");
+            Retract(pending, body);
         }
         finally
         {
             IsBusy = false;
+        }
+
+        // Göndərilməyən cavabın müvəqqəti sətrini çıxarır və mətni qutuya qaytarır. Mətn YALNIZ
+        // eyni söhbət hələ açıqdırsa qayıdır — istifadəçi başqa söhbətə keçibsə, qutudakı mətn
+        // oradan göndərilərdi (səhv filiala). Yeni mətn yazılmağa başlanıbsa üstünə yazılmır.
+        void Retract(BranchMessageRow? row, string text)
+        {
+            if (row is null) return;
+            Messages.Remove(row);
+            if (string.IsNullOrEmpty(Draft) && ReferenceEquals(SelectedConversation, replyingTo)) Draft = text;
         }
     }
 
@@ -880,9 +905,11 @@ public sealed record BranchMessageRow(
     bool IsMine,
     bool IsRead,
     /// <summary>Rəng palitrasının açarı — bax <see cref="BranchMessageRow.PaletteIndex"/>.</summary>
-    Guid? SenderStoreId = null)
+    Guid? SenderStoreId = null,
+    /// <summary>Göndərilən, server hələ qəbul etməyən sətir — növbəti yükləmə onu əvəzləyir.</summary>
+    bool IsPending = false)
 {
-    public string TimeDisplay => CreatedAt.ToLocalTime().ToString("dd.MM HH:mm");
+    public string TimeDisplay => IsPending ? "göndərilir…" : CreatedAt.ToLocalTime().ToString("dd.MM HH:mm");
 
     /// <summary>
     /// Qabarcıq rəngi üçün palitra indeksi (0–5) — GÖNDƏRƏNİN FİLİALINDAN deterministik

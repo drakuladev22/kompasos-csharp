@@ -79,11 +79,20 @@
                         </TextBlock>
                         <!-- K-17: sətirləri açan düymə. Ayrı pəncərə YOX — kiosk toxunuş
                              ekranıdır və modal pəncərə kiosk çərçivəsindən çıxa bilər. -->
-                        <Button Content="Xal detalı"
-                                Style="{StaticResource MaterialDesignOutlinedButton}"
-                                HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,2" FontSize="{DynamicResource Font.Size.Caption}"
-                                IsEnabled="{Binding IsActionBusy, Converter={StaticResource BoolInverse}}"
-                                Command="{Binding TogglePointsDetailCommand}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="Xal detalı"
+                                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Padding="12,2" FontSize="{DynamicResource Font.Size.Caption}"
+                                    IsEnabled="{Binding IsActionBusy, Converter={StaticResource BoolInverse}}"
+                                    Command="{Binding TogglePointsDetailCommand}" />
+                            <!-- Hədiyyə seçimi və «Sorğularım» — kartın içində açılır (sahib 2026-09-28:
+                                 «proqram üzərindən hədiyyələri götürmək olsun»). -->
+                            <Button Content="Hədiyyələr"
+                                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Padding="12,2" Margin="8,0,0,0" FontSize="{DynamicResource Font.Size.Caption}"
+                                    IsEnabled="{Binding IsActionBusy, Converter={StaticResource BoolInverse}}"
+                                    Command="{Binding ToggleRewardsCommand}" />
+                        </StackPanel>
                         <ItemsControl ItemsSource="{Binding PointsDetail}" Margin="0,8,0,0"
                                       Visibility="{Binding HasPointsDetail, Converter={StaticResource BoolToVisibility}}">
                             <ItemsControl.ItemTemplate>
@@ -108,6 +117,72 @@
                                                    Margin="10,0,0,0"
                                                    Foreground="{DynamicResource Text.Secondary}" />
                                     </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <!-- ─── Hədiyyələr ─── -->
+                        <TextBlock Text="{Binding RewardsStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Text.Secondary}" Margin="0,10,0,0"
+                                   Visibility="{Binding IsRewardsOpen, Converter={StaticResource BoolToVisibility}}" />
+                        <ItemsControl ItemsSource="{Binding RewardOffers}" Margin="0,6,0,0"
+                                      Visibility="{Binding HasRewardOffers, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,3">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontSize="{DynamicResource Font.Size.Sm}" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource Text.Primary}" />
+                                            <TextBlock Text="{Binding StockLabel}" FontSize="{DynamicResource Font.Size.Xs}"
+                                                       Foreground="{DynamicResource Text.Secondary}"
+                                                       Visibility="{Binding StockLabel, Converter={StaticResource StringNotEmptyToVisibility}}" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding CostLabel}" FontSize="{DynamicResource Font.Size.Caption}"
+                                                   FontFamily="{DynamicResource Font.Mono}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                   Margin="10,0" Foreground="{DynamicResource Text.Primary}" />
+                                        <Button Grid.Column="2" Content="İstə"
+                                                Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                Padding="10,1" FontSize="{DynamicResource Font.Size.Caption}"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='«{0}» hədiyyəsini istə'}"
+                                                IsEnabled="{Binding CanAfford}"
+                                                Command="{Binding DataContext.RequestRewardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="Sorğularım" FontSize="{DynamicResource Font.Size.Caption}" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Text.Secondary}" Margin="0,10,0,0"
+                                   Visibility="{Binding HasRewardRequests, Converter={StaticResource BoolToVisibility}}" />
+                        <ItemsControl ItemsSource="{Binding RewardRequests}" Margin="0,4,0,0"
+                                      Visibility="{Binding HasRewardRequests, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,3">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding DateLabel}" FontSize="{DynamicResource Font.Size.Caption}"
+                                                       Foreground="{DynamicResource Text.Secondary}" />
+                                            <TextBlock Grid.Column="1" FontSize="{DynamicResource Font.Size.Caption}" Margin="10,0,0,0"
+                                                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text.Primary}">
+                                                <Run Text="{Binding Name, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding PointsLabel, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Grid.Column="2" Text="{Binding StatusLabel}" FontSize="{DynamicResource Font.Size.Xs}"
+                                                       FontWeight="SemiBold" Margin="10,0,0,0"
+                                                       Foreground="{DynamicResource Text.Primary}" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding Note}" FontSize="{DynamicResource Font.Size.Xs}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Text.Secondary}" Margin="0,2,0,0"
+                                                   Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -213,6 +288,9 @@
                         <TextBlock Text="{Binding AnnualLeaveStatus}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text.Secondary}" Margin="0,4,0,0"
                                    Visibility="{Binding AnnualLeaveStatus, Converter={StaticResource StringNotEmptyToVisibility}}" />
+                        <TextBlock Text="{Binding AnnualLeavePendingText}" FontSize="{DynamicResource Font.Size.Caption}" TextWrapping="Wrap"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" Margin="0,6,0,0"
+                                   Visibility="{Binding AnnualLeavePendingText, Converter={StaticResource StringNotEmptyToVisibility}}" />
                         <!-- K-17: balans göstərilirdi, lakin sorğu vermək mümkün deyildi. -->
                         <Button Content="Məzuniyyət istə"
                                 Style="{StaticResource MaterialDesignOutlinedButton}"

@@ -318,4 +318,22 @@ public interface IAuditLog
         return WriteAsync(action, subjectId, cancellationToken);
 #pragma warning restore CS0618
     }
+
+    /// <summary>
+    /// HƏDƏF və SƏBƏB daşıyan audit yazısı — <c>entity_id</c> və <c>reason</c> sütunları.
+    /// <para>
+    /// <b>Niyə lazımdır:</b> qısa imza yalnız «kim» və «nə tipli hərəkət» yazır. Rol icazəsi
+    /// dəyişəndə jurnalda «position.flag_revoked» görünürdü, amma HANSI rolun HANSI icazəsinin
+    /// götürüldüyü heç yerdə yox idi — Satıcıların söhbəti niyə bağlandı sualının cavabı
+    /// audit jurnalında tapılmırdı (canlı yoxlama 2026-09-27).
+    /// </para>
+    /// <para>
+    /// <b>Default impl</b> detalları ATIR və qısa imzaya düşür — test/in-memory adapterləri
+    /// override etməyə məcbur deyil. Real Postgres adapter-i (<c>SupabaseAuditLog</c>) hər
+    /// ikisini yazır.
+    /// </para>
+    /// </summary>
+    Task WriteAsync(string action, Guid? subjectId, TenantScope tenantScope,
+        Guid? entityId, string? reason, CancellationToken cancellationToken = default)
+        => WriteAsync(action, subjectId, tenantScope, cancellationToken);
 }

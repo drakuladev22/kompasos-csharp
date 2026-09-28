@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using KompasOS.Core.Domain.Backup;
 using KompasOS.Core.Domain.Employees;
 using KompasOS.Core.Domain.Staffing;
 using KompasOS.Core.Interfaces;
@@ -156,66 +155,3 @@ public sealed class InMemoryStaffingHistoryProvider : IStaffingHistoryProvider
         => Task.FromResult<IReadOnlyList<StoreDayHeadcount>>(Array.Empty<StoreDayHeadcount>());
 }
 
-/// <summary>
-/// <c>kompasos.backup_records</c>-dan oxuyacaq real impl yerinə in-memory.
-/// <para>
-/// Test/dev üçün əl ilə <see cref="Records"/>-a insert oluna bilər — sonra
-/// <see cref="BackupAccessUseCase"/>-in «Bərpa nöqtəsi» ekranı işləyir.
-/// </para>
-/// </summary>
-public sealed class InMemoryBackupCatalog : IBackupCatalog
-{
-    public List<BackupRecord> Records { get; } = new();
-
-    public Task<IReadOnlyList<BackupRecord>> ListAvailableAsync(Guid tenantId, int limit, CancellationToken ct = default)
-    {
-        var list = new List<BackupRecord>();
-        foreach (var r in Records)
-        {
-            if (r.TenantId != tenantId) continue;
-            list.Add(r);
-            if (list.Count >= limit) break;
-        }
-        return Task.FromResult<IReadOnlyList<BackupRecord>>(list);
-    }
-}
-
-/// <summary>
-/// <c>NightlyBackupService</c>-in yerinə keçici in-memory. Confirmation ifadəsi
-/// burada YOXLANMIR (SPEC və interfeys şərhi kimi: son qapı real servisdədir).
-/// <para>
-/// Manual «İndi Nüsxə Yarat» sətir yaradır və <see cref="InMemoryBackupCatalog"/>-a
-/// ötürülən <see cref="Records"/>-a əlavə edir — beləliklə iki impl bir prosesdə
-/// eyni saxlama laylığını görür.
-/// </para>
-/// </summary>
-public sealed class InMemoryBackupOperations : IBackupOperations
-{
-    private readonly InMemoryBackupCatalog _catalog;
-    // FALLBACK: həqiqi mənbə system_limits.BACKUP_RETENTION_DAYS-dir; DI wire olunanadək 30.
-    private const int DefaultRetentionDays = 30;
-
-    public InMemoryBackupOperations(InMemoryBackupCatalog catalog) => _catalog = catalog;
-
-    public Task<BackupRecord> CreateAsync(Guid tenantId, BackupType backupType, CancellationToken ct = default)
-    {
-        var record = new BackupRecord(
-            id: Guid.NewGuid(),
-            tenantId: tenantId,
-            // In-memory olduğu üçün storage təsviri sətirlə imitasiya edilir.
-            storageRef: $"mem://{tenantId:N}/{DateTimeOffset.UtcNow:yyyyMMddHHmmss}",
-            sizeBytes: 0,
-            checksum: "sha256:mem-placeholder",
-            backupType: backupType,
-            createdAt: DateTimeOffset.UtcNow,
-            retentionDays: DefaultRetentionDays);
-        _catalog.Records.Add(record);
-        return Task.FromResult(record);
-    }
-
-    public Task RestoreAsync(BackupRecord record, string targetDsn, string confirmation, Guid actorId, CancellationToken ct = default)
-    {
-        // In-memory-də bərpa yalnız audit boruna simvoldur — real servis DSN-ə basıb DB restore edir.
-        return Task.CompletedTask;
-    }
-}

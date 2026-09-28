@@ -119,7 +119,7 @@
                     </Grid.ColumnDefinitions>
                     <Button Grid.Column="0" Margin="0,0,8,0"
                             Style="{StaticResource Button.Icon.Square}"
-                            ToolTip="Seçimə qayıt"
+                            ToolTip="{Binding BackToolTip}"
                             Command="{Binding BackToChooserCommand}"
                             Visibility="{Binding ShowsBack, Converter={StaticResource BoolToVisibility}}">
                         <materialDesign:PackIcon Kind="ArrowLeft" />

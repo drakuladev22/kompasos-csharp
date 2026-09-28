@@ -676,14 +676,31 @@ public sealed class SupabasePosThresholdRepository : TenantScopedRepositoryBase,
     }
 }
 
-/// <summary><c>kompasos.employees.role</c>-dan sistem rolu — <see cref="RoleGuard"/>
-/// STRICT hierarchy yoxlaması üçün. Sxema-adaptiv: sütun adı fərqli ola bilər
-/// (bax <see cref="SupabaseEmployeeDirectory"/> ilə eyni fallback zənciri).</summary>
+/// <summary>
+/// İşçinin sistem rolu — <see cref="RoleGuard"/> STRICT hierarchy yoxlaması üçün (POS həddi,
+/// manual cərimə iyerarxiyası).
+///
+/// <para>
+/// <b>Nə sınmışdı (canlı ssenari, 2026-09-28):</b> sorğu rolu <c>kompasos.employees</c>-in
+/// <c>role</c>/<c>role_code</c>/<c>system_role</c> sütunundan oxuyurdu. Bazada o sütunların
+/// HEÇ BİRİ YOXDUR — rol <c>position_id → positions</c>-dadır. Kəşf boş qayıdanda sütun adı
+/// «role»a düşürdü, sorğu <c>42703</c> atırdı, tutulub <c>null</c> qaytarılırdı. Nəticə:
+/// cərimə iyerarxiya qapısı (F11) HƏR manual cəriməni «sizdən aşağı vəzifədə deyil» deyə rədd
+/// edirdi, POS həddi isə heç kimə dəyişdirilə bilmirdi. Vahid testlər in-memory portla
+/// keçdiyi üçün heç nə görünmürdü.
+/// </para>
+///
+/// <para>
+/// İndi rol login və işçi siyahısı ilə EYNİ yoldan həll olunur: rol ifadəsi
+/// <see cref="PositionSchemaResolver"/>-dən, fərdi vəzifə isə prioritet + iki bayraqla
+/// (<see cref="SupabasePositionRepository.ResolveRole"/>). Vəzifəsiz işçi (INNER JOIN sətir
+/// qaytarmır) və tanınmayan prioritet <c>null</c> verir — çağıran fail-closed rədd edir.
+/// </para>
+/// </summary>
 public sealed class SupabasePosThresholdRoleLookup : TenantScopedRepositoryBase, IPosThresholdRoleLookup
 {
     private readonly IConfigManager _config;
     private readonly ILogger<SupabasePosThresholdRoleLookup> _log;
-    private volatile string? _cachedRoleColumn;
 
     public SupabasePosThresholdRoleLookup(IConfigManager config, ILogger<SupabasePosThresholdRoleLookup> log)
     { _config = config; _log = log; }
@@ -710,27 +727,31 @@ public sealed class SupabasePosThresholdRoleLookup : TenantScopedRepositoryBase,
         try
         {
             await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
-            var col = _cachedRoleColumn ?? await DiscoverRoleColumnAsync(session.Connection, ct).ConfigureAwait(false);
-            _cachedRoleColumn = col;
-            // col — sabit adlar siyahısından (role/role_code/system_role) seçilir, injection yoxdur.
-            // WHERE-də tenant filter: eyni employee_id müxtəlif tenant-lərdə fərqli rol daşıya bilər.
-            await using var cmd = new NpgsqlCommand(
-                $"SELECT {col} FROM kompasos.employees WHERE id = @id AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)",
-                session.Connection);
+            var roleExpr = await PositionSchemaResolver
+                .GetRoleColumnExpressionAsync(session.Connection, ct).ConfigureAwait(false);
+            await using var cmd = new NpgsqlCommand(BuildRoleSql(roleExpr), session.Connection);
             cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = employeeId;
             cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
                 tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
-            var val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-            if (val is null || val is DBNull) return null;
-            // Senior review #1 fix: burada da ayrıca ParseRole vardı və `MAGAZA_MENECERI`
-            // kodunu tanımırdı → Mağaza Meneceri üçün null rol. Vahid RoleCodeParser.
-            var raw = val.ToString()!;
-            if (RoleCodeParser.TryParse(raw, out var parsed)) return parsed;
-            _log.LogCritical(
-                "UNKNOWN_ROLE_CODE '{Code}' employee={Emp} — rol null qaytarılır (fail-closed). " +
-                "kompasos.employees rol kodunu düzəlt (kanonik: MAGAZA_MENECERI/KAMERA_NEZARETCISI/SATICI).",
-                raw, employeeId);
-            return null;
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+            var raw = r.IsDBNull(0) ? string.Empty : r.GetString(0);
+            try
+            {
+                return SupabasePositionRepository.ResolveRole(
+                    raw,
+                    r.IsDBNull(1) ? (short)-1 : r.GetInt16(1),
+                    !r.IsDBNull(2) && r.GetBoolean(2),
+                    !r.IsDBNull(3) && r.GetBoolean(3));
+            }
+            catch (NotSupportedException ex)
+            {
+                _log.LogCritical(ex,
+                    "UNKNOWN_ROLE '{Code}' employee={Emp} — rol null qaytarılır (fail-closed). " +
+                    "kompasos.positions sətrində `priority` 0..4 aralığında olmalıdır.",
+                    raw, employeeId);
+                return null;
+            }
         }
         catch (Exception ex)
         {
@@ -739,26 +760,18 @@ public sealed class SupabasePosThresholdRoleLookup : TenantScopedRepositoryBase,
         }
     }
 
-    private static async Task<string> DiscoverRoleColumnAsync(NpgsqlConnection conn, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand(
-            @"SELECT column_name FROM information_schema.columns
-              WHERE table_schema='kompasos' AND table_name='employees'
-                AND column_name IN ('role', 'role_code', 'system_role')", conn);
-        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        // Prioritet: role → role_code → system_role
-        string? found = null;
-        while (await r.ReadAsync(ct).ConfigureAwait(false))
-        {
-            var col = r.GetString(0);
-            if (col == "role") return "role";
-            if (col == "role_code" && found is null) found = "role_code";
-            if (col == "system_role" && found is null) found = "system_role";
-        }
-        return found ?? "role";
-    }
-
-    // ParseRole SİLİNDİ — vahid mənbə: KompasOS.Core.Domain.Auth.RoleCodeParser (review #1).
+    /// <summary>
+    /// <paramref name="roleExpr"/> <see cref="PositionSchemaResolver"/>-in qapalı siyahısından gəlir
+    /// (istifadəçi girişi deyil); dəyərlər parametrdir. INNER JOIN QƏSDƏNDİR: vəzifəsiz işçini
+    /// prioritet 4 (Satıcı) saymaq hədəf tərəfində sükutlu «icazə» olardı.
+    /// WHERE-də tenant süzgəci: eyni ID başqa şirkətin sətrinə uyğun gəlməsin.
+    /// </summary>
+    internal static string BuildRoleSql(string roleExpr) =>
+        $@"SELECT {roleExpr}, p.priority, p.is_camera_type, p.is_store_tier
+             FROM kompasos.employees e
+             JOIN kompasos.positions p ON p.id = e.position_id
+            WHERE e.id = @id
+              AND (@tenantId::uuid IS NULL OR e.tenant_id = @tenantId)";
 }
 
 // ─────────────────────────── SALES REVIEW ─────────────────────────── //

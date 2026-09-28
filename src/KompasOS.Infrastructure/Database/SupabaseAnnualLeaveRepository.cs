@@ -78,9 +78,22 @@ public sealed class SupabaseAnnualLeaveRepository : TenantScopedRepositoryBase, 
     /// Üst-üstə düşmə şərti: <c>start_date &lt;= @end AND @start &lt;= end_date</c> —
     /// <see cref="InMemoryAnnualLeaveRepository"/> ilə eyni interval kəsişməsi.
     /// </summary>
-    public async Task<AnnualLeaveRequest?> FindOverlappingApprovedAsync(
+    public Task<AnnualLeaveRequest?> FindOverlappingApprovedAsync(
         Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate,
         CancellationToken ct = default)
+        => FindOverlappingAsync(tenantId, employeeId, startDate, endDate, "APPROVED", ct);
+
+    /// <summary>Eyni kəsişmə, status <c>PENDING_APPROVAL</c> — təkrar sorğunun qarşısı üçün.</summary>
+    public Task<AnnualLeaveRequest?> FindOverlappingPendingAsync(
+        Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate,
+        CancellationToken ct = default)
+        => FindOverlappingAsync(tenantId, employeeId, startDate, endDate,
+            StatusToDb(AnnualLeaveStatus.PendingApproval), ct);
+
+    // `status` dəyəri parametrdir — iki çağırış yeri sabit sətir ötürür.
+    private async Task<AnnualLeaveRequest?> FindOverlappingAsync(
+        Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate, string status,
+        CancellationToken ct)
     {
         var scope = Wave3ScopeHelper.ToScope(tenantId);
         AssertTenantScope(scope);
@@ -90,13 +103,14 @@ public sealed class SupabaseAnnualLeaveRepository : TenantScopedRepositoryBase, 
         await using var session = await src.OpenScopedAsync(scope, ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(
             SelectColumns + @" WHERE employee_id = @e
-                                 AND status = 'APPROVED'
+                                 AND status = @status
                                  AND start_date <= @end
                                  AND @start <= end_date
                                  AND (@t::uuid IS NULL OR tenant_id = @t)
                                ORDER BY start_date
                                LIMIT 1", session.Connection);
         cmd.Parameters.Add("@e", NpgsqlDbType.Uuid).Value = employeeId;
+        cmd.Parameters.Add("@status", NpgsqlDbType.Text).Value = status;
         cmd.Parameters.Add("@start", NpgsqlDbType.Date).Value = startDate;
         cmd.Parameters.Add("@end", NpgsqlDbType.Date).Value = endDate;
         AddTenant(cmd, scope);

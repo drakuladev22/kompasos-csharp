@@ -427,7 +427,8 @@ public class DomainEventNotificationsTests
         }
 
         public Task<int> WriteToPermissionHoldersAsync(TenantScope scope, Permission permission,
-            Guid? subjectEmployeeId, Guid? storeId, NotificationContent content, CancellationToken ct = default)
+            Guid? subjectEmployeeId, Guid? storeId, NotificationContent content, CancellationToken ct = default,
+            DateTimeOffset? onceSince = null)
         {
             Assert.Equal(Tenant, scope.TenantId);
             Holders.Add((permission, subjectEmployeeId, storeId, content));

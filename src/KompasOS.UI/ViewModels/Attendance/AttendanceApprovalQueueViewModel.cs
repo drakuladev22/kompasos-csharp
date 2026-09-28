@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -109,12 +110,23 @@ public partial class AttendanceApprovalQueueViewModel : ObservableObject
             // `SingleStore` tək ID daşıyır; `ForStores` (mağaza klasteri) çoxlu ID daşıya
             // bilər, ona görə orada da filtr qoymuruq — `StoreScope` özü hər sətri
             // `ApproveAsync`/`RejectAsync` daxilində yoxlayır (defense-in-depth qalır).
+            // FİLİAL DƏSTİ (2026-09-28): kamera nəzarətçisi indi TƏYİNAT dəstini daşıyır
+            // (`ForStores`, bax LoginViewModel). Əvvəl `ForStores` üçün filtr `null` idi, yəni
+            // BÜTÜN şəbəkənin gəlişləri görünürdü — «görmək = səlahiyyət» pozuntusu, təsdiqdəki
+            // yoxlama isə bunu yalnız düymədə tuturdu. Hər filial ayrıca soruşulur: bir sorğu +
+            // yaddaşda süzgəc səhifə həddində yad filialların sətirlərinə görə öz sətirlərini itirərdi.
             var storeScope = _actor.CurrentStoreScope;
-            Guid? storeFilter = storeScope.Category == StoreScopeCategory.SingleStore
-                ? System.Linq.Enumerable.FirstOrDefault(storeScope.StoreIds)
-                : null;
-
-            var pending = await _store.ListPendingAsync(scope.TenantId, storeFilter, PageSize);
+            var pending = new List<PendingCheckIn>();
+            if (storeScope.Category == StoreScopeCategory.AllStores)
+            {
+                pending.AddRange(await _store.ListPendingAsync(scope.TenantId, null, PageSize));
+            }
+            else
+            {
+                foreach (var storeId in storeScope.StoreIds)
+                    pending.AddRange(await _store.ListPendingAsync(scope.TenantId, storeId, PageSize));
+                pending.Sort((a, b) => a.RequestedAtUtc.CompareTo(b.RequestedAtUtc));
+            }
             foreach (var p in pending) Rows.Add(new PendingCheckInRow(p));
 
             // BOŞ HALDA STATUS SƏTRİ SUSUR — mesajı `EmptyState` bloku deyir.

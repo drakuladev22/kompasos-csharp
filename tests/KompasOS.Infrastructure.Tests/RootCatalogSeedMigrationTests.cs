@@ -65,6 +65,11 @@ public sealed class RootCatalogSeedMigrationTests
             ["FACE_GATE_ON_LOGIN_ENABLED"] = "018-face-gate-on-login.sql",
             // Yeni bildiris sesi — Root panelinden sondurulur (2026-09-27).
             ["NOTIFICATION_SOUND_ENABLED"] = "025-notification-sound.sql",
+            // Ehtiyat nusxe muhərriki bu iki acari oxuyur — Root panelində görünməlidir (2026-09-27).
+            ["BACKUP_MIN_RETENTION_DAYS"] = "026-backup-settings.sql",
+            ["BACKUP_DUMP_TIMEOUT_SECONDS"] = "026-backup-settings.sql",
+            // Satis xali derecesi -- Root paneline 2026-09-28-de cixdi (evvel hec kim oxumurdu).
+            ["SALES_POINTS_CURRENCY_PER_POINT"] = "027-kpi-rewards.sql",
         };
 
     /// <summary>

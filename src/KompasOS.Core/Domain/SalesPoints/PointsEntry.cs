@@ -168,7 +168,8 @@ public sealed class PointsEntry : AggregateRoot
         int disputeWindowHours = DefaultDisputeWindowHours,
         PointsAppealStatus? appealStatus = null, string? disputeReason = null,
         DateTimeOffset? disputedAt = null, Guid? decidedBy = null,
-        DateTimeOffset? decidedAt = null, string? decisionReason = null)
+        DateTimeOffset? decidedAt = null, string? decisionReason = null,
+        string? ledgerReason = null)
     {
         var entry = new PointsEntry(
             entryId, tenantId, employeeId, storeId, confidence,
@@ -180,6 +181,7 @@ public sealed class PointsEntry : AggregateRoot
         entry.DecidedBy = decidedBy;
         entry.DecidedAt = decidedAt;
         entry.DecisionReason = decisionReason;
+        entry.LedgerReason = ledgerReason;
         return entry;
     }
 
@@ -204,6 +206,13 @@ public sealed class PointsEntry : AggregateRoot
     public Guid? DecidedBy { get; private set; }
     public DateTimeOffset? DecidedAt { get; private set; }
     public string? DecisionReason { get; private set; }
+
+    /// <summary>
+    /// Ledger sətrinin <c>reason</c> sütunu — yalnız OXU üçün (bərpa zamanı dolur). Aylıq satış
+    /// xalını (<see cref="MonthlySalesPoints.ReasonPrefix"/>) əl ilə verilmiş xaldan ayırmaq üçün
+    /// lazımdır: ikisinin də satış əməliyyatı yoxdur.
+    /// </summary>
+    public string? LedgerReason { get; private set; }
 
     public DateTimeOffset DisputeWindowClosesAt => AwardedAt.AddHours(DisputeWindowHours);
     public bool IsDisputeWindowOpen(DateTimeOffset now)

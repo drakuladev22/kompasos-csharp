@@ -50,11 +50,16 @@ public partial class FlagGridWindow : Window
         _initial = new HashSet<Permission>(target.GrantedFlags);
 
         TitleText.Text = $"«{target.NameAz}» — flag matrisi";
-        var isSystem = target.IsSystem;
-        SaveButton.IsEnabled = !isSystem;
-        StatusText.Text = isSystem
-            ? "Sistem rolu: hardlock qadağaları göstərilir, dəyişiklik icazə verilmir."
-            : "Toggle-ları dəyişib «Yadda saxla» ilə tətbiq edin. Struktur qadağalar (kilid ikonları) UI-də açıla bilməz.";
+        // Sistem rolunda yalnız kataloqun bağlı siyahısı açıqdır (`Position.AllowsFlagChange` — use-case
+        // eyni metodu yoxlayır). Heç bir xana dəyişdirilə bilmirsə «Yadda saxla» mənasızdır.
+        var anyEditable = PermissionCatalog.All.Any(d => target.AllowsFlagChange(d.Permission));
+        SaveButton.IsEnabled = anyEditable;
+        StatusText.Text = !target.IsSystem
+            ? "Toggle-ları dəyişib «Yadda saxla» ilə tətbiq edin. Struktur qadağalar (kilid ikonları) UI-də açıla bilməz."
+            : anyEditable
+                ? $"Sistem rolu: yalnız bunlar dəyişdirilə bilər — {PermissionCatalog.AdjustableOnSystemRolesNames()}. "
+                  + "Dəyişiklik bu roldakı işçilərə növbəti girişdə tətbiq olunur."
+                : "Ortaq sistem şablonu: dəyişiklik yalnız şirkətin öz vəzifə nüsxəsində mümkündür.";
 
         BuildCategories(target);
         DataContext = this;
@@ -76,7 +81,6 @@ public partial class FlagGridWindow : Window
 
     private void BuildCategories(Position target)
     {
-        var isEditableRole = !target.IsSystem;
         var actorRole = _actorPosition.EffectiveSystemRole;
         var isRootActor = actorRole == SystemRole.Root;
         var isCeoActor = actorRole == SystemRole.Ceo;
@@ -87,12 +91,15 @@ public partial class FlagGridWindow : Window
 
         var groups = new (string Az, string[] Match)[]
         {
+            // Birinci qrupdur: «sales_points» əks halda «Cərimə» qrupuna düşürdü, hədiyyə flag-ləri
+            // isə heç bir açar sözə uyğun gəlmədiyi üçün «System»-ə — Root onları axtarıb tapmazdı.
+            ("Xal & Hədiyyə", new[] { "sales_points", "reward" }),
             ("İşçi", new[] { "employee", "leave", "shift", "task", "attendance", "position",
                               "role", "performance", "transfer", "review", "attrition",
                               "pin", "password", "session", "incident", "documents" }),
             ("Cərimə", new[] { "fine", "pos_thresholds", "return", "verify_returns",
                                 "override_return", "dual_control", "publish_fines",
-                                "sales_points", "campaign" }),
+                                "campaign" }),
             ("ERP", new[] { "erp", "sync_conflicts", "drive", "sales_review", "correction",
                              "catalog", "webhook", "telegram", "workmodes", "work_modes" }),
             ("System", new[] { "backup", "plugin", "license", "permissions", "system_limits",
@@ -112,13 +119,16 @@ public partial class FlagGridWindow : Window
             var categoryIdx = ChooseCategory(desc.DbKey, groups);
             var isGranted = _initial.Contains(desc.Permission);
 
-            // Editability qərarı: sistem rolu → oxu-yönlü;
+            // Editability qərarı: sistem rolu → söhbət flag-lərindən başqa oxu-yönlü;
             // hardlock RootOnly → yalnız Root aça bilər;
             // hardlock RootCeo → Root/Ceo aça bilər;
             // camera-only + store-tier hədəf → strukturi qadağa.
             string? disabledReason = null;
-            var editable = isEditableRole;
-            if (!editable) disabledReason = "Sistem rolu — hardlock oxu-yönlü.";
+            var editable = target.AllowsFlagChange(desc.Permission);
+            if (!editable)
+                disabledReason = target.TenantId is null
+                    ? "Ortaq sistem şablonu — dəyişdirilmir."
+                    : "Sistem rolunun tərifi — dəyişdirilmir. Lazımdırsa yeni rol yaradın və ya fərdi icazə verin.";
 
             if (editable && desc.Hardlock == HardlockLevel.RootOnly && !isRootActor)
             {

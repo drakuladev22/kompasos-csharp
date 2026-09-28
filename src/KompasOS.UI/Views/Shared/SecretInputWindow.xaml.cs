@@ -139,6 +139,14 @@ public partial class SecretInputWindow : Window
     public static string? PromptPassword(string title, string message)
         => Prompt(SecretKind.Password, title, message);
 
+    /// <summary>YENİ ehtiyat nüsxə bərpa şifrəsi (iki sahə); ləğv edilərsə <c>null</c>.</summary>
+    public static string? PromptRecoveryPassword(string title, string message)
+        => Prompt(SecretKind.RecoveryPassword, title, message);
+
+    /// <summary>MÖVCUD bərpa şifrəsi (tək sahə); ləğv edilərsə <c>null</c>.</summary>
+    public static string? PromptExistingRecoveryPassword(string title, string message)
+        => Prompt(SecretKind.RecoveryPasswordCheck, title, message);
+
     private static string? Prompt(SecretKind kind, string title, string message, PinPolicy? policy = null)
     {
         var win = new SecretInputWindow(kind, title, message, policy);

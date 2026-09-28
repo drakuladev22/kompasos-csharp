@@ -24,6 +24,26 @@ public interface IAnnualLeaveRepository
     Task<AnnualLeaveRequest?> FindOverlappingApprovedAsync(
         Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate, CancellationToken ct = default);
 
+    /// <summary>
+    /// İşçinin verilmiş aralıqla ÜST-ÜSTƏ DÜŞƏN, hələ QƏRAR GÖZLƏYƏN sorğusu varmı.
+    ///
+    /// <para>
+    /// <b>Niyə (canlı QA, 2026-09-28, qa.satici):</b> yalnız təsdiqlənmişlə kəsişmə yoxlanırdı.
+    /// İşçi eyni tarixləri ikinci dəfə göndərdi və ikisi də qəbul olundu — HR növbəsində iki
+    /// eyni sorğu, «Şəxsi kabinet»də isə birincinin izi belə yox idi (təkrarın səbəbi budur).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Default impl <see cref="NotSupportedException"/> atır</b> — <c>null</c> qaytarmaq
+    /// portu implement etməyən adapteri «gözləyən sorğu yoxdur» kimi göstərərdi (fail-silent).
+    /// </para>
+    /// </summary>
+    Task<AnnualLeaveRequest?> FindOverlappingPendingAsync(
+        Guid tenantId, Guid employeeId, DateOnly startDate, DateOnly endDate, CancellationToken ct = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} `IAnnualLeaveRepository.FindOverlappingPendingAsync` portunu implement etmir — " +
+            "eyni tarixlərə təkrar sorğunun qarşısı alına bilmir.");
+
     /// <remarks>Batch B refactor: bu metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     Task SaveAsync(AnnualLeaveRequest request, CancellationToken ct = default);
 

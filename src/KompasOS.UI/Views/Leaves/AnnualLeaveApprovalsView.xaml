@@ -52,7 +52,7 @@
                 <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
                                     Header="İşçi" Binding="{Binding EmployeeName}" Width="220" />
                 <DataGridTextColumn ElementStyle="{StaticResource Kompas.DataGrid.CellText}"
-                                    Header="Aralıq" Binding="{Binding Range}" Width="190" />
+                                    Header="Aralıq" Binding="{Binding RangeLabel}" Width="220" />
                 <!--
                   «Hesablanan» sütunu Y-28-in mərkəzidir: əvvəllər bu rəqəm HEÇ YERDƏ
                   görünmürdü, çünki sistem onu hesablamırdı — HR sərbəst rəqəm yazırdı.

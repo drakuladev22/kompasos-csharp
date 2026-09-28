@@ -154,6 +154,16 @@ public partial class TechnicalSupportChatViewModel : ObservableObject, IDisposab
 
         IsBusy = true;
         StatusMessage = "Göndərilir…";
+
+        // Öz mesajı GÖNDƏRİŞİ GÖZLƏMƏDƏN görünür. Canlı ölçü (2026-09-28, real hesab): göndəriş
+        // Sinqapurdakı bazaya ~10 ardıcıl gediş-gəlişdir və 6–10 s çəkdi; bu müddətdə mesaj
+        // siyahıda yox, mətn isə qutuda qalırdı — işçi «getmədi» deyib təkrar basardı. Əvvəlki
+        // düzəliş sətri serverin cavabından SONRA əlavə edirdi, yəni gecikməni gizlətmirdi.
+        // Uğursuzluqda sətir geri çəkilir və mətn qutuya qayıdır — heç nə itmir.
+        var pending = new TechnicalMessageRow(
+            Guid.NewGuid(), _ticketId ?? Guid.Empty, body, DateTimeOffset.UtcNow, IsMine: true, IsPending: true);
+        Messages.Add(pending);
+        Draft = string.Empty;
         try
         {
             var result = await _chat.SendAsync(
@@ -163,14 +173,12 @@ public partial class TechnicalSupportChatViewModel : ObservableObject, IDisposab
             StatusMessage = result.Outcome == SupportChatOutcome.Ok
                 ? "Göndərildi. Cavab gələndə burada görünəcək."
                 : InterBranchChatViewModel.DescribeOutcome(result.Outcome);
-            if (result.Outcome != SupportChatOutcome.Ok) return;
+            if (result.Outcome != SupportChatOutcome.Ok)
+            {
+                Retract(pending, body);
+                return;
+            }
 
-            // Öz mesajı yükləməni gözləmədən görünür (filial söhbəti ilə eyni səbəb — pooler
-            // gecikməsi). Müvəqqəti sətir növbəti yükləmədə serverinki ilə əvəzlənir.
-            if (result.Thread is { } sent && (Messages.Count == 0 || Messages[0].TicketId == sent.TicketId))
-                Messages.Add(new TechnicalMessageRow(Guid.NewGuid(), sent.TicketId, body, DateTimeOffset.UtcNow, IsMine: true, IsPending: true));
-
-            Draft = string.Empty;
             await RefreshAsync(scope, LifetimeToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
@@ -181,11 +189,22 @@ public partial class TechnicalSupportChatViewModel : ObservableObject, IDisposab
         {
             _log.LogWarning(ex, "TECH_SUPPORT_SEND_FAILED");
             StatusMessage = UserFacingError.Describe(ex, "Mesaj göndərilmədi");
+            Retract(pending, body);
         }
         finally
         {
             IsBusy = false;
         }
+    }
+
+    /// <summary>
+    /// Göndərilməyən mesajın müvəqqəti sətrini çıxarır və mətni qutuya qaytarır — istifadəçi
+    /// bu arada yeni mətn yazmağa başlayıbsa, onun üstünə yazılmır.
+    /// </summary>
+    private void Retract(TechnicalMessageRow pending, string body)
+    {
+        Messages.Remove(pending);
+        if (string.IsNullOrEmpty(Draft)) Draft = body;
     }
 
     private async Task PollAsync()
@@ -313,5 +332,7 @@ public sealed record TechnicalMessageRow(
     Guid MessageId, Guid TicketId, string Body, DateTimeOffset CreatedAt, bool IsMine, bool IsPending = false)
 {
     public string SenderLabel => IsMine ? "Siz" : "Texniki dəstək";
-    public string TimeDisplay => CreatedAt.ToLocalTime().ToString("dd.MM HH:mm");
+
+    /// <summary>Müvəqqəti sətirdə vaxt YOXDUR — server hələ qəbul etməyib; «göndərilir…» yazılır.</summary>
+    public string TimeDisplay => IsPending ? "göndərilir…" : CreatedAt.ToLocalTime().ToString("dd.MM HH:mm");
 }

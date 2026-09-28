@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~60s, hazırda **4052 test yaşıl, 0 skip**
-(2085 Core + 1108 Infrastructure + 859 UI; 2026-09-27, bildirişlər + söhbət düyməsindən sonra).
+Ölçüldü: build ~14s (təmiz), test ~70s, hazırda **4265 test yaşıl, 0 skip**
+(2153 Core + 1206 Infrastructure + 906 UI; 2026-09-28, KPI xalları və hədiyyələrdən sonra).
 
 **Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
 bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
@@ -327,6 +327,12 @@ verilsəydi mənasını itirərdi. Siyahı BAĞLIDIR:
 | `channel bounded/unbounded seçimi` | `CameraManager.cs` | `SingleReader=true` + `Unbounded` — kamera thread modelinin özü, Root Toggle-la fərqli deyil |
 | `NpgsqlDbType.TimestampTz` | `SupabaseAuditLog.cs`, `SupabaseEmployeeCredentialsStore.cs` | SQL tipinin fiziki forması — Root parametri olsaydı sxema uyğunsuzluğu yaranardı |
 | `LIMIT 200` (employee list) | `SupabaseEmployeeDirectory.cs` | UI dropdown-un ekranı sığdırma həddi; biznes mənası yoxdur |
+| RSA-3072, Argon2id (64 MiB/3), AES-256-GCM, parça 1 MiB | `Backup/BackupKeyring.cs`, `BackupFileFormat.cs` | Nüsxə arxivinin kriptoqrafik zəmanəti; hər faylın başlığına yazılır, yəni gücləndirilsə də köhnə fayllar açılır |
+| `MinLength = 12` (bərpa şifrəsi) | `Core/Domain/Backup/BackupPolicy.cs` | Bütün nüsxələrin yeganə açarını qoruyur; Root endirə bilsəydi bir parametrlə arxivin zəmanəti zəiflərdi |
+| `StaleAfter = 26 saat` | `Core/Domain/Backup/BackupPolicy.cs` | «Gecə yuvası buraxılıb» tərifidir (24 saat + səhər möhləti), limit deyil |
+| `ProbeTimeout = 10 s` | `Backup/TenantBackupService.cs` | Ekranın donmaması üçün fayl sistemi sorğusunun sərhədi (əlçatmaz UNC qovluğu); biznes mənası yoxdur |
+| `IdleRelease = 30 s` | `FaceControl/CameraManager.cs` | Kamera boş qalanda cihazı buraxmaq — kamera thread modelinin hissəsidir (başqa proqram/Windows kameranı ala bilsin); biznes mənası yoxdur |
+| Quraşdırma paketi kodu (20 simvol, qarışıqsız əlifba), Argon2id (64 MiB/3) + AES-256-GCM | `Security/InstallBundle.cs` | Şirkətin sirr açarını və pepper-i daşıyan faylın kriptoqrafik zəmanəti; zəiflədilmiş KDF parametrli fayl açılmır |
 
 Bu sabitlər üçün şərh şablonu FƏRQLİDİR: "fallback" yazılmır, **niyə Root parametri olmadığı** yazılır.
 
@@ -491,6 +497,22 @@ istifadəçi sertifikatı olduqda `SignTool` sətrini uncomment et.
   Bərpa ekranındakı «Bağlantı quraşdırması» paneli (Ctrl+Shift+K). Hər ikisi eyni
   `IOnboardingConfigService`-i çağırır; DSN yazılmadan ƏVVƏL yoxlanılır.
 - Diaqnostik dump: `KompasOS.UI.exe --dump-schema` → `schema-snapshot.json`
+- **Nüsxədən bərpa:** Bərpa ekranı (Ctrl+Shift+K, login-siz) → «Nüsxədən bərpa», və ya
+  `KompasOS.UI.exe --restore-backup <fayl.kbak>` + `KOMPASOS_RESTORE_PASSWORD`,
+  `KOMPASOS_RESTORE_TARGET_DSN` (+ istəyə görə `KOMPASOS_RESTORE_SWITCH=1`) → `restore-backup.log`.
+  Hədəf YALNIZ boş baza ola bilər (sxem yoxdur və ya şirkət yoxdur). «Bu bazaya keç» DSN
+  dəyişməsidir və pre-auth qapısına tabedir (yalnız sistem qoşula bilmədikdə).
+- **İkinci kompüter — quraşdırma paketi** (`Security/InstallBundle.cs`, `.kinstall`, 2026-09-28): işləyən
+  kompüterdə Root/CEO «Cihazlar» → «Yeni kompüter üçün quraşdırma paketi» — DSN + HashPepper + sirr açarı
+  (`kompasos.secret.key`) Argon2id + AES-256-GCM ilə 20 simvollu koda bağlanır (kod bir dəfə göstərilir,
+  faylda yoxdur). Yeni kompüterdə Bərpa ekranı → «Paketdən quraşdır», və ya
+  `--onboard-config` + `KOMPASOS_ONBOARD_BUNDLE` + `KOMPASOS_ONBOARD_BUNDLE_CODE`. **Qoruyucu:** şirkətdə
+  artıq hesab varsa YENİ pepper yaradılmır (onboarding rədd edir) — ya paket, ya nüsxə lazımdır;
+  qəsdən yeni pepper yalnız `KOMPASOS_ONBOARD_NEW_PEPPER=1` ilə. Köhnə sirr açarı silinmir,
+  `.retired-*` kimi saxlanır və deşifrədə sınanır.
+- **Loopback TLS istisnası** (`DsnConverter`, 2026-09-28): bütün hostlar `localhost`/`127.x`/`::1`
+  isə TLS məcburi deyil (defolt `Prefer`, açıq `sslmode=disable` qəbul olunur) — Windows-un
+  lokal Postgres-i SSL-siz gəlir. Uzaq hostda H-1 qaydası (məcburi `Require`) dəyişməyib.
 
 **Kiosk — ayrıca terminal YOXDUR (silinib 2026-09-27, sahibin qərarı: «lazım deyil»):**
 
@@ -541,6 +563,9 @@ kilidi lazım olsa, o, OS səviyyəsindədir (Windows Assigned Access / Shell La
 | Bildirişlər (hadisə → zəng) | `Infrastructure/Notifications/DomainEventNotifications.cs` (hər emalçı `App.AddNotificationHandler<T>` ilə qeydiyyatda — `EveryNotificationEventIsRegisteredTests`), təsdiqləyən alıcılar `SupabaseNotificationWriter.InsertForPermissionHoldersSql` |
 | Ad günü / «sabah bayramdır» | `Infrastructure/Notifications/DailyOccasionNotificationWorker.cs` (gündə bir dəfə, `onceSince` ilə kompüterlər arası təkrarsız) |
 | Bildiriş / söhbət səsi | `UI/Services/IChatSoundPlayer.cs` (Windows səs sxemi: `Notification.Default` / `Notification.IM`), Root: `NOTIFICATION_SOUND_ENABLED`, `CHAT_NOTIFICATION_SOUND_ENABLED` |
+| Sistem rolunda dəyişə bilən flag-lər (2 söhbət kanalı + 3 KPI/hədiyyə flag-i) | `PermissionCatalog.IsAdjustableOnSystemRoles` + `Position.AllowsFlagChange` — use-case VƏ flag matrisi pəncərəsi eyni metodu oxuyur; şablon (`tenant_id IS NULL`) bağlıdır |
+| Ehtiyat nüsxə (həqiqi) | `Infrastructure/Backup/` — `TenantBackupService` (ixrac → şifrəli `.kbak` → oxuyub yoxlama → qeyd), `BackupSchedulerWorker` (gecə, qovluğa çıxışı olan ilk kompüter), `TenantTablePlan` (şirkət süzgəci), miqrasiya `026-backup-settings.sql` |
+| KPI xalları + hədiyyələr | Domen `Core/Domain/Rewards/`, `Core/Domain/SalesPoints/MonthlySalesPoints.cs`; use-case `RewardCatalogUseCase`, `RewardRedemptionUseCase`, `MonthlySalesPointsUseCase`; baza `SupabaseRewardRepositories.cs`, `SupabaseMonthlySalesPointsSource.cs`; ekranlar `UI/Views/Rewards/` (`reward-catalog`, `reward-requests`, `sales-points-monthly`) + satıcının «Hədiyyələr» bölməsi xal kartında; miqrasiya `027-kpi-rewards.sql` |
 | Söhbət düyməsi (sağ-aşağı) | `UI/Views/Support/ChatLauncherView.xaml` + `ChatLauncherViewModel` — texniki dəstək + filiallar arası; menyu bölməsi YOXDUR, `branch-chat` marşrutu yalnız «Tam ekranda aç»-dandır |
 
 ### Mühit dəyişənləri
@@ -575,6 +600,16 @@ use-case-in 40 oxu metodu hər 7 rolla** çağırılır — rol sərhədi xərit
 - **ID-lər məcburidir** — defolt qoyulsaydı alət təsadüfən müştərinin real şirkətinə yaza bilərdi.
 - **«İcazə yoxdur» tapıntı DEYİL** — ayrıca kateqoriyadır (rol sərhədi).
 - **Təkrar qaçış eyni nəticəni vermir**: vaxt saxtalaşdırılmır, soyuma müddəti real keçməlidir.
+
+**Ehtiyat nüsxə ssenarisi** (`KOMPASOS_SCENARIO_PART=backup`, bax `Diagnostics/BackupScenario.cs`) —
+yalnız `_TENANT` + `_CEO` + `KOMPASOS_SCENARIO_BACKUP_DIR` + `KOMPASOS_SCENARIO_BACKUP_PASSWORD`
+tələb edir, `backup.txt` yazır. Ekranın `BackupAccessUseCase`-i ilə quraşdırma, gecə işçisinin
+turu (səhər tutması, təkrarsızlıq, «köhnəlib → gündə BİR bildiriş»), «İndi Nüsxə Yarat», səhv/düzgün
+şifrə ilə yoxlama, şifrə dəyişmə və qovluq xətaları real bazada, real faylla icra olunur. Qovluq
+əlçatmazlığı ACL qadağası ilə simulyasiya edilir (qovluğu silmək olmaz — yoxlama lokal qovluğu
+yenidən YARADIR). Faylın şirkət izolyasiyası ayrıca: `LiveBackupIsolationTests`
+(`KOMPASOS_LIVE_BACKUP_FILE/_PASSWORD/_TENANT`) — hər sətrin `tenant_id`-si və uşaq cədvəllərin
+valideyn istinadları EYNİ faylın içindən yoxlanır.
 
 Rol üzrə UI gəzintisi (hər rolun gördüyü ekranlar + ölü düymə auditi):
 
@@ -644,13 +679,52 @@ Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
    `012-break-cooldown.sql` üç sətri `system_limits`-ə yazır və yeni tenant seed-inə
    əlavə edir. Tətbiq olunmasa davranış DƏYİŞMİR (`DefaultLimits`-ə düşür) — yalnız
    Root-dan dəyişdirilən dəyər kalıcı olmur.
-10. **Ehtiyat nüsxə İŞLƏMİR** (canlı yoxlandı 2026-09-27). «Ehtiyat Nüsxə» ekranı yalnız
-    `backup_records` metadata sətri yazır (`storage_ref = pending://…`, 0 MB); fiziki dump yaradan
-    xidmət kodda YOXDUR (sənədlərdəki `NightlyBackupService` mövcud deyil). Ekran bunu dürüst deyir,
-    amma müştərinin həqiqi nüsxəsi yoxdur. `pg_dump` bu maşında yoxdur — Npgsql `COPY` əsaslı
-    ixrac + saxlama (Drive/yerli qovluq) lazımdır.
+10. **Ehtiyat nüsxə — YAZILIB (2026-09-27), bərpa növbəti mərhələdir.** Əvvəl ekran yalnız
+    `pending://` sətri yazırdı, «bərpa» isə `restored_at`-ı möhürləyirdi. İndi `TenantBackupService`
+    YALNIZ bu şirkətin məlumatını (`tenant_id` + valideyn üzərindən uşaq cədvəllər; qlobal
+    kataloqlar xaric) bir snapshot-da `COPY … CSV` ilə çıxarır, Brotli + AES-256-GCM parçaları ilə
+    `.kbak` faylına yazır, faylı OXUYUB YOXLAYIR, sonra sətri qeyd edir. Açar: RSA açıq açar
+    (insansız gecə nüsxəsi), gizli açar bərpa şifrəsi ilə (Argon2id) — həm bazada, həm HƏR faylın
+    başlığında. Saxta «Bərpa et» silinib; yerinə «Yoxla» (şifrə ilə tam yoxlama).
+    **Canlı yoxlandı 2026-09-28 (QA şirkəti, 22 ssenari addımı + izolyasiya testi 3 faylda):**
+    105 cədvəl (96 `tenant_id`, 9 valideyn üzərindən, 6 qlobal xaric), ~2340 sətir, ~304 KB, ~40 s.
+    Tapılıb-düzəldilənlər: `backup_type` xəritəsi bazanın CHECK-inə uyğun deyildi (`NIGHTLY` ≠
+    `NIGHTLY_AUTO` — gecə nüsxəsi faylı yazılır, qeyd isə `23514` ilə düşürdü; qapı
+    `BackupTypeMatchesTheSchemaTests`), ölmüş qaçışın `.partial` faylı qalırdı (indi kilid altında
+    silinir), gün etiketi UTC-yə görə idi (03:00 Bakı nüsxəsi səhər «Dünən» görünürdü), 026 olmadan
+    «Quraşdır» aktiv görünürdü. **Bilinən xüsusiyyət:** şifrə dəyişmə KÖHNƏ faylları yenidən şifrələmir —
+    onlar o vaxtkı şifrə ilə də açılır (fayl öz açarını daşıyır).
+    **Bərpa YAZILIB (2026-09-28)** — `Infrastructure/Backup/TenantRestoreService.cs`: fayl tam yoxlanır →
+    hədəf boş olmalıdır → sxem miqrasiyalarla qurulur → sütun uyğunluğu YÜKLƏMƏDƏN ƏVVƏL →
+    tək tranzaksiyada `session_replication_role = replica` + `COPY FROM` (trigger-lər atəşlənmir,
+    orijinal vaxt möhürləri qalır) → sayılar manifestlə, hər FK hədəflə yoxlanır (trigger-siz yükləmənin
+    əvəzi) → sequence-lər → hədəfin audit jurnalına `backup.restored` → commit. Parol/PIN pepper-i
+    artıq nüsxənin içində (`secrets.json`, şifrəli); «Bu bazaya keç» onu config-ə yazır
+    (`OnboardingRequest.RestoredPepper`). 2026-09-28-dən əvvəlki nüsxələrdə pepper YOXDUR — bərpa
+    bunu qeyd kimi deyir. **Canlı bərpa hələ aparılmayıb** (lokal Postgres var: 18 → 5432, 17 → 5433,
+    lakin `postgres` parolu tələb olunur); vahid testləri var (`TenantRestorePlanTests`, fayl/pepper,
+    UI panel). **Qalan:** canlı bərpa sınağı və Drive-a ikinci nüsxə.
 11. **Baza/bulud keçidi yarımçıqdır** — `NpgsqlDatabaseMigrator.CopyAsync` `NotSupportedException`
     atır (məlumat köçürmə boru xətti yoxdur). Keçid açıq xəta ilə dayanır, sükutla «uğurlu» olmur.
-12. **Operator işi — iki miqrasiya:** `024-store-tier-can-contact-support.sql` (canlı bazada satıcı/menecer
-    texniki dəstəyə yaza bilmir — söhbət düyməsi onlara yalnız filial söhbətini göstərir) və
-    `025-notification-sound.sql` (Root açarı; tətbiq olunmasa defolt «açıq»dır).
+12. ~~**Operator işi — üç miqrasiya**~~ — **TƏTBİQ OLUNUB 2026-09-28** (sahibin razılığı ilə,
+    `--apply-migrations`): `024-store-tier-can-contact-support.sql`, `025-notification-sound.sql`,
+    `026-backup-settings.sql`. Canlı bazada `026`-ya qədər hamısı var (jurnal
+    `%PROGRAMDATA%\KompasOS\apply-migrations.log`).
+13. ~~**AÇIQ MƏSƏLƏ — pepper hər kompüterin öz config-indədir**~~ — **HƏLL OLUNUB (2026-09-28)**:
+    quraşdırma paketi (`.kinstall`, bax §7) pepper-i və sirr açarını kodla qorunan faylda ötürür; şirkətdə
+    hesab varsa onboarding YENİ pepper yaratmağı rədd edir (səssiz «heç kim girə bilmir» halı bağlandı).
+    Nüsxə də sirr açarını daşıyır (`BackupSecrets.SecretKey`).
+14. **KPI xalları və hədiyyələr — YAZILIB (2026-09-28), OPERATOR İŞİ: `027-kpi-rewards.sql`.**
+    Sahibin qaydası: 1C satışı aylıq cəmlənir → Root dərəcəsi (`SALES_POINTS_CURRENCY_PER_POINT`, defolt
+    1000 AZN = 1 xal, aşağı yuvarlaqlaşdırma) → **təsdiqlə** yazılır (avtomatik deyil); təkrar təsdiq yalnız
+    DELTA yazır (işçi+ay kilidi + «artıq verilmiş hələ X-dirmi» şərti). «Şübhəli satışlar» növbəsindəki
+    sənəd xal vermir. Balans **kumulyativdir** — xal aydan-aya köçür, 6 aylıq sıfırlama söndürülüb
+    (`cron_reset_sales_points` 027-də heç nə etmir). Hədiyyə: işçi kabinetdən istəyir → xal BLOKLANIR
+    (ledger-dən silinmir) → «Gözləyir» → icraçıya bildiriş → «Təsdiqləndi — hazırlanır» / «Göndərildi» /
+    «Rədd edildi» (səbəb ≥ 10, xal və stok geri). Üç flag — `can_approve_sales_points`, `can_manage_rewards`,
+    `can_fulfil_rewards` — defolt Root+CEO, Root vəzifə matrisində sistem rollarına da aça bilir
+    (`IsAdjustableOnSystemRoles`); öz xalını təsdiqləmək / öz hədiyyəsini icra etmək domendə bloklanır.
+    **027 tətbiq olunmasa** flag-lər bazada yoxdur → heç kim (CEO da) üç ekranı görmür. Mövcud şirkətdə
+    dərəcə sətri baza sxemindən köhnə defoltla (100) qala bilər — 027 onun üzərinə YAZMIR, Root panelində
+    «Satış xalları & Hədiyyə» bölməsindən dəyişdirilir. SQL canlı bazada yoxlanıb
+    (`LiveKpiRewardsSqlSmokeTests`, `KOMPASOS_LIVE_SMOKE=1`: oxu təsadüfi şirkətlə, DML yalnız `Prepare`).

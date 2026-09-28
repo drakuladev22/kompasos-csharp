@@ -88,7 +88,7 @@ public sealed class SupabaseNotificationWriter : TenantScopedRepositoryBase, INo
     /// <b>Root (prioritet 0) alıcı deyil</b> — təchizatçı hesabıdır.
     /// </para>
     /// </summary>
-    internal const string InsertForPermissionHoldersSql = @"
+    internal static readonly string InsertForPermissionHoldersSql = @"
         INSERT INTO kompasos.notifications (tenant_id, recipient_id, category, title_az, body_az, is_critical)
         SELECT @t, e.id, @category,
                replace(@title, @token, COALESCE(subj.full_name, @unknown)),
@@ -112,7 +112,8 @@ public sealed class SupabaseNotificationWriter : TenantScopedRepositoryBase, INo
                 OR e.store_id = COALESCE(@store::uuid, subj.store_id)
                 OR EXISTS (SELECT 1 FROM kompasos.camera_operator_store_assignment a
                             WHERE a.operator_id = e.id
-                              AND a.store_id = COALESCE(@store::uuid, subj.store_id)))";
+                              AND a.store_id = COALESCE(@store::uuid, subj.store_id)))
+           AND " + OnceSinceFilter.Replace("{0}", "e.id", StringComparison.Ordinal);
 
     /// <summary>Ad tapılmasa (sahib silinib/anonimləşdirilib) mətndə qalan söz.</summary>
     internal const string UnknownSubjectName = "İşçi";
@@ -152,12 +153,12 @@ public sealed class SupabaseNotificationWriter : TenantScopedRepositoryBase, INo
 
     public async Task<int> WriteToPermissionHoldersAsync(
         TenantScope tenantScope, Permission permission, Guid? subjectEmployeeId, Guid? storeId,
-        NotificationContent content, CancellationToken ct = default)
+        NotificationContent content, CancellationToken ct = default, DateTimeOffset? onceSince = null)
     {
         AssertTenantScope(tenantScope);
         ArgumentNullException.ThrowIfNull(content);
 
-        return await ExecuteAsync(tenantScope, content, onceSince: null, InsertForPermissionHoldersSql, cmd =>
+        return await ExecuteAsync(tenantScope, content, onceSince, InsertForPermissionHoldersSql, cmd =>
         {
             cmd.Parameters.Add("@flag", NpgsqlDbType.Text).Value = PermissionCatalog.DbKey(permission);
             cmd.Parameters.Add("@subject", NpgsqlDbType.Uuid).Value = (object?)subjectEmployeeId ?? DBNull.Value;

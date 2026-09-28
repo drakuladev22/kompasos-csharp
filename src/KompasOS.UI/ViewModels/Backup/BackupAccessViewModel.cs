@@ -1,5 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
+using System.Globalization;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -7,7 +9,9 @@ using CommunityToolkit.Mvvm.Input;
 using KompasOS.Core.Domain.Auth;
 using KompasOS.Core.Domain.Backup;
 using KompasOS.Core.Domain.Employees;
+using KompasOS.Core.Interfaces;
 using KompasOS.Core.UseCases;
+using KompasOS.UI.Controls.HaulixShell;
 using KompasOS.UI.Services;
 using KompasOS.UI.Views.Shared;
 using Microsoft.Extensions.Logging;
@@ -15,20 +19,25 @@ using Microsoft.Extensions.Logging;
 namespace KompasOS.UI.ViewModels.Backup;
 
 /// <summary>
-/// SPEC bölmə 7 / Faza 5.1 — Ehtiyat nüsxə/bərpa qapısı. Yalnız Root/CEO görür
-/// (<see cref="Permission.CanManageBackups"/> + rol pilləsi <see cref="BackupAccessUseCase"/>-də).
+/// «Ehtiyat Nüsxə» ekranı — quraşdırma (qovluq + bərpa şifrəsi), vəziyyət, nüsxə yaratma və
+/// faylın tam yoxlaması. Yalnız Root/CEO (<see cref="Permission.CanManageBackups"/> + rol
+/// pilləsi <see cref="BackupAccessUseCase"/>-də).
+///
 /// <para>
-/// <b>«MƏN BƏRPA ETMƏK İSTƏYİRƏM» sabit sətri:</b> istifadəçi bu ifadəni HƏRFİ-HƏRF
-/// daxil etməlidir — copy/paste səhvinə qarşı deyil, «yanlış bir düymə basdım» qəza-basılışının
-/// (tap-through) qarşısını almaq üçün. UI-də açar ifadə göstərilir; UC son qapıdır (bax
-/// <see cref="BackupAccessUseCase.RestoreAsync"/> sinif başlığı).
+/// <b>Bərpa düyməsi YOXDUR</b> (sahibin qərarı, 2026-09-27: «əvvəl nüsxə, sonra bərpa»).
+/// Köhnə «Bərpa et» yalnız tarixi möhürləyirdi və heç nə qaytarmırdı — saxta düymə silinib,
+/// yerinə nüsxəni ŞİFRƏ İLƏ açıb yoxlayan «Yoxla» gəlib. Bərpa yeni bazaya yükləmə kimi
+/// növbəti mərhələdədir və ekran bunu açıq deyir.
+/// </para>
+///
+/// <para>
+/// <b>Dialoqlar ötürülə bilən funksiyalardır</b> (<see cref="PickFolder"/>,
+/// <see cref="AskNewPassword"/>, <see cref="AskExistingPassword"/>, <see cref="Confirm"/>):
+/// testlər ViewModel-i pəncərə açmadan sürə bilsin. Defolt dəyərlər real dialoqlardır.
 /// </para>
 /// </summary>
 public partial class BackupAccessViewModel : ObservableObject
 {
-    /// <summary>SPEC bölmə 7 sabit təsdiq sətri — hərfi tələb olunur.</summary>
-    public const string RestoreConfirmationPhrase = "MƏN BƏRPA ETMƏK İSTƏYİRƏM";
-
     private readonly BackupAccessUseCase _backups;
     private readonly ICurrentActorContext _actor;
     private readonly ILogger<BackupAccessViewModel> _log;
@@ -36,24 +45,45 @@ public partial class BackupAccessViewModel : ObservableObject
     public ObservableCollection<BackupRow> Points { get; } = new();
 
     [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string _busyText = "Yüklənir…";
     [ObservableProperty] private string? _statusMessage;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsSetup))]
+    [NotifyCanExecuteChangedFor(nameof(CreateNowCommand), nameof(ChangeFolderCommand), nameof(ChangePasswordCommand), nameof(ConfigureCommand))]
+    private bool _isConfigured;
+
+    /// <summary>
+    /// Ekran ümumiyyətlə işləyə bilmirsə səbəb (məs. 026 miqrasiyası yoxdur); işləyirsə <c>null</c>.
+    /// Bu halda «Quraşdır» kartı YOX, səbəb kartı göstərilir və bütün əmrlər bağlıdır — əks halda
+    /// istifadəçi qovluq və şifrə yazıb yalnız sonda eyni xətanı alırdı (canlı yoxlama 2026-09-27).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsUnavailable), nameof(ShowsSetup))]
+    [NotifyCanExecuteChangedFor(nameof(CreateNowCommand), nameof(ChangeFolderCommand), nameof(ChangePasswordCommand), nameof(ConfigureCommand))]
+    private string? _unavailableReason;
+
+    [ObservableProperty] private string _folderPath = string.Empty;
+    [ObservableProperty] private string _keyFingerprint = string.Empty;
+    [ObservableProperty] private string _lastSuccessText = "heç vaxt";
+    [ObservableProperty] private string? _lastErrorText;
+    [ObservableProperty] private bool _folderWritable;
+    [ObservableProperty] private string _folderStatusText = string.Empty;
+    [ObservableProperty] private bool _isStale;
+
+    public bool IsUnavailable => UnavailableReason is not null;
+
+    /// <summary>«Quraşdır» kartı — yalnız ekran işləyə bilir, amma hələ quraşdırılmayıbsa.</summary>
+    public bool ShowsSetup => !IsConfigured && !IsUnavailable;
+    public bool HasLastError => !string.IsNullOrWhiteSpace(LastErrorText);
+
+    partial void OnLastErrorTextChanged(string? value) => OnPropertyChanged(nameof(HasLastError));
 
     private Guid? _scopeTenantIdOverride;
 
     /// <summary>
-    /// Bu ekranin sorgularinin getdiyi tenant.
-    ///
-    /// <para>
-    /// <b>BUG FIX &#8212; evvel sabit <c>Guid.Empty</c> idi.</b> Yeni ekran login-den asili
-    /// olmayaraq BOS GUID-li &#171;sirkete&#187; sorgu gonderirdi: oxu yollari hemise bos netice
-    /// qaytarir, yazi yollari ise setri hec bir sirkete aid olmayan tenant altinda
-    /// yaradirdi. Sehv istifadeciye xeta kimi YOX, &#171;melumat yoxdur&#187; kimi gorunurdu &#8212;
-    /// ona gore uzun muddet nezerden qacdi.
-    /// </para>
-    /// <para>
-    /// Indi deyer login-den gelen heqiqi scope-dan oxunur. Setter yalniz test/debug
-    /// ucun saxlanilib (<c>CatalogManagementViewModel</c>-deki eyni naxis).
-    /// </para>
+    /// Bu ekranın sorğularının getdiyi şirkət — login-dən gələn həqiqi scope (əvvəl sabit
+    /// <c>Guid.Empty</c> idi və oxu yolları həmişə boş qaytarırdı). Setter test üçündür.
     /// </summary>
     public Guid ScopeTenantId
     {
@@ -61,10 +91,20 @@ public partial class BackupAccessViewModel : ObservableObject
         set => _scopeTenantIdOverride = value;
     }
 
-    /// <summary>Bərpa hədəf DSN — hazırda ekrandan alınmır (planlaşdırılan gizli parametr).
-    /// In-memory operations impl-i onu istifadə etmir; real Postgres impl-i lazım olduqda
-    /// burada TextBox əlavə olunacaq.</summary>
-    public string TargetDsn { get; set; } = "postgresql://localhost/kompasos_restore";
+    /// <summary>Qovluq seçimi; ləğv — <c>null</c>.</summary>
+    internal Func<string?, string?> PickFolder { get; set; } = DefaultPickFolder;
+
+    /// <summary>Yeni bərpa şifrəsi (iki sahə); ləğv — <c>null</c>.</summary>
+    internal Func<string, string, string?> AskNewPassword { get; set; } = SecretInputWindow.PromptRecoveryPassword;
+
+    /// <summary>Mövcud bərpa şifrəsi (tək sahə); ləğv — <c>null</c>.</summary>
+    internal Func<string, string, string?> AskExistingPassword { get; set; } = SecretInputWindow.PromptExistingRecoveryPassword;
+
+    /// <summary>Bəli/Xeyr təsdiqi.</summary>
+    internal Func<string, string, bool> Confirm { get; set; } = DefaultConfirm;
+
+    /// <summary>Nəticə dialoqu (uğur/xəta).</summary>
+    internal Action<string, string, bool> Report { get; set; } = DefaultReport;
 
     public BackupAccessViewModel(
         BackupAccessUseCase backups,
@@ -80,30 +120,79 @@ public partial class BackupAccessViewModel : ObservableObject
     {
         try
         {
+            BusyText = "Yüklənir…";
             IsBusy = true;
-            StatusMessage = "Bərpa nöqtələri yüklənir…";
             var actor = SynthActor();
-            var list = await _backups.RestorePointsAsync(ScopeTenantId, actor);
+            ApplyStatus(await _backups.GetStatusAsync(ScopeTenantId, actor));
+            UnavailableReason = null;
 
+            // Etiket yerli günə görədir (görüntü; biznes qərarı deyil — CLAUDE.md «Vaxt» istisnası).
+            var list = await _backups.RestorePointsAsync(ScopeTenantId, actor,
+                localOffset: TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow));
             Points.Clear();
-            foreach (var p in list)
-                Points.Add(new BackupRow(p));
+            foreach (var p in list) Points.Add(new BackupRow(p));
 
-            StatusMessage = Points.Count > 0
-                ? $"{Points.Count} bərpa nöqtəsi mövcuddur."
-                : "Bərpa nöqtəsi yoxdur. «İndi Nüsxə Yarat» ilə manual nüsxə yaradıla bilər.";
+            StatusMessage = !IsConfigured
+                ? "Ehtiyat nüsxə quraşdırılmayıb — «Quraşdır» ilə qovluq və bərpa şifrəsi təyin edin."
+                : Points.Count > 0
+                    ? $"{Points.Count} nüsxə mövcuddur."
+                    : "Hələ nüsxə yoxdur — «İndi Nüsxə Yarat» ilə birincini alın.";
         }
         catch (UnauthorizedAccessException ex)
         {
             _log.LogInformation(ex, "Backup ekranına giriş rədd edildi");
             StatusMessage = "İcazə yoxdur: yalnız Root və CEO bu ekranı istifadə edə bilər.";
         }
+        catch (BackupSchemaMissingException ex)
+        {
+            // Kart səbəbi deyir; alt sətirdə təkrarlamaq səs-küy olardı.
+            _log.LogWarning(ex, "Ehtiyat nüsxə ekranı hazır deyil — sxem yoxdur");
+            IsConfigured = false;
+            Points.Clear();
+            UnavailableReason = ex.Message;
+            StatusMessage = null;
+        }
+        catch (BackupException ex)
+        {
+            // Səbəb olduğu kimi göstərilir, ümumi xəta yox.
+            _log.LogWarning(ex, "Ehtiyat nüsxə ekranı hazır deyil");
+            StatusMessage = ex.Message;
+        }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Bərpa nöqtələri yüklənmədi");
-            StatusMessage = "Xəta: log-a baxın.";
+            _log.LogWarning(ex, "Ehtiyat nüsxə ekranı yüklənmədi");
+            StatusMessage = UserFacingError.Describe(ex, "Ehtiyat nüsxə məlumatı yüklənmədi");
         }
         finally { IsBusy = false; }
+    }
+
+    private void ApplyStatus(BackupStatus status)
+    {
+        IsConfigured = status.IsConfigured;
+        if (status.Settings is not { } s)
+        {
+            FolderPath = string.Empty;
+            KeyFingerprint = string.Empty;
+            LastSuccessText = "heç vaxt";
+            LastErrorText = null;
+            FolderWritable = false;
+            FolderStatusText = string.Empty;
+            IsStale = false;
+            return;
+        }
+
+        FolderPath = s.FolderPath;
+        KeyFingerprint = s.KeyFingerprint;
+        LastSuccessText = s.LastSuccessAt is DateTimeOffset at ? Local(at) : "heç vaxt";
+        LastErrorText = s.LastError is { Length: > 0 } error && s.LastErrorAt is DateTimeOffset errorAt
+            && (s.LastSuccessAt is null || errorAt > s.LastSuccessAt)
+            ? $"{Local(errorAt)} — {error}"
+            : null;
+        FolderWritable = status.Folder?.IsWritable == true;
+        FolderStatusText = FolderWritable
+            ? "Qovluq bu kompüterdən yazıla bilir."
+            : $"Qovluq bu kompüterdən əlçatan deyil: {status.Folder?.Problem}. Nüsxəni qovluğa çıxışı olan kompüter alacaq.";
+        IsStale = status.IsStale;
     }
 
     [RelayCommand]
@@ -113,110 +202,202 @@ public partial class BackupAccessViewModel : ObservableObject
         (_actor.ActorRole == SystemRole.Root || _actor.ActorRole == SystemRole.Ceo)
         && _actor.HasPermission(Permission.CanManageBackups);
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task CreateNow()
-    {
-        var confirm = KompasDialog.Show(
-            "İndi manual ehtiyat nüsxə yaradılsın? Planlaşdırılmış gecə nüsxəsindən əlavə olacaq.",
-            "İndi Nüsxə Yarat", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-        if (confirm != MessageBoxResult.Yes) return;
+    private bool CanConfigure() => CanManage() && !IsConfigured && !IsUnavailable;
+    private bool CanUseConfigured() => CanManage() && IsConfigured && !IsUnavailable;
 
+    /// <summary>İlk quraşdırma: qovluq → bərpa şifrəsi (iki dəfə) → açar cütü.</summary>
+    [RelayCommand(CanExecute = nameof(CanConfigure))]
+    private async Task ConfigureAsync()
+    {
         try
         {
+            var folder = PickFolder("Nüsxələrin saxlanacağı qovluğu seçin (şəbəkə qovluğu və ya xarici disk)");
+            if (string.IsNullOrWhiteSpace(folder)) return;
+
+            var password = AskNewPassword(
+                "Bərpa şifrəsi",
+                "Nüsxələr bu şifrə ilə açılır. ŞİFRƏ İTSƏ NÜSXƏLƏRİ HEÇ KİM AÇA BİLMƏZ — proqramın hazırlayıcısı da. " +
+                "Onu kağıza yazıb seyfdə və ya parol menecerində saxlayın.");
+            if (string.IsNullOrEmpty(password)) return;
+
+            BusyText = "Açarlar yaradılır…";
             IsBusy = true;
-            var actor = SynthActor();
-            var rec = await _backups.CreateNowAsync(ScopeTenantId, actor);
-            // DÜRÜSTLÜK: bu port FİZİKİ nüsxə yaratmır — `SupabaseBackupRepository`
-            // yalnız `backup_records` sətri yazır (`storage_ref = "pending://…"`,
-            // `checksum = "sha256:pending"`), dump-ı isə ayrıca gecə xidməti götürür.
-            // Əvvəlki mətn «Manual nüsxə yaradıldı» idi — müştəri aylarla «hər gecə
-            // nüsxəm var» inamı ilə işləyə bilərdi, halbuki fiziki dump olmaya bilər.
-            // Data itkisi anında bunu öyrənmək ən bahalı andır.
-            StatusMessage =
-                $"Nüsxə TƏLƏBİ qeydə alındı ({rec.StorageRef}). " +
-                "Fiziki nüsxəni ehtiyat xidməti götürür — bu ekran yalnız izi göstərir. " +
-                "Nüsxənin həqiqətən alındığını serverdə təsdiqləyin.";
+            await _backups.ConfigureAsync(ScopeTenantId, SynthActor(), folder, password);
+            IsBusy = false;
+            Report("Ehtiyat nüsxə quraşdırıldı",
+                $"Qovluq: {folder}\nGecə nüsxəsi hər gün avtomatik alınacaq. İndi birinci nüsxəni «İndi Nüsxə Yarat» ilə ala bilərsiniz.",
+                false);
             await LoadAsync();
         }
-        catch (Exception ex) { Warn(ex, "Nüsxə yaratma uğursuz oldu"); }
+        catch (Exception ex) { Fail(ex, "Quraşdırma alınmadı"); }
         finally { IsBusy = false; }
     }
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task Restore(BackupRow row)
+    [RelayCommand(CanExecute = nameof(CanUseConfigured))]
+    private async Task ChangeFolderAsync()
     {
-        if (row is null) return;
-
         try
         {
-            // TƏSDİQ MODALI TRY-IN İÇİNDƏDİR.
-            //
-            // Əvvəl `Prompt` try-dan ƏVVƏL çağırılırdı. Orada atılan istisna
-            // `AsyncRelayCommand`-in davamında dispatcher-ə çıxır və HEÇ KİM tutmur —
-            // proqram çökür. Məhz belə baş verdi: `ConfirmRestoreWindow` owner-i özünə
-            // təyin edib `ArgumentException` atmışdı və proses ölmüşdü.
-            // Modal istifadəçi qarşısındadır, yəni onun uğursuzluğu da EKRANDA
-            // görünməlidir, prosesi öldürməməlidir.
-            var typed = ConfirmRestoreWindow.Prompt(row, RestoreConfirmationPhrase);
-            if (typed is null) return;
-            if (!string.Equals(typed, RestoreConfirmationPhrase, StringComparison.Ordinal))
-            {
-                KompasDialog.Show(
-                    $"Təsdiq ifadəsi HƏRFİ-HƏRF «{RestoreConfirmationPhrase}» olmalıdır. Bərpa ləğv edildi.",
-                    "Təsdiq uyğun gəlmir", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
+            var folder = PickFolder("Yeni nüsxə qovluğunu seçin");
+            if (string.IsNullOrWhiteSpace(folder)) return;
+            BusyText = "Qovluq yoxlanılır…";
             IsBusy = true;
-            var actor = SynthActor();
-            await _backups.RestoreAsync(ScopeTenantId, actor, row.Point.Record, TargetDsn, typed);
-            // DÜRÜSTLÜK: `RestoreAsync` yalnız `backup_records`-un `restored_at`/`restored_by`
-            // sütunlarını yeniləyir — `pg_restore` icraçısı bu portda YOXDUR (repozitoriyanın
-            // öz şərhi: «Real pg_restore icraçısı burada DEYİL»). Əvvəlki mətn «Bərpa
-            // tamamlandı» idi: CEO düyməni basır, ekran uğur yazır, bir sətir data belə
-            // qayıtmır. Belə mesaj sadəcə səhv deyil — data itkisi anında YANLIŞ inam yaradır.
-            StatusMessage =
-                $"Bərpa QƏRARI audit izinə yazıldı: {row.LabelAz} → {TargetDsn}. " +
-                "DİQQƏT: fiziki bərpa BU EKRANDAN icra OLUNMUR — onu ehtiyat xidməti " +
-                "(pg_restore) həyata keçirir. Bərpanın başladığını server tərəfdə təsdiqləyin.";
+            await _backups.ChangeFolderAsync(ScopeTenantId, SynthActor(), folder);
+            IsBusy = false;
+            Report("Qovluq dəyişdirildi",
+                $"Yeni nüsxələr bu qovluğa yazılacaq: {folder}\nKöhnə nüsxələr əvvəlki qovluqda qalır.", false);
             await LoadAsync();
         }
-        catch (Exception ex) { Warn(ex, "Bərpa uğursuz oldu"); }
+        catch (Exception ex) { Fail(ex, "Qovluq dəyişdirilmədi"); }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUseConfigured))]
+    private async Task ChangePasswordAsync()
+    {
+        try
+        {
+            var current = AskExistingPassword("Cari bərpa şifrəsi", "Şifrəni dəyişmək üçün əvvəlcə cari şifrəni daxil edin.");
+            if (string.IsNullOrEmpty(current)) return;
+            var next = AskNewPassword("Yeni bərpa şifrəsi",
+                "Baza sağ olduqca yeni şifrə köhnə nüsxələri də açır. Baza itsə, köhnə fayl onun yarandığı andakı şifrə ilə açılır — köhnə şifrəni də saxlayın.");
+            if (string.IsNullOrEmpty(next)) return;
+
+            BusyText = "Şifrə dəyişdirilir…";
+            IsBusy = true;
+            await _backups.ChangePasswordAsync(ScopeTenantId, SynthActor(), current, next);
+            IsBusy = false;
+            Report("Bərpa şifrəsi dəyişdirildi", "Yeni nüsxələr yeni şifrə ilə açılacaq.", false);
+        }
+        catch (BackupWrongPasswordException) { Report("Şifrə dəyişdirilmədi", "Cari bərpa şifrəsi səhvdir.", true); }
+        catch (Exception ex) { Fail(ex, "Şifrə dəyişdirilmədi"); }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>«İndi Nüsxə Yarat» — bu kompüterdən, dərhal.</summary>
+    [RelayCommand(CanExecute = nameof(CanUseConfigured))]
+    private async Task CreateNowAsync()
+    {
+        if (!Confirm("İndi Nüsxə Yarat",
+                "Şirkətin bütün məlumatının nüsxəsi indi, bu kompüterdən alınsın? Gecə nüsxəsindən ƏLAVƏ olacaq.")) return;
+        try
+        {
+            BusyText = "Nüsxə alınır və yoxlanılır…";
+            IsBusy = true;
+            var record = await _backups.CreateNowAsync(ScopeTenantId, SynthActor());
+            IsBusy = false;
+            StatusMessage = $"Nüsxə alındı və yoxlanıldı: {Path.GetFileName(record.StorageRef)} ({BackupRow.SizeText(record.SizeBytes)}).";
+            Report("Nüsxə alındı",
+                $"{Path.GetFileName(record.StorageRef)}\n{BackupRow.SizeText(record.SizeBytes)} — fayl yazıldıqdan sonra oxunub yoxlanıldı.",
+                false);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Fail(ex, "Nüsxə alınmadı"); await LoadAsync(); }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>Faylı bərpa şifrəsi ilə sona qədər açır və hər cədvəli yoxlayır.</summary>
+    [RelayCommand(CanExecute = nameof(CanManage))]
+    private async Task VerifyAsync(BackupRow? row)
+    {
+        if (row is null) return;
+        try
+        {
+            var password = AskExistingPassword("Nüsxəni yoxla",
+                $"{row.LabelAz} nüsxəsi bərpa şifrəsi ilə açılıb hər cədvəl yoxlanılacaq. Heç nə dəyişdirilmir.");
+            if (string.IsNullOrEmpty(password)) return;
+
+            BusyText = "Nüsxə açılır və yoxlanılır…";
+            IsBusy = true;
+            var result = await _backups.VerifyAsync(ScopeTenantId, SynthActor(), row.Point.Record, password);
+            IsBusy = false;
+
+            if (result.IsIntact)
+                Report("Nüsxə sağlamdır",
+                    $"{result.TableCount} cədvəl, {result.RowCount.ToString("N0", CultureInfo.InvariantCulture)} sətir — hamısı yoxlanıldı.\n" +
+                    $"Məlumatın anı: {Local(result.SnapshotAtUtc)}.\nŞifrə doğrudur — bu nüsxə açıla bilir.",
+                    false);
+            else
+                Report("Nüsxədə problem var", string.Join("\n", result.Problems), true);
+        }
+        catch (BackupWrongPasswordException) { Report("Nüsxə açılmadı", "Bərpa şifrəsi bu nüsxəni açmır.", true); }
+        catch (Exception ex) { Fail(ex, "Yoxlama alınmadı"); }
         finally { IsBusy = false; }
     }
 
     private Employee SynthActor()
     {
         var position = Position.CreateSystemRole(_actor.ActorRole);
-        // hasPin: true — Employee ctor "hasPin, VEYA username+hasPassword" invariantını
-        // sxematik təmin edir; UI transient synth actor real DB-yə yazılmır.
         return Employee.ForAuthorization(_actor.ActorId, ScopeTenantId, position);
     }
 
-    private void Warn(Exception ex, string title)
+    private void Fail(Exception ex, string title)
     {
-        _log.LogWarning(ex, title);
-        KompasDialog.Show(UserFacingError.Describe(ex), title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        _log.LogWarning(ex, "BACKUP_SCREEN_FAILED {Title}", title);
+        var message = ex is BackupException or ArgumentException ? ex.Message : UserFacingError.Describe(ex);
+        StatusMessage = $"{title}: {message}";
+        Report(title, message, true);
     }
+
+    private static string Local(DateTimeOffset at) =>
+        at.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
+
+    private static string? DefaultPickFolder(string? title)
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = title ?? "Qovluq seçin", Multiselect = false };
+        return dlg.ShowDialog() == true ? dlg.FolderName : null;
+    }
+
+    private static bool DefaultConfirm(string title, string message) =>
+        KompasDialog.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+        == MessageBoxResult.Yes;
+
+    private static void DefaultReport(string title, string message, bool isProblem) =>
+        KompasDialog.Show(message, title, MessageBoxButton.OK,
+            isProblem ? MessageBoxImage.Warning : MessageBoxImage.Information);
 }
 
+/// <summary>Siyahıdakı bir nüsxə.</summary>
 public sealed class BackupRow
 {
     public BackupRow(RestorePoint p)
     {
         Point = p;
         LabelAz = p.LabelAz;
-        SizeText = $"{p.SizeMb} MB";
-        TypeText = p.Record.BackupType == BackupType.Manual ? "Manual" : "Gecə";
+        FileName = p.Record.StorageRef.StartsWith("pending://", StringComparison.OrdinalIgnoreCase)
+            ? "—"
+            : Path.GetFileName(p.Record.StorageRef);
         StorageRef = p.Record.StorageRef;
-        IsExpired = p.IsExpired;
-        StatusText = p.IsExpired ? "Müddəti bitib" : "Bərpa üçün açıq";
+        Size = SizeText(p.Record.SizeBytes);
+        TypeText = p.Record.BackupType switch
+        {
+            BackupType.Manual => "Manual",
+            BackupType.PreMigration => "Miqrasiyadan əvvəl",
+            _ => "Gecə",
+        };
+        (FileStateText, FileStateKind) = p.FileState switch
+        {
+            BackupFileState.Present => ("Fayl yerindədir", StatusKind.Aktiv),
+            BackupFileState.Missing => ("Fayl bu kompüterdən görünmür", StatusKind.Diqqət),
+            BackupFileState.SizeMismatch => ("Fayl zədələnib (ölçü uyğun deyil)", StatusKind.Problem),
+            _ => ("Köhnə qeyd — fayl heç vaxt yazılmayıb", StatusKind.Problem),
+        };
+        // İcazə DEYİL, fayl VƏZİYYƏTİDİR (fayl bu kompüterdən görünürmü) — ona görə «Can…» adı yox.
+        IsVerifiable = p.FileState == BackupFileState.Present;
     }
+
     public RestorePoint Point { get; }
     public string LabelAz { get; }
-    public string SizeText { get; }
-    public string TypeText { get; }
+    public string FileName { get; }
     public string StorageRef { get; }
-    public bool IsExpired { get; }
-    public string StatusText { get; }
+    public string Size { get; }
+    public string TypeText { get; }
+    public string FileStateText { get; }
+    public StatusKind FileStateKind { get; }
+    public bool IsVerifiable { get; }
+
+    public static string SizeText(long bytes) =>
+        bytes >= 1024 * 1024
+            ? $"{(bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)} MB"
+            : $"{Math.Max(1, bytes / 1024)} KB";
 }

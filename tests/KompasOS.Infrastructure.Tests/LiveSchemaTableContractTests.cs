@@ -120,6 +120,12 @@ public class LiveSchemaTableContractTests
                 + "«xəbərdarlıq yoxdur» ilə «yoxlama işləmir» qarışmasın. "
                 + "DDL HAZIRDIR — installer/migrations/011-store-staffing.sql. "
                 + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
+            ["kompasos.backup_settings"] =
+                "Ehtiyat nüsxə quraşdırması (qovluq + açıq açar + bərpa şifrəsi ilə qorunan gizli açar). "
+                + "Canlı QA (2026-09-27): köhnə ekran yalnız faylsız `pending://` sətri yazırdı. "
+                + "TenantBackupService cədvəl yoxdursa AÇIQ BackupException atır (mesajda miqrasiya adı var); "
+                + "gecə işçisi sükutla keçir. DDL HAZIRDIR — installer/migrations/026-backup-settings.sql. "
+                + "Canlı bazaya tətbiq olunandan sonra bu sətir SİLİNMƏLİDİR.",
             ["kompasos.payment_reminders_log"] =
                 "T-07: yalnız v_license_payment_reminders VIEW-u var, o isə göndəriş faktını saxlaya bilmir. "
                 + "SupabaseSentReminderLog NotSupportedException atır — təkrar/itmiş xatırlatma riski gizlədilmir. "
