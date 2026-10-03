@@ -29,6 +29,20 @@ public interface IDriveApi
     Task<string> UploadFileAsync(
         string fileName, byte[] content, string parentId, string mimeType, CancellationToken ct = default);
 
+    /// <summary>
+    /// Böyük fayl üçün hissə-hissə (resumable) yükləmə — axın yaddaşa bütöv oxunmur, qırılan
+    /// kanalda serverin saxladığı yerdən davam edilir. Fayl PRIVATE qalır.
+    /// <para>
+    /// <b>Niyə multipart yetmir:</b> ehtiyat nüsxə zamanla onlarla MB olur; multipart bütün faylı
+    /// bir sorğuda göndərir və yavaş mağaza kanalında sorğu taymautuna düşər, hər cəhd isə
+    /// SIFIRDAN başlayardı.
+    /// </para>
+    /// </summary>
+    /// <param name="content">Geri sarıla bilən axın (davam üçün <c>Seek</c> lazımdır).</param>
+    /// <returns>Drive fayl ID-si və Drive-ın hesabladığı MD5 (yoxlama üçün).</returns>
+    Task<DriveUploadResult> UploadFileResumableAsync(
+        string fileName, Stream content, long length, string parentId, string mimeType, CancellationToken ct = default);
+
     Task<byte[]> DownloadFileAsync(string fileId, CancellationToken ct = default);
 
     /// <summary><c>false</c> — fayl artıq yox idi (404). Bu XƏTA sayılmır: məqsədə çatılıb.</summary>
@@ -309,3 +323,6 @@ public sealed record MonthlyFineReportPublication(
     string WebViewLink,
     int SharedCount,
     IReadOnlyDictionary<string, string> FailedRecipients);
+
+/// <summary>Resumable yükləmənin nəticəsi; <paramref name="Md5Checksum"/> Drive-ın öz hesabıdır.</summary>
+public sealed record DriveUploadResult(string FileId, string? Md5Checksum);

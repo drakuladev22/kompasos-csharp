@@ -633,6 +633,14 @@ public sealed class DriveStorageTests : IDisposable
             return Task.FromResult(id);
         }
 
+        public async Task<DriveUploadResult> UploadFileResumableAsync(
+            string fileName, Stream content, long length, string parentId, string mimeType, CancellationToken ct = default)
+        {
+            using var copy = new MemoryStream();
+            await content.CopyToAsync(copy, ct);
+            return new DriveUploadResult(await UploadFileAsync(fileName, copy.ToArray(), parentId, mimeType, ct), null);
+        }
+
         public Task<byte[]> DownloadFileAsync(string fileId, CancellationToken ct = default) =>
             Task.FromResult(Jpeg());
 

@@ -395,6 +395,223 @@ public sealed class DriveApiClient : IDriveApi, IDisposable
         return fileId;
     }
 
+    // ─────────────────────── hissə-hissə (resumable) yükləmə ───────────────────────
+
+    /// <summary>
+    /// Hissə ölçüsü. <b>Root parametri DEYİL</b> (CLAUDE.md §5): Google hissənin 256 KiB-ın misli
+    /// olmasını tələb edir; 2 MiB hər hissə sorğusunu defolt 60 s taymautun içində saxlayır
+    /// (512 kbit/s mağaza kanalında ~33 s). 8 MiB həmin kanalda HƏR DƏFƏ taymauta düşərdi.
+    /// </summary>
+    internal const int ResumableChunkSize = 2 * 1024 * 1024;
+
+    public async Task<DriveUploadResult> UploadFileResumableAsync(
+        string fileName, Stream content, long length, string parentId, string mimeType, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        if (!content.CanSeek)
+            throw new ArgumentException("Axın geri sarıla bilməlidir — davam üçün Seek lazımdır.", nameof(content));
+        if (length < 0) throw new ArgumentOutOfRangeException(nameof(length));
+
+        var session = await StartResumableSessionAsync(fileName, parentId, mimeType, length, ct).ConfigureAwait(false);
+        var buffer = new byte[(int)Math.Min(ResumableChunkSize, Math.Max(length, 1))];
+        long offset = 0;
+        var failures = 0;
+        var restarted = false;
+        var probeNext = false;
+
+        while (true)
+        {
+            ChunkOutcome outcome;
+            if (probeNext)
+            {
+                // Uğursuz hissədən sonra server hissənin bir qismini SAXLAMIŞ ola bilər — eyni
+                // hissəni körü-körünə təkrar göndərmək əvəzinə əvvəl nə qədər çatdığı soruşulur.
+                probeNext = false;
+                outcome = await QueryResumableAsync(session, length, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                var count = (int)Math.Min(buffer.Length, length - offset);
+                content.Seek(offset, SeekOrigin.Begin);
+                await content.ReadExactlyAsync(buffer.AsMemory(0, count), ct).ConfigureAwait(false);
+                outcome = await SendChunkAsync(session, buffer, offset, count, length, ct).ConfigureAwait(false);
+            }
+
+            switch (outcome.Kind)
+            {
+                case ChunkKind.Completed:
+                    _log.LogInformation(
+                        "DRIVE_FILE_UPLOADED_RESUMABLE file_id={FileId} bytes={Bytes} parent_id={ParentId}",
+                        outcome.Result!.FileId, length, parentId);
+                    return outcome.Result!;
+
+                case ChunkKind.Continue:
+                    // Sayğac YALNIZ irəliləyiş olanda sıfırlanır: vəziyyət sorğusu uğurlu, hissə isə
+                    // hər dəfə uğursuz olsa, dövrə sonsuz fırlanmamalıdır.
+                    if (outcome.NextOffset > offset) failures = 0;
+                    offset = outcome.NextOffset;
+                    break;
+
+                case ChunkKind.SessionLost:
+                    if (restarted)
+                        throw new DriveApiException("Drive yükləmə sessiyası təkrar başlanğıcdan sonra da itdi.");
+                    restarted = true;
+                    _log.LogWarning("DRIVE_RESUMABLE_SESSION_LOST — sessiya yenidən açılır, yükləmə əvvəldən.");
+                    session = await StartResumableSessionAsync(fileName, parentId, mimeType, length, ct).ConfigureAwait(false);
+                    offset = 0;
+                    break;
+
+                default:
+                    if (++failures >= Math.Max(1, _options.MaxRetries))
+                        throw new DriveApiException($"Drive-a yükləmə dayandı ({outcome.Error}).");
+                    _log.LogWarning("DRIVE_RESUMABLE_RETRY reason={Reason} attempt={Attempt}", outcome.Error, failures);
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, failures - 1)), ct).ConfigureAwait(false);
+                    probeNext = true;
+                    break;
+            }
+        }
+    }
+
+    private async Task<Uri> StartResumableSessionAsync(
+        string fileName, string parentId, string mimeType, long length, CancellationToken ct)
+    {
+        var metadata = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["name"] = fileName,
+            ["parents"] = new[] { parentId },
+        });
+
+        using var response = await SendAsync(
+            () =>
+            {
+                var request = new HttpRequestMessage(
+                    HttpMethod.Post, $"{DriveUploadApiBase}/files?uploadType=resumable&fields=id,md5Checksum")
+                {
+                    Content = new StringContent(metadata, Encoding.UTF8, "application/json"),
+                };
+                request.Headers.TryAddWithoutValidation("X-Upload-Content-Type", mimeType);
+                request.Headers.TryAddWithoutValidation("X-Upload-Content-Length", length.ToString(CultureInfo.InvariantCulture));
+                return request;
+            }, ct).ConfigureAwait(false);
+
+        return response.Headers.Location
+               ?? throw new DriveApiException("Drive yükləmə sessiyası açmadı (Location başlığı yoxdur).");
+    }
+
+    private async Task<ChunkOutcome> SendChunkAsync(
+        Uri session, byte[] buffer, long offset, int count, long length, CancellationToken ct)
+    {
+        var response = await SendOnceAsync(
+            () =>
+            {
+                var body = new ByteArrayContent(buffer, 0, count);
+                body.Headers.ContentRange = count == 0
+                    ? new ContentRangeHeaderValue(length)
+                    : new ContentRangeHeaderValue(offset, offset + count - 1, length);
+                return new HttpRequestMessage(HttpMethod.Put, session) { Content = body };
+            }, ct).ConfigureAwait(false);
+        return await ClassifyAsync(response, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>«Nə qədər çatıb?» — boş gövdə, <c>Content-Range: bytes */N</c>.</summary>
+    private async Task<ChunkOutcome> QueryResumableAsync(Uri session, long length, CancellationToken ct)
+    {
+        var response = await SendOnceAsync(
+            () =>
+            {
+                var body = new ByteArrayContent(Array.Empty<byte>());
+                body.Headers.ContentRange = new ContentRangeHeaderValue(length);
+                return new HttpRequestMessage(HttpMethod.Put, session) { Content = body };
+            }, ct).ConfigureAwait(false);
+        return await ClassifyAsync(response, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Bir cəhd; status qərarı ÇAĞIRANDADIR. <b>Niyə ümumi <see cref="SendAsync"/> deyil:</b> o,
+    /// 308-i («davam et») tanımır və 5xx-də EYNİ hissəni təkrar göndərir — halbuki server onun bir
+    /// qismini artıq saxlamış ola bilər. Yalnız 401 burada həll olunur (token bir dəfə yenilənir).
+    /// Şəbəkə xətası/taymaut <c>null</c> qaytarır — çağıran vəziyyəti soruşub davam edir.
+    /// </summary>
+    private async Task<HttpResponseMessage?> SendOnceAsync(Func<HttpRequestMessage> requestFactory, CancellationToken ct)
+    {
+        for (var auth = 0; auth < 2; auth++)
+        {
+            var token = await GetAccessTokenAsync(ct).ConfigureAwait(false);
+            using var request = requestFactory();
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var attemptCts = WithTimeout(ct);
+
+            HttpResponseMessage response;
+            try
+            {
+                response = await _http.SendAsync(request, attemptCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                _log.LogWarning("DRIVE_RESUMABLE_TIMEOUT timeout_seconds={Timeout}", _options.RequestTimeoutSeconds);
+                return null;
+            }
+            catch (HttpRequestException ex)
+            {
+                _log.LogWarning("DRIVE_RESUMABLE_NETWORK_ERROR type={Type}", ex.GetType().Name);
+                return null;
+            }
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized && auth == 0)
+            {
+                response.Dispose();
+                InvalidateToken();
+                continue;
+            }
+            return response;
+        }
+        return null;
+    }
+
+    private async Task<ChunkOutcome> ClassifyAsync(HttpResponseMessage? response, CancellationToken ct)
+    {
+        if (response is null) return ChunkOutcome.Transient("şəbəkə və ya taymaut");
+        using (response)
+        {
+            var status = (int)response.StatusCode;
+            if (status is 200 or 201)
+            {
+                using var doc = await ReadJsonAsync(response, ct).ConfigureAwait(false);
+                var id = doc.RootElement.GetProperty("id").GetString()
+                         ?? throw new DriveApiException("Drive fayl ID-si qaytarmadı.");
+                var md5 = doc.RootElement.TryGetProperty("md5Checksum", out var m) ? m.GetString() : null;
+                return ChunkOutcome.Done(new DriveUploadResult(id, md5));
+            }
+            if (status == 308) return ChunkOutcome.Next(NextOffset(response));
+            if (status is 404 or 410) return ChunkOutcome.Lost();
+            if (RetryStatuses.Contains(status)) return ChunkOutcome.Transient($"HTTP {status}");
+
+            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            throw BuildError(status, body);
+        }
+    }
+
+    /// <summary><c>Range: bytes=0-N</c> — server N-ə qədər (daxil) saxlayıb; başlıq yoxdursa heç nə.</summary>
+    internal static long NextOffset(HttpResponseMessage response)
+    {
+        if (!response.Headers.TryGetValues("Range", out var values)) return 0;
+        var range = values.FirstOrDefault() ?? string.Empty;
+        var dash = range.LastIndexOf('-');
+        return dash >= 0 && long.TryParse(range[(dash + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var last)
+            ? last + 1
+            : 0;
+    }
+
+    private enum ChunkKind { Completed, Continue, SessionLost, Transient }
+
+    private sealed record ChunkOutcome(ChunkKind Kind, long NextOffset = 0, DriveUploadResult? Result = null, string? Error = null)
+    {
+        public static ChunkOutcome Done(DriveUploadResult result) => new(ChunkKind.Completed, Result: result);
+        public static ChunkOutcome Next(long offset) => new(ChunkKind.Continue, NextOffset: offset);
+        public static ChunkOutcome Lost() => new(ChunkKind.SessionLost);
+        public static ChunkOutcome Transient(string error) => new(ChunkKind.Transient, Error: error);
+    }
+
     public async Task<byte[]> DownloadFileAsync(string fileId, CancellationToken ct = default)
     {
         using var response = await SendAsync(
