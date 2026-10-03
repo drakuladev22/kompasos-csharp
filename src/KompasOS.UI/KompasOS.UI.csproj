@@ -35,10 +35,6 @@
     <AssemblyTitle>KompasOS</AssemblyTitle>
     <Description>KompasOS — enterprise retail-chain management desktop client</Description>
     <Copyright>Copyright (c) KompasOS Team 2026</Copyright>
-    <Version>1.1.0</Version>
-    <FileVersion>1.1.0.0</FileVersion>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <InformationalVersion>1.1.0</InformationalVersion>
     <NeutralLanguage>az-AZ</NeutralLanguage>
   </PropertyGroup>
 

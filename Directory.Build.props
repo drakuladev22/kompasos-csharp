@@ -19,6 +19,21 @@
     sadəcə paylanan pakete düşmür.
   -->
 
+  <!--
+    MƏHSUL VERSİYASI — TƏK MƏNBƏ (canlı QA, 2026-10-03).
+    Əvvəl yalnız `KompasOS.UI.csproj`-da idi; Core və Infrastructure defolt 1.0.0.0 qalırdı.
+    Avtomatik yeniləmə cari versiyanı `KompasOS.Infrastructure` assembly-sindən oxuyur
+    (`AutoUpdateService.GetCurrentVersion`) — proqram özünü 1.0.0.0 sanırdı: 1.1.0 manifesti
+    hər yoxlamada «yenilik» kimi təkrar endirilər, downgrade qoruması isə 1.0.x-i qəbul edərdi.
+    Qapı: `ProductVersionIsUniformTests`. Versiya artımı YALNIZ burada edilir.
+  -->
+  <PropertyGroup>
+    <Version>1.1.0</Version>
+    <FileVersion>1.1.0.0</FileVersion>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <InformationalVersion>1.1.0</InformationalVersion>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
