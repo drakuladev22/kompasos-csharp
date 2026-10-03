@@ -27,7 +27,7 @@ Bu ardıcıllıq **məcburidir**. Addımı atlasanız proqram açılır, amma he
 daxil ola bilmir — və səbəbi dərhal aydın olmur.
 
 ```
-┌─ 1. Quraşdır ────────── KompasOS-Setup-1.0.0.exe (admin hüququ ilə)
+┌─ 1. Quraşdır ────────── KompasOS-Setup-1.1.0.exe (admin hüququ ilə)
 │
 ├─ 2. Baza sxemi ──────── Supabase SQL Editor → migrations 000 → 001 → 002 → 003 → 004
 │                          (SIRA MƏCBURİDİR — §B.2)
@@ -864,7 +864,7 @@ dotnet publish src\KompasOS.UI -c Release -r win-x64 --self-contained -o dist\Ko
 
 # 4) Quraşdırıcını qur
 & "C:\Program Files\Inno Setup 7\ISCC.exe" installer\KompasOS.iss
-# → dist\KompasOS-Setup-1.0.0.exe
+# → dist\KompasOS-Setup-1.1.0.exe
 ```
 
 ---

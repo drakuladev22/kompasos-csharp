@@ -54,7 +54,7 @@ signtool verify /pa /v "publish\KompasOS\KompasOS.UI.exe"
 Setup.exe üçün eyni əmr — sadəcə fayl adını dəyişdirin:
 
 ```powershell
-signtool sign /f ... "dist\KompasOS-Setup-1.0.0.exe"
+signtool sign /f ... "dist\KompasOS-Setup-1.1.0.exe"
 ```
 
 ## 3. GitHub Secrets qaydası

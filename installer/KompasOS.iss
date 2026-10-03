@@ -50,7 +50,7 @@
 #ifdef AppVersionOverride
   #define AppVersion AppVersionOverride
 #else
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 #define AppPublisher "KompasOS Team"
 #define AppURL "https://kompasos.local"

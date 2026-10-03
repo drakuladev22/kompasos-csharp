@@ -3,7 +3,7 @@
  Tam alqoritm: sıfırdan işlək sistemə qədər
 ================================================================================
  Tərtib tarixi : 2026-09-05
- Versiya       : KompasOS 1.0.0 (C#/.NET 8, WPF)
+ Versiya       : KompasOS 1.1.0 (C#/.NET 8, WPF)
  Mənbə         : Bu sənəddəki HƏR bənd kod bazasından yoxlanılıb. Sətir
                  istinadları (fayl:sətir) verilib ki, şübhə düşəndə koda
                  baxa biləsiniz. Kod ilə bu sənəd ziddiyyət təşkil edərsə
@@ -26,7 +26,7 @@ amma heç kim daxil ola bilmir:
 
 Sıra ilə:
 
-  ADDIM 1 → KompasOS-Setup-1.0.0.exe işə salınır (admin hüququ ilə)
+  ADDIM 1 → KompasOS-Setup-1.1.0.exe işə salınır (admin hüququ ilə)
   ADDIM 2 → DSN verilir: --onboard-config VƏ YA Bərpa ekranı (Ctrl+Shift+K)
             → kompasos.config yazılır (Bölmə 4)
   ADDIM 3 → Sxem + miqrasiyalar AVTOMATİK qurulur — DSN yazılan kimi (Bölmə 3)
@@ -83,7 +83,7 @@ QEYD: `installer\FIRST_RUN_GUIDE.md` 2026-09-05-də bu sənədə uyğun düzəld
         -o dist\KompasOS
     "C:\Program Files\Inno Setup 7\ISCC.exe" installer\KompasOS.iss
 
-  Nəticə: dist\KompasOS-Setup-1.0.0.exe
+  Nəticə: dist\KompasOS-Setup-1.1.0.exe
 
   İMZALAMA: sertifikat varsa installer\sign-artifacts.ps1 ƏVVƏLCƏ
   dist\KompasOS içindəki binarları imzalayır, sonra ISCC /DSignSetup ilə

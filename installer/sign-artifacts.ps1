@@ -27,7 +27,7 @@
 #   .\sign-artifacts.ps1 -IncludeInstaller
 #
 #   # 3) Konkret fayl(lar) və ya qovluq(lar)
-#   .\sign-artifacts.ps1 -Path 'publish\KompasOS','dist\KompasOS-Setup-1.0.0.exe'
+#   .\sign-artifacts.ps1 -Path 'publish\KompasOS','dist\KompasOS-Setup-1.1.0.exe'
 #
 #   # 4) Inno Setup-un SignTool hook-u üçün (bir fayl, səssiz rejim)
 #   .\sign-artifacts.ps1 -Path 'C:\...\Setup.tmp' -Quiet

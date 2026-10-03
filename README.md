@@ -49,7 +49,7 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 | Administrator hüququ | həmin maşında | — |
 | İnternet | Supabase-ə çıxmaq üçün | — |
 | Supabase hesabı | supabase.com (pulsuz plan bəs edir) | — |
-| `KompasOS-Setup-1.0.0.exe` | `dist\` qovluğu | 95 MB |
+| `KompasOS-Setup-1.1.0.exe` | `dist\` qovluğu | 95 MB |
 
 ---
 
@@ -168,7 +168,7 @@ postgresql://kompasos_app:buraya-guclu-parol-yaz@aws-0-eu-central-1.pooler.supab
 
 ### ADDIM 4 — Proqramı quraşdırmaq
 
-1. `KompasOS-Setup-1.0.0.exe` faylına **sağ klik** → **Run as administrator**.
+1. `KompasOS-Setup-1.1.0.exe` faylına **sağ klik** → **Run as administrator**.
 2. Windows «Unknown publisher» xəbərdarlığı verəcək → **More info** → **Run anyway**.
 
 > Bu normaldır: paket rəqəmsal sertifikatla imzalanmayıb. Sertifikat alınandan sonra
@@ -371,7 +371,7 @@ Copy-Item "src\KompasOS.UI\bin\Release\net8.0-windows\win-x64\publish\*" "dist\K
 & "C:\Program Files\Inno Setup 6\ISCC.exe" "installer\KompasOS.iss"
 ```
 
-Nəticə: `dist\KompasOS-Setup-1.0.0.exe` (~96 MB).
+Nəticə: `dist\KompasOS-Setup-1.1.0.exe` (~96 MB).
 
 **Bir Setup.exe bütün müştərilər üçün eynidir.** Müştəriyə görə dəyişən tək şey
 bağlantı sətridir — o, proqramın içindən verilir, pakete girmir.
@@ -382,7 +382,7 @@ bağlantı sətridir — o, proqramın içindən verilir, pakete girmir.
 
 | Nə | Necə |
 |---|---|
-| `KompasOS-Setup-1.0.0.exe` | USB, Google Drive, WeTransfer — fərqi yoxdur |
+| `KompasOS-Setup-1.1.0.exe` | USB, Google Drive, WeTransfer — fərqi yoxdur |
 | Bağlantı sətri (DSN) | **ayrıca kanalla** — parol meneceri və ya telefon |
 
 Bu ikisi **ayrı yollarla** getməlidir. Biri ələ keçsə, o biri olmadan işə yaramır.
@@ -393,7 +393,7 @@ Bu ikisi **ayrı yollarla** getməlidir. Biri ələ keçsə, o biri olmadan iş�
 
 Ona bu dörd cümləni göndər, kifayətdir:
 
-1. `KompasOS-Setup-1.0.0.exe` → **sağ klik** → **Run as administrator**.
+1. `KompasOS-Setup-1.1.0.exe` → **sağ klik** → **Run as administrator**.
 2. «Windows protected your PC» çıxsa → **More info** → **Run anyway**.
    *(Normaldır — paket sertifikatla imzalanmayıb, virus deyil.)*
 3. Proqram açılanda **Bərpa ekranı** görünəcək → göndərdiyin bağlantı sətrini yapışdır
@@ -453,7 +453,7 @@ Lisenziyasız da tam işləyir — məhdudiyyət yoxdur.
 ## 1. Tez başlanğıc
 
 ```
-┌─ 1. Quraşdır ────────── KompasOS-Setup-1.0.0.exe   (admin hüququ ilə)
+┌─ 1. Quraşdır ────────── KompasOS-Setup-1.1.0.exe   (admin hüququ ilə)
 │
 ├─ 2. Baza sxemi ──────── --apply-migrations         (və ya SQL Editor: 00→005, §4)
 │                          SIRA MƏCBURİDİR (§4)
@@ -501,7 +501,7 @@ bağlantı qayıdanda boşalır. Lakin **ilk quraşdırma onlayn olmalıdır**.
 
 ```powershell
 # Quraşdırıcını admin hüququ ilə işə salın
-.\KompasOS-Setup-1.0.0.exe
+.\KompasOS-Setup-1.1.0.exe
 ```
 
 ### Nə yaradılır

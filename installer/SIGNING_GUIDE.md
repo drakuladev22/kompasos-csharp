@@ -57,7 +57,7 @@ Skript bu halda açıq xəbərdarlıq yazır. Nə gözləyin və müştəriyə n
 yoxlaya bilər:
 
 ```powershell
-Get-FileHash .\KompasOS-Setup-1.0.0.exe -Algorithm SHA256
+Get-FileHash .\KompasOS-Setup-1.1.0.exe -Algorithm SHA256
 # Nəticə .sha256 faylındakı ilə eyni olmalıdır
 ```
 
