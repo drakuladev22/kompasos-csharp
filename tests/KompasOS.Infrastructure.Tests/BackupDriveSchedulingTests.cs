@@ -66,7 +66,31 @@ public sealed class BackupDriveSchedulingTests
         Assert.Null(await worker.CopyToDriveAsync(Scope, CancellationToken.None));
     }
 
+    /// <summary>
+    /// Final review #4 — saxlama (Drive şəbəkə çağırışları ilə) nüsxənin DB sessiyası bağlanandan
+    /// SONRA işləməlidir: `CreateCoreAsync` içində qalsaydı, sessiya açıq ikən pooler-in 15
+    /// bağlantısından biri Drive cavabını dəqiqələrlə gözləyərdi (CLAUDE.md §7).
+    /// </summary>
+    [Fact]
+    public void Pruning_runs_after_the_backup_session_is_closed()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "src", "KompasOS.Infrastructure", "Backup", "TenantBackupService.cs"));
+        var start = source.IndexOf("private async Task<BackupRecord?> CreateCoreAsync(", StringComparison.Ordinal);
+        var end = start < 0 ? -1 : source.IndexOf("\n    }\n", start, StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start, "CreateCoreAsync tapılmadı.");
+        Assert.DoesNotContain("PruneExpiredAsync(", source[start..end], StringComparison.Ordinal);
+    }
+
     // ─────────────────────────── köməkçilər ───────────────────────────
+
+    private static string RepoRoot()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !Directory.Exists(Path.Combine(dir, "installer", "migrations")))
+            dir = Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+        return dir!;
+    }
 
     private static BackupRecord Record() =>
         new(Guid.NewGuid(), Scope.TenantId, @"D:\x.kbak", 1, "sha256:x", BackupType.Nightly, Now, 30);

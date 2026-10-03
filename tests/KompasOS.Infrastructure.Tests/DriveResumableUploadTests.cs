@@ -78,11 +78,44 @@ public sealed class DriveResumableUploadTests
         Assert.Single(drive.ContentRanges);
     }
 
+    /// <summary>
+    /// Final review #3 — proksi `Range` başlığını kəsir və ya server heç nə saxlamır: hər hissə
+    /// «308, irəliləyiş yox» alır. Yükləmə sonsuz dövrəyə düşməməli, məhdud cəhddən sonra dayanmalıdır.
+    /// </summary>
+    [Fact]
+    public async Task A_server_that_never_advances_stops_instead_of_looping()
+    {
+        var data = RandomBytes(Chunk + 5);
+        var drive = new FakeResumableDrive { NeverAdvance = true };
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        await Assert.ThrowsAsync<DriveApiException>(() =>
+            Client(drive, maxRetries: 2).UploadFileResumableAsync("a.kbak", new MemoryStream(data), data.Length, "folder", "application/octet-stream", guard.Token));
+
+        Assert.True(drive.ContentRanges.Count <= 4, $"{drive.ContentRanges.Count} PUT — dövrə məhdud deyil.");
+    }
+
+    /// <summary>
+    /// Final review — Google son cavabda `md5Checksum` qaytarmasa, MD5 ayrıca soruşulur; əks halda
+    /// hər yükləmə «zədəli» sayılıb silinərdi.
+    /// </summary>
+    [Fact]
+    public async Task When_the_final_response_lacks_md5_it_is_fetched_separately()
+    {
+        var data = RandomBytes(1000);
+        var drive = new FakeResumableDrive { OmitMd5 = true };
+
+        var result = await Client(drive).UploadFileResumableAsync("a.kbak", new MemoryStream(data), data.Length, "folder", "application/octet-stream");
+
+        Assert.Equal(Md5(data), result.Md5Checksum);
+        Assert.Equal(1, drive.Md5Lookups);
+    }
+
     // ─────────────────────────── köməkçilər ───────────────────────────
 
-    private static DriveApiClient Client(FakeResumableDrive drive) =>
+    private static DriveApiClient Client(FakeResumableDrive drive, int maxRetries = 3) =>
         new(new DriveOAuthClient("id", "secret"), "refresh", NullLogger.Instance,
-            new DriveApiOptions { RequestTimeoutSeconds = 30, MaxRetries = 3 },
+            new DriveApiOptions { RequestTimeoutSeconds = 30, MaxRetries = maxRetries },
             new HttpClient(drive));
 
     private static byte[] RandomBytes(int n)
@@ -107,6 +140,11 @@ public sealed class DriveResumableUploadTests
         public int KeepBytesOnFailure { get; init; }
         public bool LoseFirstSession { get; init; }
         public HttpStatusCode? RejectChunksWith { get; init; }
+        /// <summary>Hissə qəbul edilmir, cavab «308» olur, amma `Range` yoxdur — irəliləyiş yoxdur.</summary>
+        public bool NeverAdvance { get; init; }
+        /// <summary>Son cavabda `md5Checksum` yoxdur — ayrıca `files.get` ilə verilir.</summary>
+        public bool OmitMd5 { get; init; }
+        public int Md5Lookups { get; private set; }
         public byte[] Stored => _stored.ToArray();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -134,6 +172,8 @@ public sealed class DriveResumableUploadTests
                 ContentRanges.Add(range.ToString());
                 if (RejectChunksWith is HttpStatusCode reject)
                     return Json(reject, "{\"error\":{\"message\":\"icazə yoxdur\"}}");
+                if (NeverAdvance)
+                    return new HttpResponseMessage((HttpStatusCode)308);
 
                 var bytes = await request.Content.ReadAsByteArrayAsync(ct);
                 if (range.From is long from)
@@ -157,7 +197,18 @@ public sealed class DriveResumableUploadTests
                 }
 
                 var md5 = Convert.ToHexString(MD5.HashData(_stored.ToArray())).ToLowerInvariant();
-                return Json(HttpStatusCode.OK, $"{{\"id\":\"F{Sessions}\",\"md5Checksum\":\"{md5}\"}}");
+                return OmitMd5
+                    ? Json(HttpStatusCode.OK, $"{{\"id\":\"F{Sessions}\"}}")
+                    : Json(HttpStatusCode.OK, $"{{\"id\":\"F{Sessions}\",\"md5Checksum\":\"{md5}\"}}");
+            }
+
+            if (request.Method == HttpMethod.Get
+                && url.StartsWith($"{DriveApiClient.DriveApiBase}/files/F", StringComparison.Ordinal)
+                && url.Contains("fields=md5Checksum", StringComparison.Ordinal))
+            {
+                Md5Lookups++;
+                var md5 = Convert.ToHexString(MD5.HashData(_stored.ToArray())).ToLowerInvariant();
+                return Json(HttpStatusCode.OK, $"{{\"md5Checksum\":\"{md5}\"}}");
             }
 
             return new HttpResponseMessage(HttpStatusCode.NotFound);

@@ -228,16 +228,26 @@ public sealed class TenantBackupService : TenantScopedRepositoryBase, IBackupOpe
 
     // ═══════════════════════════ nüsxə ═══════════════════════════
 
-    public async Task<BackupRecord> CreateAsync(TenantScope tenantScope, BackupType backupType, CancellationToken ct = default) =>
-        (await CreateCoreAsync(tenantScope, backupType, satisfiedSince: null, ct).ConfigureAwait(false))!;
+    public async Task<BackupRecord> CreateAsync(TenantScope tenantScope, BackupType backupType, CancellationToken ct = default)
+    {
+        var record = (await CreateCoreAsync(tenantScope, backupType, satisfiedSince: null, ct).ConfigureAwait(false))!;
+        // Nüsxə sessiyası artıq bağlıdır — saxlama (Drive silməsi ilə) bağlantı tutmur.
+        await PruneExpiredAsync(tenantScope, CancellationToken.None).ConfigureAwait(false);
+        return record;
+    }
 
     /// <summary>
     /// Gecə nüsxəsi — kilid ALINDIQDAN SONRA yuva yenidən yoxlanılır: <paramref name="slot"/>-dan
     /// sonra uğurlu nüsxə varsa <c>null</c> (başqa kompüter bizdən qabaq götürüb). Yoxlama
     /// kilidin içində olmasaydı, iki kompüter növbə ilə eyni günün nüsxəsini iki dəfə alardı.
     /// </summary>
-    public Task<BackupRecord?> CreateNightlyIfDueAsync(TenantScope tenantScope, DateTimeOffset slot, CancellationToken ct = default) =>
-        CreateCoreAsync(tenantScope, BackupType.Nightly, slot, ct);
+    public async Task<BackupRecord?> CreateNightlyIfDueAsync(TenantScope tenantScope, DateTimeOffset slot, CancellationToken ct = default)
+    {
+        var record = await CreateCoreAsync(tenantScope, BackupType.Nightly, slot, ct).ConfigureAwait(false);
+        // Başqa kompüter bizdən qabaq götürübsə (null) saxlamanı da o edib.
+        if (record is not null) await PruneExpiredAsync(tenantScope, CancellationToken.None).ConfigureAwait(false);
+        return record;
+    }
 
     private async Task<BackupRecord?> CreateCoreAsync(
         TenantScope tenantScope, BackupType backupType, DateTimeOffset? satisfiedSince, CancellationToken ct)
@@ -341,7 +351,9 @@ public sealed class TenantBackupService : TenantScopedRepositoryBase, IBackupOpe
                 "BACKUP_CREATED tenant={Tenant} type={Type} tables={Tables} rows={Rows} bytes={Bytes} file={File}",
                 tenantId, backupType, manifest.Tables.Count, manifest.Tables.Sum(t => t.Rows), check.FileSize, fileName);
 
-            await PruneExpiredAsync(tenantScope, CancellationToken.None).ConfigureAwait(false);
+            // Saxlama BURADA DEYİL, çağıranda (CreateAsync / CreateNightlyIfDueAsync): bu blokda nüsxə
+            // sessiyası hələ açıqdır, saxlama isə Drive faylını silmək üçün şəbəkəyə çıxır — pooler-in
+            // 15 bağlantısından biri Drive cavabını gözləməməlidir (final review #4).
             return record;
         }
         catch (BackupAlreadyRunningException)

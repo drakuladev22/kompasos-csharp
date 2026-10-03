@@ -73,17 +73,28 @@ public sealed class BackupDriveCopyService : IBackupDriveCopy, IBackupDriveCopyC
             if (claim is null) break;
             tried.Add(claim.RecordId);
 
-            var error = await UploadOneAsync(tenantScope, claim, ct).ConfigureAwait(false);
-            if (error is null)
+            var outcome = await UploadOneAsync(tenantScope, claim, ct).ConfigureAwait(false);
+            switch (outcome.Kind)
             {
-                uploaded++;
-                continue;
-            }
+                case UploadKind.Uploaded:
+                    uploaded++;
+                    break;
 
-            failed++;
-            _log.LogWarning("BACKUP_DRIVE_UPLOAD_FAILED tenant={Tenant} record={Record} reason={Reason}",
-                tenantScope.TenantId, claim.RecordId, error);
-            await _store.ReleaseWithErrorAsync(tenantScope, claim.RecordId, error, ct).ConfigureAwait(false);
+                case UploadKind.NotHere:
+                    // Bu kompüter edə bilmir (fayl başqa kompüterin qovluğunda, OAuth klienti burada
+                    // yoxdur) — bu, Drive xətası DEYİL. Götürmə səbəb YAZILMADAN buraxılır: əks halda
+                    // hər 15 dəqiqədən bir kassa kompüteri serverin yazdığı əsl səbəbi («kvota dolub»)
+                    // «fayl görünmür» ilə əvəz edərdi (final review #5).
+                    await _store.ReleaseAsync(tenantScope, claim.RecordId, ct).ConfigureAwait(false);
+                    break;
+
+                default:
+                    failed++;
+                    _log.LogWarning("BACKUP_DRIVE_UPLOAD_FAILED tenant={Tenant} record={Record} reason={Reason}",
+                        tenantScope.TenantId, claim.RecordId, outcome.Reason);
+                    await _store.ReleaseWithErrorAsync(tenantScope, claim.RecordId, outcome.Reason!, ct).ConfigureAwait(false);
+                    break;
+            }
         }
 
         var summary = await _store.ReadSummaryAsync(tenantScope, ct).ConfigureAwait(false);
@@ -95,19 +106,42 @@ public sealed class BackupDriveCopyService : IBackupDriveCopy, IBackupDriveCopyC
         return new BackupDriveTourResult(uploaded, failed, overdue);
     }
 
-    /// <returns>Xəta mətni (istifadəçi dilində); uğurda <c>null</c>.</returns>
-    private async Task<string?> UploadOneAsync(TenantScope scope, BackupDriveClaim claim, CancellationToken ct)
-    {
-        // Fayl başqa kompüterin diskində ola bilər — bu kompüter Drive-a ümumiyyətlə müraciət etmir,
-        // götürmə buraxılır ki, qovluğu görən kompüter onu dərhal götürə bilsin.
-        if (!File.Exists(claim.StorageRef))
-            return "Fayl bu kompüterdən görünmür — qovluğa çıxışı olan kompüter yükləyəcək.";
+    /// <summary>
+    /// «Drive bağlantısı yoxdur» — şirkət səviyyəli səbəb. Mətn qəsdən geniş yazılıb: bağlantı
+    /// ümumiyyətlə qoşulmaya, kvotası dolmuş (<c>QUOTA_EXCEEDED</c>) və ya razılığı geri alınmış ola
+    /// bilər — hamısında aktiv bağlantı yoxdur, düzəliş isə eyni yerdədir.
+    /// </summary>
+    internal const string NoConnectionReason =
+        "Şirkətin işlək Google Drive bağlantısı yoxdur (qoşulmayıb, kvota dolub və ya razılıq geri alınıb) — «Drive» bölməsinə baxın.";
 
-        using var lease = await _clients.ForActiveAsync(scope, ct).ConfigureAwait(false);
-        if (lease is null) return "Şirkətin aktiv Google Drive bağlantısı yoxdur.";
+    private enum UploadKind { Uploaded, NotHere, Failed }
+
+    private readonly record struct UploadOutcome(UploadKind Kind, string? Reason = null)
+    {
+        public static UploadOutcome Done => new(UploadKind.Uploaded);
+        public static UploadOutcome NotHere => new(UploadKind.NotHere);
+        public static UploadOutcome Fail(string reason) => new(UploadKind.Failed, reason);
+    }
+
+    /// <summary>
+    /// Bir nüsxənin yüklənməsi. <b>TAMDIR</b> (final review #1): çağıranın ləğvindən başqa HƏR
+    /// istisna səbəbə çevrilir — əks halda götürmə 30 dəqiqə ilişib qalar, səbəb sətrə yazılmaz və
+    /// gecikmə bildirişi heç hesablanmazdı (məs. bu kompüter Drive tokenini aça bilmir).
+    /// </summary>
+    private async Task<UploadOutcome> UploadOneAsync(TenantScope scope, BackupDriveClaim claim, CancellationToken ct)
+    {
+        // Fayl başqa kompüterin diskində ola bilər — bu kompüter Drive-a ümumiyyətlə müraciət etmir.
+        if (!File.Exists(claim.StorageRef)) return UploadOutcome.NotHere;
 
         try
         {
+            // OAuth klienti kompüter başınadır (DPAPI) — burada yoxdursa başqa kompüter yükləyə bilər.
+            var (availability, _) = await _clients.ProbeAsync(scope, ct).ConfigureAwait(false);
+            if (availability == BackupDriveAvailability.NotConfigured) return UploadOutcome.NotHere;
+
+            using var lease = await _clients.ForActiveAsync(scope, ct).ConfigureAwait(false);
+            if (lease is null) return UploadOutcome.Fail(NoConnectionReason);
+
             var folder = await lease.Api.EnsureFolderAsync(BackupDrivePolicy.FolderName, lease.RootFolderId, ct).ConfigureAwait(false);
             var localMd5 = await Md5Async(claim.StorageRef, ct).ConfigureAwait(false);
 
@@ -123,42 +157,51 @@ public sealed class BackupDriveCopyService : IBackupDriveCopy, IBackupDriveCopyC
                 // Zədəli nüsxə Drive-da QALMAMALIDIR: bərpa vaxtı «Drive-da var» deyib açılmayan fayl
                 // nüsxənin olmamasından pisdir.
                 await TryDeleteQuietlyAsync(lease.Api, result.FileId, ct).ConfigureAwait(false);
-                return "Drive-dakı nüsxə yoxlamadan keçmədi (MD5 uyğun deyil) — növbəti turda yenidən yüklənəcək.";
+                return UploadOutcome.Fail("Drive-dakı nüsxə yoxlamadan keçmədi (MD5 uyğun deyil) — növbəti turda yenidən yüklənəcək.");
             }
 
             await _store.MarkUploadedAsync(scope, claim.RecordId, result.FileId, lease.ConnectionId, ct).ConfigureAwait(false);
             _log.LogInformation("BACKUP_DRIVE_UPLOADED tenant={Tenant} record={Record} file_id={FileId}",
                 scope.TenantId, claim.RecordId, result.FileId);
-            return null;
+            return UploadOutcome.Done;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (DriveConsentRevokedException)
         {
-            return "Google razılığı geri alınıb — «Drive» bölməsində hesabı yenidən qoşun.";
+            return UploadOutcome.Fail("Google razılığı geri alınıb — «Drive» bölməsində hesabı yenidən qoşun.");
         }
         catch (DriveQuotaExceededException)
         {
-            return "Google Drive-da yer qalmayıb (kvota dolub).";
-        }
-        catch (DriveApiException ex)
-        {
-            return ex.Message;
+            return UploadOutcome.Fail("Google Drive-da yer qalmayıb (kvota dolub).");
         }
         catch (StorageException ex)
         {
-            // Tutulmasaydı götürmə 30 dəqiqə (lease) ilişib qalardı və səbəb sətirdə görünməzdi.
-            return ex.Message;
+            return UploadOutcome.Fail(ex.Message);
         }
         catch (HttpRequestException)
         {
-            return "Şəbəkə xətası — Google Drive-a qoşulmaq alınmadı.";
+            return UploadOutcome.Fail("Şəbəkə xətası — Google Drive-a qoşulmaq alınmadı.");
+        }
+        catch (OperationCanceledException)
+        {
+            // Çağıranın ləğvi deyil (yuxarıdakı filtr) — sorğunun vaxt həddi, məs. token yenilənməsi.
+            return UploadOutcome.Fail("Google Drive vaxt həddində cavab vermədi — növbəti turda təkrar cəhd olunacaq.");
         }
         catch (IOException ex)
         {
-            return "Fayl oxunmadı: " + ex.Message;
+            return UploadOutcome.Fail("Fayl oxunmadı: " + ex.Message);
         }
         catch (UnauthorizedAccessException)
         {
-            return "Fayla oxuma icazəsi yoxdur.";
+            return UploadOutcome.Fail("Fayla oxuma icazəsi yoxdur.");
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "BACKUP_DRIVE_UPLOAD_UNEXPECTED tenant={Tenant} record={Record}", scope.TenantId, claim.RecordId);
+            return UploadOutcome.Fail($"Gözlənilməz xəta ({ex.GetType().Name}) — kompüterin jurnalına baxın.");
         }
     }
 
@@ -191,9 +234,11 @@ public sealed class BackupDriveCopyService : IBackupDriveCopy, IBackupDriveCopyC
             LogOrphan(scope, recordId, null, $"HTTP {ex.StatusCode}");
             return true;
         }
-        catch (Exception ex) when (ex is DriveApiException or HttpRequestException or TimeoutException
-                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
+            // HƏR digər xəta (şəbəkə, baza, bu kompüterdə açılmayan token) yalnız BU nüsxəni növbəti
+            // tura saxlayır. İstisna yuxarı qalxsaydı bütün saxlama dayanardı və lokal qovluq hər gecə
+            // böyüyərdi (final review #2).
             _log.LogWarning(ex, "BACKUP_DRIVE_DELETE_DEFERRED tenant={Tenant} record={Record}", scope.TenantId, recordId);
             return false;
         }

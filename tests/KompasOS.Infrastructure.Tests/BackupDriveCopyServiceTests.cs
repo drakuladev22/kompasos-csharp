@@ -59,11 +59,95 @@ public sealed class BackupDriveCopyServiceTests : IDisposable
         var (svc, store, api) = Make();
         var record = store.AddPending(Path.Combine(_dir, "yoxdur.kbak"), Now.AddHours(-1));
 
-        await svc.UploadPendingAsync(Scope);
+        var result = await svc.UploadPendingAsync(Scope);
 
         Assert.Equal(0, api.Uploads);
-        Assert.Contains("görünmür", store.Rows[record].LastError, StringComparison.Ordinal);
+        Assert.Equal(0, result.Failed);
         Assert.Null(store.Rows[record].ClaimedBy);
+    }
+
+    /// <summary>
+    /// Final review #5 — kassa kompüteri server qovluğunu görmür; hər 15 dəqiqədən bir serverin
+    /// yazdığı ƏSL səbəbi («kvota dolub») «fayl görünmür» ilə əvəz etməməlidir.
+    /// </summary>
+    [Fact]
+    public async Task A_computer_that_cannot_see_the_file_keeps_the_real_reason()
+    {
+        var (svc, store, _) = Make();
+        var record = store.AddPending(Path.Combine(_dir, "serverde.kbak"), Now.AddHours(-1));
+        store.Rows[record].LastError = "Google Drive-da yer qalmayıb (kvota dolub).";
+
+        await svc.UploadPendingAsync(Scope);
+
+        Assert.Equal("Google Drive-da yer qalmayıb (kvota dolub).", store.Rows[record].LastError);
+    }
+
+    /// <summary>OAuth klienti bu kompüterdə yoxdur — nüsxəni başqa kompüter yükləyəcək; səbəb yazılmır.</summary>
+    [Fact]
+    public async Task A_computer_without_the_oauth_client_leaves_the_backup_to_others()
+    {
+        var (svc, store, api) = Make(out var clients);
+        clients.OAuthHere = false;
+        var record = store.AddPending(WriteFile("a.kbak", 10), Now.AddHours(-1));
+
+        var result = await svc.UploadPendingAsync(Scope);
+
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(0, api.Uploads);
+        Assert.Null(store.Rows[record].LastError);
+        Assert.Null(store.Rows[record].ClaimedBy);
+    }
+
+    /// <summary>
+    /// Final review #1 — məs. bu kompüter Drive tokenini aça bilmir (quraşdırma paketi olmadan
+    /// qurulub). Səbəb sətirdə görünməli, götürmə buraxılmalı, gecikmə yenə hesablanmalıdır.
+    /// </summary>
+    [Fact]
+    public async Task An_unexpected_error_is_recorded_and_releases_the_claim()
+    {
+        var (svc, store, _) = Make(out var clients);
+        clients.ThrowOnActive = new System.Security.Cryptography.CryptographicException("açar uyğun deyil");
+        var record = store.AddPending(WriteFile("a.kbak", 10), Now.AddDays(-2));
+
+        var result = await svc.UploadPendingAsync(Scope);
+
+        Assert.Equal(1, result.Failed);
+        Assert.Contains("CryptographicException", store.Rows[record].LastError, StringComparison.Ordinal);
+        Assert.Null(store.Rows[record].ClaimedBy);
+        Assert.NotNull(result.Overdue);
+    }
+
+    [Fact]
+    public async Task A_timeout_is_recorded_as_a_reason()
+    {
+        var (svc, store, api) = Make();
+        api.Throw = new TaskCanceledException("taymaut");
+        var record = store.AddPending(WriteFile("a.kbak", 10), Now.AddHours(-1));
+
+        await svc.UploadPendingAsync(Scope);
+
+        Assert.Contains("vaxt", store.Rows[record].LastError, StringComparison.Ordinal);
+        Assert.Null(store.Rows[record].ClaimedBy);
+    }
+
+    /// <summary>Final review #2 — bir qeydin gözlənilməz xətası bütün saxlamanı dayandırmır.</summary>
+    [Fact]
+    public async Task TryDeleteCopy_defers_only_this_record_on_an_unexpected_store_error()
+    {
+        var (svc, store, _) = Make();
+        store.ThrowOnDriveRef = new InvalidOperationException("baza");
+
+        Assert.False(await svc.TryDeleteCopyAsync(Scope, Guid.NewGuid(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task TryDeleteCopy_defers_only_this_record_when_the_token_cannot_be_opened()
+    {
+        var (svc, store, _) = Make(out var clients);
+        clients.ThrowOnConnection = new System.Security.Cryptography.CryptographicException("açar uyğun deyil");
+        var record = store.AddUploaded("drive-9", FakeClients.ConnectionId);
+
+        Assert.False(await svc.TryDeleteCopyAsync(Scope, record, CancellationToken.None));
     }
 
     [Fact]
@@ -189,11 +273,14 @@ public sealed class BackupDriveCopyServiceTests : IDisposable
 
     // ─────────────────────────── köməkçilər ───────────────────────────
 
-    private (BackupDriveCopyService Svc, FakeStore Store, FakeApi Api) Make(bool connected = true)
+    private (BackupDriveCopyService Svc, FakeStore Store, FakeApi Api) Make(bool connected = true) => Make(out _, connected);
+
+    private (BackupDriveCopyService Svc, FakeStore Store, FakeApi Api) Make(out FakeClients clients, bool connected = true)
     {
         var store = new FakeStore();
         var api = new FakeApi();
-        var svc = new BackupDriveCopyService(store, new FakeClients(api, connected), new Clock(), NullLogger<BackupDriveCopyService>.Instance);
+        clients = new FakeClients(api, connected);
+        var svc = new BackupDriveCopyService(store, clients, new Clock(), NullLogger<BackupDriveCopyService>.Instance);
         return (svc, store, api);
     }
 
@@ -270,6 +357,14 @@ public sealed class BackupDriveCopyServiceTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public Exception? ThrowOnDriveRef { get; set; }
+
+        public Task ReleaseAsync(TenantScope scope, Guid recordId, CancellationToken ct)
+        {
+            Rows[recordId].ClaimedBy = null;
+            return Task.CompletedTask;
+        }
+
         public Task ReleaseWithErrorAsync(TenantScope scope, Guid recordId, string error, CancellationToken ct)
         {
             Rows[recordId].LastError = error;
@@ -286,7 +381,7 @@ public sealed class BackupDriveCopyServiceTests : IDisposable
         }
 
         public Task<BackupDriveRef?> ReadDriveRefAsync(TenantScope scope, Guid recordId, CancellationToken ct) =>
-            Task.FromResult(Rows.TryGetValue(recordId, out var r) && r.FileId is not null
+            ThrowOnDriveRef is not null ? throw ThrowOnDriveRef : Task.FromResult(Rows.TryGetValue(recordId, out var r) && r.FileId is not null
                 ? new BackupDriveRef(r.FileId, r.ConnectionId)
                 : null);
     }
@@ -299,14 +394,26 @@ public sealed class BackupDriveCopyServiceTests : IDisposable
 
         public FakeClients(FakeApi api, bool connected) { _api = api; _connected = connected; }
 
+        public bool OAuthHere { get; set; } = true;
+        public Exception? ThrowOnActive { get; set; }
+        public Exception? ThrowOnConnection { get; set; }
+
         public Task<(BackupDriveAvailability Availability, string? AccountEmail)> ProbeAsync(TenantScope scope, CancellationToken ct) =>
-            Task.FromResult(_connected ? (BackupDriveAvailability.Ready, (string?)"sahib@example.com") : (BackupDriveAvailability.NoConnection, null));
+            Task.FromResult(!OAuthHere ? (BackupDriveAvailability.NotConfigured, (string?)null)
+                : _connected ? (BackupDriveAvailability.Ready, (string?)"sahib@example.com")
+                : (BackupDriveAvailability.NoConnection, null));
 
-        public Task<BackupDriveClientLease?> ForActiveAsync(TenantScope scope, CancellationToken ct) =>
-            Task.FromResult(_connected ? new BackupDriveClientLease(_api, ConnectionId, "root") : null);
+        public Task<BackupDriveClientLease?> ForActiveAsync(TenantScope scope, CancellationToken ct)
+        {
+            if (ThrowOnActive is not null) throw ThrowOnActive;
+            return Task.FromResult(_connected && OAuthHere ? new BackupDriveClientLease(_api, ConnectionId, "root") : null);
+        }
 
-        public Task<BackupDriveClientLease?> ForConnectionAsync(TenantScope scope, Guid connectionId, CancellationToken ct) =>
-            Task.FromResult(connectionId == ConnectionId ? new BackupDriveClientLease(_api, ConnectionId, "root") : null);
+        public Task<BackupDriveClientLease?> ForConnectionAsync(TenantScope scope, Guid connectionId, CancellationToken ct)
+        {
+            if (ThrowOnConnection is not null) throw ThrowOnConnection;
+            return Task.FromResult(connectionId == ConnectionId ? new BackupDriveClientLease(_api, ConnectionId, "root") : null);
+        }
     }
 
     private sealed class FakeApi : IDriveApi

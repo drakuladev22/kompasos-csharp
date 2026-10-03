@@ -40,7 +40,7 @@ public sealed class BackupDriveCopyStoreSqlTests
                      BackupDriveCopyStore.SelectSettingsSql, BackupDriveCopyStore.SetEnabledSql,
                      BackupDriveCopyStore.RecordStatesSql, BackupDriveCopyStore.ClaimNextSql,
                      BackupDriveCopyStore.MarkUploadedSql, BackupDriveCopyStore.ReleaseWithErrorSql,
-                     BackupDriveCopyStore.SummarySql, BackupDriveCopyStore.DriveRefSql,
+                     BackupDriveCopyStore.SummarySql, BackupDriveCopyStore.DriveRefSql, BackupDriveCopyStore.ReleaseSql,
                  })
             Assert.Contains("tenant_id = @t", sql, StringComparison.Ordinal);
     }

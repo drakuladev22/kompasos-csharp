@@ -26,6 +26,9 @@ public interface IBackupDriveCopyStore
 
     Task ReleaseWithErrorAsync(TenantScope scope, Guid recordId, string error, CancellationToken ct);
 
+    /// <summary>Götürməni səbəb YAZMADAN buraxır — «bu kompüter edə bilmir» halı (cəhd sayılmır).</summary>
+    Task ReleaseAsync(TenantScope scope, Guid recordId, CancellationToken ct);
+
     /// <returns><c>null</c> — 028 yoxdur.</returns>
     Task<BackupDriveSummary?> ReadSummaryAsync(TenantScope scope, CancellationToken ct);
 
@@ -121,6 +124,15 @@ public sealed class BackupDriveCopyStore : IBackupDriveCopyStore
     internal const string ReleaseWithErrorSql = @"
         UPDATE kompasos.backup_records
            SET drive_last_error = @error, drive_claimed_at = NULL, drive_claimed_by = NULL
+         WHERE id = @id AND tenant_id = @t AND drive_file_id IS NULL";
+
+    /// <summary>
+    /// «Bu kompüter edə bilmir» — götürmə buraxılır, <c>drive_last_error</c>-a TOXUNULMUR (başqa
+    /// kompüterin yazdığı əsl səbəb qalır), götürmədə artırılan cəhd sayı geri alınır.
+    /// </summary>
+    internal const string ReleaseSql = @"
+        UPDATE kompasos.backup_records
+           SET drive_claimed_at = NULL, drive_claimed_by = NULL, drive_attempts = GREATEST(drive_attempts - 1, 0)
          WHERE id = @id AND tenant_id = @t AND drive_file_id IS NULL";
 
     /// <summary>
@@ -253,6 +265,9 @@ public sealed class BackupDriveCopyStore : IBackupDriveCopyStore
             // Mətn ekranda bir sətirdir; uzun HTTP gövdəsi bazanı və ekranı doldurmasın.
             cmd.Parameters.Add("@error", NpgsqlDbType.Text).Value = error.Length > 400 ? error[..400] : error;
         }, ct);
+
+    public Task ReleaseAsync(TenantScope scope, Guid recordId, CancellationToken ct) =>
+        ExecAsync(scope, ReleaseSql, cmd => cmd.Parameters.Add("@id", NpgsqlDbType.Uuid).Value = recordId, ct);
 
     public async Task<BackupDriveSummary?> ReadSummaryAsync(TenantScope scope, CancellationToken ct)
     {

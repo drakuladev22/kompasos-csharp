@@ -422,6 +422,7 @@ public sealed class DriveApiClient : IDriveApi, IDisposable
         while (true)
         {
             ChunkOutcome outcome;
+            var fromProbe = probeNext;
             if (probeNext)
             {
                 // Uğursuz hissədən sonra server hissənin bir qismini SAXLAMIŞ ola bilər — eyni
@@ -440,16 +441,34 @@ public sealed class DriveApiClient : IDriveApi, IDisposable
             switch (outcome.Kind)
             {
                 case ChunkKind.Completed:
+                    var result = outcome.Result!;
+                    // `fields` parametrinin son cavaba tətbiq olunmaması halı: MD5 yoxdursa ayrıca
+                    // soruşulur — əks halda çağıran hər yükləməni «zədəli» sayıb silərdi.
+                    if (string.IsNullOrEmpty(result.Md5Checksum))
+                        result = result with { Md5Checksum = await GetMd5ChecksumAsync(result.FileId, ct).ConfigureAwait(false) };
                     _log.LogInformation(
                         "DRIVE_FILE_UPLOADED_RESUMABLE file_id={FileId} bytes={Bytes} parent_id={ParentId}",
-                        outcome.Result!.FileId, length, parentId);
-                    return outcome.Result!;
+                        result.FileId, length, parentId);
+                    return result;
 
                 case ChunkKind.Continue:
-                    // Sayğac YALNIZ irəliləyiş olanda sıfırlanır: vəziyyət sorğusu uğurlu, hissə isə
-                    // hər dəfə uğursuz olsa, dövrə sonsuz fırlanmamalıdır.
-                    if (outcome.NextOffset > offset) failures = 0;
+                    if (outcome.NextOffset > offset)
+                    {
+                        failures = 0;
+                        offset = outcome.NextOffset;
+                        break;
+                    }
                     offset = outcome.NextOffset;
+                    // Vəziyyət sorğusundan sonra irəliləyiş olmaması YENİ xəta deyil — onu doğuran
+                    // uğursuzluq artıq sayılıb.
+                    if (fromProbe) break;
+                    // Hissə «308» aldı, amma server heç nə saxlamadı (məs. proksi `Range` başlığını
+                    // kəsir). Sayılmasaydı dövrə gecikməsiz SONSUZ fırlanar, kanalı doldurar və götürmə
+                    // müddətini aşıb ikinci kompüterə eyni yükləməni başladardı (final review #3).
+                    if (++failures >= Math.Max(1, _options.MaxRetries))
+                        throw new DriveApiException("Drive yükləməni qəbul etmir — server irəliləyiş göstərmir.");
+                    _log.LogWarning("DRIVE_RESUMABLE_NO_PROGRESS offset={Offset} attempt={Attempt}", offset, failures);
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, failures - 1)), ct).ConfigureAwait(false);
                     break;
 
                 case ChunkKind.SessionLost:
@@ -470,6 +489,15 @@ public sealed class DriveApiClient : IDriveApi, IDisposable
                     break;
             }
         }
+    }
+
+    private async Task<string?> GetMd5ChecksumAsync(string fileId, CancellationToken ct)
+    {
+        using var response = await SendAsync(
+            () => new HttpRequestMessage(HttpMethod.Get, $"{DriveApiBase}/files/{Uri.EscapeDataString(fileId)}?fields=md5Checksum"),
+            ct).ConfigureAwait(false);
+        using var doc = await ReadJsonAsync(response, ct).ConfigureAwait(false);
+        return doc.RootElement.TryGetProperty("md5Checksum", out var m) ? m.GetString() : null;
     }
 
     private async Task<Uri> StartResumableSessionAsync(

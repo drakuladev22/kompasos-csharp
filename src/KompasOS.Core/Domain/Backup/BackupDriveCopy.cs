@@ -33,7 +33,7 @@ public sealed record BackupDriveStatus(BackupDriveAvailability Availability, boo
         BackupDriveAvailability.MigrationMissing =>
             "Drive nüsxəsi üçün 028 miqrasiyası tətbiq olunmayıb — Root panelində «Miqrasiyaları tətbiq et».",
         BackupDriveAvailability.NoConnection =>
-            "Şirkətin Google Drive bağlantısı yoxdur — əvvəlcə Drive-ı qoşun.",
+            "Şirkətin işlək Google Drive bağlantısı yoxdur (qoşulmayıb, kvota dolub və ya razılıq geri alınıb) — «Drive» bölməsinə baxın.",
         _ => "Google Drive inteqrasiyası bu quraşdırmada qurulmayıb (Google Cloud OAuth klienti yoxdur).",
     };
 }
