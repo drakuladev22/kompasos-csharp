@@ -176,6 +176,9 @@ public class SqlMigrationRunnerTests
                 // Drive-a ikinci nüsxə (2026-10-03) -- backup_settings/backup_records-a
                 // sütunlar; 026-dan SONRA (backup_settings-i məhz 026 yaradır).
                 "028-backup-drive-copy.sql",
+                // FACE_ENROLLMENT_OVERDUE istisna mənbəyi (canlı QA 2026-10-03) — onsuz
+                // qaydanın hər yazısı 23503 exceptions_source_fkey ilə rədd olunurdu.
+                "029-exception-source-face-enrollment.sql",
             },
             names);
 
