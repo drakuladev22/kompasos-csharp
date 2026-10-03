@@ -102,9 +102,44 @@ public class PosThresholdUseCaseTests
             uc.RevokeThresholdAsync(Tenant, Root, Seller));
     }
 
+    /// <summary>
+    /// Canlı QA (2026-10-03) — «POS hədləri» ekranı HƏR işçi üçün ayrıca oxu edirdi (icazə + hədd
+    /// = 2 sorğu × N işçi, uzaq pooler-lə ekran 15 s-də yüklənmədi; icazəsiz aktorda isə hər işçi
+    /// üçün ayrıca «denied» audit sətri). Hədlər BİR oxu ilə gəlməli, icazə BİR dəfə yoxlanmalıdır.
+    /// </summary>
+    [Fact]
+    public async Task Reading_Many_Thresholds_Checks_Permission_Once_And_Reads_In_One_Call()
+    {
+        var repo = new InMemoryRepo();
+        var perms = FakePerms.WithFlag(Permission.CanManagePosThresholds);
+        var uc = MakeUc(canManage: true, repo: repo, perms: perms);
+#pragma warning disable CS0618 // test: köhnə (StoreScope-suz) yazı overload-u
+        await uc.SetThresholdAsync(Tenant, Root, Seller, 12m, false, false, null);
+#pragma warning restore CS0618
+        perms.Checks = 0;
+        var singleReadsAfterSetup = repo.SingleReads;   // yazı mövcud həddi tək-işçi oxusu ilə yoxlayır
+
+        var result = await uc.GetThresholdsAsync(Tenant, Root, new[] { Seller, OtherRoot });
+
+        Assert.Equal(1, perms.Checks);
+        Assert.Equal(singleReadsAfterSetup, repo.SingleReads);
+        Assert.Equal(1, repo.BatchReads);
+        Assert.Equal(12m, result[Seller].MaxDiscountPct);
+        Assert.False(result.ContainsKey(OtherRoot));
+    }
+
+    [Fact]
+    public async Task Reading_Many_Thresholds_Without_Permission_Is_Denied_Once()
+    {
+        var uc = MakeUc(canManage: false);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            uc.GetThresholdsAsync(Tenant, Root, new[] { Seller, OtherRoot }));
+    }
+
     private static PosThresholdUseCase MakeUc(
         bool canManage, IPosThresholdRepository? repo = null,
-        Dictionary<Guid, SystemRole>? rolesByEmp = null)
+        Dictionary<Guid, SystemRole>? rolesByEmp = null, IPermissionService? perms = null)
     {
         var roles = rolesByEmp ?? new Dictionary<Guid, SystemRole>
         {
@@ -112,7 +147,7 @@ public class PosThresholdUseCaseTests
             [Seller] = SystemRole.Seller,
             [OtherRoot] = SystemRole.Root,
         };
-        var perms = canManage ? FakePerms.WithFlag(Permission.CanManagePosThresholds) : FakePerms.None();
+        perms ??= canManage ? FakePerms.WithFlag(Permission.CanManagePosThresholds) : FakePerms.None();
         return new PosThresholdUseCase(
             repo ?? new InMemoryRepo(),
             perms,
@@ -124,8 +159,23 @@ public class PosThresholdUseCaseTests
     private sealed class InMemoryRepo : IPosThresholdRepository
     {
         private readonly ConcurrentDictionary<(Guid, Guid), PosPermissionThreshold> _store = new();
-        public Task<PosPermissionThreshold?> GetForEmployeeAsync(Guid tenantId, Guid empId, CancellationToken ct = default) =>
-            Task.FromResult(_store.TryGetValue((tenantId, empId), out var v) ? v : null);
+        public int SingleReads { get; private set; }
+        public int BatchReads { get; private set; }
+
+        public Task<PosPermissionThreshold?> GetForEmployeeAsync(Guid tenantId, Guid empId, CancellationToken ct = default)
+        {
+            SingleReads++;
+            return Task.FromResult(_store.TryGetValue((tenantId, empId), out var v) ? v : null);
+        }
+
+        public Task<IReadOnlyDictionary<Guid, PosPermissionThreshold>> GetForEmployeesAsync(
+            TenantScope tenantScope, IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default)
+        {
+            BatchReads++;
+            return Task.FromResult<IReadOnlyDictionary<Guid, PosPermissionThreshold>>(employeeIds
+                .Where(id => _store.ContainsKey((tenantScope.TenantId, id)))
+                .ToDictionary(id => id, id => _store[(tenantScope.TenantId, id)]));
+        }
         public Task SaveAsync(PosPermissionThreshold t, CancellationToken ct = default)
         { _store[(t.TenantId, t.EmployeeId)] = t; return Task.CompletedTask; }
     }
@@ -144,8 +194,12 @@ public class PosThresholdUseCaseTests
         private FakePerms(HashSet<Permission> g) => _granted = g;
         public static FakePerms None() => new(new HashSet<Permission>());
         public static FakePerms WithFlag(Permission p) => new(new HashSet<Permission> { p });
-        public Task<bool> HasPermissionAsync(Guid u, string key, CancellationToken ct = default) =>
-            Task.FromResult(_granted.Contains(PermissionCatalog.FromDbKey(key)));
+        public int Checks { get; set; }
+        public Task<bool> HasPermissionAsync(Guid u, string key, CancellationToken ct = default)
+        {
+            Checks++;
+            return Task.FromResult(_granted.Contains(PermissionCatalog.FromDbKey(key)));
+        }
         public Task<bool> CanGrantAsync(Guid a, Guid t, string k, CancellationToken ct = default) => Task.FromResult(false);
         public Task GrantPermissionAsync(Guid a, Guid t, string k, CancellationToken ct = default) => Task.CompletedTask;
         public Task RevokePermissionAsync(Guid a, Guid t, string k, CancellationToken ct = default) => Task.CompletedTask;

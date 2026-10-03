@@ -81,6 +81,23 @@ public sealed class PosThresholdUseCase
         return await _repo.GetForEmployeeAsync(scope, subjectId, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Bir neçə işçinin həddi — «POS hədləri» ekranının rol matrisi üçün.
+    /// <para>
+    /// <b>Niyə ayrıca (canlı QA, 2026-10-03):</b> ekran hər işçi üçün <see cref="GetThresholdAsync"/>
+    /// çağırırdı — icazə + hədd = 2 sorğu × N işçi, uzaq pooler-lə ekran 15 s-də yüklənmirdi;
+    /// icazəsiz aktorda isə hər işçi üçün ayrıca <c>pos.threshold.denied</c> audit sətri düşürdü.
+    /// İcazə AKTOR üzrədir (işçidən asılı deyil), ona görə bir yoxlama eyni zəmanəti verir.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, PosPermissionThreshold>> GetThresholdsAsync(
+        Guid tenantId, Guid actorId, IReadOnlyCollection<Guid> subjectIds, CancellationToken ct = default)
+    {
+        var scope = TenantScope.Create(tenantId);
+        await RequireManageAsync(scope, actorId, ct).ConfigureAwait(false);
+        return await _repo.GetForEmployeesAsync(scope, subjectIds, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Həddi təyin edir/yeniləyir. Audit MƏCBURİDİR.
     /// <para>
     /// <b>Batch D — Wave 12 D5 StoreScope integration:</b> UI aktorun scope-unu və subject işçinin
@@ -222,6 +239,21 @@ public interface IPosThresholdRepository
 #pragma warning disable CS0618
         return GetForEmployeeAsync(tenantScope?.TenantId ?? Guid.Empty, employeeId, ct);
 #pragma warning restore CS0618
+    }
+
+    /// <summary>
+    /// Bir neçə işçinin həddi BİR oxu ilə; həddi olmayan işçi lüğətə düşmür. Default impl
+    /// tək-işçi yoluna düşür ki, test adapter-ləri override etməyə məcbur olmasın; Postgres
+    /// adapter-i tək sorğu ilə override edir (canlı QA 2026-10-03 — ekran N ardıcıl sorğu edirdi).
+    /// </summary>
+    async Task<IReadOnlyDictionary<Guid, PosPermissionThreshold>> GetForEmployeesAsync(
+        TenantScope tenantScope, IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default)
+    {
+        var result = new Dictionary<Guid, PosPermissionThreshold>();
+        foreach (var id in employeeIds)
+            if (await GetForEmployeeAsync(tenantScope, id, ct).ConfigureAwait(false) is { } t)
+                result[id] = t;
+        return result;
     }
 
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]

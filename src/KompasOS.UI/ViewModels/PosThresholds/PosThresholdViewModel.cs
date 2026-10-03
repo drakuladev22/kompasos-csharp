@@ -128,22 +128,26 @@ public partial class PosThresholdViewModel : ObservableObject
         LoadGeneration.LoadToken load)
     {
         RoleMatrix.Clear();
-        // Rol üzrə qruplaşdır → hər rol üçün mövcud POS həddləri yığ (aktoru öz-özünə oxumamağı UC-si təmin edir).
+
+        // BİR oxu (canlı QA 2026-10-03): əvvəl hər işçi üçün ayrıca icazə + hədd sorğusu idi — uzaq
+        // pooler-lə ekran 15 s-də yüklənmirdi. Aktorun öz sətri oxunmur (self-escalation guard UC-də).
+        IReadOnlyDictionary<Guid, KompasOS.Core.Domain.PosThresholds.PosPermissionThreshold> byEmployee;
+        try
+        {
+            byEmployee = await _useCase.GetThresholdsAsync(
+                ScopeTenantId, _actor.ActorId, employees.Where(e => e.Id != _actor.ActorId).Select(e => e.Id).ToList());
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Aktorun POS hədlərini idarə icazəsi yoxdur — matris hədsiz (0) görünür.
+            byEmployee = new Dictionary<Guid, KompasOS.Core.Domain.PosThresholds.PosPermissionThreshold>();
+        }
+        if (load.IsStale) return;
+
+        // Rol üzrə qruplaşdır → hər rol üçün mövcud POS həddləri yığ.
         foreach (var g in employees.GroupBy(e => e.Role).OrderBy(g => (int)g.Key))
         {
-            if (load.IsStale) return;
-            var thresholds = new List<KompasOS.Core.Domain.PosThresholds.PosPermissionThreshold>();
-            foreach (var emp in g)
-            {
-                try
-                {
-                    if (emp.Id == _actor.ActorId) continue; // self-escalation guard UC-də — bura girmə
-                    var t = await _useCase.GetThresholdAsync(ScopeTenantId, _actor.ActorId, emp.Id);
-                    if (t is not null) thresholds.Add(t);
-                }
-                catch (UnauthorizedAccessException) { /* aktorun bu işçiyə çıxışı yoxdur — sətir görünmür */ }
-                catch { /* in-memory scope boş ola bilər — sətri buraxma */ }
-            }
+            var thresholds = g.Where(e => byEmployee.ContainsKey(e.Id)).Select(e => byEmployee[e.Id]).ToList();
             var avg = thresholds.Count > 0 ? thresholds.Average(t => t.MaxDiscountPct) : 0m;
             RoleMatrix.Add(new RoleMatrixRow(
                 Role: g.Key,

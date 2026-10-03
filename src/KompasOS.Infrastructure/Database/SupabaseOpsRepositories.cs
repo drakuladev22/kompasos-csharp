@@ -614,7 +614,44 @@ public sealed class SupabasePosThresholdRepository : TenantScopedRepositoryBase,
             tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
-        return new PosPermissionThreshold(
+        return ReadThreshold(r);
+    }
+
+    /// <summary>
+    /// Bir neçə işçinin həddi BİR sorğu ilə — tək-işçi oxusu ilə EYNİ sütunlar və EYNİ tenant
+    /// qapısı (bax <see cref="IPosThresholdRepository.GetForEmployeesAsync"/>).
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, PosPermissionThreshold>> GetForEmployeesAsync(
+        TenantScope tenantScope, IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default)
+    {
+        AssertTenantScope(tenantScope);
+        var result = new Dictionary<Guid, PosPermissionThreshold>();
+        if (employeeIds.Count == 0) return result;
+        var src = await GetSourceAsync(ct).ConfigureAwait(false);
+        if (src is null) return result;
+        await using var session = await src.OpenScopedAsync(tenantScope, ct).ConfigureAwait(false);
+        await EnsureTableAsync(session.Connection, ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(
+            @"SELECT id, tenant_id, employee_id, max_discount_pct, can_void, can_refund,
+                     note, updated_by, created_at, updated_at, is_active,
+                     deactivated_at, deactivated_by
+              FROM kompasos.pos_permission_thresholds
+              WHERE employee_id = ANY(@emps) AND (@tenantId::uuid IS NULL OR tenant_id = @tenantId)",
+            session.Connection);
+        cmd.Parameters.Add("@emps", NpgsqlDbType.Array | NpgsqlDbType.Uuid).Value = employeeIds.ToArray();
+        cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value =
+            tenantScope.IsRoot ? (object)DBNull.Value : tenantScope.TenantId;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var threshold = ReadThreshold(r);
+            result.TryAdd(threshold.EmployeeId, threshold);
+        }
+        return result;
+    }
+
+    private static PosPermissionThreshold ReadThreshold(NpgsqlDataReader r) =>
+        new(
             thresholdId: r.GetGuid(0), tenantId: r.GetGuid(1), employeeId: r.GetGuid(2),
             maxDiscountPct: r.GetDecimal(3), canVoid: r.GetBoolean(4), canRefund: r.GetBoolean(5),
             note: r.IsDBNull(6) ? null : r.GetString(6),
@@ -624,7 +661,6 @@ public sealed class SupabasePosThresholdRepository : TenantScopedRepositoryBase,
             isActive: r.GetBoolean(10),
             deactivatedAt: r.IsDBNull(11) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(11),
             deactivatedBy: r.IsDBNull(12) ? (Guid?)null : r.GetGuid(12));
-    }
 
     [Obsolete("Wave 8 B3: TenantScope overload istifadə et (TENANT_ISOLATION_ANALYSIS §2.2)")]
     public Task SaveAsync(PosPermissionThreshold threshold, CancellationToken ct = default) =>
