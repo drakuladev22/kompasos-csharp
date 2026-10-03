@@ -71,6 +71,28 @@ public partial class BackupAccessViewModel : ObservableObject
     [ObservableProperty] private string _folderStatusText = string.Empty;
     [ObservableProperty] private bool _isStale;
 
+    // ── Drive-a ikinci nüsxə (2026-10-03) ──
+
+    /// <summary>Açar — istifadəçi dəyişəndə <see cref="OnIsDriveEnabledChanged"/> yadda saxlayır.</summary>
+    [ObservableProperty] private bool _isDriveEnabled;
+
+    /// <summary>Açarı dəyişmək olarmı: Drive hazırdırsa açmaq, açıqdırsa HƏMİŞƏ bağlamaq.</summary>
+    [ObservableProperty] private bool _canChangeDrive;
+
+    [ObservableProperty] private string _driveStatusText = string.Empty;
+
+    /// <summary>Açar niyə açıla bilmir; açıla bilirsə <c>null</c>.</summary>
+    [ObservableProperty] private string? _driveReasonText;
+
+    /// <summary>Bazadan gələn vəziyyət yazılarkən «istifadəçi dəyişdi» kimi qəbul edilməsin.</summary>
+    private bool _applyingDriveStatus;
+
+    /// <summary>Son açar dəyişikliyi — testlər gözləsin deyə.</summary>
+    internal Task? PendingDriveChange { get; private set; }
+
+    /// <summary>Son fon yükləməsi — testlər gözləsin deyə.</summary>
+    internal Task? PendingDriveUpload { get; private set; }
+
     public bool IsUnavailable => UnavailableReason is not null;
 
     /// <summary>«Quraşdır» kartı — yalnız ekran işləyə bilir, amma hələ quraşdırılmayıbsa.</summary>
@@ -124,6 +146,7 @@ public partial class BackupAccessViewModel : ObservableObject
             IsBusy = true;
             var actor = SynthActor();
             ApplyStatus(await _backups.GetStatusAsync(ScopeTenantId, actor));
+            await LoadDriveStatusAsync(actor);
             UnavailableReason = null;
 
             // Etiket yerli günə görədir (görüntü; biznes qərarı deyil — CLAUDE.md «Vaxt» istisnası).
@@ -193,6 +216,88 @@ public partial class BackupAccessViewModel : ObservableObject
             ? "Qovluq bu kompüterdən yazıla bilir."
             : $"Qovluq bu kompüterdən əlçatan deyil: {status.Folder?.Problem}. Nüsxəni qovluğa çıxışı olan kompüter alacaq.";
         IsStale = status.IsStale;
+    }
+
+    /// <summary>
+    /// Drive bölməsi ƏLAVƏDİR: oxu sınsa ekranın qalanı işləməyə davam edir, səbəb bölmədə görünür.
+    /// </summary>
+    private async Task LoadDriveStatusAsync(Employee actor)
+    {
+        BackupDriveStatus? status = null;
+        string? failure = null;
+        if (IsConfigured)
+        {
+            try { status = await _backups.GetDriveStatusAsync(ScopeTenantId, actor); }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "BACKUP_DRIVE_STATUS_FAILED");
+                failure = "Drive vəziyyəti oxunmadı: " + UserFacingError.Describe(ex);
+            }
+        }
+
+        _applyingDriveStatus = true;
+        try
+        {
+            IsDriveEnabled = status?.Enabled == true;
+            CanChangeDrive = status is not null && (status.CanEnable || status.Enabled);
+            DriveStatusText = status switch
+            {
+                null => string.Empty,
+                { Enabled: true } => $"Hər nüsxə Drive-a da yüklənir: {status.AccountEmail ?? "qoşulu hesab"}.",
+                { CanEnable: true } => $"Bağlıdır. Qoşulu hesab: {status.AccountEmail}.",
+                _ => string.Empty,
+            };
+            DriveReasonText = failure ?? status?.ReasonAz;
+        }
+        finally { _applyingDriveStatus = false; }
+    }
+
+    partial void OnIsDriveEnabledChanged(bool value)
+    {
+        if (_applyingDriveStatus) return;
+        PendingDriveChange = ChangeDriveCopyAsync(value);
+    }
+
+    private async Task ChangeDriveCopyAsync(bool enabled)
+    {
+        try
+        {
+            BusyText = enabled ? "Drive nüsxəsi açılır…" : "Drive nüsxəsi bağlanır…";
+            IsBusy = true;
+            await _backups.SetDriveCopyAsync(ScopeTenantId, SynthActor(), enabled);
+            IsBusy = false;
+            StatusMessage = enabled
+                ? "Drive nüsxəsi açıldı — ən son nüsxə indi yüklənir."
+                : "Drive nüsxəsi bağlandı — yeni nüsxələr Drive-a getməyəcək.";
+            if (enabled) StartDriveUpload();
+        }
+        catch (Exception ex) { Fail(ex, "Drive nüsxəsi dəyişdirilmədi"); }
+        finally { IsBusy = false; }
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Yükləmə FONDA gedir — ekran onu gözləmir (spec §6.1); bitəndə siyahı yenilənir və nəticə
+    /// sətirdə görünür. İstisna burada tutulur, fire-and-forget tapşırığı sükutla itmir.
+    /// </summary>
+    private void StartDriveUpload() => PendingDriveUpload = UploadToDriveAsync();
+
+    private async Task UploadToDriveAsync()
+    {
+        try
+        {
+            var result = await _backups.UploadToDriveNowAsync(ScopeTenantId, SynthActor());
+            if (result.Failed > 0)
+                StatusMessage = "Drive-a yükləmə alınmadı — səbəb nüsxənin sətrindədir.";
+            else if (result.Uploaded > 0)
+                StatusMessage = $"Drive-a yükləndi: {result.Uploaded} nüsxə.";
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "BACKUP_DRIVE_UPLOAD_NOW_FAILED");
+            StatusMessage = "Drive-a yükləmə alınmadı: " + UserFacingError.Describe(ex);
+        }
+        await LoadAsync();
     }
 
     [RelayCommand]
@@ -291,6 +396,7 @@ public partial class BackupAccessViewModel : ObservableObject
                 $"{Path.GetFileName(record.StorageRef)}\n{BackupRow.SizeText(record.SizeBytes)} — fayl yazıldıqdan sonra oxunub yoxlanıldı.",
                 false);
             await LoadAsync();
+            if (IsDriveEnabled) StartDriveUpload();
         }
         catch (Exception ex) { Fail(ex, "Nüsxə alınmadı"); await LoadAsync(); }
         finally { IsBusy = false; }
@@ -384,6 +490,15 @@ public sealed class BackupRow
         };
         // İcazə DEYİL, fayl VƏZİYYƏTİDİR (fayl bu kompüterdən görünürmü) — ona görə «Can…» adı yox.
         IsVerifiable = p.FileState == BackupFileState.Present;
+        DriveText = BackupDrivePolicy.DescribeAz(p.Drive);
+        DriveKind = p.Drive switch
+        {
+            { State: BackupDriveCopyState.Uploaded } => StatusKind.Aktiv,
+            { State: BackupDriveCopyState.Pending, LastError: { Length: > 0 } } => StatusKind.Problem,
+            { State: BackupDriveCopyState.Pending } => StatusKind.Diqqət,
+            _ => StatusKind.Məlumat,
+        };
+        HasDrive = DriveText.Length > 0;
     }
 
     public RestorePoint Point { get; }
@@ -395,6 +510,9 @@ public sealed class BackupRow
     public string FileStateText { get; }
     public StatusKind FileStateKind { get; }
     public bool IsVerifiable { get; }
+    public string DriveText { get; }
+    public StatusKind DriveKind { get; }
+    public bool HasDrive { get; }
 
     public static string SizeText(long bytes) =>
         bytes >= 1024 * 1024
