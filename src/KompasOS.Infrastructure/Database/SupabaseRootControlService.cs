@@ -92,6 +92,14 @@ public sealed class SupabaseRootControlService : IRootControlService
         $"WHERE {shape.KeyColumn} = @k{(shape.HasTenant ? TenantGuard : string.Empty)} LIMIT 1";
 
     /// <summary>
+    /// Bir neçə açarın oxu SQL-i — <see cref="BuildSelectSql"/> ilə EYNİ tenant qapısı
+    /// (<see cref="TenantGuard"/>); açar sabit sütun adından, dəyərlər isə yalnız parametrdən gəlir.
+    /// </summary>
+    internal static string BuildSelectManySql(SchemaShape shape) =>
+        $"SELECT {shape.KeyColumn}, {shape.ValueColumn} FROM kompasos.system_limits " +
+        $"WHERE {shape.KeyColumn} = ANY(@keys){(shape.HasTenant ? TenantGuard : string.Empty)}";
+
+    /// <summary>
     /// <c>@tenantId</c> parametrinin dəyəri: Root → <see cref="DBNull"/> (qapı açılır),
     /// adi scope → şirkətin ID-si. Bu seçim təhlükəsizlik qərarıdır, ona görə ayrıca test olunur.
     /// </summary>
@@ -139,6 +147,34 @@ public sealed class SupabaseRootControlService : IRootControlService
         }
         var r = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         return r?.ToString();
+    }
+
+    /// <summary>
+    /// Bir neçə açar BİR bağlantı və BİR sorğu ilə (bax <see cref="IRootControlService.GetManyAsync"/>).
+    /// Root scope-da eyni açar üçün bir neçə şirkətin sətri gələ bilər — tək-açar oxusu kimi
+    /// birincisi götürülür.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, string?>> GetManyAsync(
+        TenantScope tenantScope, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+    {
+        if (tenantScope is null) throw new ArgumentNullException(nameof(tenantScope));
+        var values = new Dictionary<string, string?>(StringComparer.Ordinal);
+        if (keys.Count == 0) return values;
+
+        var src = await GetSourceAsync(cancellationToken).ConfigureAwait(false);
+        if (src is null) return values;
+        await using var conn = await src.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var shape = await DiscoverShapeAsync(conn, cancellationToken).ConfigureAwait(false);
+
+        await using var cmd = new NpgsqlCommand(BuildSelectManySql(shape), conn);
+        cmd.Parameters.Add("@keys", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = keys.ToArray();
+        if (shape.HasTenant)
+            cmd.Parameters.Add("@tenantId", NpgsqlDbType.Uuid).Value = TenantParamValue(tenantScope);
+
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+            values.TryAdd(r.GetString(0), r.IsDBNull(1) ? null : r.GetValue(1).ToString());
+        return values;
     }
 
     // ─────────────────────────── YAZ ───────────────────────────

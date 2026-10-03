@@ -463,16 +463,22 @@ public partial class RootControlViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            foreach (var row in AllRows())
+            var rows = AllRows().ToList();
+
+            // BİR oxu — əvvəl hər parametr ayrıca sorğu idi (~130 ardıcıl gediş-gəliş, uzaq
+            // pooler-lə ~20 s «Yüklənir»; canlı QA 2026-10-03). ConfigureAwait(true) — sətirlərə
+            // yazı UI thread-də qalmalıdır (binding; arxa thread-dən yazmaq crash mənbəyidir).
+            var values = await _service.GetManyAsync(
+                tenant.Scope, rows.Select(r => r.Descriptor.Key).ToList()).ConfigureAwait(true);
+
+            // Bu yükləmə köhnəlibsə (istifadəçi artıq başqa şirkət seçib) nəticəni ATIRIQ.
+            if (generation != _loadGeneration) return;
+
+            foreach (var row in rows)
             {
-                // ConfigureAwait(true) — UI thread-də qalmaq lazım, çünki ObservableProperty
-                // dəyişikliyi binding update-i tetikləyir (arxa thread-dən yazmaq crash mənbəyidir).
-                var v = await _service.GetAsync(tenant.Scope, row.Descriptor.Key).ConfigureAwait(true);
-
-                // Bu yükləmə köhnəlibsə (istifadəçi artıq başqa şirkət seçib) nəticəni ATIRIQ.
-                if (generation != _loadGeneration) return;
-
-                row.CurrentValue = v ?? row.Descriptor.DefaultRaw;
+                row.CurrentValue = values.TryGetValue(row.Descriptor.Key, out var v) && v is not null
+                    ? v
+                    : row.Descriptor.DefaultRaw;
                 row.PendingValue = row.CurrentValue;
                 row.IsDirty = false;
             }

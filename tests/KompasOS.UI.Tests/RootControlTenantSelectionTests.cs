@@ -75,6 +75,27 @@ public class RootControlTenantSelectionTests
 
     // ── seçim dəyişəndə dəyərlər yenidən yüklənir ───────────────────────────
 
+    /// <summary>
+    /// Canlı QA (2026-10-03) — panel kataloqdakı ~127 parametrin HƏR BİRİNİ ayrıca bağlantı və
+    /// sorğu ilə ARDICIL oxuyurdu; Sinqapurdakı pooler-lə bu, ~20 s «Yüklənir» demək idi (ekran
+    /// çəkilişi 15 s-də kəsildi). Şirkət seçiləndə bütün dəyərlər BİR oxu ilə gəlməlidir.
+    /// </summary>
+    [Fact]
+    public async Task Loading_A_Company_Reads_All_Parameters_In_One_Batch()
+    {
+        var service = new FakeRootControlService();
+        service.Values[(TenantA, RootControlCatalog.All[0].Key)] = "A-dəyəri";
+
+        var vm = Build(service, Directory((TenantA, "Alfa MMC", "ACTIVE"), (TenantB, "Beta MMC", "ACTIVE")));
+        await vm.LoadAsync();
+        vm.SelectedTenant = vm.Tenants.Single(t => t.TenantId == TenantA);
+        await vm.PendingReload;
+
+        Assert.Equal(0, service.SingleReads);
+        Assert.Equal(1, service.BatchReads);
+        Assert.Equal("A-dəyəri", RowFor(vm, RootControlCatalog.All[0].Key).CurrentValue);
+    }
+
     [Fact]
     public async Task Changing_The_Company_Reloads_The_Values()
     {
@@ -253,8 +274,22 @@ public class RootControlTenantSelectionTests
         public Task<string?> GetAsync(string key, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Tenant-siz oxu bu ekranda istifadə olunmamalıdır.");
 
-        public Task<string?> GetAsync(TenantScope tenantScope, string key, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Values.TryGetValue((tenantScope.TenantId, key), out var v) ? v : null);
+        public int SingleReads { get; private set; }
+        public int BatchReads { get; private set; }
+
+        public Task<string?> GetAsync(TenantScope tenantScope, string key, CancellationToken cancellationToken = default)
+        {
+            SingleReads++;
+            return Task.FromResult(Values.TryGetValue((tenantScope.TenantId, key), out var v) ? v : null);
+        }
+
+        public Task<IReadOnlyDictionary<string, string?>> GetManyAsync(
+            TenantScope tenantScope, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+        {
+            BatchReads++;
+            return Task.FromResult<IReadOnlyDictionary<string, string?>>(keys.ToDictionary(
+                k => k, k => Values.TryGetValue((tenantScope.TenantId, k), out var v) ? v : (string?)null));
+        }
 
         public Task<bool> SetAsync(string key, string rawValue, Guid actorId, SystemRole actorRole,
                                    CancellationToken cancellationToken = default) =>

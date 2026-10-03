@@ -39,6 +39,28 @@ public interface IRootControlService
 #pragma warning restore CS0618
     }
 
+    /// <summary>
+    /// Bir neçə açarın dəyəri BİR oxu ilə — Root panelinin şirkət yükləməsi üçün.
+    /// <para>
+    /// <b>Niyə var (canlı QA, 2026-10-03):</b> panel ~130 parametrin hər birini ayrıca
+    /// <see cref="GetAsync(TenantScope, string, CancellationToken)"/> ilə ARDICIL oxuyurdu —
+    /// hər çağırış yeni bağlantı + şəbəkə gediş-gəlişi; uzaq pooler-lə ~20 s «Yüklənir».
+    /// </para>
+    /// <para>
+    /// <b>Default impl</b> köhnə tək-açar yoluna düşür ki, test/in-memory adapter-ləri override
+    /// etməyə məcbur olmasın; real Postgres adapter-i tək sorğu ilə override edir. Lüğətdə
+    /// olmayan açar = bazada sətir yoxdur (çağıran defolta düşür).
+    /// </para>
+    /// </summary>
+    async Task<IReadOnlyDictionary<string, string?>> GetManyAsync(
+        TenantScope tenantScope, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+    {
+        var values = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var key in keys)
+            values[key] = await GetAsync(tenantScope, key, cancellationToken).ConfigureAwait(false);
+        return values;
+    }
+
     /// <remarks>Batch B refactor: metod TenantScope parametrini məcburi qəbul edəcək.</remarks>
     [Obsolete("Tenant scope məcburidir — SetAsync(TenantScope, ...) overload-una keç.")]
     Task<bool> SetAsync(string key, string rawValue, Guid actorId, SystemRole actorRole, CancellationToken cancellationToken = default);
