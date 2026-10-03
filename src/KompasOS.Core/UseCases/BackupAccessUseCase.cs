@@ -41,15 +41,22 @@ public sealed class BackupAccessUseCase
     private readonly IServerClock _clock;
     private readonly IAuditLog _audit;
 
+    /// <summary>
+    /// Drive-a ikinci nüsxə — OPSİONAL: test və Drive-sız quraşdırma onsuz qurulur; yoxdursa
+    /// status <see cref="BackupDriveAvailability.NotConfigured"/>, ekranda açar deaktivdir.
+    /// </summary>
+    private readonly IBackupDriveCopy? _drive;
+
     public BackupAccessUseCase(
         IBackupCatalog catalog, IBackupOperations operations, IBackupSetup setup,
-        IServerClock clock, IAuditLog audit)
+        IServerClock clock, IAuditLog audit, IBackupDriveCopy? drive = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _setup = setup ?? throw new ArgumentNullException(nameof(setup));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
+        _drive = drive;
     }
 
     /// <summary>
@@ -85,13 +92,18 @@ public sealed class BackupAccessUseCase
         var localToday = DateOnly.FromDateTime(now.ToOffset(localOffset).DateTime);
         var records = await _catalog.ListAvailableAsync(TenantScope.Create(tenantId), limit, ct).ConfigureAwait(false);
         var states = await _operations.InspectFilesAsync(records, ct).ConfigureAwait(false);
+        var drive = _drive is null || records.Count == 0
+            ? null
+            : await _drive.GetRecordStatesAsync(TenantScope.Create(tenantId), records.Select(r => r.Id).ToList(), ct)
+                .ConfigureAwait(false);
         var points = new List<RestorePoint>(records.Count);
         foreach (var r in records)
         {
             var localCreated = r.CreatedAt.ToOffset(localOffset);
             var label = $"{LabelFor(DateOnly.FromDateTime(localCreated.DateTime), localToday)} · {localCreated:HH:mm}";
             var state = states.TryGetValue(r.Id, out var s) ? s : BackupFileState.Missing;
-            points.Add(new RestorePoint(r, label, r.IsExpiredOn(today), state));
+            points.Add(new RestorePoint(r, label, r.IsExpiredOn(today), state,
+                drive is not null && drive.TryGetValue(r.Id, out var d) ? d : null));
         }
         return points;
     }
@@ -185,6 +197,57 @@ public sealed class BackupAccessUseCase
         }
     }
 
+    /// <summary>Ekranın Drive bölməsi: açar, hesab, açıla bilmirsə səbəb.</summary>
+    public async Task<BackupDriveStatus> GetDriveStatusAsync(Guid tenantId, Employee actor, CancellationToken ct = default)
+    {
+        var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        Require(actor, now);
+        return _drive is null
+            ? new BackupDriveStatus(BackupDriveAvailability.NotConfigured, Enabled: false, AccountEmail: null)
+            : await _drive.GetStatusAsync(TenantScope.Create(tenantId), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Drive-a da yüklə» açarı.
+    /// <para>
+    /// <b>Açmaq yalnız Drive hazır olanda</b> (səbəb istifadəçi dilində qayıdır); <b>bağlamaq
+    /// HƏMİŞƏ mümkündür</b> — bağlantı itsə və ya Google tərəfi pozulsa belə operator yükləməni
+    /// dayandıra bilməlidir.
+    /// </para>
+    /// </summary>
+    public async Task SetDriveCopyAsync(Guid tenantId, Employee actor, bool enabled, CancellationToken ct = default)
+    {
+        var scope = TenantScope.Create(tenantId);
+        var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        Require(actor, now);
+        if (_drive is null)
+            throw new InvalidOperationException("Google Drive inteqrasiyası bu quraşdırmada yoxdur.");
+
+        if (enabled)
+        {
+            var status = await _drive.GetStatusAsync(scope, ct).ConfigureAwait(false);
+            if (!status.CanEnable)
+                throw new InvalidOperationException(status.ReasonAz ?? "Drive nüsxəsi açıla bilmir.");
+        }
+
+        await _drive.SetEnabledAsync(scope, enabled, ct).ConfigureAwait(false);
+        await _audit.WriteAsync(enabled ? "backup.drive_copy.enabled" : "backup.drive_copy.disabled", actor.Id, scope, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gözləyən nüsxələri indi yükləyir («İndi Nüsxə Yarat»-dan və açar açılandan sonra).
+    /// Səlahiyyət yoxlanılır — ekran əməliyyatıdır; gecə işçisi portu birbaşa çağırır.
+    /// </summary>
+    public async Task<BackupDriveTourResult> UploadToDriveNowAsync(Guid tenantId, Employee actor, CancellationToken ct = default)
+    {
+        var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
+        Require(actor, now);
+        return _drive is null
+            ? BackupDriveTourResult.Nothing
+            : await _drive.UploadPendingAsync(TenantScope.Create(tenantId), ct).ConfigureAwait(false);
+    }
+
     private static void Require(Employee actor, DateTimeOffset now)
     {
         if (actor is null) throw new ArgumentNullException(nameof(actor));
@@ -212,8 +275,10 @@ public sealed class BackupAccessUseCase
     }
 }
 
-/// <summary>Bir nüsxə sətri + faylın bu kompüterdən vəziyyəti.</summary>
-public sealed record RestorePoint(BackupRecord Record, string LabelAz, bool IsExpired, BackupFileState FileState = BackupFileState.Present)
+/// <summary>Bir nüsxə sətri + faylın bu kompüterdən vəziyyəti + Drive vəziyyəti (Drive yoxdursa <c>null</c>).</summary>
+public sealed record RestorePoint(
+    BackupRecord Record, string LabelAz, bool IsExpired,
+    BackupFileState FileState = BackupFileState.Present, BackupDriveRecordState? Drive = null)
 {
     public double SizeMb => Math.Round(Record.SizeBytes / (1024.0 * 1024.0), 1);
 }
