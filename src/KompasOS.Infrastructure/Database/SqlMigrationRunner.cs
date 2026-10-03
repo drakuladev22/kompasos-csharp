@@ -132,6 +132,24 @@ public sealed class SqlMigrationRunner
             if (src is null) return false;
 
             await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+            return await IsSchemaEmptyOnAsync(conn, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            _log.LogWarning("MIGRATION_SCHEMA_EMPTYCHECK_FAILED type={Type}", ex.GetType().Name);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// <see cref="IsSchemaEmptyAsync"/>-in açıq bağlantı üzərindəki forması — şübhə halında da
+    /// EYNİ istiqamət: sorğu sınsa <c>false</c> (baza sxemi atlanır).
+    /// </summary>
+    private async Task<bool> IsSchemaEmptyOnAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        try
+        {
             await using var cmd = new NpgsqlCommand(
                 "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'kompasos'", conn);
 
@@ -144,6 +162,77 @@ public sealed class SqlMigrationRunner
             _log.LogWarning("MIGRATION_SCHEMA_EMPTYCHECK_FAILED type={Type}", ex.GetType().Name);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Baza doldurulubsa <see cref="BaseSchemaFileName"/>-i siyahıdan çıxarır.
+    /// <para>
+    /// <b>Niyə icraçının öz daxilində də var (2026-10-03):</b> qapı əvvəl yalnız ÇAĞIRANLARDA
+    /// idi — CLI, onboarding və bərpa onu qururdu, Root panelinin «Miqrasiyaları tətbiq et»
+    /// düyməsi isə QURMURDU. Yəni doldurulmuş bazada düymə 86 funksiyanı və 104 policy-ni
+    /// sükutla baza vəziyyətinə qaytarardı. Eyni qayda dördüncü dəfə çağıranın yaddaşına
+    /// buraxılsaydı, növbəti çağıran da onu unuda bilərdi; indi qapını keçmək mümkün deyil.
+    /// <see cref="BaseSchemaExclusionAsync"/> çağıranlarda QALIR — onlar «atlandı» mesajını
+    /// operatora göstərmək üçün qərarı əvvəlcədən bilməlidirlər.
+    /// </para>
+    /// </summary>
+    internal static IReadOnlyList<string> GateBaseSchema(IReadOnlyList<string> paths, bool schemaIsEmpty) =>
+        schemaIsEmpty
+            ? paths
+            : paths.Where(p => !string.Equals(
+                    Path.GetFileName(p), BaseSchemaFileName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+    /// <summary>
+    /// Tətbiq olunmamış faylların ADLARI, tətbiq sırası ilə. <see cref="ApplyAllAsync"/>-in
+    /// icra edəcəyi dəstlə EYNİDİR: baza sxemi qapısı və reyestr eyni qaydada tətbiq olunur —
+    /// zolaq «gözləyir» deyib düymə heç nə etməsəydi, operator səbəbi tapa bilməzdi.
+    /// </summary>
+    internal static IReadOnlyList<string> SelectPending(
+        IReadOnlyList<string> paths, IEnumerable<string> appliedFileNames, bool schemaIsEmpty)
+    {
+        var applied = new HashSet<string>(appliedFileNames, StringComparer.OrdinalIgnoreCase);
+        return GateBaseSchema(paths, schemaIsEmpty)
+            .Select(p => Path.GetFileName(p))
+            .Where(name => !applied.Contains(name))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Qovluqdakı, bazada hələ tətbiq olunmamış miqrasiyalar — YALNIZ OXUYUR.
+    ///
+    /// <para>
+    /// <b>Niyə var:</b> yeniləmə (Setup.exe və ya avtomatik yeniləmə) yeni faylı qovluğa
+    /// qoyur, bazaya isə tətbiq ETMİR — bu, operatorun açıq addımıdır. Unudulanda yeni
+    /// bölmələr sadəcə görünmür və səbəb heç yerdə yazılmır (027 ilə məhz belə oldu: flag-lər
+    /// bazada olmadığı üçün CEO da üç yeni ekranı görmürdü). Root-un zolağı bu siyahıdan qurulur.
+    /// </para>
+    /// <para>
+    /// <b>Reyestr YARADILMIR</b> (<see cref="ApplyAllAsync"/>-dən fərqli olaraq): yoxlama
+    /// hər Root girişində işləyir və DDL icra etməməlidir. Reyestr yoxdursa heç nə tətbiq
+    /// olunmayıb sayılır.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<string>> GetPendingAsync(
+        string migrationsDirectory, CancellationToken ct = default)
+    {
+        var files = DiscoverFiles(migrationsDirectory);
+
+        var src = await NpgsqlDataSourceProvider.For(_config).GetAsync(ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Postgres DSN konfiqurasiya olunmayıb.");
+
+        await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var schemaIsEmpty = await IsSchemaEmptyOnAsync(conn, ct).ConfigureAwait(false);
+
+        await using var exists = new NpgsqlCommand(
+            "SELECT to_regclass('kompasos.schema_migrations') IS NOT NULL", conn);
+        var hasRegistry = (bool)(await exists.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? false);
+
+        var applied = hasRegistry
+            ? (await ReadAppliedAsync(conn, ct).ConfigureAwait(false)).Keys
+            : (IEnumerable<string>)Array.Empty<string>();
+
+        return SelectPending(files, applied, schemaIsEmpty);
     }
 
     /// <summary>
@@ -173,6 +262,11 @@ public sealed class SqlMigrationRunner
                 "Postgres DSN konfiqurasiya olunmayıb — əvvəlcə `--onboard-config` işlədin.");
 
         await using var conn = await src.OpenConnectionAsync(ct).ConfigureAwait(false);
+
+        // Baza sxemi qapısı — reyestr yaradılmazdan ƏVVƏL: `EnsureRegistryAsync` `kompasos`
+        // sxemində cədvəl yaradır və ondan sonra boş baza «boş deyil» oxunardı.
+        // Səbəb: bax `GateBaseSchema`.
+        files = GateBaseSchema(files, await IsSchemaEmptyOnAsync(conn, ct).ConfigureAwait(false));
 
         // ── `search_path` — miqrasiya bağlantısı üçün də lazımdır ──
         //

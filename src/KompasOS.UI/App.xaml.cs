@@ -1444,12 +1444,21 @@ public partial class App : Application
                 services.AddSingleton(sp => new Infrastructure.Database.SqlMigrationRunner(
                     sp.GetRequiredService<IConfigManager>(),
                     sp.GetRequiredService<ILogger<Infrastructure.Database.SqlMigrationRunner>>()));
+                // Tətbiq olunmamış miqrasiyalar — Root-un shell zolağı. Qovluq Root panelinin
+                // düyməsi ilə EYNİDİR (`.exe`-nin yanındakı `migrations\`): zolaq bir qovluğa,
+                // düymə başqasına baxsaydı «gözləyir» deyib heç nə tətbiq etməzdi.
+                services.AddSingleton<KompasOS.UI.Services.ISchemaMigrationStatus>(sp =>
+                    new KompasOS.UI.Services.SchemaMigrationStatus(
+                        sp.GetRequiredService<Infrastructure.Database.SqlMigrationRunner>(),
+                        System.IO.Path.Combine(AppContext.BaseDirectory, "migrations"),
+                        sp.GetRequiredService<ILogger<KompasOS.UI.Services.SchemaMigrationStatus>>()));
                 services.AddSingleton(sp => new RootControlViewModel(
                     sp.GetRequiredService<IRootControlService>(),
                     sp.GetRequiredService<KompasOS.Core.Interfaces.IRootControlTenantDirectory>(),
                     sp.GetRequiredService<KompasOS.UI.Services.ICurrentActorContext>(),
                     sp.GetRequiredService<ILogger<RootControlViewModel>>(),
-                    sp.GetRequiredService<Infrastructure.Database.SqlMigrationRunner>()));
+                    sp.GetRequiredService<Infrastructure.Database.SqlMigrationRunner>(),
+                    sp.GetRequiredService<KompasOS.UI.Services.ISchemaMigrationStatus>()));
                 services.AddSingleton<AdminDashboardViewModel>();
                 services.AddSingleton<RecoveryViewModel>();
                 services.AddSingleton<AnalyticsViewModel>();

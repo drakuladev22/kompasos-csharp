@@ -23,6 +23,7 @@ public partial class ShellViewModel : ObservableObject
     private readonly ICurrentActorContext _actor;
     private readonly ISessionLifecycle? _sessions;
     private readonly IEmployeeRepository? _employees;
+    private readonly ISchemaMigrationStatus? _migrationStatus;
 
     [ObservableProperty] private UserControl? _currentView;
     [ObservableProperty] private string? _currentRoute;
@@ -166,6 +167,70 @@ public partial class ShellViewModel : ObservableObject
 
     public SnackbarMessageQueue NotificationQueue { get; }
 
+    /// <summary>
+    /// Bazada tətbiq olunmamış miqrasiya var — shell zolağı (bax <see cref="ISchemaMigrationStatus"/>).
+    ///
+    /// <para>
+    /// <b>Yalnız Root:</b> «Miqrasiyaları tətbiq et» düyməsi Root panelindədir və marşrut
+    /// <c>RootOnly</c>-dir. CEO zolağı görsəydi, edə bilmədiyi işi ona deyərdik — «görmək =
+    /// səlahiyyət» qaydasının əksi. Şərt menyudakı «Root Control» elementi ilə EYNİDİR.
+    /// </para>
+    /// </summary>
+    public bool HasPendingMigrations =>
+        IsRootSession && _migrationStatus is { Pending.Count: > 0 };
+
+    /// <summary>Zolağın mətni — fayl adları ilə; uzun siyahı qısaldılır, say itmir.</summary>
+    public string PendingMigrationsText => HasPendingMigrations
+        ? DescribePending(_migrationStatus!.Pending)
+        : string.Empty;
+
+    private bool IsRootSession => _actor.IsAuthenticated && _actor.ActorRole == SystemRole.Root;
+
+    /// <summary>Zolaq bir sətirdir — köhnə bazada onlarla fayl gözləyə bilər.</summary>
+    private const int MaxNamedMigrations = 3;
+
+    private static string DescribePending(IReadOnlyList<string> pending)
+    {
+        var named = string.Join(", ", pending.Take(MaxNamedMigrations));
+        var rest = pending.Count > MaxNamedMigrations ? $" və daha {pending.Count - MaxNamedMigrations}" : string.Empty;
+        var head = pending.Count == 1
+            ? $"Bazada tətbiq olunmamış miqrasiya var: {named}."
+            : $"Bazada tətbiq olunmamış {pending.Count} miqrasiya var: {named}{rest}.";
+        return head + " Tətbiq olunana qədər yeni versiyanın bəzi bölmələri görünmür — " +
+               "Root panelində «Miqrasiyaları tətbiq et» düyməsini basın.";
+    }
+
+    private void NotifyPendingMigrations()
+    {
+        OnPropertyChanged(nameof(HasPendingMigrations));
+        OnPropertyChanged(nameof(PendingMigrationsText));
+    }
+
+    /// <summary>
+    /// Root daxil olanda qovluğu reyestrlə müqayisə edir — fonda, gözlənilmədən: login anında
+    /// UI axını bazanı gözləməməlidir (CLAUDE.md — donmalar). Digər rollar üçün sorğu
+    /// GÖNDƏRİLMİR: nəticəni görməyəcəkləri halda pooler-in 15 bağlantısından birini tutmaq olardı.
+    /// </summary>
+    private void BeginMigrationStatusCheck()
+    {
+        if (_migrationStatus is null || !IsRootSession) return;
+        _ = CheckMigrationStatusAsync(_migrationStatus);
+    }
+
+    private static async Task CheckMigrationStatusAsync(ISchemaMigrationStatus status)
+    {
+        try
+        {
+            await status.RefreshAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Xidmət özü istisna atmır; bu qat yalnız müqavilə pozulsa fire-and-forget
+            // tapşırığın sükutla itməməsi üçündür.
+            Serilog.Log.Warning(ex, "MIGRATION_STATUS_CHECK_FAILED");
+        }
+    }
+
     /// <param name="sessions">
     /// Y-06 — çıxış sessiyanı SERVERDƏ də ləğv edir. Yalnız yerli təmizləmə etsəydik,
     /// sətir `auth_sessions`-da açıq qalar və oğurlanmış token öz müddəti bitənədək
@@ -182,13 +247,27 @@ public partial class ShellViewModel : ObservableObject
         SnackbarMessageQueue notificationQueue,
         ISessionLifecycle? sessions = null,
         ILicenseGate? license = null,
-        IEmployeeRepository? employees = null)
+        IEmployeeRepository? employees = null,
+        ISchemaMigrationStatus? migrationStatus = null)
     {
         _nav = nav;
         _actor = actor;
         _sessions = sessions;
         _employees = employees;
+        _migrationStatus = migrationStatus;
         NotificationQueue = notificationQueue;
+
+        // Miqrasiya vəziyyəti OPSİONALdır (shell testləri onu qurmur). `Changed` fon axınından
+        // gəlir — lisenziya qapısı ilə eyni səbəbdən UI axınına ötürülür.
+        if (migrationStatus is not null)
+        {
+            migrationStatus.Changed += (_, _) =>
+            {
+                var d = System.Windows.Application.Current?.Dispatcher;
+                if (d is null || d.CheckAccess()) { NotifyPendingMigrations(); return; }
+                d.BeginInvoke(new Action(NotifyPendingMigrations));
+            };
+        }
 
         // Lisenziya qapısı OPSİONALdır: test qoşquları mini-konteyner qurur və orada
         // `ILicenseGate` yoxdur. Yoxdursa shell mövcud qaydalarla işləyir — lisenziya
@@ -267,8 +346,10 @@ public partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsShellVisible));
         OnPropertyChanged(nameof(ActorRoleLabel));
         OnPropertyChanged(nameof(ActorInitials));
+        NotifyPendingMigrations();
 
         BeginLoadActorIdentity();
+        BeginMigrationStatusCheck();
     }
 
     /// <summary>

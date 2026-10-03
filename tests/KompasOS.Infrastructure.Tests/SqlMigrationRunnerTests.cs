@@ -184,6 +184,63 @@ public class SqlMigrationRunnerTests
         Assert.Contains("ADD VALUE", oneOne[0], StringComparison.Ordinal);
     }
 
+    // ── Gözləyən miqrasiyalar + baza sxemi qapısı ─────────────────────────────
+    //
+    // Hər iki qərar SAF funksiyadır: Root-un xəbərdarlıq zolağı və «Miqrasiyaları tətbiq et»
+    // düyməsi eyni qaydaya tabedir, ona görə qayda DB-siz sınanır.
+
+    private static readonly string[] Paths =
+    {
+        Path.Combine("m", "00-base-schema.sql"),
+        Path.Combine("m", "000-a.sql"),
+        Path.Combine("m", "001-b.sql"),
+    };
+
+    [Fact]
+    public void Doldurulmus_bazada_baza_sxemi_gozleyen_sayilmir()
+    {
+        // Canlı bazada `00-base-schema.sql` reyestrdə YOXDUR (heç vaxt orada işləməyib) —
+        // qapısız sayılsaydı Root hər açılışda əbədi «1 miqrasiya gözləyir» görərdi.
+        var pending = SqlMigrationRunner.SelectPending(Paths, new[] { "000-a.sql" }, schemaIsEmpty: false);
+
+        Assert.Equal(new[] { "001-b.sql" }, pending);
+    }
+
+    [Fact]
+    public void Bos_bazada_hamisi_gozleyir_baza_sxemi_birinci()
+    {
+        var pending = SqlMigrationRunner.SelectPending(Paths, Array.Empty<string>(), schemaIsEmpty: true);
+
+        Assert.Equal(new[] { "00-base-schema.sql", "000-a.sql", "001-b.sql" }, pending);
+    }
+
+    [Fact]
+    public void Tetbiq_olunmus_fayl_herf_olcusunden_asili_olmayaraq_taninir()
+    {
+        // Reyestr oxuyanda da müqayisə böyük/kiçik hərfə həssas deyil — burada da eyni olmalıdır,
+        // əks halda zolaq tətbiq olunmuş faylı «gözləyir» kimi göstərərdi.
+        var pending = SqlMigrationRunner.SelectPending(
+            Paths, new[] { "000-A.SQL", "001-b.sql" }, schemaIsEmpty: false);
+
+        Assert.Empty(pending);
+    }
+
+    [Fact]
+    public void Doldurulmus_bazada_icraci_baza_sxemini_ozu_atlayir()
+    {
+        // Root panelinin düyməsi qapını ÇAĞIRMIRDI (CLI və onboarding çağırırdı) — doldurulmuş
+        // bazada 86 funksiyanı və 104 policy-ni baza vəziyyətinə qaytarardı. Qapı indi
+        // icraçının öz daxilindədir; çağıranın unutması mümkün deyil.
+        var gated = SqlMigrationRunner.GateBaseSchema(Paths, schemaIsEmpty: false)
+            .Select(Path.GetFileName).ToArray();
+
+        Assert.Equal(new[] { "000-a.sql", "001-b.sql" }, gated);
+    }
+
+    [Fact]
+    public void Bos_bazada_icraci_baza_sxemini_saxlayir() =>
+        Assert.Equal(Paths, SqlMigrationRunner.GateBaseSchema(Paths, schemaIsEmpty: true));
+
     private static string NewTempDir()
     {
         var dir = Path.Combine(Path.GetTempPath(), "kompasos-mig-" + Guid.NewGuid().ToString("N"));

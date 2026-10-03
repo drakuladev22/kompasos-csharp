@@ -7,7 +7,9 @@
         xmlns:haulix="clr-namespace:KompasOS.UI.Controls.HaulixShell"
         xmlns:shared="clr-namespace:KompasOS.UI.Views.Shared"
         xmlns:support="clr-namespace:KompasOS.UI.Views.Support"
+        xmlns:vm="clr-namespace:KompasOS.UI.ViewModels"
         mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:ShellViewModel}"
         Title="KompasOS"
         Icon="/Assets/logo_256.png"
         Height="800" Width="1280"
@@ -82,9 +84,44 @@
                  rədd edərsə naviqasiya baş vermir və CurrentView dəyişmir, ona görə
                  icazəsiz məzmun buraya heç vaxt çatmır. Login/Recovery də məhz bu
                  ContentControl-da göstərilir — gate qoysaq login ekranı da itərdi. -->
-            <ContentControl Grid.Column="1"
-                            Content="{Binding CurrentView}"
-                            Padding="{StaticResource Padding.Lg}" />
+            <DockPanel Grid.Column="1" LastChildFill="True">
+                <!-- TƏTBİQ OLUNMAMIŞ MİQRASİYA (2026-10-03) — yalnız Root görür (ShellViewModel.
+                     HasPendingMigrations). Yeniləmə faylı qovluğa qoyur, bazaya tətbiq etmir;
+                     unudulanda yeni bölmələr səbəbsiz görünmürdü (027). Zolaq Root panelinə
+                     aparır, tətbiqi ORADAKI düymə edir — nəticə mesajı da orada görünür.
+                     Məzmunun ÜSTÜNDƏDİR, onu örtmür: ekranın əməliyyat düymələri yerində qalır. -->
+                <Border DockPanel.Dock="Top"
+                        Margin="24,16,24,0"
+                        Padding="{StaticResource Padding.Ms}"
+                        Background="{DynamicResource State.WarningBg}"
+                        BorderBrush="{DynamicResource State.Warning}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource Radius.Control}"
+                        AutomationProperties.Name="Tətbiq olunmamış miqrasiya xəbərdarlığı"
+                        Visibility="{Binding HasPendingMigrations, Converter={StaticResource BoolToVisibility}}">
+                    <DockPanel LastChildFill="True">
+                        <materialDesign:PackIcon DockPanel.Dock="Left"
+                                                 Kind="DatabaseArrowUpOutline"
+                                                 VerticalAlignment="Center"
+                                                 Margin="0,0,10,0"
+                                                 Foreground="{DynamicResource State.Warning}" />
+                        <Button DockPanel.Dock="Right"
+                                Style="{StaticResource Button.Ghost}"
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Center"
+                                Command="{Binding NavigateCommand}"
+                                CommandParameter="root"
+                                Content="Root panelinə keç" />
+                        <TextBlock Text="{Binding PendingMigrationsText}"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Text.Primary}" />
+                    </DockPanel>
+                </Border>
+
+                <ContentControl Content="{Binding CurrentView}"
+                                Padding="{StaticResource Padding.Lg}" />
+            </DockPanel>
 
             <!-- Global snackbar: bütün view-lardan bildiriş burada göstərilir. -->
             <materialDesign:Snackbar Grid.ColumnSpan="2"

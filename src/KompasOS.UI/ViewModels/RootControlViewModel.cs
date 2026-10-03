@@ -138,15 +138,24 @@ public partial class RootControlViewModel : ObservableObject
                                 IRootControlTenantDirectory tenantDirectory,
                                 ICurrentActorContext actor,
                                 ILogger<RootControlViewModel> log,
-                                SqlMigrationRunner? migrations = null)
+                                SqlMigrationRunner? migrations = null,
+                                ISchemaMigrationStatus? migrationStatus = null)
     {
         _service = service;
         _tenantDirectory = tenantDirectory;
         _actor = actor;
         _log = log;
         _migrations = migrations;
+        _migrationStatus = migrationStatus;
         Populate();
     }
+
+    /// <summary>
+    /// Shell-in «tətbiq olunmamış miqrasiya» zolağının mənbəyi — tətbiqdən sonra yenilənir ki,
+    /// zolaq Root çıxıb-girməyi gözləmədən yox olsun (və ya xəta olubsa qalsın). Opsional:
+    /// panel testləri onu qurmur.
+    /// </summary>
+    private readonly ISchemaMigrationStatus? _migrationStatus;
 
     // ─────────────── ƏMƏLİYYATLAR (#32/#74, #73) ───────────────
 
@@ -206,6 +215,10 @@ public partial class RootControlViewModel : ObservableObject
             OperationsMessage = $"Xəta: {ex.GetType().Name} — jurnala baxın.";
         }
         finally { IsBusy = false; }
+
+        // Uğurda da, xətada da: yarımçıq tətbiqdən sonra zolaq QALAN faylları göstərməlidir.
+        if (_migrationStatus is not null)
+            await _migrationStatus.RefreshAsync().ConfigureAwait(true);
     }
 
     /// <summary>

@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~70s, hazırda **4265 test yaşıl, 0 skip**
-(2153 Core + 1206 Infrastructure + 906 UI; 2026-09-28, KPI xalları və hədiyyələrdən sonra).
+Ölçüldü: build ~14s (təmiz), test ~70s, hazırda **4277 test yaşıl, 0 skip**
+(2153 Core + 1211 Infrastructure + 913 UI; 2026-10-03, miqrasiya zolağından sonra).
 
 **Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
 bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
@@ -443,7 +443,15 @@ trigger, 104 siyasət, 7 görünüş) + sistem seed-ini + rol/qrant matrisini ya
     (`kompasos` sxemində cədvəl sayı = 0). Doldurulmuş bazada atlanır, çünki həmin fayl
     86 funksiyanı `CREATE OR REPLACE` edir və 104 policy-ni `DROP`/yenidən yaradır —
     mövcud quraşdırmada bu, sükutlu davranış itkisi olardı. Şübhə halında (yoxlama sınsa)
-    «boş deyil» qəbul edilir.
+    «boş deyil» qəbul edilir. **Qapı `SqlMigrationRunner.ApplyAllAsync`-in ÖZÜNDƏDİR**
+    (2026-10-03): əvvəl yalnız çağıranlarda idi və Root panelinin «Miqrasiyaları tətbiq et»
+    düyməsi onu çağırmırdı — doldurulmuş bazada baza sxemini yenidən işlədərdi.
+  - **Yeniləmə miqrasiyanı TƏTBİQ ETMİR** (Setup.exe də, `AutoUpdateWorker` də) — bu, Root-un
+    addımıdır (Root paneli → «Miqrasiyaları tətbiq et», bir bazada bir dəfə). Unudulmasın deyə
+    Root girişində `ISchemaMigrationStatus` qovluğu reyestrlə müqayisə edir (`GetPendingAsync`,
+    yalnız oxu) və shell-də zolaq göstərir; tətbiqdən sonra zolaq özü yox olur. Bildiriş
+    sətri DEYİL: miqrasiya bazaya aiddir, bildiriş bir şirkətə. Yalnız Root görür
+    (`PendingMigrationsBannerTests`).
   - **Uğursuzluq `Saved`-i aşağı salmır:** config yazılıb, yalnız sxem qurulmayıb; səbəb
     `OnboardingApplyResult.SchemaError`-dadır. Birləşdirilsəydi istifadəçi düzgün DSN-i
     təkrar yazmağa çalışardı.
@@ -714,7 +722,8 @@ Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
     quraşdırma paketi (`.kinstall`, bax §7) pepper-i və sirr açarını kodla qorunan faylda ötürür; şirkətdə
     hesab varsa onboarding YENİ pepper yaratmağı rədd edir (səssiz «heç kim girə bilmir» halı bağlandı).
     Nüsxə də sirr açarını daşıyır (`BackupSecrets.SecretKey`).
-14. **KPI xalları və hədiyyələr — YAZILIB (2026-09-28), OPERATOR İŞİ: `027-kpi-rewards.sql`.**
+14. **KPI xalları və hədiyyələr — YAZILIB (2026-09-28); `027-kpi-rewards.sql` canlı bazaya TƏTBİQ OLUNUB
+    (2026-10-03, sahibin razılığı ilə).**
     Sahibin qaydası: 1C satışı aylıq cəmlənir → Root dərəcəsi (`SALES_POINTS_CURRENCY_PER_POINT`, defolt
     1000 AZN = 1 xal, aşağı yuvarlaqlaşdırma) → **təsdiqlə** yazılır (avtomatik deyil); təkrar təsdiq yalnız
     DELTA yazır (işçi+ay kilidi + «artıq verilmiş hələ X-dirmi» şərti). «Şübhəli satışlar» növbəsindəki
