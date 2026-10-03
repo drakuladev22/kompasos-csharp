@@ -173,6 +173,9 @@ public class SqlMigrationRunnerTests
                 // KPI xallari ve hediyyeler (2026-09-28) -- 3 flag, xal derecesi,
                 // 6 ayliq sifirlamanin sondurulmesi.
                 "027-kpi-rewards.sql",
+                // Drive-a ikinci nüsxə (2026-10-03) -- backup_settings/backup_records-a
+                // sütunlar; 026-dan SONRA (backup_settings-i məhz 026 yaradır).
+                "028-backup-drive-copy.sql",
             },
             names);
 
