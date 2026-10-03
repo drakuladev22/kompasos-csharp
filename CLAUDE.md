@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~70s, hazırda **4277 test yaşıl, 0 skip**
-(2153 Core + 1211 Infrastructure + 913 UI; 2026-10-03, miqrasiya zolağından sonra).
+Ölçüldü: build ~14s (təmiz), test ~70s, hazırda **4343 test yaşıl, 0 skip**
+(2172 Core + 1253 Infrastructure + 918 UI; 2026-10-03, Drive ikinci nüsxədən sonra).
 
 **Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
 bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
@@ -333,6 +333,9 @@ verilsəydi mənasını itirərdi. Siyahı BAĞLIDIR:
 | `ProbeTimeout = 10 s` | `Backup/TenantBackupService.cs` | Ekranın donmaması üçün fayl sistemi sorğusunun sərhədi (əlçatmaz UNC qovluğu); biznes mənası yoxdur |
 | `IdleRelease = 30 s` | `FaceControl/CameraManager.cs` | Kamera boş qalanda cihazı buraxmaq — kamera thread modelinin hissəsidir (başqa proqram/Windows kameranı ala bilsin); biznes mənası yoxdur |
 | Quraşdırma paketi kodu (20 simvol, qarışıqsız əlifba), Argon2id (64 MiB/3) + AES-256-GCM | `Security/InstallBundle.cs` | Şirkətin sirr açarını və pepper-i daşıyan faylın kriptoqrafik zəmanəti; zəiflədilmiş KDF parametrli fayl açılmır |
+| Hissə ölçüsü `2 MiB` | `Storage/DriveApiClient.cs` (`ResumableChunkSize`) | Google tələbi (256 KiB-ın misli); hər hissə defolt 60 s taymautun içində qalsın — biznes mənası yoxdur |
+| Götürmə müddəti `30 dəq` | `Core/Domain/Backup/BackupDriveCopy.cs` (`ClaimLease`) | Ölmüş prosesin işini azad etmə tərifi; azaltsa iki kompüter eyni faylı yükləyərdi |
+| Turda şirkət başına `3` nüsxə | `Core/Domain/Backup/BackupDriveCopy.cs` (`MaxUploadsPerTour`) | Gecə işçisinin bir turunun sərhədi; qalanı növbəti turda gedir |
 
 Bu sabitlər üçün şərh şablonu FƏRQLİDİR: "fallback" yazılmır, **niyə Root parametri olmadığı** yazılır.
 
@@ -575,6 +578,7 @@ kilidi lazım olsa, o, OS səviyyəsindədir (Windows Assigned Access / Shell La
 | Ehtiyat nüsxə (həqiqi) | `Infrastructure/Backup/` — `TenantBackupService` (ixrac → şifrəli `.kbak` → oxuyub yoxlama → qeyd), `BackupSchedulerWorker` (gecə, qovluğa çıxışı olan ilk kompüter), `TenantTablePlan` (şirkət süzgəci), miqrasiya `026-backup-settings.sql` |
 | KPI xalları + hədiyyələr | Domen `Core/Domain/Rewards/`, `Core/Domain/SalesPoints/MonthlySalesPoints.cs`; use-case `RewardCatalogUseCase`, `RewardRedemptionUseCase`, `MonthlySalesPointsUseCase`; baza `SupabaseRewardRepositories.cs`, `SupabaseMonthlySalesPointsSource.cs`; ekranlar `UI/Views/Rewards/` (`reward-catalog`, `reward-requests`, `sales-points-monthly`) + satıcının «Hədiyyələr» bölməsi xal kartında; miqrasiya `027-kpi-rewards.sql` |
 | Söhbət düyməsi (sağ-aşağı) | `UI/Views/Support/ChatLauncherView.xaml` + `ChatLauncherViewModel` — texniki dəstək + filiallar arası; menyu bölməsi YOXDUR, `branch-chat` marşrutu yalnız «Tam ekranda aç»-dandır |
+| Ehtiyat nüsxənin Drive-a ikinci nüsxəsi | `Infrastructure/Backup/BackupDriveCopyService.cs` (+ `BackupDriveCopyStore`, `BackupDriveClientFactory`), domen `Core/Domain/Backup/BackupDriveCopy.cs`, resumable `Storage/DriveApiClient.UploadFileResumableAsync`, miqrasiya `028-backup-drive-copy.sql`; spec `docs/superpowers/specs/2026-10-03-backup-drive-copy-design.md` |
 
 ### Mühit dəyişənləri
 
@@ -717,7 +721,12 @@ Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
     `initdb -A trust` (scratchpad) + `pg_ctl … -o "-p 5499 -c listen_addresses=localhost" start`
     (`postgres.exe` admin hüquqlu shell-də başlamır; `pg_ctl` məhdud token yaradır), sınaqdan sonra
     `pg_ctl stop` + qovluğu sil. Sınanmayan: «Bu bazaya keç» (bu kompüterin config-ini dəyişir).
-    **Qalan:** Drive-a ikinci nüsxə.
+    **Drive-a ikinci nüsxə — YAZILIB (2026-10-03):** «Ehtiyat Nüsxə» ekranında «Google Drive-a da yüklə»
+    açarı; şirkətin qoşulu Drive-ına `Ehtiyat nüsxələr` qovluğuna, 2 MiB hissələrlə + MD5 yoxlaması;
+    lokal ilə eyni saxlama (əvvəl Drive faylı silinir); Drive-da 26 saat təzə nüsxə yoxdursa gündə bir
+    bildiriş. «Gözləyir» hesablanır (açar ∧ `created_at ≥ drive_copy_since` ∧ `drive_file_id IS NULL`) —
+    mövcud backup SQL-i dəyişmədi, `028`-siz lokal nüsxə işləyir. **OPERATOR İŞİ: `028`.**
+    **Real Drive-a yükləmə sahib tərəfindən yoxlanmalıdır** (açar → «İndi Nüsxə Yarat» → Drive-da fayl).
 11. **Baza/bulud keçidi yarımçıqdır** — `NpgsqlDatabaseMigrator.CopyAsync` `NotSupportedException`
     atır (məlumat köçürmə boru xətti yoxdur). Keçid açıq xəta ilə dayanır, sükutla «uğurlu» olmur.
 12. ~~**Operator işi — üç miqrasiya**~~ — **TƏTBİQ OLUNUB 2026-09-28** (sahibin razılığı ilə,
