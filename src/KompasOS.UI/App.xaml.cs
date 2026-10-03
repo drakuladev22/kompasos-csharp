@@ -1020,13 +1020,35 @@ public partial class App : Application
                 // İndi TenantBackupService həqiqi şifrəli fayl yazır, yoxlayır və sonra qeyd edir;
                 // eyni nüsxə hər iki port (əməliyyat + quraşdırma) və gecə işçisi üçündür.
                 services.AddSingleton<KompasOS.Core.Interfaces.IBackupCatalog, KompasOS.Infrastructure.Database.SupabaseBackupCatalog>();
-                // Açıq fabrik: sirr açarı nüsxəyə düşsün deyə SecretCipher ötürülür (2026-09-28).
+                // Drive-a ikinci nüsxə (2026-10-03) — anbar, klient fabriki, xidmət. Asılılıqlar
+                // (`IDriveConnectionRepository`, `IDriveOAuthClientProvider`) `AddDriveIntegration`-dadır.
+                services.AddSingleton<KompasOS.Infrastructure.Backup.IBackupDriveCopyStore>(sp =>
+                    new KompasOS.Infrastructure.Backup.BackupDriveCopyStore(
+                        sp.GetRequiredService<IConfigManager>(),
+                        sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KompasOS.Infrastructure.Backup.BackupDriveCopyStore>>()));
+                services.AddSingleton<KompasOS.Infrastructure.Backup.IBackupDriveClientFactory>(sp =>
+                    new KompasOS.Infrastructure.Backup.BackupDriveClientFactory(
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IDriveConnectionRepository>(),
+                        sp.GetRequiredService<KompasOS.Core.Interfaces.IDriveOAuthClientProvider>(),
+                        sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
+                        sp.GetService<KompasOS.Core.Domain.Policies.ISystemLimits>()));
+                services.AddSingleton(sp => new KompasOS.Infrastructure.Backup.BackupDriveCopyService(
+                    sp.GetRequiredService<KompasOS.Infrastructure.Backup.IBackupDriveCopyStore>(),
+                    sp.GetRequiredService<KompasOS.Infrastructure.Backup.IBackupDriveClientFactory>(),
+                    sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
+                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KompasOS.Infrastructure.Backup.BackupDriveCopyService>>()));
+                services.AddSingleton<KompasOS.Core.Interfaces.IBackupDriveCopy>(
+                    sp => sp.GetRequiredService<KompasOS.Infrastructure.Backup.BackupDriveCopyService>());
+
+                // Açıq fabrik: sirr açarı nüsxəyə düşsün deyə SecretCipher ötürülür (2026-09-28);
+                // Drive təmizləyicisi saxlamada Drive faylını ƏVVƏL silir (2026-10-03).
                 services.AddSingleton(sp => new KompasOS.Infrastructure.Backup.TenantBackupService(
                     sp.GetRequiredService<IConfigManager>(),
                     sp.GetRequiredService<KompasOS.Core.UseCases.IServerClock>(),
                     sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KompasOS.Infrastructure.Backup.TenantBackupService>>(),
                     sp.GetService<KompasOS.Core.Domain.Policies.ISystemLimits>(),
-                    sp.GetRequiredService<KompasOS.Infrastructure.Security.SecretCipher>()));
+                    sp.GetRequiredService<KompasOS.Infrastructure.Security.SecretCipher>(),
+                    sp.GetRequiredService<KompasOS.Infrastructure.Backup.BackupDriveCopyService>()));
                 services.AddSingleton<KompasOS.Core.Interfaces.IBackupOperations>(
                     sp => sp.GetRequiredService<KompasOS.Infrastructure.Backup.TenantBackupService>());
                 services.AddSingleton<KompasOS.Core.Interfaces.IBackupSetup>(

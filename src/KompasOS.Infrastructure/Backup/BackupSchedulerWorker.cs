@@ -59,6 +59,8 @@ public sealed class BackupSchedulerWorker : BackgroundService
     private readonly IServerClock _clock;
     private readonly ILogger<BackupSchedulerWorker> _log;
     private readonly ISystemLimits? _limits;
+    /// <summary>Drive-a ikinci nüsxə turu — opsional (Drive-sız quraşdırma).</summary>
+    private readonly IBackupDriveCopy? _driveCopy;
 
     public BackupSchedulerWorker(
         TenantBackupService backups,
@@ -66,7 +68,8 @@ public sealed class BackupSchedulerWorker : BackgroundService
         IConfigManager config,
         IServerClock clock,
         ILogger<BackupSchedulerWorker> log,
-        ISystemLimits? limits = null)
+        ISystemLimits? limits = null,
+        IBackupDriveCopy? driveCopy = null)
     {
         _backups = backups ?? throw new ArgumentNullException(nameof(backups));
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
@@ -74,6 +77,7 @@ public sealed class BackupSchedulerWorker : BackgroundService
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _limits = limits;
+        _driveCopy = driveCopy;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -86,7 +90,12 @@ public sealed class BackupSchedulerWorker : BackgroundService
             try
             {
                 foreach (var tenantId in await LoadTenantsAsync(stoppingToken).ConfigureAwait(false))
-                    await RunTenantAsync(TenantScope.Create(tenantId), stoppingToken).ConfigureAwait(false);
+                {
+                    var scope = TenantScope.Create(tenantId);
+                    await RunTenantAsync(scope, stoppingToken).ConfigureAwait(false);
+                    // Yeni nüsxə olmasa da: uğursuz yükləmə növbəti turda belə təkrarlanır.
+                    await CopyToDriveAsync(scope, stoppingToken).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -156,6 +165,40 @@ public sealed class BackupSchedulerWorker : BackgroundService
                 "Ehtiyat nüsxə alınmadı",
                 $"Səbəb: {ex.Message} Son uğurlu nüsxə: {Describe(settings.LastSuccessAt)}. «Ehtiyat Nüsxə» bölməsinə baxın.",
                 IsCritical: true), dayStart, ct).ConfigureAwait(false);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Drive-a ikinci nüsxə turu + «Drive-da təzə nüsxə yoxdur» bildirişi (gündə bir dəfə).
+    /// İstisna atmır — Drive xətası gecə işçisinin digər şirkətlərini dayandırmamalıdır.
+    /// </summary>
+    public async Task<BackupDriveTourResult?> CopyToDriveAsync(TenantScope scope, CancellationToken ct)
+    {
+        if (_driveCopy is null) return null;
+        try
+        {
+            var result = await _driveCopy.UploadPendingAsync(scope, ct).ConfigureAwait(false);
+            if (result.Overdue is { } overdue)
+            {
+                var (now, _) = await _clock.NowAsync(ct).ConfigureAwait(false);
+                var offset = TimeZoneInfo.Local.GetUtcOffset(now);
+                var dayStart = new DateTimeOffset(now.ToOffset(offset).Date, offset);
+                await NotifyAsync(scope, new NotificationContent(CategoryBackup,
+                    "Ehtiyat nüsxə Drive-a yüklənmir",
+                    $"Drive-da təzə nüsxə yoxdur — {Describe(overdue.OldestPendingCreatedAt)} nüsxəsindən bəri yükləmə alınmır. " +
+                    $"Səbəb: {overdue.LastError ?? "naməlum"}. «Ehtiyat Nüsxə» bölməsinə baxın.",
+                    IsCritical: true), dayStart, ct).ConfigureAwait(false);
+            }
+            return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "BACKUP_DRIVE_TOUR_FAILED tenant={Tenant}", scope.TenantId);
             return null;
         }
     }

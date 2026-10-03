@@ -90,16 +90,24 @@ public sealed class TenantBackupService : TenantScopedRepositoryBase, IBackupOpe
     private readonly ISystemLimits? _limits;
     private readonly Security.SecretCipher? _cipher;
 
+    /// <summary>
+    /// Saxlamada nüsxənin Drive faylını ƏVVƏL silmək üçün. <c>null</c> — Drive-sız quraşdırma
+    /// (və testlər): saxlama əvvəlki kimi işləyir.
+    /// </summary>
+    private readonly IBackupDriveCopyCleaner? _driveCleaner;
+
     /// <param name="cipher">Sirr açarı nüsxəyə yazılsın deyə. <c>null</c> = açarsız nüsxə (köhnə davranış).</param>
+    /// <param name="driveCleaner">Bax <see cref="_driveCleaner"/>.</param>
     public TenantBackupService(
         IConfigManager config, IServerClock clock, ILogger<TenantBackupService> log, ISystemLimits? limits = null,
-        Security.SecretCipher? cipher = null)
+        Security.SecretCipher? cipher = null, IBackupDriveCopyCleaner? driveCleaner = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _limits = limits;
         _cipher = cipher;
+        _driveCleaner = driveCleaner;
     }
 
     // ═══════════════════════════ quraşdırma ═══════════════════════════
@@ -670,7 +678,14 @@ public sealed class TenantBackupService : TenantScopedRepositoryBase, IBackupOpe
             }
 
             var expired = BackupSchedule.SelectExpired(records, DateOnly.FromDateTime(now.UtcDateTime), retention, minimum);
-            foreach (var record in expired)
+            var deletable = _driveCleaner is null
+                ? expired
+                : await ReleaseDriveCopiesAsync(expired, r => _driveCleaner.TryDeleteCopyAsync(tenantScope, r.Id, ct)).ConfigureAwait(false);
+            if (deletable.Count < expired.Count)
+                _log.LogWarning("BACKUP_PRUNE_DEFERRED tenant={Tenant} deferred={Count} — Drive nüsxəsi silinmədi, növbəti turda.",
+                    tenantScope.TenantId, expired.Count - deletable.Count);
+
+            foreach (var record in deletable)
             {
                 if (!IsNeverWritten(record) && record.StorageRef.EndsWith(FileExtension, StringComparison.OrdinalIgnoreCase))
                     TryDelete(record.StorageRef);
@@ -680,13 +695,26 @@ public sealed class TenantBackupService : TenantScopedRepositoryBase, IBackupOpe
                 del.Parameters.Add("@t", NpgsqlDbType.Uuid).Value = tenantScope.TenantId;
                 await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
-            if (expired.Count > 0)
-                _log.LogInformation("BACKUP_PRUNED tenant={Tenant} removed={Count}", tenantScope.TenantId, expired.Count);
+            if (deletable.Count > 0)
+                _log.LogInformation("BACKUP_PRUNED tenant={Tenant} removed={Count}", tenantScope.TenantId, deletable.Count);
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "BACKUP_PRUNE_FAILED tenant={Tenant}", tenantScope.TenantId);
         }
+    }
+
+    /// <summary>
+    /// Drive faylı silinə bilməyən (müvəqqəti xəta) nüsxələr bu turda SAXLANILIR. Lokal fayl və sətir
+    /// əvvəl silinsəydi, Drive-dakı faylın kimliyi itərdi və o, kvotada əbədi «yetim» qalardı.
+    /// </summary>
+    internal static async Task<IReadOnlyList<BackupRecord>> ReleaseDriveCopiesAsync(
+        IReadOnlyList<BackupRecord> expired, Func<BackupRecord, Task<bool>> release)
+    {
+        var deletable = new List<BackupRecord>(expired.Count);
+        foreach (var record in expired)
+            if (await release(record).ConfigureAwait(false)) deletable.Add(record);
+        return deletable;
     }
 
     // ═══════════════════════════ köməkçilər ═══════════════════════════
