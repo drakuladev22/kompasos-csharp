@@ -709,9 +709,15 @@ Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
     əvəzi) → sequence-lər → hədəfin audit jurnalına `backup.restored` → commit. Parol/PIN pepper-i
     artıq nüsxənin içində (`secrets.json`, şifrəli); «Bu bazaya keç» onu config-ə yazır
     (`OnboardingRequest.RestoredPepper`). 2026-09-28-dən əvvəlki nüsxələrdə pepper YOXDUR — bərpa
-    bunu qeyd kimi deyir. **Canlı bərpa hələ aparılmayıb** (lokal Postgres var: 18 → 5432, 17 → 5433,
-    lakin `postgres` parolu tələb olunur); vahid testləri var (`TenantRestorePlanTests`, fayl/pepper,
-    UI panel). **Qalan:** canlı bərpa sınağı və Drive-a ikinci nüsxə.
+    bunu qeyd kimi deyir. **Canlı bərpa APARILIB (2026-10-03):** QA nüsxəsi (28.09 06:19) paketdəki 1.1.0
+    ilə təmiz Postgres 17-yə — 105 cədvəl, 2398 sətir, ~4 s, `NƏTİCƏ: OK`; müstəqil yoxlama: 1 şirkət,
+    276 xarici açarın heç birində yetim sətir yox, `backup.restored` audit sətri var. Supabase-ə xas
+    genişlənmə (`pg_cron`, `pgsodium`) TƏLƏB OLUNMUR. **Necə sınanır:** bu maşının 5432/5433
+    instansiyalarının `postgres` parolu məlum deyil — parolsuz yol atılacaq klasterdir:
+    `initdb -A trust` (scratchpad) + `pg_ctl … -o "-p 5499 -c listen_addresses=localhost" start`
+    (`postgres.exe` admin hüquqlu shell-də başlamır; `pg_ctl` məhdud token yaradır), sınaqdan sonra
+    `pg_ctl stop` + qovluğu sil. Sınanmayan: «Bu bazaya keç» (bu kompüterin config-ini dəyişir).
+    **Qalan:** Drive-a ikinci nüsxə.
 11. **Baza/bulud keçidi yarımçıqdır** — `NpgsqlDatabaseMigrator.CopyAsync` `NotSupportedException`
     atır (məlumat köçürmə boru xətti yoxdur). Keçid açıq xəta ilə dayanır, sükutla «uğurlu» olmur.
 12. ~~**Operator işi — üç miqrasiya**~~ — **TƏTBİQ OLUNUB 2026-09-28** (sahibin razılığı ilə,
