@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~70s, hazırda **4352 test yaşıl, 0 skip**
-(2172 Core + 1262 Infrastructure + 918 UI; 2026-10-03, Drive ikinci nüsxədən sonra).
+Ölçüldü: build ~14s (təmiz), test ~70s, hazırda **4359 test yaşıl, 0 skip**
+(2174 Core + 1265 Infrastructure + 920 UI; 2026-10-03, canlı QA düzəlişlərindən sonra).
 
 **Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
 bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
@@ -752,3 +752,14 @@ Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
     dərəcə sətri baza sxemindən köhnə defoltla (100) qala bilər — 027 onun üzərinə YAZMIR, Root panelində
     «Satış xalları & Hədiyyə» bölməsindən dəyişdirilir. SQL canlı bazada yoxlanıb
     (`LiveKpiRewardsSqlSmokeTests`, `KOMPASOS_LIVE_SMOKE=1`: oxu təsadüfi şirkətlə, DML yalnız `Prepare`).
+15. **Canlı QA 2026-10-03 — tapılıb-düzəldilənlər** (iş günü ssenarisi 362 addım / 0 tapıntı, nüsxə
+    ssenarisi 17/17, Root çəkilişi 72 ekran / 0 ölü düymə — tapıntılar ssenarinin ÖZÜNDƏ yox, jurnalda idi):
+    - Avtomatik yeniləmə versiyanı Infrastructure assembly-sindən oxuyurdu, o isə 1.0.0.0 qalmışdı → versiya
+      `Directory.Build.props`-a köçdü (TƏK mənbə; qapı `ProductVersionIsUniformTests`).
+    - `FACE_ENROLLMENT_OVERDUE` `exception_sources`-da yox idi → real şirkətdə hər gecə `23503`, menecer
+      xəbərdarlıq görmürdü. **OPERATOR İŞİ: `029-exception-source-face-enrollment.sql`** (qapı
+      `ExceptionSourcesAreSeededTests` — yeni qayda kodu kataloqsuz ola bilməz).
+    - Root paneli ~130 parametri ardıcıl ayrı sorğu ilə oxuyurdu (~20 s) → `IRootControlService.GetManyAsync`.
+    - «POS hədləri» hər işçi üçün icazə+hədd sorğusu edirdi (+ hər işçi üçün `denied` auditi) →
+      `PosThresholdUseCase.GetThresholdsAsync`. **Naxış:** ekranın yükləmə dövrəsində `await` = N gediş-gəliş;
+      pooler Sinqapurdadır, hər biri 100–250 ms.
