@@ -119,13 +119,39 @@ public class MenuRouteParityTests
         Assert.Contains(shell.NavItems, i => i.Route == "admin");
     });
 
+    /// <summary>
+    /// Çox-filiallı müqayisə filiala bağlı rola NƏ menyuda, NƏ marşrutda açılmır (canlı QA, 2026-10-04).
+    /// Use-case onu yalnız bütün filialları görən aktora verir (<c>RequireAllStores</c>); menyu və
+    /// marşrut isə yalnız flag-ə baxırdı — mağaza meneceri «Müqayisə»ni açıb «texniki xəta» alırdı.
+    /// </summary>
+    [Theory]
+    [InlineData(SystemRole.StoreManager)]
+    [InlineData(SystemRole.CameraOperator)]
+    [InlineData(SystemRole.Seller)]
+    public void A_store_bound_role_never_sees_the_multi_store_benchmark(SystemRole role) => Sta.Run(() =>
+    {
+        var (shell, nav, actor) = Build();
+        Authenticate(actor, role);
+        // Flag-i açıq veririk ki, qapını yalnız filial əhatəsi bağlasın.
+        actor.SetOverrides(new HashSet<Permission> { Permission.CanViewEmployeeReports }, new HashSet<Permission>());
+
+        Assert.DoesNotContain(shell.NavItems, i => i.Route == "benchmark");
+        nav.NavigateTo("benchmark");
+        Assert.NotEqual("benchmark", nav.CurrentRoute);
+    });
+
     // ------- helpers -------
 
+    /// <summary>
+    /// Rol REAL girişdəki filial əhatəsi ilə autentifikasiya olunur (<see cref="StoreScope.ForRole"/>).
+    /// Əvvəl hər rol AllStores alırdı və test filiala bağlı rolun görə bilmədiyi ekranları tuta bilmirdi.
+    /// </summary>
     private static void Authenticate(CurrentActorContext actor, SystemRole role)
     {
 #pragma warning disable CS0618 // test scope-u
         var tenant = TenantScope.ForTests(Guid.NewGuid());
-        actor.SetAuthenticatedActor(Guid.NewGuid(), role, tenant, StoreScope.AllStores(tenant));
+        var stores = StoreScope.ForRole(tenant, role, Guid.NewGuid(), assignedStoreIds: null)!;
+        actor.SetAuthenticatedActor(Guid.NewGuid(), role, tenant, stores);
 #pragma warning restore CS0618
     }
 

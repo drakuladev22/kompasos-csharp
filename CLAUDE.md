@@ -123,8 +123,8 @@ dotnet test  KompasOS.sln --no-build -c Release --logger "console;verbosity=mini
 Sadəcə `dotnet build` lokalda yaşıl olub CI-də sınırdı — bir dəfə 124 xəbərdarlıq xətaya
 çevrilmişdi və CI aylarla test addımına ÇATMAMIŞDI.
 
-Ölçüldü: build ~14s (təmiz), test ~70s, hazırda **4359 test yaşıl, 0 skip**
-(2174 Core + 1265 Infrastructure + 920 UI; 2026-10-03, canlı QA düzəlişlərindən sonra).
+Ölçüldü: build ~14s (təmiz), test ~70s, hazırda **4378 test, 0 skip**
+(2185 Core + 1265 Infrastructure + 928 UI; 2026-10-04, rol gəzintisinin filial düzəlişlərindən sonra).
 
 **Canlı baza duman testi:** `LiveBranchChatSmokeTests` produksiya repozitoriyasını REAL
 bazaya buraxır (metadata oxumur — icra edir). Adi qaçışda erkən `return` edir; işə salmaq
@@ -763,3 +763,13 @@ Detallar `docs/DELIVERY_REPORT.md`-də. Xülasə:
     - «POS hədləri» hər işçi üçün icazə+hədd sorğusu edirdi (+ hər işçi üçün `denied` auditi) →
       `PosThresholdUseCase.GetThresholdsAsync`. **Naxış:** ekranın yükləmə dövrəsində `await` = N gediş-gəliş;
       pooler Sinqapurdadır, hər biri 100–250 ms.
+16. **Rol gəzintisi 2026-10-04 — FİLİAL ƏHATƏSİ** (7 rolun hamısı real QA hesabı ilə; 0 ERR, 0 ölü düymə).
+    Əsas dərs: çəkiliş aləti VƏ menyu-marşrut testləri hər rola `AllStores` verirdi, yəni filial sızması
+    struktur olaraq görünməz idi. İndi qayda TƏKDİR — `StoreScope.ForRole` (login, `--capture-*` və
+    `MenuRouteParityTests` onu çağırır). Real əhatə ilə tapılanlar (menecer, öz filialında 10 işçi):
+    - «İdarəetmə Paneli» kartı və «Analitika» şirkətin 36 işçisini sayırdı → `Services/VisibleEmployees`
+      (siyahı ilə eyni mənbə).
+    - «Müqayisə» menecerin menyusunda idi, use-case isə yalnız `AllStores` aktora işləyir → «texniki xəta».
+      İndi `RouteAccessPolicy.RequiresAllStores` + menyu şərti.
+    - Növbə matrisində filialsız CEO/Root sətirləri → yalnız şəbəkə əhatəli aktora (sahibin 22.09 qərarı qalır).
+    - Çəkilişin «ikinci keçidi» (sintetik kamera rolu) indi yalnız Root gəzintisindədir.

@@ -226,8 +226,19 @@ public partial class ShiftMatrixViewModel : ObservableObject
         var people = await _employees.ListActiveAsync(scope).ConfigureAwait(true);
         if (generation != _loadGeneration) return;
 
+        // Filialsız hesab (CEO/HR) YALNIZ şəbəkə əhatəli aktorun matrisində sətirdir — sahibin
+        // 2026-09-22 qərarı, CEO-nun öz planı olur. Filiala bağlı aktora use-case onun planını
+        // qəsdən QAYTARMIR (mağaza süzgəci orada təhlükəsizlik əhatəsidir); sətir göstərsəydik
+        // «sətir var, plan yoxdur» olardı və menecer «İşçilər»də görmədiyi adları görərdi
+        // (canlı QA, 2026-10-04: CEO və Root menecerin filial matrisində idi).
+        // Filial seçilməyibsə də sətir aktorun ƏHATƏSİNDƏ qalır — əks halda seçim boş qalanda
+        // (məs. menecerin filialı aktiv siyahıda deyil) filtr bütün şirkəti buraxardı.
+        var storeScope = _actor.CurrentStoreScope;
+        var showStoreless = storeScope.Category == StoreScopeCategory.AllStores;
         var visible = people
-            .Where(e => SelectedStore is null || e.StoreId is null || e.StoreId == SelectedStore.Id)
+            .Where(e => e.StoreId is Guid sid
+                ? (SelectedStore is null ? storeScope.CoversStore(sid) : sid == SelectedStore.Id)
+                : showStoreless)
             .OrderBy(e => e.FullName, StringComparer.CurrentCulture)
             .ToList();
 

@@ -117,6 +117,29 @@ public class AdminDashboardLoadTests
         Assert.NotEqual("Online", f.ViewModel.DbHealthLabel);
     }
 
+    /// <summary>
+    /// «Aktiv işçilər» kartı aktorun filial əhatəsini saymalıdır (canlı QA, 2026-10-04).
+    /// Mağaza meneceri «İşçilər» siyahısında öz filialının 10 nəfərini görürdü, panelin kartı
+    /// isə şirkətin 36 nəfərini sayırdı — kart əhatəni ümumiyyətlə oxumurdu.
+    /// </summary>
+    [Fact]
+    public async Task A_store_manager_counts_only_the_employees_of_the_own_store()
+    {
+        var own = Guid.Parse("aaaaaaaa-0000-0000-0000-00000000000a");
+        var other = Guid.Parse("bbbbbbbb-0000-0000-0000-00000000000b");
+        var f = new Fixture(actor => StoreScope.ForStores(actor, new[] { own }));
+        f.Directory.Rows = new[]
+        {
+            new EmployeeSummary(Guid.NewGuid(), "Öz 1", SystemRole.Seller, "Satıcı", own),
+            new EmployeeSummary(Guid.NewGuid(), "Öz 2", SystemRole.StoreManager, "Menecer", own),
+            new EmployeeSummary(Guid.NewGuid(), "Başqa", SystemRole.Seller, "Satıcı", other),
+        };
+
+        await f.ViewModel.LoadAsync();
+
+        Assert.Equal("2", f.ViewModel.Stats.Single(s => s.TitleAz == "Aktiv işçilər").Value);
+    }
+
     // ═══════════════════════════ qoşqu ═══════════════════════════
 
     private sealed class Fixture
@@ -125,10 +148,10 @@ public class AdminDashboardLoadTests
         public FakeDirectory Directory { get; } = new();
         public AdminDashboardViewModel ViewModel { get; }
 
-        public Fixture()
+        public Fixture(Func<TenantScope, StoreScope>? storeScope = null)
         {
             ViewModel = new AdminDashboardViewModel(
-                Db, Directory, new FakeActor(),
+                Db, Directory, new FakeActor(storeScope),
                 NullLogger<AdminDashboardViewModel>.Instance);
         }
     }
@@ -149,25 +172,39 @@ public class AdminDashboardLoadTests
     {
         public Exception? Failure { get; set; }
 
+        public IReadOnlyList<EmployeeSummary> Rows { get; set; } = new[]
+        {
+            new EmployeeSummary(Guid.NewGuid(), "Test İşçi", SystemRole.Seller, "Satıcı", null),
+        };
+
         public Task<IReadOnlyList<EmployeeSummary>> ListActiveAsync(CancellationToken cancellationToken = default)
         {
             if (Failure is not null) return Task.FromException<IReadOnlyList<EmployeeSummary>>(Failure);
-            return Task.FromResult<IReadOnlyList<EmployeeSummary>>(new[]
-            {
-                new EmployeeSummary(Guid.NewGuid(), "Test İşçi", SystemRole.Seller, "Satıcı", null),
-            });
+            return Task.FromResult(Rows);
+        }
+
+        public Task<IReadOnlyList<EmployeeSummary>> ListActiveByStoreAsync(
+            TenantScope tenantScope, Guid storeId, CancellationToken cancellationToken = default)
+        {
+            if (Failure is not null) return Task.FromException<IReadOnlyList<EmployeeSummary>>(Failure);
+            return Task.FromResult<IReadOnlyList<EmployeeSummary>>(Rows.Where(r => r.StoreId == storeId).ToList());
         }
     }
 
     private sealed class FakeActor : ICurrentActorContext
     {
+        private readonly Func<TenantScope, StoreScope>? _storeScope;
+
+        public FakeActor(Func<TenantScope, StoreScope>? storeScope = null) => _storeScope = storeScope;
+
         public Guid ActorId { get; set; } = Guid.Parse("44444444-4444-4444-4444-444444444444");
         public SystemRole ActorRole { get; set; } = SystemRole.Admin;
 #pragma warning disable CS0618 // test scope-u
         public TenantScope CurrentScope { get; } = TenantScope.ForTests(
             Guid.Parse("11111111-1111-1111-1111-111111111111"));
 #pragma warning restore CS0618
-        public StoreScope CurrentStoreScope => StoreScope.AllStores(CurrentScope);
+        public StoreScope CurrentStoreScope =>
+            _storeScope?.Invoke(CurrentScope) ?? StoreScope.AllStores(CurrentScope);
         public bool IsAuthenticated => true;
 
         public event EventHandler? AuthChanged { add { } remove { } }

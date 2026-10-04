@@ -110,6 +110,47 @@ public sealed class StoreScope
         return new StoreScope(tenant, new HashSet<Guid> { storeId }, StoreScopeCategory.SingleStore);
     }
 
+    /// <summary>Filiala bağlı rollar — onların əhatəsi işçinin öz filialından qurulur.</summary>
+    public static bool IsStoreBound(SystemRole role) =>
+        role is SystemRole.Seller or SystemRole.CameraOperator or SystemRole.StoreManager;
+
+    /// <summary>
+    /// Rolun filial əhatəsi — login VƏ rol üzrə ekran çəkilişi eyni qaydanı işlədir.
+    ///
+    /// <para>
+    /// <b>Niyə burada, login ekranında deyil:</b> qayda əvvəl yalnız <c>LoginViewModel</c>-də idi,
+    /// diaqnostika aləti isə hər rola <see cref="AllStores"/> verirdi. İki yer ayrı yazılanda
+    /// biri gec-tez geri qalır; burada isə hər ikisi bu metodu çağırır.
+    /// </para>
+    /// <para>
+    /// <b><c>null</c> = əhatə YOXDUR (fail-closed):</b> filiala bağlı rolun öz filialı yoxdursa
+    /// çağıran girişi rədd etməlidir. <see cref="AllStores"/>-a düşsəydi, <c>store_id</c>-si NULL
+    /// qalmış satıcı bütün şəbəkəni görərdi.
+    /// </para>
+    /// <para>
+    /// Kamera nəzarətçisinin təyinatı boşdursa öz filialına düşür — təyinat ekranı hələ
+    /// doldurulmayıbsa da operator heç olmasa öz filialını təsdiqləyə bilməlidir.
+    /// </para>
+    /// </summary>
+    public static StoreScope? ForRole(
+        TenantScope tenant, SystemRole role, Guid? homeStoreId, IReadOnlyCollection<Guid>? assignedStoreIds)
+    {
+        if (tenant is null)
+            throw new ArgumentNullException(nameof(tenant));
+        if (!IsStoreBound(role))
+            return AllStores(tenant);
+        if (homeStoreId is not Guid home || home == Guid.Empty)
+            return null;
+
+        return role switch
+        {
+            SystemRole.CameraOperator when assignedStoreIds is { Count: > 0 } =>
+                ForStores(tenant, assignedStoreIds),
+            SystemRole.StoreManager => ForStores(tenant, new[] { home }),
+            _ => SingleStore(tenant, home),
+        };
+    }
+
     /// <summary>
     /// Scope-un verilmiş <paramref name="storeId"/>-ni əhatə etdiyini yumşaq yoxlayır (throw etmir).
     /// UI filter naxışları üçün (məs. "bu tab-ı gizlət") — assertion yerinə istifadə OLUNMUR:

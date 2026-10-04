@@ -4124,11 +4124,45 @@ public partial class App : Application
             _captureTenantId?.ToString() ?? "-",
             _captureActorId?.ToString() ?? "sintetik");
         var captureActorId = _captureActorId ?? Guid.NewGuid();
+
+        // ─── FİLİAL ƏHATƏSİ — REAL LOGIN-LƏ EYNİ QAYDA ─────────────────────────
+        //
+        // Əvvəl hər rola AllStores verilirdi: mağaza meneceri çəkilişdə şirkətin bütün
+        // işçilərini görürdü, real girişdə isə yalnız öz filialını görür (canlı QA, 2026-10-04).
+        // Yəni «hər rol nə görür» gəzintisi filial sızması xətalarını tuta BİLMİRDİ. İndi real
+        // işçi veriləndə əhatə onun bazadakı filialından `StoreScope.ForRole` ilə qurulur —
+        // login də məhz onu çağırır. Sintetik aktorun filialı yoxdur, ona görə AllStores qalır.
+        var captureStores = KompasOS.Core.Domain.Auth.StoreScope.AllStores(tenantScope);
+        if (_captureActorId is Guid scopedActor && !tenantScope.IsRoot
+            && KompasOS.Core.Domain.Auth.StoreScope.IsStoreBound(_captureRole))
+        {
+            var employees = _host?.Services.GetService<KompasOS.Core.Interfaces.IEmployeeRepository>();
+            var row = employees is null
+                ? null
+                : await employees.GetByIdAsync(tenantScope.TenantId, scopedActor).ConfigureAwait(true);
+            var resolved = KompasOS.Core.Domain.Auth.StoreScope.ForRole(
+                tenantScope, _captureRole, row?.StoreId, row?.AssignedStoreIds);
+            if (resolved is null)
+            {
+                // Real giriş belə hesabı RƏDD edir — daha geniş əhatə ilə çəkmək yanlış şəkil olardı.
+                _logger?.LogError(
+                    "CAPTURE_STORE_SCOPE_MISSING actor={Actor} role={Role} — işçi tapılmadı və ya filialı yoxdur; "
+                    + "real giriş də rədd olunardı, gəzinti dayandırılır.",
+                    scopedActor, _captureRole);
+                await main.Dispatcher.InvokeAsync(() => Shutdown(3));
+                return;
+            }
+            captureStores = resolved;
+        }
+        _logger?.LogInformation(
+            "CAPTURE_STORE_SCOPE {Category} stores={Stores}",
+            captureStores.Category, captureStores.StoreIds.Count);
+
         actor.SetAuthenticatedActor(
             captureActorId,
             _captureRole,
             tenantScope,
-            KompasOS.Core.Domain.Auth.StoreScope.AllStores(tenantScope));
+            captureStores);
 
         // ─── EFFEKTİV İCAZƏLƏR BAZADAN ──────────────────────────────────────
         //
@@ -4200,8 +4234,14 @@ public partial class App : Application
         // başlığı və menyusu. Onun pre-auth fazasında açılmaması REAL səbəbdəndir (boş
         // kirayəçidə ekran ilk quraşdırma sihirbazına yönləndirir) və elə o səbəb jurnalda
         // qalmalıdır — yanlış şəkil yox.
+        //
+        // YALNIZ ROOT GƏZİNTİSİNDƏ. Başqa rolun gəzintisinin sualı «BU ROL nə görür»dür; ikinci
+        // keçid həmin rolun açılmayan ekranlarını sintetik kamera rolu ilə çəkib qovluğa qoyurdu
+        // (canlı QA, 2026-10-04: menecerin qovluğunda «Müqayisə» şəkli vardı, halbuki menecerə
+        // o ekran açılmır). Rədd edilən marşrutlar o halda olduğu kimi CAPTURE_SKIPPED qalır.
         var preAuthSet = new HashSet<string>(preAuthRoutes, StringComparer.Ordinal);
-        if (skipped.Any(r => !preAuthSet.Contains(r)))
+        if (_captureRole == KompasOS.Core.Domain.Auth.SystemRole.Root
+            && skipped.Any(r => !preAuthSet.Contains(r)))
         {
             var retry = skipped.Where(r => !preAuthSet.Contains(r)).ToArray();
             skipped.RemoveAll(r => !preAuthSet.Contains(r));

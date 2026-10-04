@@ -749,9 +749,12 @@ public partial class ShellViewModel : ObservableObject
             reports.Add(new NavItem("dashboard-builder", "Panel Qurucusu", "ViewGridPlus"));
         if (Has(Permission.CanConfigureExecutiveDigest))
             reports.Add(new NavItem("digest-config", "İcra Xülasəsi", "EmailMultipleOutline"));
-        // #60 — marşrut `AnyOf(CanViewEmployeeReports, CanExportReports)` qəbul edir;
-        // menyu yalnız ikincisini tanıyırdı və Mağaza Meneceri ekranı görmürdü.
-        if (Has(Permission.CanExportReports) || Has(Permission.CanViewEmployeeReports))
+        // #60 — marşrut `AnyOf(CanViewEmployeeReports, CanExportReports)` qəbul edir.
+        // Müqayisə ÇOX-FİLİALLIDIR: use-case yalnız bütün filialları görən aktora işləyir,
+        // marşrut da bunu tələb edir (`RequiresAllStores`). #60 menecerə menyunu açmışdı —
+        // o, ekranı açıb «texniki xəta» alırdı (canlı QA, 2026-10-04).
+        if ((Has(Permission.CanExportReports) || Has(Permission.CanViewEmployeeReports))
+            && _actor.CurrentStoreScope.Category == StoreScopeCategory.AllStores)
             reports.Add(new NavItem("benchmark", "Müqayisə", "ChartLineVariant"));
 
         // Y-53: «Analitika» da şərtsiz əlavə olunurdu.

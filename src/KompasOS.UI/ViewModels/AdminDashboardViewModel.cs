@@ -144,7 +144,9 @@ public partial class AdminDashboardViewModel : ObservableObject
     {
         try
         {
-            var emps = await _dir.ListActiveAsync(_actor.CurrentScope);
+            // Aktorun GÖRDÜYÜ işçilər — «İşçilər» siyahısı ilə eyni sayı verməlidir
+            // (bax `VisibleEmployees`; əvvəl menecer burada bütün şirkəti sayırdı).
+            var emps = await VisibleEmployees.ListAsync(_dir, _actor, _log);
             Stats.Add(new StatCard("Aktiv işçilər", emps.Count.ToString(), "AccountCheck"));
             return true;
         }

@@ -142,6 +142,11 @@ public sealed class NavigationService : INavigationService
         if (!_actor.IsAuthenticated)
             return (false, "Bu funksiyaya baxmaq üçün əvvəlcə daxil olun");
 
+        // Filial əhatəsi qapısı rol/icazədən ƏVVƏL və onlardan ASILI DEYİL (AND) — bax
+        // `RouteAccessPolicy.RequiresAllStores`.
+        if (policy.RequiresAllStores && _actor.CurrentStoreScope.Category != StoreScopeCategory.AllStores)
+            return (false, "Bu bölmə bütün filialları görən rollar üçündür");
+
         // Rol qapısı
         if (policy.AllowedRoles is { Count: > 0 } roles && !roles.Contains(_actor.ActorRole))
         {

@@ -31,7 +31,7 @@ public partial class LoginViewModel : ObservableObject
     private readonly KompasOS.Infrastructure.FaceControl.FaceVerificationService? _face;
     private readonly KompasOS.Core.Domain.Policies.ISystemLimits? _limits;
 
-    /// <summary>Kamera nəzarətçisinin filial təyinatları — bax <see cref="CameraOperatorScopeAsync"/>.</summary>
+    /// <summary>Kamera nəzarətçisinin filial təyinatları — bax <see cref="CameraOperatorAssignmentsAsync"/>.</summary>
     private readonly IEmployeeRepository? _employees;
 
     [ObservableProperty] private string _username = string.Empty;
@@ -306,12 +306,9 @@ public partial class LoginViewModel : ObservableObject
         await StartSessionAsync(actor).ConfigureAwait(true);
     }
 
-    /// <summary>Mağazaya bağlı olmalı olan rollar — bunlar üçün <c>store_id</c> NULL ola bilməz.</summary>
-    private static bool IsStoreScopedRole(SystemRole role) =>
-        role is SystemRole.Seller or SystemRole.CameraOperator or SystemRole.StoreManager;
-
     /// <summary>
     /// Kamera nəzarətçisinin filial əhatəsi = «Kamera Nəzarəti — Filiallar» ekranındakı TƏYİNAT dəsti.
+    /// Əhatənin özünü <see cref="StoreScope.ForRole"/> qurur; bu metod yalnız təyinatı OXUYUR.
     ///
     /// <para>
     /// <b>Nə sınmışdı (canlı QA, 2026-09-28):</b> nəzarətçi girişdə <c>SingleStore(öz filialı)</c>
@@ -327,23 +324,21 @@ public partial class LoginViewModel : ObservableObject
     /// ötürmək sükutla bütün şəbəkəni açardı.
     /// </para>
     /// </summary>
-    private async Task<StoreScope> CameraOperatorScopeAsync(TenantScope tenantScope, Guid employeeId, Guid homeStoreId)
+    private async Task<IReadOnlyCollection<Guid>?> CameraOperatorAssignmentsAsync(TenantScope tenantScope, Guid employeeId)
     {
-        if (_employees is null) return StoreScope.SingleStore(tenantScope, homeStoreId);
+        if (_employees is null) return null;
         try
         {
             var employee = await _employees.GetByIdAsync(tenantScope.TenantId, employeeId).ConfigureAwait(true);
             var assigned = employee?.AssignedStoreIds;
-            if (assigned is null || assigned.Count == 0)
-                return StoreScope.SingleStore(tenantScope, homeStoreId);
-
-            _log.LogInformation("CAMERA_SCOPE employee={Emp} stores={Count}", employeeId, assigned.Count);
-            return StoreScope.ForStores(tenantScope, assigned);
+            if (assigned is { Count: > 0 })
+                _log.LogInformation("CAMERA_SCOPE employee={Emp} stores={Count}", employeeId, assigned.Count);
+            return assigned;
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "CAMERA_SCOPE_FALLBACK employee={Emp} — təyinat oxunmadı, yalnız öz filialı.", employeeId);
-            return StoreScope.SingleStore(tenantScope, homeStoreId);
+            return null;
         }
     }
 
@@ -374,26 +369,17 @@ public partial class LoginViewModel : ObservableObject
         // default qoluna düşürdü. Yəni miqrasiya artefaktı və ya əl ilə INSERT nəticəsində
         // `store_id IS NULL` olan bir Satıcı login etdikdə BÜTÜN şəbəkənin mağazalarını
         // görürdü. İndi belə hal login-i rədd edir.
-        if (IsStoreScopedRole(r.Role) && r.StoreId is not Guid)
+        // Qayda `StoreScope.ForRole`-dadır — rol üzrə ekran çəkilişi də onu çağırır.
+        var assigned = r.Role == SystemRole.CameraOperator && r.StoreId is Guid
+            ? await CameraOperatorAssignmentsAsync(tenantScope, empId).ConfigureAwait(true)
+            : null;
+        if (StoreScope.ForRole(tenantScope, r.Role, r.StoreId, assigned) is not { } storeScope)
         {
             _log.LogError(
                 "LOGIN_REJECTED_NO_STORE employee={Emp} role={Role} — mağazaya bağlı rol üçün store_id NULL-dur.",
                 empId, r.Role);
             return null;
         }
-
-        var storeScope = r.Role switch
-        {
-            SystemRole.CameraOperator when r.StoreId is Guid sid =>
-                await CameraOperatorScopeAsync(tenantScope, empId, sid).ConfigureAwait(true),
-            SystemRole.Seller when r.StoreId is Guid sid =>
-                StoreScope.SingleStore(tenantScope, sid),
-            SystemRole.StoreManager when r.StoreId is Guid sid =>
-                StoreScope.ForStores(tenantScope, new[] { sid }),
-            // Bura yalnız mağazaya bağlı OLMAYAN rollar (Root/Ceo/Admin/HrAdmin) düşür —
-            // yuxarıdakı guard store-scoped rolları artıq kəsib.
-            _ => StoreScope.AllStores(tenantScope)
-        };
         // ─────────────────── K-14: FƏRDİ İCAZƏLƏRİN YÜKLƏNMƏSİ ───────────────────
         //
         // `ICurrentActorContext.SetOverrides` produksiyada HEÇ VAXT çağırılmırdı — yəni

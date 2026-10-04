@@ -48,7 +48,9 @@ public partial class AnalyticsViewModel : ObservableObject
             IsEmpty = false;
             Summary = "Yüklənir…";
 
-            var emps = await _dir.ListActiveAsync(_actor.CurrentScope);
+            // Aktorun GÖRDÜYÜ işçilər — mağaza meneceri öz filialını sayır (bax `VisibleEmployees`;
+            // əvvəl burada şirkətin bütün işçiləri və rol tərkibi göstərilirdi).
+            var emps = await VisibleEmployees.ListAsync(_dir, _actor);
 
             if (emps.Count == 0)
             {

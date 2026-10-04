@@ -134,9 +134,45 @@ public class ShiftMatrixDoubleLoadTests
         Assert.Equal(vm.Rows.Count, vm.Rows.Select(r => r.EmployeeId).Distinct().Count());
     }
 
+    /// <summary>
+    /// FİLİALSIZ HESAB filiala bağlı aktorun matrisində sətir DEYİL (canlı QA, 2026-10-04).
+    /// Mağaza meneceri öz filialının matrisində CEO və Root hesablarını boş sətir kimi görürdü:
+    /// use-case onların planını ona qəsdən qaytarmır (mağaza süzgəci menecer üçün TƏHLÜKƏSİZLİK
+    /// əhatəsidir — bax <c>IShiftPlanningRepository.ListRangeAsync</c>), sətir siyahısı isə
+    /// bu qaydanı təkrarlamırdı — «sətir var, plan yoxdur» və «İşçilər»də görünməyən adlar.
+    /// </summary>
+    [Fact]
+    public async Task Filiala_bağlı_aktor_filialsız_hesabı_matrisdə_görmür()
+    {
+        var (vm, _, people) = Build(t => StoreScope.ForStores(t, new[] { StoreA }));
+        people.IncludeStorelessCeo = true;
+
+        await vm.LoadAsync();
+
+        Assert.Equal(new[] { Emp1, Emp2 }.OrderBy(x => x), vm.Rows.Select(r => r.EmployeeId).OrderBy(x => x));
+    }
+
+    /// <summary>
+    /// Şəbəkə əhatəli planlayıcı (HR) filialsız hesabı GÖRÜR — sahibin 2026-09-22 qərarı:
+    /// CEO-nun öz növbə planı olur və seçilmiş filialın matrisində görünməlidir.
+    /// </summary>
+    [Fact]
+    public async Task Şəbəkə_əhatəli_planlayıcı_filialsız_hesabı_görür()
+    {
+        var (vm, _, people) = Build();
+        people.IncludeStorelessCeo = true;
+
+        await vm.LoadAsync();
+
+        Assert.Contains(vm.Rows, r => r.EmployeeId == StorelessCeo);
+    }
+
     // ─────────────── qurulma ───────────────
 
-    private static (ShiftMatrixViewModel Vm, CountingShifts Shifts, StubDirectory People) Build()
+    private static readonly Guid StorelessCeo = new("66666666-6666-6666-6666-666666666666");
+
+    private static (ShiftMatrixViewModel Vm, CountingShifts Shifts, StubDirectory People) Build(
+        Func<TenantScope, StoreScope>? stores = null)
     {
         var shifts = new CountingShifts();
         var people = new StubDirectory();
@@ -145,7 +181,7 @@ public class ShiftMatrixDoubleLoadTests
         var catalog = new CatalogManagementUseCase(new StubCatalog(), new AllowAll(), new NoopAudit());
 
         var vm = new ShiftMatrixViewModel(
-            planning, catalog, people, new StubStores(), new StubActor(),
+            planning, catalog, people, new StubStores(), new StubActor { Stores = stores },
             NullLogger<ShiftMatrixViewModel>.Instance);
 
         return (vm, shifts, people);
@@ -214,6 +250,9 @@ public class ShiftMatrixDoubleLoadTests
         /// </summary>
         public void NextCallReturnsOneEmployee() => _shrinkAfter = _calls + 1;
 
+        /// <summary>Filiala bağlanmamış CEO hesabı da qaytarılır (defolt söndürülüb — köhnə testlər 2 sətir sayır).</summary>
+        public bool IncludeStorelessCeo { get; set; }
+
         public Task<IReadOnlyList<EmployeeSummary>> ListActiveAsync(CancellationToken ct = default)
         {
             var single = _shrinkAfter >= 0 && _calls >= _shrinkAfter;
@@ -225,6 +264,7 @@ public class ShiftMatrixDoubleLoadTests
                 new(Emp2, "Elçin Hüseynov", SystemRole.Seller, "Satıcı", StoreA),
             };
             if (single) all.RemoveAt(1);
+            if (IncludeStorelessCeo) all.Add(new(StorelessCeo, "Bəxtiyar Rzayev", SystemRole.Ceo, "CEO", null));
 
             return Task.FromResult<IReadOnlyList<EmployeeSummary>>(all);
         }
@@ -303,7 +343,8 @@ public class ShiftMatrixDoubleLoadTests
         public Guid ActorId { get; set; } = new("99999999-9999-9999-9999-999999999999");
         public SystemRole ActorRole { get; set; } = SystemRole.HrAdmin;
         public TenantScope CurrentScope => TenantScope.Create(Tenant);
-        public StoreScope CurrentStoreScope => StoreScope.AllStores(CurrentScope);
+        public Func<TenantScope, StoreScope>? Stores { get; init; }
+        public StoreScope CurrentStoreScope => Stores?.Invoke(CurrentScope) ?? StoreScope.AllStores(CurrentScope);
         public bool IsAuthenticated => true;
         public event EventHandler? AuthChanged { add { } remove { } }
 

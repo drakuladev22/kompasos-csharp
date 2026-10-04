@@ -40,11 +40,18 @@ public interface INavigationService
 /// <summary>
 /// Route-a giriş şərtləri. Boş dəst = ümumi giriş (sadəcə auth tələb olunur).
 /// Rol siyahısı VƏ icazə siyahısı təyin edilibsə - **hər hansı biri** kifayətdir (OR).
+/// <para>
+/// <see cref="RequiresAllStores"/> isə rol/icazədən ƏLAVƏ şərtdir (AND): ekranın use-case-i
+/// yalnız bütün filialları görən aktora işləyirsə, filiala bağlı rol onu flag-i olsa belə
+/// görməməlidir — əks halda menyu açar, use-case isə «texniki xəta» ilə dayanar
+/// (canlı QA, 2026-10-04, «Müqayisə» ekranı).
+/// </para>
 /// </summary>
 public sealed record RouteAccessPolicy(
     IReadOnlyCollection<SystemRole>? AllowedRoles = null,
     IReadOnlyCollection<Permission>? AnyOfPermissions = null,
-    bool PreAuthAllowed = false)
+    bool PreAuthAllowed = false,
+    bool RequiresAllStores = false)
 {
     public static readonly RouteAccessPolicy AuthenticatedOnly = new();
     public static readonly RouteAccessPolicy PreAuth = new(PreAuthAllowed: true);

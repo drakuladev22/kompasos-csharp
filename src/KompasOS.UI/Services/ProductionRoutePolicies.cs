@@ -202,8 +202,11 @@ public static class ProductionRoutePolicies
             RouteAccessPolicy.AnyOf(Permission.CanViewDashboardBuilder, Permission.CanEditDashboardWidgets)),
         new("digest-config", typeof(Views.Digest.ExecutiveDigestConfigView),
             RouteAccessPolicy.AnyOf(Permission.CanConfigureExecutiveDigest)),
+        // Çox-filiallı müqayisə — use-case yalnız AllStores aktora işləyir (`RequireAllStores`).
+        // Mağaza meneceri flag-i daşısa da ekranı açıb «texniki xəta» alırdı (canlı QA, 2026-10-04).
         new("benchmark", typeof(Views.Benchmarks.MultiStoreBenchmarkView),
-            RouteAccessPolicy.AnyOf(Permission.CanViewEmployeeReports, Permission.CanExportReports)),
+            RouteAccessPolicy.AnyOf(Permission.CanViewEmployeeReports, Permission.CanExportReports)
+                with { RequiresAllStores = true }),
 
         // Aylıq Hesabatlar — TƏK flag: `can_export_reports`. `CanViewEmployeeReports` QƏSDƏN
         // əlavə edilmir; bu ekran fayl ÇIXARIR (və cəriməni «ixrac olundu» işarələyir),

@@ -79,7 +79,11 @@ public class EveryRouteIsReachableTests
 
 #pragma warning disable CS0618 // test scope-u
             var scope = TenantScope.ForTests(Guid.NewGuid());
-            actor.SetAuthenticatedActor(Guid.NewGuid(), SystemRole.Root, scope, StoreScope.ForTests(scope, Guid.NewGuid()));
+            // Root REAL girişdə həmişə bütün filialları görür (`StoreScope.ForRole`). Əvvəl burada
+            // süni tək filial verilirdi — yalnız şəbəkə əhatəli aktora açılan ekran (məs. «Müqayisə»)
+            // «heç bir menyuda yoxdur» kimi görünərdi.
+            actor.SetAuthenticatedActor(Guid.NewGuid(), SystemRole.Root, scope,
+                StoreScope.ForRole(scope, SystemRole.Root, homeStoreId: null, assignedStoreIds: null)!);
 #pragma warning restore CS0618
 
             // BÜTÜN icazələr verilir. Sual «bir adam hamısını daşıya bilərmi» DEYİL

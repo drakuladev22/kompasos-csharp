@@ -145,36 +145,14 @@ public partial class EmployeesListViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Aktorun GÖRDÜYÜ işçilər — filial sahəsi üzrə.
+    /// Aktorun GÖRDÜYÜ işçilər — filial sahəsi üzrə (bax <see cref="VisibleEmployees"/>).
     /// <para>
     /// Əvvəl siyahı həmişə bütün şirkəti göstərirdi: mağaza meneceri başqa filialın
     /// işçisini, CEO-nu və «Bütün mağazalar» süzgəcini görürdü (canlı QA, 2026-09-26).
-    /// Filial səviyyəli aktor üçün hər filial AYRICA soruşulur (<c>ListActiveByStoreAsync</c>):
-    /// şirkət siyahısı <c>LIMIT 200</c> ilə bağlıdır və onu client-də süzmək böyük şəbəkədə
-    /// menecerin öz işçilərini sükutla düşürərdi. Menecerin filialı adətən 1–2-dir.
     /// </para>
     /// </summary>
-    private async Task<IReadOnlyList<EmployeeSummary>> ListVisibleAsync()
-    {
-        var storeScope = _actor.CurrentStoreScope;
-        if (storeScope.Category == StoreScopeCategory.AllStores)
-            return await _directory.ListActiveAsync(_actor.CurrentScope).ConfigureAwait(true);
-
-        var visible = new List<EmployeeSummary>();
-        try
-        {
-            foreach (var storeId in storeScope.StoreIds)
-                visible.AddRange(await _directory.ListActiveByStoreAsync(_actor.CurrentScope, storeId).ConfigureAwait(true));
-        }
-        catch (NotSupportedException ex)
-        {
-            // Adapter filial sorğusunu bilmirsə şirkət siyahısı süzülür — boş siyahıdan yaxşıdır.
-            _log.LogDebug(ex, "EMPLOYEES_STORE_PORT_MISSING");
-            var all = await _directory.ListActiveAsync(_actor.CurrentScope).ConfigureAwait(true);
-            return all.Where(e => e.StoreId is Guid s && storeScope.CoversStore(s)).ToList();
-        }
-        return visible.GroupBy(e => e.Id).Select(g => g.First()).ToList();
-    }
+    private Task<IReadOnlyList<EmployeeSummary>> ListVisibleAsync() =>
+        VisibleEmployees.ListAsync(_directory, _actor, _log);
 
     [RelayCommand]
     private Task RefreshAsync() => LoadAsync();
