@@ -17,7 +17,8 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 
 | Bölmə | |
 |---|---|
-| [0. Sıfırdan — addım-addım](#0-sıfırdan--addım-addım-heç-nə-bilmədən) | **Heç nə bilmədən quraşdırma** |
+| [★ Yeni müştəri + Root — ƏSAS YOL](#-yeni-müştəri--root-hesabı--əsas-yol-2026-10-04) | **Müştərini qoşmaq, Root yaratmaq — buradan başla** |
+| [0. Sıfırdan — addım-addım](#0-sıfırdan--addım-addım-heç-nə-bilmədən) | Köhnə bələdçi (bəzi hissələri köhnəlib) |
 | [★ Müştəriyə necə verilir](#müştəriyə-necə-verilir--satış-axını) | **Setup hazırdır — indi nə edim?** |
 | [1. Tez başlanğıc](#1-tez-başlanğıc) | 6 addımda işlək sistem |
 | [2. Ön şərtlər](#2-ön-şərtlər) | Maşın, şəbəkə, baza |
@@ -35,7 +36,41 @@ tapşırıq mühərriki, dashboard qurucusu və sağlamlıq diaqnostikası.
 
 ---
 
+## ★ Yeni müştəri + Root hesabı — ƏSAS YOL (2026-10-04)
+
+> **Tam bələdçi, sadə dildə, hər addımda «nə edirsən / nə görəcəksən / nə yazırsan»:**
+> [`MUSTERI-QOSMA-ADDIM-ADDIM.txt`](MUSTERI-QOSMA-ADDIM-ADDIM.txt) — çap edib müştərinin yanına apar.
+> Aşağıdakı xülasə yaddaş üçündür.
+
+| # | Harada | Nə edirsən |
+|---|---|---|
+| A | sənin kompüterin | Supabase-də **müştəri üçün AYRI** layihə — region **Frankfurt**, **Session pooler** sətri (parolda yalnız hərf+rəqəm) |
+| B | müştəri kompüteri | Setup → proqram Bərpa ekranını özü açır → DSN → «Yoxla» → «Saxla və davam et» (sxem özü qurulur) |
+| B5 | | Sihirbaz açılır → **DOLDURMA, bağla** |
+| C | PowerShell (admin) | `powershell -ExecutionPolicy Bypass -File "C:\Program Files\KompasOS\scripts\provision-tenant.ps1"` → suallar: şirkət, mağaza, CEO, **Root PIN + Root parolu** |
+| C4 | | **Tenant ID** və **lisenziya açarını** yaz; `Documents\KompasOS\tenants.registry.txt`-i köçür və **sil** (Root PIN açıq yazılıb) |
+| D | proqram | Ctrl+Shift+K → eyni DSN + **Tenant ID** → «Saxla və davam et» → Login |
+| E | proqram | `root` + Root parolu → «Root Control» → parametrlər (cərimə dərəcəsi defolt **0**) |
+| F | proqram (CEO) | İşçilər → «Yeni işçi əlavə et»; «Ehtiyat Nüsxə» → qovluq + bərpa şifrəsi (≥ 12) |
+| G | 2-ci kompüter | DSN YAZMA → 1-ci kompüterdə «Cihazlar → Yeni kompüter üçün quraşdırma paketi» → yenisində «Paketdən quraşdır» |
+| H | yeniləmə | Setup-ı üstündən qur → Root kimi gir → zolaq → «Miqrasiyaları tətbiq et» (yeniləmə bazanı ÖZÜ dəyişmir) |
+
+**Niyə sihirbaz yox, skript:** sihirbaz Root yaratmır və şirkəti `vendor.tenants`-a yazmır —
+sonra Root panelində şirkət siyahısı boş qalır və parametrləri saxlamaq olmur.
+`provision-tenant.ps1` şirkət, mağaza, CEO, Root və həmin qeydi BİR tranzaksiyada yaradır.
+
+**Niyə 2-ci kompüterdə DSN yazılmır:** parol/PIN hash-ları kompüterin config-indəki «pepper»
+ilə yaradılır. Şirkətdə artıq hesab varsa onboarding yeni pepper yaratmağı RƏDD EDİR —
+yeganə yol quraşdırma paketidir (`.kinstall`, pepper + sirr açarı 20 simvollu kodla qorunur).
+
+---
+
 ## 0. Sıfırdan — addım-addım (heç nə bilmədən)
+
+> ⚠️ **KÖHNƏLİB (2026-10-04).** Yeni müştəri üçün yuxarıdakı [ƏSAS YOL](#-yeni-müştəri--root-hesabı--əsas-yol-2026-10-04)-a bax.
+> Bu bölmədə kodla uyğun gəlməyən yerlər: ADDIM 3 (`kompasos_app` parolu — sxem qurulmamış bazada
+> rol hələ yoxdur, proqrama isə sahib sətri verilir), ADDIM 6–7 (sihirbaz + `--seed-root` yolunda
+> Root panelində şirkət görünmür), ADDIM 9 («Kiosk» menyusu silinib).
 
 > Bu bölmə **sıfır texniki bilik** üçün yazılıb. Hər addımda: **nə edirsən**, **niyə edirsən**,
 > **necə bilirsən ki, alındı**. Sıranı pozmayın — hər addım əvvəlkindən asılıdır.
@@ -326,6 +361,11 @@ $env:VENDOR_DB_DSN = "postgresql://postgres:PAROL@vendor-host:5432/postgres"
 > Bu bölmə bir sualı cavablandırır: **«Setup.exe hazırdır. İndi nə edim?»**
 > Texniki bilik tələb olunmur; hər addımda kimin nə etdiyi açıq yazılıb.
 
+> ⚠️ **KÖHNƏLİB (2026-10-04)** — addımlar üçün [ƏSAS YOL](#-yeni-müştəri--root-hesabı--əsas-yol-2026-10-04)-a
+> bax. Burada «iki adam» izahı və «hər müştərinin ayrı bazası» qaydası doğrudur; ADDIM A-dakı
+> `db.xxxx.supabase.co` sətri (Direct connection) çox şəbəkədə işləmir — **Session pooler** götür;
+> ADDIM D-dəki sihirbaz yolu Root panelini şirkətsiz qoyur.
+
 ### Əvvəlcə: iki fərqli adam var
 
 Bütün çaşqınlıq bunları qarışdırmaqdan doğur:
@@ -434,7 +474,9 @@ Bax: [§7 Root və vendor hesabları](#7-root-və-vendor-hesabları).
 ### Sonra: yeniləmə və dəstək
 
 **Yeniləmə.** Yeni Setup.exe göndərirsən, müştəri üstündən quraşdırır — məlumat
-itmir, baza toxunulmur. Yeni miqrasiya varsa proqram onu açılışda özü tətbiq edir.
+itmir, baza toxunulmur. **Yeni miqrasiyanı proqram ÖZÜ TƏTBİQ ETMİR:** Root kimi gir —
+gözləyən miqrasiya varsa yuxarıda zolaq çıxır → «Root panelinə keç» → «Miqrasiyaları
+tətbiq et» (bir bazada bir dəfə).
 
 **Dəstək.** Müştəri proqramın içindən «Texniki dəstək» kanalı ilə sənə yazır
 (Telegram körpüsü qurulubsa mesaj sənin qrupuna düşür).

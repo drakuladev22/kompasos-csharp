@@ -1,0 +1,373 @@
+================================================================================
+ KompasOS — YENİ MÜŞTƏRİNİ QOŞMAQ VƏ ROOT HESABINI YARATMAQ
+ Addım-addım, sadə dildə
+================================================================================
+ Tarix   : 2026-10-04
+ Versiya : KompasOS 1.1.0
+ Necə oxunur: hər addımda üç şey var —
+     ► NƏ EDİRSƏN      (düymə, yazı)
+     ✓ NƏ GÖRƏCƏKSƏN   (alındığını necə bilirsən)
+     ✎ NƏ YAZIRSAN     (sonra lazım olacaq — dəftərə / parol menecerinə)
+ Sıranı POZMA. Hər hissə əvvəlkindən asılıdır.
+================================================================================
+
+
+────────────────────────────────────────────────────────────────────────────────
+ ƏVVƏLCƏ BUNU BİL (1 dəqiqə)
+────────────────────────────────────────────────────────────────────────────────
+
+  • SƏN  = ROOT. Proqramın texniki sahibisən. Root hesabı SƏNDƏ qalır.
+  • MÜŞTƏRİ = CEO. Öz şirkətini idarə edir. Ona Root VERİLMİR.
+  • HƏR MÜŞTƏRİNİN ÖZ BAZASI olur. İki müştərini bir bazaya qoyma.
+  • Bütün iş 8 hissədir:
+
+        A. Baza aç (Supabase)                     ← sənin kompüterində
+        B. Proqramı quraşdır, bazaya tanıt        ← müştərinin kompüterində
+        C. Şirkət + mağaza + CEO + ROOT yarat     ← bir skript, suallara cavab
+        D. Proqramı həmin şirkətə bağla
+        E. Root kimi gir, parametrləri qur
+        F. CEO ilə ilk işlər (işçilər, ehtiyat nüsxə)
+        G. İkinci, üçüncü kompüter
+        H. Yeni versiya gələndə
+
+  Ümumi vaxt: təxminən 45 dəqiqə.
+
+
+────────────────────────────────────────────────────────────────────────────────
+ MASANIN ÜSTÜNDƏ OLSUN
+────────────────────────────────────────────────────────────────────────────────
+
+  [ ] Müştərinin Windows 10/11 kompüteri + administrator hüququ + internet
+  [ ] KompasOS-Setup-1.1.0.exe (USB-də)
+  [ ] supabase.com hesabın
+  [ ] Bu vərəq — aşağıdakı cədvəli doldurmaq üçün
+
+
+────────────────────────────────────────────────────────────────────────────────
+ YAZIB SAXLAYACAĞIN 8 ŞEY  (hamısı parol menecerinə — WhatsApp-a YOX)
+────────────────────────────────────────────────────────────────────────────────
+
+   1. Supabase baza parolu ...................... ______________________
+   2. Bağlantı sətri (DSN) ...................... ______________________
+   3. Şirkət ID (Tenant ID) ..................... ______________________
+   4. Lisenziya açarı ........................... ______________________
+   5. Root parolu ............................... ______________________
+   6. Root PIN (4 rəqəm) ........................ ______________________
+   7. CEO istifadəçi adı + parolu ............... ______________________
+   8. Ehtiyat nüsxənin bərpa şifrəsi ............ ______________________
+
+   Root-un istifadəçi adı HƏMİŞƏ: root
+
+
+================================================================================
+ HİSSƏ A — BAZA AÇ  (öz kompüterində, 5 dəqiqə)
+================================================================================
+
+ A1 ► supabase.com → Sign in → New project.
+    ► Ad: müştərinin adı (məs. mehmet-market) — sonra qarışmasın.
+
+ A2 ► Database Password: YALNIZ hərf və rəqəm işlət, uzun olsun (20 simvol).
+      @  :  /  #  ?  %  kimi simvollar QOYMA — bağlantı sətrini pozur.
+    ✎ 1-ci sətrə yaz. Supabase bunu bir daha göstərmir.
+
+ A3 ► Region: Frankfurt (eu-central-1).
+      Niyə: Bakıya ən yaxındır. Uzaq region (məs. Singapur) proqramda HƏR
+      düyməni yavaşladır — hər sorğu 0.1–0.25 saniyə yolda gedir.
+
+ A4 ► Plan: real mağaza üçün ödənişli (Pro) plan. Pulsuz plan yalnız sınaq
+      üçündür — bir həftə istifadə olunmasa layihə dayandırılır.
+
+ A5 ► Create new project → 2 dəqiqə gözlə.
+
+ A6 ► Yuxarıdakı «Connect» düyməsi → «Session pooler» bölməsi → URI-ni kopyala.
+      Belə görünür:
+
+        postgresql://postgres.abcdefgh:[YOUR-PASSWORD]@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+
+    ► [YOUR-PASSWORD] hissəsini (mötərizələr də daxil) A2-dəki parolla əvəz et.
+    ✎ Hazır sətri 2-ci sətrə yaz. Bu, bazanın TAM AÇARIDIR — kim görsə hər şeyi
+      oxuyub silə bilər.
+
+    ⚠ «Direct connection» (db.xxxx.supabase.co) GÖTÜRMƏ — çox şəbəkədə ümumiyyətlə
+      işləmir. «Transaction pooler» (port 6543) da GÖTÜRMƏ. Yalnız SESSION pooler.
+
+
+================================================================================
+ HİSSƏ B — PROQRAMI QURAŞDIR VƏ BAZAYA TANIT  (müştəri kompüterində, 5 dəq)
+================================================================================
+
+ B1 ► KompasOS-Setup-1.1.0.exe → SAĞ KLİK → «Run as administrator».
+    ► «Windows protected your PC» çıxsa → «More info» → «Run anyway».
+      (Normaldır: paket sertifikatla imzalanmayıb. Virus deyil.)
+
+ B2 ► «Masaüstündə qısayol yarat» işarəsini qoy → Next → … → Finish.
+    ✓ Proqram açılır və ÖZÜ «Bərpa Ekranı»nı göstərir.
+      Açmasa: Ctrl + Shift + K bas.
+
+ B3 ► «Bağlantı quraşdırması» kartında «İlk kompüter (yeni şirkət)» hissəsinə
+      2-ci sətirdəki DSN-i yapışdır.
+    ► «Şirkət kimliyi (UUID)» sahəsini BOŞ burax.
+    ► «Yoxla» bas.
+    ✓ Yaşıl ✓ görəcəksən. «baza sxemi yoxdur» yazsa — NORMALDIR, baza hələ boşdur.
+    ✗ Qırmızı ✗ — səbəb altında yazılıb. Bax: «BİR ŞEY ALINMADI?».
+
+ B4 ► «Saxla və davam et» bas → 1–2 dəqiqə gözlə.
+    ✓ «✓ Konfiqurasiya yazıldı» və altında uzun «TƏTBİQ OLUNDU …» siyahısı.
+      Bu, proqramın bütün cədvəlləri ÖZÜ qurmasıdır. Əlinlə SQL işlətmək lazım deyil.
+
+ B5 ► Proqram özü «İlk quraşdırma sihirbazı»nı açacaq.
+    ⚠⚠ SİHİRBAZI DOLDURMA. Proqramı BAĞLA (sağ yuxarıdakı X).
+
+      Niyə: sihirbaz Root yaratmır və şirkəti Root panelinə yazmır — sonra Root
+      müştərinin parametrlərini dəyişə bilmir. C hissəsindəki skript hər şeyi,
+      Root da daxil, bir dəfəyə və düzgün yaradır.
+
+
+================================================================================
+ HİSSƏ C — ŞİRKƏT + MAĞAZA + CEO + ROOT  (müştəri kompüterində, 5 dəqiqə)
+================================================================================
+
+ C1 ► Start menyusu → «PowerShell» yaz → SAĞ KLİK → «Run as administrator».
+
+ C2 ► Bu sətri olduğu kimi yapışdır və Enter bas:
+
+      powershell -ExecutionPolicy Bypass -File "C:\Program Files\KompasOS\scripts\provision-tenant.ps1"
+
+ C3 ► Skript suallar verəcək. Belə cavab ver:
+
+    ┌──────────────────────────────┬──────────────────────────────────────────┐
+    │ Sual                         │ Nə yazırsan (nümunə)                     │
+    ├──────────────────────────────┼──────────────────────────────────────────┤
+    │ Şirkət adı                   │ Mehmet Market MMC                        │
+    │ Şirkət əlaqə e-poçtu         │ info@mehmetmarket.az   (MƏCBURİ)         │
+    │ Mağaza kodu                  │ M01   (qısa, təkrarsız)                  │
+    │ Mağaza adı                   │ Nərimanov filialı                        │
+    │ Brand                        │ Mehmet Market                            │
+    │ Ünvan                        │ Enter bas (boş da olar)                  │
+    │ CEO tam adı                  │ Mehmet Əliyev                            │
+    │ CEO username                 │ mehmet                                   │
+    │ CEO password                 │ ən azı 8 simvol                          │
+    │ CEO email                    │ Enter bas (boş da olar)                  │
+    │ Root PIN                     │ 4271   ← 4 RƏQƏM. BOŞ QOYMA!             │
+    │ Root tam adı                 │ öz adın                                  │
+    │ Root LOGIN parolu            │ ən azı 8, güclü — BU SƏNİN GİRİŞİNDİR    │
+    │ Davam edim? (y/N)            │ y                                        │
+    └──────────────────────────────┴──────────────────────────────────────────┘
+
+    ⚠ CEO username: YALNIZ kiçik ingilis hərfi (a-z), rəqəm və  .  _  -
+      3–32 simvol. ə, ş, ç, ğ, ı, ö, ü və böyük hərf OLMAZ.
+    ⚠ Parol yazanda ekranda heç nə görünmür — normaldır, yazmağa davam et.
+    ⚠ Root PIN-i boş qoysan Root YARADILMIR.
+    ✎ 5, 6, 7-ci sətirləri doldur.
+
+ C4 ✓ Yaşıl «UĞUR — tenant hazırdır» və altında:
+
+        Tenant ID:    1a2b3c4d-....-....-....-............
+        Lisenziya:    XXXX-XXXX-XXXX-XXXX
+
+    ✎ Tenant ID → 3-cü sətir.  Lisenziya → 4-cü sətir.
+      Lisenziya açarı BİR DAHA göstərilmir.
+
+ C5 ⚠ Skript müştərinin kompüterində bu faylı yaradır:
+        Documents\KompasOS\tenants.registry.txt
+      İçində Root PIN AÇIQ yazılıb. Məlumatı öz parol menecerinə köçür, sonra
+      BU FAYLI SİL.
+
+    ✗ Qırmızı «XETA» çıxsa: səbəb ekranda yazılıb. Tam izah:
+        C:\ProgramData\KompasOS\provision-tenant.log
+
+
+================================================================================
+ HİSSƏ D — PROQRAMI ŞİRKƏTƏ BAĞLA  (1 dəqiqə)
+================================================================================
+
+ D1 ► KompasOS-u aç. Yenə sihirbaz açılacaq — DOLDURMA.
+
+ D2 ► Ctrl + Shift + K → «Bərpa Ekranı» → «Bağlantı quraşdırması».
+
+ D3 ► DSN sahəsinə EYNİ DSN-i (2-ci sətir) yenidən yapışdır.
+    ► «Şirkət kimliyi (UUID)» sahəsinə Tenant ID-ni (3-cü sətir) yapışdır.
+    ► «Yoxla» → «Saxla və davam et».
+    ✓ «Növbəti addım: Login ekranından daxil olun» və giriş ekranı açılır.
+
+      Niyə DSN-i təkrar yazırsan: panel ikisini birlikdə saxlayır. Şifrələmə
+      açarı dəyişmir — B4-də yaranan qalır, yəni C-də yaradılan parollar işləyir.
+
+
+================================================================================
+ HİSSƏ E — ROOT KİMİ GİR, PARAMETRLƏRİ QUR  (10 dəqiqə)
+================================================================================
+
+ E1 ► İstifadəçi adı: root
+    ► Parol: Root LOGIN parolu (5-ci sətir)
+    ► «Daxil ol».
+    ✓ Proqram açılır.
+
+ E2 ► Sol menyu → «Root Control».
+    ✓ Şirkət ÖZÜ seçilir, parametrlər yüklənir.
+      «şirkət yoxdur» yazırsa — B5-də sihirbaz doldurulub. Mənə yaz.
+
+ E3 ► Parametrləri müştərinin qaydalarına görə qur və «Yadda saxla» bas.
+      ƏN VACİBİ: cərimə dərəcələri əvvəlcə 0-dır, yəni gecikməyə görə PUL CƏRİMƏSİ
+      YAZILMIR. Bu qəsdəndir: müştəri razılaşmadan pul kəsilməsin. Dərəcəni
+      müştəri ilə razılaşdır, sonra yaz.
+      Həmçinin bax: fasilə müddətləri, fasilələr arası soyuma, PIN uzunluğu.
+
+ E4 ✓ Yuxarıda «miqrasiya gözləyir» zolağı OLMAMALIDIR (yeni bazada hamısı B4-də
+      quruldu). Görünsə: «Root panelinə keç» → «Miqrasiyaları tətbiq et».
+
+ E5 ► Sol aşağıdakı çıxış düyməsi ilə çıx.
+
+
+================================================================================
+ HİSSƏ F — CEO İLƏ İLK İŞLƏR  (müştəri ilə birlikdə, 20 dəqiqə)
+================================================================================
+
+ F1 ► CEO username + parolu ilə gir (7-ci sətir).
+
+ F2 ► «Filiallar» → başqa mağazalar varsa əlavə et.
+
+ F3 ► «İşçilər» → «Yeni işçi əlavə et» → vəzifə, filial, istifadəçi adı,
+      müvəqqəti parol → «Yarat və PIN göstər».
+    ✓ PIN BİR DƏFƏ göstərilir. Onu və müvəqqəti parolu işçiyə ver.
+
+      Vəzifələr: Admin, HR Admin, Mağaza Meneceri, Kamera Nəzarətçisi, Satıcı.
+      Qayda: qayıdışı təsdiqləmək və cərimə yazmaq Kamera Nəzarətçisinin işidir.
+      Mağaza Meneceri bunları EDƏ BİLMƏZ — proqram özü bloklayır, bu düzgündür.
+
+ F4 ► Kamera Nəzarətçisi bir neçə filiala baxırsa:
+      «Kamera Nəzarəti — Filiallar» → ona filialları təyin et.
+
+ F5 ► «Ehtiyat Nüsxə» → «Qovluq» seç → bərpa şifrəsi yaz (ən azı 12 simvol)
+      → «Quraşdır» → «İndi Nüsxə Yarat» → sonra «Yoxla».
+    ✓ Nüsxə siyahıda görünür, yoxlama keçir.
+    ✎ Bərpa şifrəsi → 8-ci sətir.
+
+    ⚠ Qovluq: xarici disk və ya ofis serverindəki şəbəkə qovluğu. Kassa
+      kompüterinin öz diski OLMASIN — disk xarab olsa nüsxə də gedir.
+    ⚠ Bərpa şifrəsini itirsən HEÇ BİR nüsxə açılmır. Kağıza yaz, seyfdə saxla.
+
+      İstəyə bağlı: «Google Drive-a da yüklə» açarı. Açar bağlıdırsa, yanında
+      səbəbi yazılır (məsələn, Drive qoşulmayıb).
+
+
+================================================================================
+ HİSSƏ G — İKİNCİ, ÜÇÜNCÜ KOMPÜTER  (hər biri 5 dəqiqə)
+================================================================================
+
+    ⚠ İkinci kompüterdə B3 kimi DSN YAZMA. Proqram rədd edəcək:
+        «Bu şirkətin artıq parol/PIN-li hesabları var…»
+      Bu, qoruyucudur. Hər kompüter öz şifrə açarını yaratsaydı, birincidə
+      yaradılan parollar ikincidə işləməzdi və heç kim girə bilməzdi.
+
+ G1 ► BİRİNCİ kompüterdə Root və ya CEO kimi gir → «Cihazlar» →
+      «Yeni kompüter üçün quraşdırma paketi» → faylı saxla (.kinstall).
+    ✓ Ekranda 20 simvollu KOD göstərilir. O, BİR DƏFƏ görünür və faylın
+      içində YOXDUR.
+    ✎ Kodu yaz.
+
+ G2 ► Faylı USB ilə yeni kompüterə apar. Kodu ayrıca, kağızda və ya telefonla
+      ötür. Fayl ilə kod eyni yerdə OLMASIN.
+
+ G3 ► Yeni kompüterdə B1–B2 (Setup quraşdır). Proqram «Bərpa Ekranı»nı açır.
+    ► «Paketdən quraşdır» → faylı seç → kodu yaz → təsdiqlə.
+    ✓ Giriş ekranı açılır. Hər işçi öz hesabı ilə girir.
+
+    ⚠ kompasos.config faylını kopyalama — o, kompüterə bağlı şifrələnib, başqa
+      kompüterdə açılmır. Yeganə düzgün yol paketdir.
+
+
+================================================================================
+ HİSSƏ H — YENİ VERSİYA GƏLƏNDƏ
+================================================================================
+
+ H1 ► Yeni Setup-ı hər kompüterdə köhnənin ÜSTÜNDƏN quraşdır. Məlumat itmir.
+
+ H2 ⚠ Yeniləmə bazanı ÖZÜ DƏYİŞMİR.
+    ► Root kimi gir. Yeni miqrasiya varsa, yuxarıda zolaq çıxır →
+      «Root panelinə keç» → «Miqrasiyaları tətbiq et».
+    ✓ Zolaq yox olur.
+      Bir bazada BİR dəfə kifayətdir — bütün kompüterlər üçün.
+
+
+================================================================================
+ BİR ŞEY ALINMADI?
+================================================================================
+
+  Gördüyün                               Nə edirsən
+  ─────────────────────────────────────  ─────────────────────────────────────
+  «Windows protected your PC»            More info → Run anyway (paket imzasız)
+
+  «Yoxla» → parol/istifadəçi səhvdir     DSN-də [YOUR-PASSWORD] dəyişdirilibmi?
+                                         Parolda @ : / # ? % varmı? (A2)
+
+  «Yoxla» → bağlantı qurulmadı           İnternet var? «Session pooler» sətri
+                                         götürülüb? (A6)
+
+  Skript: «running scripts is disabled»  C2-dəki TAM sətri işlət
+                                         (içində -ExecutionPolicy Bypass var)
+
+  Skript: «KompasOS install edilməyib»   B1 bitməyib və ya başqa qovluğa qurulub
+
+  Skript: «config yoxdur»                B hissəsi bitməyib — B3–B4-ü et
+
+  Skript: «username formatı yanlışdır»   Yalnız a-z, 0-9, . _ -  (C3)
+
+  Login: düzgün parol qəbul edilmir      D hissəsi edilməyib → D-ni təkrarla
+
+  5 dəfə səhv parol                      Hesab 15 dəqiqə kilidlənir, sonra özü
+                                         açılır
+
+  Bərpa ekranı: «Bağlantı işləyir —      Normaldır. Panel yalnız problem olanda
+  bu panel bağlıdır»                     açılır.
+
+  İkinci kompüterdə «hesabları var»      G hissəsini et (paket)
+
+  Root panelində «şirkət yoxdur»         B5-də sihirbaz doldurulub — mənə yaz
+
+  ROOT PAROLUNU UNUTDUN
+    Şirkətin İŞLƏYƏN kompüterində PowerShell-i «Run as administrator» ilə aç:
+
+      $env:KOMPASOS_SEED_PASSWORD_USERNAME  = "root"
+      $env:KOMPASOS_SEED_PASSWORD           = "yeni-guclu-parol"
+      $env:KOMPASOS_SEED_PASSWORD_TENANT_ID = "<Tenant ID — 3-cü sətir>"
+      & "C:\Program Files\KompasOS\KompasOS.UI.exe" --seed-password
+      Remove-Item Env:KOMPASOS_SEED_*
+
+    Nəticə: C:\ProgramData\KompasOS\seed-password.log
+    Eyni yolla CEO-nun da parolunu sıfırlaya bilərsən (username-i dəyiş).
+
+  HƏR PROBLEMİN SƏBƏBİ BURADA YAZILIR:
+    C:\ProgramData\KompasOS\logs\kompasos-<tarix>.log
+
+
+================================================================================
+ HEÇ VAXT
+================================================================================
+
+  ✗ DSN-i, parolları WhatsApp / Telegram / e-poçtla göndərmə.
+  ✗ Müştəriyə Root parolunu vermə. Ona CEO kifayətdir.
+  ✗ İki müştərini bir bazaya qoyma.
+  ✗ Sihirbazı doldurma (B5, D1). Bu yolda şirkəti skript yaradır.
+  ✗ kompasos.config faylını başqa kompüterə kopyalama — paket işlət (G).
+  ✗ Bazadan cədvəl, sətir silmə — audit pozulur.
+
+
+================================================================================
+ YADDAŞ ÜÇÜN — 10 SƏTİRDƏ
+================================================================================
+
+   1. Supabase: yeni layihə, Frankfurt, Session pooler sətri.        (A)
+   2. Setup → Bərpa ekranı → DSN → Yoxla → Saxla.                    (B)
+   3. Sihirbaz açılır → DOLDURMA, bağla.                             (B5)
+   4. PowerShell (admin) → provision-tenant.ps1 → suallar.           (C)
+   5. Tenant ID + Lisenziya açarını yaz, registry faylını sil.       (C4–C5)
+   6. Aç → Ctrl+Shift+K → DSN + Tenant ID → Saxla.                   (D)
+   7. root + parol → Root Control → parametrlər.                     (E)
+   8. CEO → işçilər → Ehtiyat Nüsxə (bərpa şifrəsini yaz).           (F)
+   9. Digər kompüterlər: Cihazlar → paket → Paketdən quraşdır.       (G)
+  10. Yeni versiya: üstündən quraşdır → Root → Miqrasiyaları tətbiq. (H)
+
+================================================================================
+ SƏNƏDİN SONU
+================================================================================
