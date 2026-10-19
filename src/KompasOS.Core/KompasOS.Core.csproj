@@ -16,7 +16,7 @@
       referens ilə həll olunur. Silmək WDAC bloklarına yol açır (0x800711C7).
       Bax: CLAUDE.md §7 WDAC qeydi.
     -->
-    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
 
   <ItemGroup>
