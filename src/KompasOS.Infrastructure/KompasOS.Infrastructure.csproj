@@ -20,25 +20,25 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Supabase" Version="1.1.1" />
-    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
+    <PackageReference Include="Supabase" Version="1.6.2" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="Isopoh.Cryptography.Argon2" Version="2.0.0" />
-    <PackageReference Include="Serilog" Version="4.2.0" />
+    <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="8.0.0" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="8.0.2" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.22" />
     <!-- OfflineBufferDrainService `BackgroundService`-dən törəyir (arxa fon sinxronizasiyası). -->
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.0" />
-    <PackageReference Include="Npgsql" Version="8.0.5" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.22" />
+    <PackageReference Include="Npgsql" Version="8.0.9" />
     <!-- Offline SQLite buffer üçün — Python `infrastructure/offline/sync.py` ekvivalenti.
          Microsoft.Data.Sqlite yerli SQLite provider (native SQLite bundled), managed API. -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
-    <PackageReference Include="Otp.NET" Version="1.4.0" />
-    <PackageReference Include="ClosedXML" Version="0.104.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.33" />
+    <PackageReference Include="Otp.NET" Version="1.4.1" />
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="QuestPDF" Version="2024.12.3" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
-    <PackageReference Include="OpenCvSharp4" Version="4.10.0.20241108" />
-    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.10.0.20241108" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.31.0" />
+    <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" />
     <!-- WMI ilə kamera cihazlarının siyahısı (WindowsCameraDeviceEnumerator). Windows-only NuGet; -->
     <!-- OS-check runtime-də (`OperatingSystem.IsWindows()`) — non-Windows-da fallback. -->
     <PackageReference Include="System.Management" Version="8.0.0" />
